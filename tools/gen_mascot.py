@@ -84,7 +84,15 @@ def swift() -> str:
         lines.append("            return [")
         lines += [f'                "{row}",' for row in mascot.pixels(face)]
         lines.append("            ]")
-    lines += ["        }", "    }", "}"]
+    lines += ["        }", "    }", "", "    /// The walk cycle, a frame per step of two cells.", "    static let walk: [[String]] = ["]
+    for raised in mascot.WALK:
+        lines += ["        [", *[f'            "{row}",' for row in mascot.step(raised)], "        ],"]
+    lines += ["    ]", f"    static let walkStep = {mascot.WALK_STEP}", "",
+              "    /// A squat rep under a barbell: each frame and how long it holds, in seconds.",
+              "    static let squat: [(grid: [String], hold: Double)] = ["]
+    for bend, hold in mascot.SQUAT:
+        lines += ["        ([", *[f'            "{row}",' for row in mascot.squat(bend)], f"        ], {hold}),"]
+    lines += ["    ]", "}"]
     return "\n".join(lines) + "\n"
 
 
