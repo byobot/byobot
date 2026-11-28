@@ -106,7 +106,7 @@ struct WorkoutView: View {
                 ForEach(workout.exercises) { item in
                     Button { exercise = item } label: { ExerciseRow(exercise: item, workout: workout) }
                         .swipeActions {
-                            Button("Swap") { exercise = item }.tint(.indigo)
+                            Button("Swap") { exercise = item }.tint(.accentColor)
                         }
                 }
                 .onMove { from, to in
@@ -180,7 +180,7 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Every planned set is done", systemImage: "checkmark.seal.fill")
                     .font(.title3.bold())
-                    .foregroundStyle(.green)
+                    .foregroundStyle(.tint)
                 Button {
                     confirmFinish = true
                 } label: {
@@ -249,7 +249,7 @@ private struct FocusCard: View {
                 Text(workout.name(slot.activityId)).font(.largeTitle.bold())
                 if slot.swap != nil {
                     Text("In place of \(workout.name(slot.effort.activityId))")
-                        .font(.subheadline).foregroundStyle(.indigo)
+                        .font(.subheadline).foregroundStyle(.tint)
                 }
             }
             ForEach(MetricRegistry.sorted(values.keys), id: \.self) { name in
@@ -258,7 +258,7 @@ private struct FocusCard: View {
                 }
             }
             if let hr = slot.effort.metrics?["heart_rate"] {
-                Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(.red)
+                Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(.tint)
             }
             if let first = lastTime.efforts.first {
                 let sets = lastTime.efforts.count
@@ -266,7 +266,7 @@ private struct FocusCard: View {
                 Text((lastTime.elsewhere ? "Last time, \(place): " : "Last time: ")
                      + Format.metrics(first.metrics) + (sets > 1 ? " (\(sets) sets)" : ""))
                     .font(.footnote)
-                    .foregroundStyle(lastTime.elsewhere ? Color.orange : Color.secondary)
+                    .foregroundStyle(lastTime.elsewhere ? Color.accentColor : Color.secondary)
             }
             if let clockSlots {
                 Button {
@@ -377,14 +377,14 @@ private struct ClockCard: View {
             if let phase, let position {
                 Text(label(phase))
                     .font(.headline)
-                    .foregroundStyle(phase.kind == .work ? Color.green : Color.orange)
+                    .foregroundStyle(phase.kind == .work ? Color.accentColor : Color.secondary)
                 Text(Format.clock(position.remaining))
                     .font(.system(size: 80, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                 Text("\(workout.name(phase.slot.activityId)) · round \(phase.slot.round) of \(phase.slot.rounds)")
                     .font(.subheadline)
                 if let hr = phase.slot.effort.metrics?["heart_rate"], phase.kind == .work {
-                    Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(.red)
+                    Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(.tint)
                 }
                 if position.index + 1 < clock.phases.count {
                     Text("Then: " + label(clock.phases[position.index + 1]))
@@ -419,12 +419,12 @@ private struct ExerciseRow: View {
     var body: some View {
         HStack {
             Image(systemName: exercise.done >= exercise.total ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(exercise.done >= exercise.total ? Color.green : Color.secondary)
+                .foregroundStyle(exercise.done >= exercise.total ? Color.accentColor : Color.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(workout.name(exercise.activityId)).foregroundStyle(.primary)
                 if exercise.swap != nil {
                     Text("In place of \(workout.name(exercise.effort.activityId))")
-                        .font(.caption).foregroundStyle(.indigo)
+                        .font(.caption).foregroundStyle(.tint)
                 }
                 Text(Format.plan(exercise))
                     .font(.subheadline)

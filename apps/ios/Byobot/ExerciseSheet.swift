@@ -148,7 +148,7 @@ private struct AlternativeRow: View {
                 if !alternative.missingEquipment.isEmpty {
                     Text("Needs " + alternative.missingEquipment.joined(separator: ", "))
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.tint)
                 }
             }
             Spacer()
