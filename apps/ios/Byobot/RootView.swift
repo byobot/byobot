@@ -26,7 +26,7 @@ struct RootView: View {
             }
         }
         .sheet(item: Binding(get: { model.pendingLink.map(LinkBox.init) }, set: { if $0 == nil { model.pendingLink = nil } })) {
-            ConfirmPairView(link: $0.link).environmentObject(model)
+            ConfirmPairView(link: $0.link).environmentObject(model).byobotStyle()
         }
         .alert("byobot", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}

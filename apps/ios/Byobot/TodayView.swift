@@ -53,7 +53,7 @@ struct TodayView: View {
                         Text("Next: \(workout.name(next.activityId))").foregroundStyle(.secondary)
                     }
                     Text("Continue").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10))
+                        .background(Color.accentColor, in: Rectangle())
                         .foregroundStyle(.white)
                 }
             }

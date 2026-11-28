@@ -50,21 +50,25 @@ struct WorkoutView: View {
                               onSave: saver(form))
             }
             .environmentObject(model)
+            .byobotStyle()
         }
         .sheet(item: $exercise) { item in
             if let planned {
                 ExerciseSheet(planned: planned, effortId: item.id)
                     .environmentObject(model)
+                    .byobotStyle()
             }
         }
         .sheet(item: $summary, onDismiss: { dismiss() }) { summary in
             NavigationStack { SummaryView(summary: summary, names: { model.book.name(of: $0) }) }
+                .byobotStyle()
         }
         .sheet(isPresented: $unplanned) {
             NavigationStack {
                 LogEffortView(planned: nil, round: nil, activity: nil)
             }
             .environmentObject(model)
+            .byobotStyle()
         }
         .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
             Button("Finish") { finish() }
@@ -340,7 +344,7 @@ private struct RestCard: View {
         VStack(spacing: 12) {
             Text("Rest").font(.headline).foregroundStyle(.secondary)
             Text(Format.clock(rest.remaining(at: now)))
-                .font(.system(size: 72, weight: .bold, design: .rounded))
+                .font(.system(size: 72, weight: .bold, design: .monospaced))
                 .monospacedDigit()
             ProgressView(value: rest.seconds - rest.remaining(at: now), total: max(rest.seconds, 1))
             if let next {
@@ -375,7 +379,7 @@ private struct ClockCard: View {
                     .font(.headline)
                     .foregroundStyle(phase.kind == .work ? Color.green : Color.orange)
                 Text(Format.clock(position.remaining))
-                    .font(.system(size: 80, weight: .bold, design: .rounded))
+                    .font(.system(size: 80, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                 Text("\(workout.name(phase.slot.activityId)) · round \(phase.slot.round) of \(phase.slot.rounds)")
                     .font(.subheadline)

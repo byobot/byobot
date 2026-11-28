@@ -57,6 +57,7 @@ struct SessionView: View {
                 LogEffortView(planned: nil, round: nil, activity: nil, editing: target.editing)
             }
             .environmentObject(model)
+            .byobotStyle()
         }
         .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
             Button("Finish") {

@@ -10,10 +10,13 @@ struct ByobotApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
 
+    init() { Style.setUpBars() }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .byobotStyle()
                 // A pairing QR from `byobot serve`, scanned with the Camera app, opens here.
                 .onOpenURL { model.open($0) }
         }

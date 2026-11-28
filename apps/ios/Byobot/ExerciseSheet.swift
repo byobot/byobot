@@ -36,6 +36,7 @@ struct ExerciseSheet: View {
                                   activity: model.book.activity(form.slot.activityId), editing: form.editing)
                 }
                 .environmentObject(model)
+                .byobotStyle()
             }
         }
     }
