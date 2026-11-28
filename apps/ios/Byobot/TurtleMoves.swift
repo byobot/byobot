@@ -36,6 +36,28 @@ struct Trail: View {
     }
 }
 
+/// A session in progress: the turtle squats under a barbell, rep after rep.
+struct SquattingTurtle: View {
+    var cell: CGFloat = 2
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let rep = Mascot.squat.reduce(0.0) { $0 + $1.hold }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.03, paused: reduceMotion)) { timeline in
+            Cells(grid: reduceMotion ? Mascot.squat[0].grid : frame(at: timeline.date), cell: cell)
+        }
+    }
+
+    private func frame(at date: Date) -> [String] {
+        var t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.rep)
+        for frame in Mascot.squat {
+            if t < frame.hold { return frame.grid }
+            t -= frame.hold
+        }
+        return Mascot.squat[0].grid
+    }
+}
+
 /// Waiting on the laptop with nothing to show yet: the trail above a line of text.
 struct TrailNote: View {
     let text: String
