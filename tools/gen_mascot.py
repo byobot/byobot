@@ -31,7 +31,8 @@ WORDMARK = [
     ".........##...................................",
     "........##....................................",
 ]
-WIDTH, HEIGHT = 1900, 360
+TURTLE_CELL, WORD_CELL = 11, 21  # 21 turtle rows = 11 wordmark rows, so the turtle spans b to y
+GAP, PAD = 66, 64
 
 
 def svg_paths(grid: list[str], x0: int, y0: int, size: int, colors: dict[str, str]) -> list[str]:
@@ -48,17 +49,21 @@ def svg_paths(grid: list[str], x0: int, y0: int, size: int, colors: dict[str, st
     return [f'<path fill="{colors[c]}" d="{"".join(d)}"/>' for c, d in runs.items()]
 
 
-def banner(word_color: str) -> str:
+def lockup(word_color: str, x0: int = 0, y0: int = 0) -> tuple[int, int, list[str]]:
     turtle = [row for row in mascot.pixels("idle") if row.strip(".")]
     colors = {k: hex_ for k, (hex_, _) in mascot.PALETTE.items()}
-    size = 14
-    head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}" '
-            f'height="{HEIGHT}" shape-rendering="crispEdges" role="img" aria-label="byobot">')
-    lines = [head,
-             *svg_paths(turtle, 80, (HEIGHT - len(turtle) * size) // 2, size, colors),
-             *svg_paths(WORDMARK, 527, 34, 28, {"#": word_color}),
-             "</svg>"]
-    return "\n".join(lines) + "\n"
+    word_x = x0 + len(turtle[0]) * TURTLE_CELL + GAP
+    paths = [*svg_paths(turtle, x0, y0, TURTLE_CELL, colors),
+             *svg_paths(WORDMARK, word_x, y0, WORD_CELL, {"#": word_color})]
+    return word_x + len(WORDMARK[0]) * WORD_CELL - x0, len(WORDMARK) * WORD_CELL, paths
+
+
+def banner(word_color: str) -> str:
+    w, h, paths = lockup(word_color, PAD, PAD)
+    width, height = w + 2 * PAD, h + 2 * PAD
+    head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" '
+            f'height="{height}" shape-rendering="crispEdges" role="img" aria-label="byobot">')
+    return "\n".join([head, *paths, "</svg>"]) + "\n"
 
 
 def main() -> int:
