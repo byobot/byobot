@@ -16,7 +16,7 @@ CI runs all of these. A change is done when they pass.
 ## Rules
 
 - `schema/v1` is the source of truth. A schema change ships with fixtures in `schema/fixtures/v1`, regenerated Swift, and Python and Swift tests.
-- Never edit `apps/ios/ByobotKit/Sources/ByobotKit/Generated/` by hand.
+- Never edit generated files by hand: `apps/ios/ByobotKit/Sources/ByobotKit/Generated/`, `apps/ios/Byobot/Generated/` and `apps/ios/Byobot/Assets.xcassets`.
 - The `events` table, the byobot logbook, is append-only; erase only blanks payloads.
 - Never bump `STORE_VERSION` for a derivation change; raise `RULES`.
 - Library activities follow `library/README.md`.
