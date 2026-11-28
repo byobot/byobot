@@ -39,6 +39,8 @@ struct PlanView: View {
                         }
                     }
                 }
+            } else if model.syncing {
+                TrailNote(text: "Getting your plan from your laptop.")
             } else {
                 Text("Pull down to get your plan from your laptop.")
                     .foregroundStyle(.secondary)
@@ -56,7 +58,7 @@ struct PlanView: View {
         .refreshable { await model.sync() }
         .navigationTitle("week")
         .toolbar {
-            if model.syncing { ToolbarItem { ProgressView() } }
+            if model.syncing && model.plan != nil { ToolbarItem { ProgressView() } }
         }
     }
 
