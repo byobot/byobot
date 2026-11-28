@@ -52,14 +52,53 @@ PALETTE = {  # hex, xterm-256 index
 }
 
 
+# Animations, frame by frame. The walk steps two pixels per frame, the feet of each pair lifting in turn.
+FEET = ((1, 6), (6, 11), (11, 16), (16, 23))  # column spans of the four feet
+WALK = ((0, 2), (), (1, 3), ())  # feet raised on each frame; the shell rises a pixel with them
+WALK_STEP = 0.11  # seconds per frame
+SQUAT = ((0, 0.35), (1, 0.09), (2, 0.3), (1, 0.09))  # a rep: knee bend in pixels, seconds held
+BARBELL = (  # across the shell, its bar on the row above it
+    "hp........................ph",
+    "hp#......................#ph",
+    "hp########################ph",
+    "hp#......................#ph",
+    "hp........................ph",
+)
+
+
+def _stamp(grid: list[list[str]], x: int, y: int, rows) -> None:
+    for dy, row in enumerate(rows):
+        for dx, c in enumerate(row):
+            if c != ".":
+                grid[y + dy][x + dx] = c
+
+
 def pixels(face: str = "idle") -> list[str]:
     grid = [list(row) for row in GRID]
-    stamps = [(16, 9, FACES[face])] + ([(23, 0, ZZZ)] if face == "sleeping" else [])
-    for x, y, rows in stamps:
-        for dy, row in enumerate(rows):
-            for dx, c in enumerate(row):
-                if c != ".":
-                    grid[y + dy][x + dx] = c
+    _stamp(grid, 16, 9, FACES[face])
+    if face == "sleeping":
+        _stamp(grid, 23, 0, ZZZ)
+    return ["".join(row) for row in grid]
+
+
+def step(raised: tuple[int, ...]) -> list[str]:
+    """A walk frame, the size of GRID: the raised feet a pixel off the ground and the shell a pixel up."""
+    grid = [list(row) for row in pixels()]
+    for foot in raised:
+        for x in range(*FEET[foot]):
+            for y, c in zip(range(18, 23), [grid[y][x] for y in (18, 19, 21, 22)] + ["."]):
+                grid[y][x] = c
+    rows = ["".join(row) for row in grid]
+    return rows[1:17] + [rows[16]] + rows[17:] if raised else rows
+
+
+def squat(bend: int) -> list[str]:
+    """A squat frame, 28 by 24: the legs `bend` pixels shorter under a barbell, feet on the last row."""
+    rows = pixels("training")
+    rows = rows[:18] + [r for i, r in enumerate(rows[18:22]) if i not in (2, 1)[:bend]] + rows[22:]
+    grid = [["."] * len(BARBELL[0]) for _ in range(24)]
+    _stamp(grid, 2, 24 - len(rows), rows)
+    _stamp(grid, 0, bend, BARBELL)
     return ["".join(row) for row in grid]
 
 
