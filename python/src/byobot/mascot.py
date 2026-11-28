@@ -57,11 +57,11 @@ FEET = ((1, 6), (6, 11), (11, 16), (16, 23))  # column spans of the four feet
 WALK = ((0, 2), (), (1, 3), ())  # feet raised on each frame; the shell rises a pixel with them
 WALK_STEP = 0.11  # seconds per frame
 SQUAT = ((0, 0.35), (1, 0.09), (2, 0.3), (1, 0.09))  # a rep: knee bend in pixels, seconds held
-BARBELL = (  # across the shell, its bar on the row above it
+BARBELL = (  # across the shell, its silver bar on the row above it
     "hp........................ph",
-    "hp#......................#ph",
-    "hp########################ph",
-    "hp#......................#ph",
+    "hpg......................gph",
+    "hpggggggggggggggggggggggggph",
+    "hpg......................gph",
     "hp........................ph",
 )
 
