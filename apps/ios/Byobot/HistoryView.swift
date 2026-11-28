@@ -11,7 +11,7 @@ struct HistoryView: View {
     var body: some View {
         List {
             if model.book.finishedSessions.isEmpty {
-                Text("Sessions you finish show up here.").foregroundStyle(.secondary)
+                TurtleNote(face: .sleeping, text: "Sessions you finish show up here.")
             }
             ForEach(model.book.finishedSessions) { session in
                 NavigationLink {
