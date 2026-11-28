@@ -1,39 +1,66 @@
-"""The byobot mascot: a cell with a Y-shaped antenna (two inputs, one stem).
+"""The byobot mascot: a robot turtle drawn on one pixel grid.
 
-Rendered with half blocks, two pixel rows per text row. Banners go to stderr,
-never stdout, so piping ``byobot`` output stays clean. ``NO_COLOR`` gives a
-mono silhouette and ``BYOBOT_ASCII=1`` (or ``TERM=dumb``) gives plain ASCII.
+GRID is the only drawing; every image of the mascot comes from it (`python tools/gen_mascot.py`). The terminal
+draws it with half blocks, two pixel rows per text row. Banners go to stderr, never stdout, so piping ``byobot``
+output stays clean. ``NO_COLOR`` gives a mono silhouette and ``BYOBOT_ASCII=1`` (or ``TERM=dumb``) plain ASCII.
 """
 
 from __future__ import annotations
 
 import os
 
-SPRITE = [
-    "..a........a..",
-    "...a......a...",
-    "....a....a....",
-    ".....a..a.....",
-    "......aa......",
-    "....######....",
-    "..##########..",
-    ".#####eee####.",
-    ".####eweee###.",
-    "#####eeeee####",
-    "#####eeeee####",
-    "######eee#####",
-    "##############",
-    ".############.",
-    ".############.",
-    "..##########..",
-    "....######....",
+GRID = [
+    "..........................",
+    "..........................",
+    ".......#######............",
+    "......#hhhhhhh##..........",
+    ".....#pppppppphh#.........",
+    "....#h#pppppp###########..",
+    "...#hpp#pppp#gggwwwwwwww#.",
+    "..#hpppp####gggww######ww#",
+    "..#hppp#ppp#gggw########w#",
+    ".#h#pp#pppp###gw########w#",
+    ".#hp##ppppp####w########w#",
+    ".#hpp#ppppp####w########w#",
+    ".#hpp#ppppp###gw########w#",
+    ".#hpp#ppppp#gggw########w#",
+    "##ppp#pppp##gggwwwwwwwwww#",
+    "#p########pp#ggggggggggg#.",
+    "#pppppppppp#############..",
+    ".##############ggwww##....",
+    ".#gggg#gggg#ggg#ggg#gw#...",
+    ".#ggww######ggww###gww#...",
+    ".#ggww#ggg##ggww##ggww#...",
+    ".#gggw#gggg#gggw##gggw#...",
+    ".######################...",
 ]
-PALETTE = {
-    "#": ((244, 162, 97), 215),  # apricot body
-    "a": ((161, 161, 170), 248),  # neutral antenna
-    "e": ((24, 24, 27), 234),  # ink nucleus
-    "w": ((255, 240, 222), 230),  # cream catchlight
+# Eyes, drawn on the screen's rows 9-11 from column 16.
+FACES = {
+    "idle": ("..p..p..", "..p..p..", "..p..p.."),
+    "happy": ("........", ".p....p.", "p.p..p.p"),
+    "sleeping": ("........", ".pp..pp.", "........"),
+    "training": (".p....p.", "..p..p..", ".p....p."),
 }
+ZZZ = ("ppp", ".p.", "p..", "ppp")  # above the head while sleeping
+ASCII_EYES = {"idle": "| |", "happy": "^ ^", "sleeping": "- -", "training": "> <"}
+PALETTE = {  # hex, xterm-256 index
+    "#": ("#18191E", 234),  # ink
+    "p": ("#EE2784", 198),  # pink
+    "h": ("#EE5AA8", 205),  # shell highlight
+    "g": ("#CFD5E1", 252),  # light grey
+    "w": ("#FFFFFF", 231),  # white
+}
+
+
+def pixels(face: str = "idle") -> list[str]:
+    grid = [list(row) for row in GRID]
+    stamps = [(16, 9, FACES[face])] + ([(23, 0, ZZZ)] if face == "sleeping" else [])
+    for x, y, rows in stamps:
+        for dy, row in enumerate(rows):
+            for dx, c in enumerate(row):
+                if c != ".":
+                    grid[y + dy][x + dx] = c
+    return ["".join(row) for row in grid]
 
 
 def tier() -> str:
@@ -51,30 +78,27 @@ def _sgr(fg: str | None, bg: str | None, t: str) -> str:
     for prefix, color in (("38", fg), ("48", bg)):
         if color is None:
             continue
-        rgb, idx = PALETTE[color]
-        codes.append(f"{prefix};2;{rgb[0]};{rgb[1]};{rgb[2]}" if t == "truecolor" else f"{prefix};5;{idx}")
+        hex_, idx = PALETTE[color]
+        r, g, b = (int(hex_[i:i + 2], 16) for i in (1, 3, 5))
+        codes.append(f"{prefix};2;{r};{g};{b}" if t == "truecolor" else f"{prefix};5;{idx}")
     return f"\x1b[{';'.join(codes)}m" if codes else ""
 
 
-def compose() -> list[list[str]]:
-    grid = [list(row) for row in SPRITE]
-    if len(grid) % 2:
-        grid.append(["."] * len(grid[0]))
-    return grid
-
-
-def render(t: str | None = None) -> list[str]:
+def render(t: str | None = None, face: str = "idle") -> list[str]:
     t = t or tier()
     if t == "ascii":
-        return ["  y", " (o)"]
-    grid = compose()
+        return ["  ____  _____", f" /____\\[ {ASCII_EYES[face]} ]"]
+    grid = pixels(face)
+    while not grid[0].strip("."):
+        grid.pop(0)
+    if len(grid) % 2:
+        grid.append("." * len(grid[0]))
     lines = []
     for y in range(0, len(grid), 2):
         out = []
         for top, bot in zip(grid[y], grid[y + 1]):
-            if t == "mono":
-                top = "." if top == "e" else top
-                bot = "." if bot == "e" else bot
+            if t == "mono":  # ink reads as background, as on a dark screen
+                top, bot = ("." if c == "#" else c for c in (top, bot))
                 out.append({(False, False): " ", (True, True): "█", (True, False): "▀", (False, True): "▄"}[
                     (top != ".", bot != ".")])
             elif top == "." and bot == ".":

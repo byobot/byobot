@@ -274,12 +274,14 @@ def test_module_entry_point_and_version():
     assert out.stdout.strip() == f"byobot {__version__}"
 
 
+@pytest.mark.parametrize("face", ["idle", "happy", "sleeping", "training"])
 @pytest.mark.parametrize("tier", ["truecolor", "256", "mono", "ascii"])
-def test_mascot_renders(tier):
+def test_mascot_renders(tier, face):
     from byobot import mascot
 
-    art = mascot.render(t=tier)
+    art = mascot.render(t=tier, face=face)
     assert art and all(isinstance(line, str) for line in art)
+    assert {len(row) for row in mascot.pixels(face)} == {len(mascot.GRID[0])}
 
 
 LIBRARY = [

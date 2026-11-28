@@ -52,6 +52,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the generated Swift is up to date
         run: python3 tools/gen_swift.py --check
+      - name: Check the readme banners match the mascot
+        run: python3 tools/gen_mascot.py --check
 
   package:
     name: Build and smoke-test the wheel
