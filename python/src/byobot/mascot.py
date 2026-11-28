@@ -48,6 +48,7 @@ PALETTE = {  # hex, xterm-256 index
     "p": ("#EE2784", 198),  # pink
     "h": ("#EE5AA8", 205),  # shell highlight
     "g": ("#CFD5E1", 252),  # light grey
+    "s": ("#BAC1CE", 250),  # silver
     "w": ("#FFFFFF", 231),  # white
 }
 
@@ -59,9 +60,9 @@ WALK_STEP = 0.11  # seconds per frame
 SQUAT = ((0, 0.35), (1, 0.09), (2, 0.3), (1, 0.09))  # a rep: knee bend in pixels, seconds held
 BARBELL = (  # across the shell, its silver bar on the row above it
     "hp........................ph",
-    "hpg......................gph",
-    "hpggggggggggggggggggggggggph",
-    "hpg......................gph",
+    "hps......................sph",
+    "hpssssssssssssssssssssssssph",
+    "hps......................sph",
     "hp........................ph",
 )
 
