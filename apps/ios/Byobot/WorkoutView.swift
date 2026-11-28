@@ -33,10 +33,10 @@ struct WorkoutView: View {
                 content(planned, model.book.workout(planned))
             } else {
                 ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark",
-                                       description: Text("Pull down on Week to sync with your laptop."))
+                                       description: Text("Pull down on week to sync with your laptop."))
             }
         }
-        .navigationTitle(planned?.name ?? "Session")
+        .navigationTitle(planned?.name ?? "session")
         .navigationBarTitleDisplayMode(.inline)
         .onReceive(ticker) { tick in
             now = tick

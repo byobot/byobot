@@ -51,7 +51,7 @@ struct SessionView: View {
                 }
             }
         }
-        .navigationTitle(active?.name ?? "Session")
+        .navigationTitle(active?.name ?? "session")
         .sheet(item: $logging) { target in
             NavigationStack {
                 LogEffortView(planned: nil, round: nil, activity: nil, editing: target.editing)

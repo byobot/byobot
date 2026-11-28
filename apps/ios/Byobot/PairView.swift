@@ -60,7 +60,7 @@ struct PairView: View {
                 Text("A sample plan and history to look around with. Nothing leaves this phone.")
             }
         }
-        .navigationTitle("Pair with your laptop")
+        .navigationTitle("pair")
     }
 
     private func probe() async {

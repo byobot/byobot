@@ -84,7 +84,7 @@ struct SettingsView: View {
                 Text(model.state.deviceId).font(.caption.monospaced()).textSelection(.enabled)
             }
         }
-        .navigationTitle("Settings")
+        .navigationTitle("settings")
         .confirmationDialog("Forget this laptop?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await model.forgetServer() } }
         } message: {

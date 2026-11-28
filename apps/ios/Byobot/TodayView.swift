@@ -34,7 +34,7 @@ struct TodayView: View {
                 }
             }
             .refreshable { await model.sync() }
-            .navigationTitle("Today")
+            .navigationTitle("today")
             .navigationDestination(for: String.self) { WorkoutView(plannedId: $0) }
         }
     }

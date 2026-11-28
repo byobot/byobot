@@ -24,7 +24,7 @@ struct HistoryView: View {
                 }
             }
         }
-        .navigationTitle("History")
+        .navigationTitle("history")
     }
 
     private func line(_ session: PerformedSession) -> String {
@@ -59,6 +59,6 @@ private struct HistoryDetail: View {
                 }
             }
         }
-        .navigationTitle(session.name ?? "Session")
+        .navigationTitle(session.name ?? "session")
     }
 }

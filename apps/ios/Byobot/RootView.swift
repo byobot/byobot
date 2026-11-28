@@ -15,13 +15,13 @@ struct RootView: View {
             } else {
                 TabView {
                     TodayView()
-                        .tabItem { Label("Today", systemImage: "figure.strengthtraining.traditional") }
+                        .tabItem { Label("today", systemImage: "figure.strengthtraining.traditional") }
                     NavigationStack { PlanView() }
-                        .tabItem { Label("Week", systemImage: "calendar") }
+                        .tabItem { Label("week", systemImage: "calendar") }
                     NavigationStack { HistoryView() }
-                        .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
+                        .tabItem { Label("history", systemImage: "clock.arrow.circlepath") }
                     NavigationStack { SettingsView() }
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                        .tabItem { Label("settings", systemImage: "gearshape") }
                 }
             }
         }
@@ -92,7 +92,7 @@ struct ConfirmPairView: View {
                       found.fingerprint == link.fingerprint else { return }
                 newName = found.hello.server.name
             }
-            .navigationTitle("Pair")
+            .navigationTitle("pair")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }

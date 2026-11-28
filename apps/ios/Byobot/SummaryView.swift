@@ -42,7 +42,7 @@ struct SummaryView: View {
                 }
             }
         }
-        .navigationTitle("Done")
+        .navigationTitle("done")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } } }
     }
 }

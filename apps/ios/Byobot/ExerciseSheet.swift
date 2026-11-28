@@ -27,7 +27,7 @@ struct ExerciseSheet: View {
                     swaps(exercise, workout)
                 }
             }
-            .navigationTitle(exercise.map { workout.name($0.activityId) } ?? "Exercise")
+            .navigationTitle(exercise.map { workout.name($0.activityId) } ?? "exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $editing) { form in
