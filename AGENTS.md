@@ -7,6 +7,7 @@ cd python && uv sync --extra test        # CI installs from uv.lock; run `uv loc
 uv run python -m pytest                  # from python/
 uv run python -m pytest tests/test_core_store.py -k NAME
 python tools/gen_swift.py                # from the repo root, after any change to schema/v1 or library/; --check verifies
+python tools/gen_mascot.py               # from the repo root, after any change to the mascot; --check verifies
 cd apps/ios/ByobotKit && swift test      # macOS only
 ```
 
