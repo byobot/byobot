@@ -36,6 +36,39 @@ struct Trail: View {
     }
 }
 
+/// The loading screen: the turtle walks across on a dashed ground, off the right edge and back in from the left.
+struct Walk: View {
+    var cell: CGFloat = 4
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.animation(minimumInterval: Mascot.walkStep, paused: reduceMotion)) { timeline in
+                Canvas { context, _ in
+                    let step = Int(timeline.date.timeIntervalSinceReferenceDate / Mascot.walkStep)
+                    draw(context, columns: Int(geo.size.width / cell), step: step)
+                }
+            }
+        }
+        .frame(height: CGFloat(Mascot.walk[0].count + 1) * cell)
+        .accessibilityHidden(true)
+    }
+
+    private func draw(_ context: GraphicsContext, columns: Int, step: Int) {
+        let width = Mascot.walk[0][0].count, height = Mascot.walk[0].count
+        for x in stride(from: 0, to: columns, by: 4) {
+            let dash = CGRect(x: CGFloat(x) * cell, y: CGFloat(height) * cell, width: 2 * cell, height: cell)
+            context.fill(Path(dash), with: .color(Mascot.colors["g"]!))
+        }
+        if reduceMotion {
+            context.draw(Mascot.grid(.idle), at: CGPoint(x: CGFloat((columns - width) / 2) * cell, y: 0), cell: cell)
+            return
+        }
+        let x = 2 * (step % ((columns + width) / 2 + 1)) - width
+        context.draw(Mascot.walk[step % Mascot.walk.count], at: CGPoint(x: CGFloat(x) * cell, y: 0), cell: cell)
+    }
+}
+
 /// A session in progress: the turtle squats under a barbell, rep after rep.
 struct SquattingTurtle: View {
     var cell: CGFloat = 2
@@ -68,5 +101,17 @@ struct TrailNote: View {
             Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(.vertical, 8)
+    }
+}
+
+/// The first plan coming in from a newly paired laptop, on a screen of its own.
+struct LoadingView: View {
+    var body: some View {
+        VStack(spacing: 16) {
+            Walk()
+            Text("Getting your plan from your laptop.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
