@@ -82,18 +82,20 @@ def test_semantic_text_clears_aa():
         assert contrast(fill, background) >= UI
 
 
-_BANNED = (
-    "Color.accentColor",
-    "Color.red",
-    "Color.orange",
-    "Color.green",
-    ".foregroundStyle(.red)",
-    ".foregroundStyle(.orange)",
-    ".foregroundStyle(.green)",
-    ".tint(.red)",
-    ".tint(.orange)",
-    ".tint(.green)",
+# `.accentColor` covers `Color.accentColor` and `.tint(.accentColor)`. The call form covers
+# `.foregroundStyle(.red)`, `.foregroundColor(.red)`, `.tint(.green)`, and a space before the dot.
+_RAW_COLOR = re.compile(
+    r"\.(foregroundStyle|foregroundColor|tint|background)\(\s*\.(red|orange|green)\b"
 )
+_RAW_TOKENS = ("Color.red", "Color.orange", "Color.green")
+
+
+def _banned(text: str) -> str | None:
+    if ".accentColor" in text:
+        return ".accentColor"
+    if match := _RAW_COLOR.search(text):
+        return match.group(0)
+    return next((token for token in _RAW_TOKENS if token in text), None)
 
 
 def _sources() -> dict[str, str]:
@@ -109,8 +111,7 @@ def _after(text: str, marker: str, span: int = 320) -> str:
 def test_views_use_semantic_colors():
     sources = _sources()
     for name, text in sources.items():
-        for token in _BANNED:
-            assert token not in text, f"{name} contains {token}"
+        assert (found := _banned(text)) is None, f"{name} contains {found}"
         lines = text.splitlines()
         for index, line in enumerate(lines):
             if ".buttonStyle(.borderedProminent)" not in line:
