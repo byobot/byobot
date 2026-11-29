@@ -15,6 +15,7 @@ struct SettingsView: View {
                 Section {
                     Button("Leave the demo", role: .destructive) { model.leaveDemo() }
                         .tint(Style.danger)
+                        .foregroundStyle(Style.danger)
                 } header: {
                     Text("Demo")
                 } footer: {
@@ -80,6 +81,7 @@ struct SettingsView: View {
                 Section {
                     Button("Forget this laptop", role: .destructive) { confirmForget = true }
                         .tint(Style.danger)
+                        .foregroundStyle(Style.danger)
                 }
             }
             Section("This phone") {

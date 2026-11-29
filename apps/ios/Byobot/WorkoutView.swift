@@ -356,7 +356,7 @@ private struct RestCard: View {
                     .foregroundStyle(.secondary)
             }
             HStack {
-                Button("+30 s", action: onAdd).buttonStyle(.bordered)
+                Button("+30 s", action: onAdd).buttonStyle(.borderedProminent).tint(Style.accentFill)
                 Button("Skip", action: onSkip).buttonStyle(.borderedProminent).tint(Style.accentFill)
             }
             .controlSize(.large)
@@ -398,8 +398,8 @@ private struct ClockCard: View {
                 Text("\(Format.clock(clock.total - elapsed)) left").font(.caption).foregroundStyle(.secondary)
             }
             Button("Stop", role: .destructive, action: onStop)
-                .buttonStyle(.bordered)
-                .tint(Style.danger)
+                .buttonStyle(.borderedProminent)
+                .tint(Style.dangerFill)
                 .controlSize(.large)
         }
         .frame(maxWidth: .infinity)
