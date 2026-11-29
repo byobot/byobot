@@ -38,8 +38,8 @@ jobs:
       run:
         working-directory: python
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python }}
       - name: Install
@@ -52,7 +52,7 @@ jobs:
     outputs:
       files: ${{ steps.list.outputs.files }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: list
         run: echo "files=$(cd python && ls tests/core/test_*.py tests/test_sync_simulator.py tests/test_crash.py | jq -R -s -c 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
 
@@ -73,8 +73,8 @@ jobs:
       BYOBOT_SOAK: "1"
       SEED: ${{ inputs.seed || github.run_id }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - name: Install from the lock
         run: uv sync --locked --extra test --python 3.13
       - name: Soak
@@ -83,7 +83,7 @@ jobs:
           uv run --locked --with pytest-timeout python -m pytest -q "${{ matrix.file }}" --hypothesis-seed="$SEED" --timeout=1800
       - name: Keep failing examples
         if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hypothesis-examples-${{ strategy.job-index }}
           path: python/.hypothesis

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Pre-alpha. The Python package is `0.1.0.dev0` and the iOS app is `0.1.0`. Neither is on PyPI or the App Store.
+Pre-alpha. The Python package and the iOS app are `0.1.0`. Neither is on PyPI or the App Store.
 
 ### Added
 
@@ -17,3 +17,5 @@ Pre-alpha. The Python package is `0.1.0.dev0` and the iOS app is `0.1.0`. Neithe
 - WHOOP import.
 - `byobot remote`, for an assistant that connects over the internet.
 - The activity library.
+- `byobot erase` for one record, and `byobot export` for the logbook.
+- Apple Health import from the iPhone app.
