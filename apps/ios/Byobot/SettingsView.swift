@@ -26,8 +26,12 @@ struct SettingsView: View {
                     LabeledContent("Fingerprint", value: PairingLink.shortFingerprint(server.fingerprint))
                         .monospaced()
                     LabeledContent("Last sync", value: Format.ago(model.state.lastSyncAt))
-                    Button(model.syncing ? "Syncing…" : "Sync now") { Task { await model.sync() } }
-                        .disabled(model.syncing)
+                    HStack {
+                        Button(model.syncing ? "Syncing…" : "Sync now") { Task { await model.sync() } }
+                            .disabled(model.syncing)
+                        Spacer()
+                        if model.syncing { Loop(frames: Mascot.fill, cell: 1) }
+                    }
                 }
             }
             if !model.book.conflicts.isEmpty {

@@ -58,7 +58,7 @@ struct PlanView: View {
         .refreshable { await model.sync() }
         .navigationTitle("week")
         .toolbar {
-            if model.syncing && model.plan != nil { ToolbarItem { ProgressView() } }
+            if model.syncing && model.plan != nil { ToolbarItem { Loop(frames: Mascot.fill, cell: 1) } }
         }
     }
 
