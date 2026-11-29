@@ -83,7 +83,7 @@ jobs:
           uv run --locked --with pytest-timeout python -m pytest -q "${{ matrix.file }}" --hypothesis-seed="$SEED" --timeout=1800
       - name: Keep failing examples
         if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hypothesis-examples-${{ strategy.job-index }}
           path: python/.hypothesis
