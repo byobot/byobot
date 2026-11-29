@@ -62,17 +62,41 @@ def test_check_url_refuses(url):
 
 
 def test_register_refuses_unsafe_redirects(auth):
-    for uris in ([], ["http://client.example/cb"], ["https://client.example/cb#x"], "https://client.example/cb"):
+    bad = [
+        [], ["http://client.example/cb"], ["https://client.example/cb#x"], "https://client.example/cb",
+        ["https://client.example/" + ("a" * 2000)], [123], [None],
+        ["https://client.example/cb\r\n"], ["https://client.example/cb\n"], ["https://client.example/cb\t"],
+        ["https://client.example/a b"], ["https://client.example/cb\x7f"], ["https://client.example/cb\x00"],
+        ["https://b\u00fccher.example/cb"], ["https://xn--bcher-kva.example/cb"],
+        ["https://user@client.example/cb"], ["https://user:example@client.example/cb"],
+        ["https://client%2eexample/cb"], ["https://client.example\\evil.com/cb"],
+    ]
+    for uris in bad:
         with pytest.raises(OAuthError) as exc:
             auth.register({"redirect_uris": uris, "token_endpoint_auth_method": "none"})
         assert exc.value.error == "invalid_redirect_uri"
     assert auth.register({"redirect_uris": ["http://localhost:6274/cb"], "token_endpoint_auth_method": "none"})
 
 
+@pytest.mark.parametrize("uri", [
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+    "http://127.0.0.1:6274/cb",
+    "http://[::1]/cb",
+    "http://[::1]:6274/cb",
+    "http://localhost/cb",
+    "http://localhost:6274/cb",
+    "https://192.0.2.1/cb",
+    "https://[2001:db8::1]/cb",
+])
+def test_register_accepts_ordinary_redirects(auth, uri):
+    assert auth.register({"redirect_uris": [uri], "token_endpoint_auth_method": "none"})["redirect_uris"] == [uri]
+
+
 def test_a_public_client_gets_tokens_with_pkce(auth):
     client, tokens = approved(auth)
     assert "client_secret" not in client
-    assert tokens["token_type"] == "Bearer" and tokens["scope"] == "read write"
+    assert tokens["token_type"] == "Bearer" and tokens["scope"] == "read"
     assert auth.client_for_token(tokens["access_token"])["client_name"] == "Example Assistant"
     assert auth.clients() == [{"client_id": client["client_id"], "client_name": "Example Assistant"}]
 
@@ -263,7 +287,8 @@ def test_mcp_needs_a_token(running):
 
 
 def test_a_connected_assistant_uses_the_tools(running):
-    _, tokens = connect(running)
+    _, tokens = connect(running, allow_write="1")
+    assert tokens["scope"] == "read write"
     token = tokens["access_token"]
     resp, raw = rpc(running, token, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                                    "clientInfo": {"name": "example-assistant", "version": "1"}})
@@ -297,7 +322,7 @@ def test_the_protocol_comes_from_the_header(running):
 
 
 def test_without_a_session_writes_name_the_connected_app(running):
-    _, tokens = connect(running)
+    _, tokens = connect(running, allow_write="1")
     rpc(running, tokens["access_token"], "tools/call", {"name": "log", "arguments": {
         "kind": "activity", "id": "x.plank", "payload": {"name": "Plank"}}})
     resp, raw = rpc(running, tokens["access_token"], "tools/call", {"name": "query", "arguments": {
@@ -307,18 +332,92 @@ def test_without_a_session_writes_name_the_connected_app(running):
 
 
 def test_a_wrong_code_does_not_approve(running):
+    def sign_up():
+        _, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                              "token_endpoint_auth_method": "none"})
+        return json.loads(raw)
+
+    one, two = sign_up(), sign_up()
+    _, challenge = pkce()
+
+    def params(client):
+        return {"response_type": "code", "client_id": client["client_id"], "redirect_uri": CALLBACK,
+                "code_challenge": challenge, "code_challenge_method": "S256"}
+
+    wrong = "000000" if running.pairing.code != "000000" else "111111"
+    raw = b""
+    for _ in range(web.PAIRING_TRIES):
+        resp, raw = request(running, "POST", "/oauth/authorize", {**params(one), "approval_code": wrong}, FORM)
+        assert resp.status == 403 and resp.getheader("Location") is None
+    assert b"Approval is closed" in raw and running.auth.client(one["client_id"]) is None
+    resp, _ = request(running, "POST", "/oauth/authorize",
+                      {**params(one), "approval_code": running.pairing.code}, FORM)
+    assert resp.getheader("Location") is None and resp.status != 302
+    resp, _ = request(running, "POST", "/oauth/authorize",
+                      {**params(two), "approval_code": running.pairing.code}, FORM)
+    assert resp.status == 302
+
+
+def test_wrong_codes_spread_across_apps_close_approval(running):
+    def sign_up():
+        resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                                 "token_endpoint_auth_method": "none"})
+        assert resp.status == 201
+        return json.loads(raw)
+
+    per = 4
+    assert per < web.PAIRING_TRIES and per * 5 == remote.APPROVAL_MISS_BUDGET
+    apps = [sign_up() for _ in range(6)]
+    _, challenge = pkce()
+
+    def params(client):
+        return {"response_type": "code", "client_id": client["client_id"], "redirect_uri": CALLBACK,
+                "code_challenge": challenge, "code_challenge_method": "S256"}
+
+    wrong = "000000" if running.pairing.code != "000000" else "111111"
+    for client in apps[:-1]:
+        for _ in range(per):
+            resp, _ = request(running, "POST", "/oauth/authorize", {**params(client), "approval_code": wrong}, FORM)
+            assert resp.status == 403 and resp.getheader("Location") is None
+    resp, raw = request(running, "POST", "/oauth/authorize",
+                        {**params(apps[-1]), "approval_code": running.pairing.code}, FORM)
+    assert resp.status == 403 and resp.getheader("Location") is None
+    assert b"Approval is closed" in raw and b"Too many wrong codes for this app" not in raw
+
+
+def test_a_locked_out_app_frees_its_place(running, monkeypatch):
+    monkeypatch.setattr(remote, "MAX_PENDING_CLIENTS", 1)
     resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
                                                              "token_endpoint_auth_method": "none"})
-    client = json.loads(raw)
+    assert resp.status == 201
+    one = json.loads(raw)
     _, challenge = pkce()
-    params = {"response_type": "code", "client_id": client["client_id"], "redirect_uri": CALLBACK,
+    params = {"response_type": "code", "client_id": one["client_id"], "redirect_uri": CALLBACK,
               "code_challenge": challenge, "code_challenge_method": "S256"}
     wrong = "000000" if running.pairing.code != "000000" else "111111"
     for _ in range(web.PAIRING_TRIES):
-        resp, _ = request(running, "POST", "/oauth/authorize", {**params, "approval_code": wrong}, FORM)
-        assert resp.status == 403 and resp.getheader("Location") is None
-    resp, raw = request(running, "POST", "/oauth/authorize", {**params, "approval_code": running.pairing.code}, FORM)
-    assert resp.status == 403 and b"Approval is closed" in raw
+        assert request(running, "POST", "/oauth/authorize", {**params, "approval_code": wrong}, FORM)[0].status == 403
+    assert running.auth.client(one["client_id"]) is None
+    resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                             "token_endpoint_auth_method": "none"})
+    assert resp.status == 201
+    two = json.loads(raw)
+    resp, _ = request(running, "POST", "/oauth/authorize",
+                      {**params, "client_id": two["client_id"], "approval_code": running.pairing.code}, FORM)
+    assert resp.status == 302
+
+
+def test_a_waiting_app_is_forgotten_after_ten_minutes(auth, monkeypatch):
+    now = 1_700_000_000
+    monkeypatch.setattr(remote.time, "time", lambda: now)
+    first = auth.register({"redirect_uris": [CALLBACK], "token_endpoint_auth_method": "none"})
+    monkeypatch.setattr(remote.time, "time", lambda: now + remote.PENDING_TTL_S - 1)
+    assert auth.client(first["client_id"])["client_id"] == first["client_id"]
+    monkeypatch.setattr(remote.time, "time", lambda: now + remote.PENDING_TTL_S)
+    assert auth.client(first["client_id"]) is None
+    monkeypatch.setattr(remote, "MAX_PENDING_CLIENTS", 1)
+    second = auth.register({"redirect_uris": [CALLBACK], "token_endpoint_auth_method": "none"})
+    assert auth.client(second["client_id"]) and auth.client(first["client_id"]) is None
 
 
 def test_an_unknown_return_address_is_not_redirected_to(running):
@@ -330,14 +429,24 @@ def test_an_unknown_return_address_is_not_redirected_to(running):
     assert resp.status == 400 and resp.getheader("Location") is None
 
 
-def test_a_bad_request_is_redirected_with_an_error(running):
+def test_a_bad_request_from_an_app_that_is_not_connected_is_shown(running):
     resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
                                                              "token_endpoint_auth_method": "none"})
     client = json.loads(raw)
+    resp, raw = request(running, "GET", "/oauth/authorize?" + urlencode({
+        "response_type": "code", "client_id": client["client_id"], "redirect_uri": CALLBACK, "state": "s"}))
+    assert resp.status == 400 and resp.getheader("Location") is None
+    assert b"S256" in raw
+
+
+def test_a_bad_request_from_a_connected_app_is_redirected(running):
+    client, _ = connect(running)
     resp, _ = request(running, "GET", "/oauth/authorize?" + urlencode({
-        "response_type": "code", "client_id": client["client_id"], "state": "s"}))
+        "response_type": "code", "client_id": client["client_id"], "redirect_uri": CALLBACK, "state": "s"}))
     assert resp.status == 302
-    q = parse_qs(urlsplit(resp.getheader("Location")).query)
+    location = resp.getheader("Location")
+    assert "\r" not in location and "\n" not in location
+    q = parse_qs(urlsplit(location).query)
     assert q["error"] == ["invalid_request"] and q["state"] == ["s"]
 
 
@@ -511,8 +620,8 @@ def test_a_read_only_key_reads_but_does_not_write(running):
     assert "log" not in {t["name"] for t in json.loads(rpc(running, key, "tools/list")[1])["result"]["tools"]}
 
 
-def test_approving_for_reading_only_grants_read(running):
-    _, tokens = connect(running, read_only="1")
+def test_approving_grants_read_unless_changes_are_allowed(running):
+    _, tokens = connect(running)
     assert tokens["scope"] == "read"
     resp, raw = rpc(running, tokens["access_token"], "tools/call", {"name": "log", "arguments": {
         "kind": "activity", "id": "x.plank", "payload": {"name": "Plank"}}})
@@ -656,7 +765,10 @@ def test_the_approval_page_leads_with_where_the_app_goes(running):
     params = {"response_type": "code", "client_id": client["client_id"], "redirect_uri": CALLBACK,
               "code_challenge": pkce()[1], "code_challenge_method": "S256", "state": "xyz"}
     _, page = request(running, "GET", "/oauth/authorize?" + urlencode(params))
-    assert b"calling itself" in page and b"<b>client.example</b>" in page
+    assert b"unverified, self-reported" in page and b"<b>https://client.example</b>" in page
+    assert b"<input type=checkbox name=allow_write value=1>" in page
+    assert b"type=checkbox name=allow_write value=1 checked" not in page
+    assert b"Only let it read" not in page
 
 
 def test_an_unexpected_error_keeps_its_text_off_the_network(running, byobot_home, monkeypatch):
@@ -743,6 +855,160 @@ def test_a_get_with_a_body_does_not_desync_the_next_request_on_the_connection(ru
     answers = reply.count(b"HTTP/1.1 ")
     assert b'"openapi"' not in reply, "the body of the first request was answered as a request of its own"
     assert answers <= 2
+
+
+BAD_REDIRECTS = [
+    "https://client.example/cb\r\n",
+    "https://client.example/cb\n",
+    "https://client.example/cb\t",
+    "https://client.example/a b",
+    "https://client.example/cb\x7f",
+    "https://b\u00fccher.example/cb",
+    "https://xn--bcher-kva.example/cb",
+    "https://user@client.example/cb",
+    "https://user:example@client.example/cb",
+    "https://client%2eexample/cb",
+    "https://client.example\\evil.com/cb",
+]
+
+
+@pytest.mark.parametrize("uri", BAD_REDIRECTS)
+def test_registration_and_authorize_refuse_a_bad_redirect(running, uri):
+    resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [uri],
+                                                             "token_endpoint_auth_method": "none"})
+    assert resp.status == 400 and json.loads(raw)["error"] == "invalid_redirect_uri"
+    resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                             "token_endpoint_auth_method": "none"})
+    client = json.loads(raw)
+    resp, _ = request(running, "GET", "/oauth/authorize?" + urlencode({
+        "response_type": "code", "client_id": client["client_id"], "redirect_uri": uri,
+        "code_challenge": pkce()[1], "code_challenge_method": "S256"}))
+    assert resp.status == 400 and resp.getheader("Location") is None
+
+
+def test_a_return_address_with_a_line_break_is_not_sent():
+    class Capture:
+        def __init__(self):
+            self.calls = []
+
+        def _send_bytes(self, status, body, content_type, headers=None):
+            self.calls.append((status, headers))
+
+        def _html(self, status, title, body):
+            self.calls.append(("page", status, title))
+
+    cap = Capture()
+    remote.Handler._redirect(cap, "https://client.example/cb\r\nX: 1", {"code": "abc"})
+    remote.Handler._redirect(cap, "https://client.example/cb\nX: 1", {"code": "abc"})
+    assert cap.calls == [("page", remote.HTTPStatus.BAD_REQUEST, "Can't connect")] * 2
+    remote.Handler._redirect(cap, CALLBACK, {"code": "abc", "state": "s"})
+    status, headers = cap.calls[-1]
+    assert status == remote.HTTPStatus.FOUND
+    assert headers["Location"].startswith(CALLBACK + "?code=")
+    assert "\r" not in headers["Location"] and "\n" not in headers["Location"]
+
+
+def test_registration_is_refused_while_approval_is_closed(byobot_home):
+    server = remote.make_server(BASE, "127.0.0.1", 0, pair=False)
+    with serving(server):
+        resp, raw = request(server, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                                "token_endpoint_auth_method": "none"})
+    assert resp.status == 403 and json.loads(raw)["error"] == "access_denied"
+
+
+def test_waiting_apps_are_kept_while_approval_is_open(running, monkeypatch):
+    monkeypatch.setattr(remote, "MAX_PENDING_CLIENTS", 1)
+    resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                             "token_endpoint_auth_method": "none"})
+    assert resp.status == 201
+    first = json.loads(raw)["client_id"]
+    resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                             "token_endpoint_auth_method": "none"})
+    assert resp.status == 503 and json.loads(raw)["error"] == "temporarily_unavailable"
+    resp, page = request(running, "GET", "/oauth/authorize?" + urlencode({
+        "response_type": "code", "client_id": first, "redirect_uri": CALLBACK,
+        "code_challenge": pkce()[1], "code_challenge_method": "S256"}))
+    assert resp.status == 200 and b"<b>https://client.example</b>" in page
+
+
+def test_a_timeout_before_the_request_line_can_be_logged():
+    lines = []
+
+    class Box:
+        client_address = ("192.0.2.1", 9)
+        server = type("S", (), {"log": staticmethod(lines.append)})()
+
+    web.Handler.log_message(Box(), "Request timed out: %r", TimeoutError("timed out"))
+    assert lines and lines[0].startswith("- ") and "192.0.2.1" in lines[0]
+
+
+def test_headers_must_arrive_within_the_deadline(byobot_home, monkeypatch, capsys):
+    monkeypatch.setattr(web, "REQUEST_DEADLINE_S", 1)
+    monkeypatch.setattr(web, "SOCKET_TIMEOUT_S", 30)
+    lines = []
+    server = remote.make_server(BASE, "127.0.0.1", 0, pair=False, log=lines.append)
+    with serving(server):
+        sock = socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=5)
+        started = time.monotonic()
+        closed = False
+        try:
+            while time.monotonic() - started < 5:
+                try:
+                    sock.sendall(b"G")
+                except OSError:
+                    closed = True
+                    break
+                time.sleep(0.05)
+                sock.settimeout(0.05)
+                try:
+                    data = sock.recv(32)
+                except TimeoutError:
+                    continue
+                except ConnectionError:
+                    closed = True
+                    break
+                closed = data == b""
+                break
+        finally:
+            sock.close()
+        elapsed = time.monotonic() - started
+    assert closed and elapsed < 4, (closed, elapsed, lines)
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_further_connections_are_closed(byobot_home, monkeypatch):
+    assert web.MAX_CONNECTIONS == 64
+    monkeypatch.setattr(web, "MAX_CONNECTIONS", 1)
+    server = remote.make_server(BASE, "127.0.0.1", 0, pair=False, log=lambda line: None)
+    with serving(server):
+        port = server.server_address[1]
+        first = socket.create_connection(("127.0.0.1", port), timeout=5)
+        try:
+            first.sendall(b"GET / HTTP/1.1\r\n")
+            for _ in range(100):
+                if server._slots._value == 0:
+                    break
+                time.sleep(0.02)
+            else:
+                pytest.fail("the first connection was not handled")
+            second = socket.create_connection(("127.0.0.1", port), timeout=5)
+            second.settimeout(1)
+            try:
+                try:
+                    data = second.recv(16)
+                except ConnectionError:
+                    data = b""
+            finally:
+                second.close()
+            assert data == b""
+        finally:
+            first.close()
+        for _ in range(50):
+            if server._slots._value == 1:
+                break
+            time.sleep(0.02)
+        resp, _ = request(server, "GET", "/.well-known/oauth-authorization-server")
+    assert resp.status == 200
 
 
 def test_an_unauthenticated_registration_with_a_huge_integer_gets_an_answer(running):

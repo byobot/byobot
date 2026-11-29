@@ -35,6 +35,7 @@ MAX_TOKEN = 200
 DISCARD_BUFFERED = 64 * 1024
 SOCKET_TIMEOUT_S = 15  # idle cap so a stalled handshake or header cannot hold a thread
 REQUEST_DEADLINE_S = 30  # whole-request cap, so a slow body cannot refresh the idle timer forever
+MAX_CONNECTIONS = 64  # connections handled at once; further ones are closed
 JSON = "application/json; charset=utf-8"
 
 
@@ -56,14 +57,15 @@ class Pairing:
         again = holder is not None and holder == self.holder and self.tries_left > 0
         return self.open or (again and time.monotonic() < self.expires_at)
 
-    def check(self, code: Any, holder: str | None = None) -> bool:
+    def check(self, code: Any, holder: str | None = None, *, spend: bool = True) -> bool:
         if not self.admits(holder):
             return False
         typed = code.replace(" ", "").replace("-", "").encode() if isinstance(code, str) else b""
         if secrets.compare_digest(typed, self.code.encode()):
             self.used, self.holder = True, holder
             return True
-        self.tries_left -= 1
+        if spend:
+            self.tries_left -= 1
         return False
 
 
@@ -116,8 +118,28 @@ class Server(ThreadingHTTPServer):
                  pairing: Pairing | None, name: str, log: Callable[[str], None] | None = None):
         self.db, self.pairing, self.name = db, pairing, name
         self.pairing_lock = threading.Lock()
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.log = log or (lambda line: None)
         super().__init__(address, handler)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._slots.acquire(blocking=False):
+            try:
+                request.close()
+            except OSError:
+                pass
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
     def finish_request(self, request: Any, client_address: Any) -> None:
         # Handshake and headers run in this request's thread. An idle cap means a client that
@@ -155,6 +177,35 @@ def serve_until_stopped(server: Server) -> int:
     return 0
 
 
+class _DeadlineReader:
+    """The request line and headers, with one deadline for the whole read.
+
+    A byte at a time, so a sender that never goes idle still stops when the deadline passes.
+    Bytes already buffered on the original reader stay there for the body.
+    """
+
+    def __init__(self, raw: Any, connection: Any, deadline: float) -> None:
+        self.raw, self.connection, self.deadline = raw, connection, deadline
+        self.buf = bytearray()
+
+    def readline(self, size: int = -1) -> bytes:
+        limit = 65537 if size < 0 else size
+        while b"\n" not in self.buf and len(self.buf) < limit:
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("the request took too long")
+            self.connection.settimeout(min(SOCKET_TIMEOUT_S, remaining))
+            chunk = self.raw.read(1)
+            if not chunk:
+                break
+            self.buf += chunk
+        cut = self.buf.find(b"\n")
+        take = cut + 1 if 0 <= cut < limit else min(len(self.buf), limit)
+        line = bytes(self.buf[:take])
+        del self.buf[:take]
+        return line
+
+
 class Handler(BaseHTTPRequestHandler):
     server: Server
     protocol_version = "HTTP/1.1"
@@ -165,9 +216,23 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
         self._start()
 
-    def parse_request(self) -> bool:
+    def handle_one_request(self) -> None:
         self._start()  # setup() runs once per connection; each request on a kept-alive one starts afresh
-        return super().parse_request()
+        raw = self.rfile
+        self.rfile = _DeadlineReader(raw, self.connection, self.deadline)
+        try:
+            super().handle_one_request()
+        finally:
+            if isinstance(self.rfile, _DeadlineReader):
+                self.rfile = raw
+
+    def parse_request(self) -> bool:
+        try:
+            return super().parse_request()
+        finally:
+            reader = self.rfile
+            if isinstance(reader, _DeadlineReader):
+                self.rfile = reader.raw
 
     def _start(self) -> None:
         self.deadline = time.monotonic() + REQUEST_DEADLINE_S
@@ -181,9 +246,11 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - BaseHTTPRequestHandler's signature
-        who = self.peer["name"] if self.peer else self.client_address[0]
-        self.server.log(printable(f"{self.command} {urlsplit(self.path).path} {format % args if args else format} "
-                                  f"({who})"))
+        peer = getattr(self, "peer", None)
+        who = peer["name"] if peer else self.client_address[0]
+        command = getattr(self, "command", "-") or "-"
+        path = getattr(self, "path", "") or ""
+        self.server.log(printable(f"{command} {urlsplit(path).path} {format % args if args else format} ({who})"))
 
     def log_request(self, code: Any = "-", size: Any = "-") -> None:
         self.log_message("%s", code)

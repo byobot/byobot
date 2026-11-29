@@ -46,8 +46,12 @@ ACCESS_TTL_S = 3600
 REFRESH_TTL_S = 90 * 86400
 CODE_TTL_S = 300
 MAX_PENDING_CLIENTS = 50
+PENDING_TTL_S = 600  # a registered app that has not been approved is forgotten
+APPROVAL_MISS_BUDGET = 20  # wrong codes, from every app, before this approval window closes
 AUTH_METHODS = ("none", "client_secret_post", "client_secret_basic")
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
+# The host and port of a redirect: letters, digits, dot, hyphen, colon, and IPv6 brackets.
+_NETLOC_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-:[]")
 
 
 def remote_dir() -> Path:
@@ -66,12 +70,17 @@ def check_url(url: str) -> str:
 
 
 def _redirect_ok(uri: Any) -> bool:
-    if not isinstance(uri, str) or len(uri) > 2000:
+    if not isinstance(uri, str) or len(uri) > 2000 or not uri.isascii() or any(c <= " " or c == "\x7f" for c in uri):
         return False
     parts = urlsplit(uri)
-    if parts.fragment or not parts.hostname:
+    host = parts.hostname
+    if parts.fragment or not host or parts.username is not None or "@" in parts.netloc:
         return False
-    return parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOOPBACK)
+    if any(c not in _NETLOC_CHARS for c in parts.netloc):
+        return False
+    if any(label.startswith("xn--") for label in host.split(".")):
+        return False  # an internationalized name, written in punycode
+    return parts.scheme == "https" or (parts.scheme == "http" and host in LOOPBACK)
 
 
 def requested_scope(scope: Any) -> str:
@@ -108,7 +117,7 @@ class Grant:
     challenge: str
     generation: int  # removing an assistant moves oauth.json past this, and the code with it
     named: bool = True  # whether the request named redirect_uri, so the token request must too (RFC 6749 4.1.3)
-    scope: str = FULL
+    scope: str = READ
     expires_at: float = field(default_factory=lambda: time.monotonic() + CODE_TTL_S)
 
 
@@ -200,15 +209,30 @@ class Auth:
             out["client_secret_expires_at"] = 0
             client["secret_sha256"] = web.token_hash(out["client_secret"])
         with self.lock:
-            while len(self.pending) >= MAX_PENDING_CLIENTS:
-                self.pending.pop(next(iter(self.pending)))
+            self._drop_stale_pending()
+            if len(self.pending) >= MAX_PENDING_CLIENTS:
+                raise OAuthError("temporarily_unavailable", "too many apps are waiting for approval", 503)
             self.pending[client["client_id"]] = client
         return out
+
+    def _drop_stale_pending(self) -> None:
+        """Forget waiting apps registered more than PENDING_TTL_S ago. Caller holds self.lock."""
+        now = time.time()
+        stale = [cid for cid, c in self.pending.items()
+                 if now - c.get("client_id_issued_at", now) >= PENDING_TTL_S]
+        for cid in stale:
+            self.pending.pop(cid, None)
+
+    def connected(self, client_id: str) -> bool:
+        """Whether this client has finished sign-in and been saved."""
+        with self.lock:
+            return client_id in self._load()["clients"]
 
     def client(self, client_id: Any) -> dict | None:
         if not isinstance(client_id, str):
             return None
         with self.lock:
+            self._drop_stale_pending()
             return self._load()["clients"].get(client_id) or self.pending.get(client_id)
 
     def clients(self) -> list[dict]:
@@ -238,7 +262,7 @@ class Auth:
 
     # -- codes and tokens --
 
-    def grant(self, client_id: str, redirect_uri: str, challenge: str, named: bool = True, scope: str = FULL) -> str:
+    def grant(self, client_id: str, redirect_uri: str, challenge: str, named: bool = True, scope: str = READ) -> str:
         code = secrets.token_urlsafe(32)
         with self.lock:
             generation = self._load()["generation"]
@@ -376,6 +400,8 @@ class RemoteServer(web.Server):
     def __init__(self, address: tuple[str, int], base: str, db: Path, auth: Auth, pairing: Pairing | None,
                  name: str, log: Callable[[str], None] | None = None):
         self.base, self.auth = base, auth
+        self.approval_failures: dict[str, int] = {}
+        self.approval_misses = 0
         super().__init__(address, Handler, db, pairing, name, log)
 
     @property
@@ -462,6 +488,9 @@ class Handler(web.Handler):
     # -- registration, approval, tokens --
 
     def register(self) -> None:
+        pairing = self.server.pairing
+        if pairing is None or not pairing.open:
+            raise OAuthError("access_denied", "approval is closed", 403)
         self._send(HTTPStatus.CREATED, self.server.auth.register(self._body(MAX_FORM)))
 
     def _authorization(self, q: dict[str, str]) -> tuple[dict, str]:
@@ -471,7 +500,7 @@ class Handler(web.Handler):
             raise _Shown("This connection request names an app byobot doesn't know. Start again from your assistant.")
         uris = client["redirect_uris"]
         uri = q.get("redirect_uri") or (uris[0] if len(uris) == 1 else None)
-        if uri not in uris:
+        if not _redirect_ok(uri) or uri not in uris:
             raise _Shown("This connection request's return address doesn't match the app. Start again from your assistant.")
         return client, uri
 
@@ -497,27 +526,49 @@ class Handler(web.Handler):
         try:
             self._check_request(q)
         except OAuthError as exc:
+            # A client that has not been approved yet has not had its return address accepted.
+            if not self.server.auth.connected(client["client_id"]):
+                self._html(HTTPStatus.BAD_REQUEST, "Can't connect", f"<p>{escape(exc.description)}</p>")
+                return
             self._redirect(uri, {"error": exc.error, "error_description": exc.description, "state": q.get("state")})
             return
         message = ""
+        blocked = False
+        is_open = self.server.pairing is not None and self.server.pairing.open
         if submitted:
             with self.server.pairing_lock:
                 pairing = self.server.pairing
                 is_open = pairing is not None and pairing.open
-                ok = is_open and pairing.check(q.get("approval_code", ""))
-                tries = pairing.tries_left if pairing else 0
+                cid = client["client_id"]
+                failures = self.server.approval_failures.get(cid, 0)
+                blocked = failures >= web.PAIRING_TRIES
+                if self.server.approval_misses >= APPROVAL_MISS_BUDGET and pairing is not None:
+                    pairing.tries_left = 0
+                    is_open = False
+                ok = is_open and not blocked and pairing.check(q.get("approval_code", ""), spend=False)
+                if is_open and not blocked and not ok:
+                    failures += 1
+                    self.server.approval_failures[cid] = failures
+                    self.server.approval_misses += 1
+                    blocked = failures >= web.PAIRING_TRIES
+                    if self.server.approval_misses >= APPROVAL_MISS_BUDGET:
+                        pairing.tries_left = 0
+            if blocked:
+                with self.server.auth.lock:
+                    self.server.auth.pending.pop(cid, None)
             if ok:
-                scope = READ if q.get("read_only") else requested_scope(q.get("scope"))
+                scope = FULL if q.get("allow_write") and requested_scope(q.get("scope")) == FULL else READ
                 code = self.server.auth.grant(client["client_id"], uri, q["code_challenge"],
                                               bool(q.get("redirect_uri")), scope)
                 self.server.log(printable(f"approved {client['client_name']}"))
                 self._redirect(uri, {"code": code, "state": q.get("state"), "iss": self.server.base})
                 return
-            message = "That code isn't right." if is_open and tries else ""
-        if self.server.pairing is None or not self.server.pairing.open:
-            self._html(HTTPStatus.FORBIDDEN, "Approval is closed",
-                       "<p>Run <code>byobot remote serve --pair</code> on the computer that holds your byobot, "
-                       "then connect again.</p>")
+            message = "That code isn't right." if is_open and not blocked else ""
+        if blocked or self.server.pairing is None or not self.server.pairing.open:
+            detail = ("<p>Too many wrong codes for this app. Start again from your assistant.</p>" if blocked else
+                      "<p>Run <code>byobot remote serve --pair</code> on the computer that holds your byobot, "
+                      "then connect again.</p>")
+            self._html(HTTPStatus.FORBIDDEN, "Approval is closed", detail)
             return
         self._approval_page(client, uri, q, message)
 
@@ -525,13 +576,13 @@ class Handler(web.Handler):
         keep = "".join(f"<input type=hidden name='{escape(k)}' value='{escape(v)}'>" for k, v in q.items()
                        if k in ("response_type", "client_id", "redirect_uri", "code_challenge",
                                 "code_challenge_method", "state", "scope", "resource"))
-        writes = requested_scope(q.get("scope")) == FULL
-        choice = ("<p><label><input type=checkbox name=read_only value=1> Only let it read</label></p>"
-                  if writes else "")
+        origin = urlsplit(uri)
+        choice = ("<p><label><input type=checkbox name=allow_write value=1> Also let it make changes</label></p>"
+                  if requested_scope(q.get("scope")) == FULL else "")
         self._html(HTTPStatus.FORBIDDEN if message else HTTPStatus.OK, "Connect to byobot",
-                   f"<p>An app calling itself <b>{escape(client['client_name'])}</b> wants to "
-                   f"{'read and write' if writes else 'read'} your byobot ({escape(self.server.name)}). "
-                   f"After you approve, it goes to <b>{escape(urlsplit(uri).hostname or '')}</b>.</p>"
+                   f"<p>An app with the unverified, self-reported name <b>{escape(client['client_name'])}</b> wants to "
+                   f"read your byobot ({escape(self.server.name)}). "
+                   f"After you approve, it goes to <b>{escape(f'{origin.scheme}://{origin.netloc}')}</b>.</p>"
                    f"<p>Enter the code <code>byobot remote serve</code> shows only if you just started connecting this "
                    f"app yourself and that address is your assistant's.</p>"
                    f"<form method=post action='/oauth/authorize'>{keep}{choice}"
@@ -540,7 +591,12 @@ class Handler(web.Handler):
 
     def _redirect(self, uri: str, params: dict[str, Any]) -> None:
         query = urlencode({k: v for k, v in params.items() if v is not None})
-        self._send_bytes(HTTPStatus.FOUND, b"", None, {"Location": uri + ("&" if urlsplit(uri).query else "?") + query})
+        if any(c in uri for c in "\r\n") or any(c in query for c in "\r\n"):
+            self._html(HTTPStatus.BAD_REQUEST, "Can't connect",
+                       "<p>This connection request's return address isn't usable.</p>")
+            return
+        target = uri + ("&" if urlsplit(uri).query else "?") + query
+        self._send_bytes(HTTPStatus.FOUND, b"", None, {"Location": target})
 
     def token(self) -> None:
         form = self._form()
