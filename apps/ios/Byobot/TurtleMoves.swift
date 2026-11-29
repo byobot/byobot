@@ -69,6 +69,49 @@ struct Walk: View {
     }
 }
 
+/// Wakes when the current hold ends, then the next, and stays quiet while paused.
+private struct FrameSchedule: TimelineSchedule {
+    var holds: [Double]
+    var paused = false
+
+    func entries(from start: Date, mode: TimelineScheduleMode) -> FrameEntries {
+        let cycle = holds.reduce(0, +)
+        switch mode {
+        case .lowFrequency, .normal:
+            return FrameEntries(holds: holds, cycle: cycle, date: start, quiet: paused || cycle <= 0)
+        @unknown default:
+            return FrameEntries(holds: holds, cycle: cycle, date: start, quiet: true)
+        }
+    }
+}
+
+private struct FrameEntries: Sequence, IteratorProtocol {
+    let holds: [Double]
+    let cycle: Double
+    var date: Date
+    var quiet: Bool
+
+    mutating func next() -> Date? {
+        if quiet || cycle <= 0 { return nil }
+        let elapsed = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
+        let base = date.addingTimeInterval(-elapsed)
+        var covered = 0.0
+        for hold in holds {
+            covered += hold
+            let target = base.addingTimeInterval(covered)
+            // A boundary already reached must not schedule a zero-length wake.
+            if target.timeIntervalSince(date) >= 0.001 {
+                date = target
+                return date
+            }
+        }
+        let first = holds.first(where: { $0 > 0 }) ?? cycle
+        let wrapped = base.addingTimeInterval(cycle + first)
+        date = wrapped > date ? wrapped : date.addingTimeInterval(first)
+        return date
+    }
+}
+
 /// Frames that each hold for their own time, over and over; the first frame stands still under Reduce Motion.
 struct Loop: View {
     let frames: [(grid: [String], hold: Double)]
@@ -76,7 +119,7 @@ struct Loop: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { timeline in
+        TimelineView(FrameSchedule(holds: frames.map(\.hold), paused: reduceMotion)) { timeline in
             Cells(grid: reduceMotion ? frames[0].grid : frame(at: timeline.date), cell: cell)
         }
     }
