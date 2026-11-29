@@ -63,9 +63,8 @@ def test_accent_pairs_clear_aa():
     assert fill == {"light": accent["light"]}
     assert contrast(accent["light"], WHITE) >= TEXT
     assert contrast(WHITE, accent["light"]) >= TEXT
-    assert contrast(accent["light"], CELL) >= UI
-    assert contrast(accent["light"], WHITE) >= UI
     for background in (CELL, TERTIARY, BLACK):
+        assert contrast(accent["light"], background) >= UI
         assert contrast(accent["dark"], background) >= TEXT
 
 
@@ -76,22 +75,64 @@ def test_semantic_text_clears_aa():
         assert contrast(light, WHITE) >= TEXT
         for background in (CELL, TERTIARY, BLACK):
             assert contrast(dark, background) >= TEXT
-    fill, _ = colors["dangerFill"]
-    assert colors["dangerFill"] == (fill, fill)
+    fill, same = colors["dangerFill"]
+    assert same == fill
     assert contrast(WHITE, fill) >= TEXT
-    assert contrast(fill, CELL) >= UI
+    for background in (CELL, TERTIARY, BLACK):
+        assert contrast(fill, background) >= UI
 
 
-def test_fills_use_the_dark_shade_and_semantics_stay_semantic():
-    for path in APP.glob("*.swift"):
-        lines = path.read_text().splitlines()
+_BANNED = (
+    "Color.accentColor",
+    "Color.red",
+    "Color.orange",
+    "Color.green",
+    ".foregroundStyle(.red)",
+    ".foregroundStyle(.orange)",
+    ".foregroundStyle(.green)",
+    ".tint(.red)",
+    ".tint(.orange)",
+    ".tint(.green)",
+)
+
+
+def _sources() -> dict[str, str]:
+    return {path.name: path.read_text() for path in APP.glob("*.swift")}
+
+
+def _after(text: str, marker: str, span: int = 320) -> str:
+    index = text.find(marker)
+    assert index >= 0, marker
+    return text[index:index + span]
+
+
+def test_views_use_semantic_colors():
+    sources = _sources()
+    for name, text in sources.items():
+        for token in _BANNED:
+            assert token not in text, f"{name} contains {token}"
+        lines = text.splitlines()
         for index, line in enumerate(lines):
             if ".buttonStyle(.borderedProminent)" not in line:
                 continue
             window = "\n".join(lines[index:index + 3])
-            assert "Style.accentFill" in window, path.name
-    workout = (APP / "WorkoutView.swift").read_text()
-    assert "Color.accentColor" not in workout
-    assert "Style.success" in workout and "Style.warning" in workout and "Style.danger" in workout
-    sheet = (APP / "ExerciseSheet.swift").read_text()
-    assert "Style.warning" in sheet
+            assert "Style.accentFill" in window or "Style.dangerFill" in window, name
+
+    workout = sources["WorkoutView.swift"]
+    assert "Style.success" in _after(workout, "Every planned set is done")
+    assert "Style.success" in _after(workout, "phase.kind == .work")
+    assert "Style.warning" in _after(workout, "phase.kind == .work")
+    assert "Style.warning" in _after(workout, "lastTime.elsewhere")
+    assert "Style.success" in _after(workout, "checkmark.circle.fill")
+    assert workout.count("foregroundStyle(Style.danger)") == 2
+    stop = _after(workout, 'Button("Stop"')
+    assert ".buttonStyle(.borderedProminent)" in stop and "Style.dangerFill" in stop
+    add = _after(workout, 'Button("+30 s"')
+    assert ".buttonStyle(.borderedProminent)" in add and "Style.accentFill" in add
+
+    assert "Style.warning" in _after(sources["ExerciseSheet.swift"], "missingEquipment")
+    for name in ("LogEffortView.swift", "PairView.swift", "RootView.swift"):
+        assert "foregroundStyle(Style.danger)" in _after(sources[name], "Text(error)")
+    settings = sources["SettingsView.swift"]
+    assert ".foregroundStyle(Style.danger)" in _after(settings, "Leave the demo")
+    assert ".foregroundStyle(Style.danger)" in _after(settings, 'Button("Forget this laptop"')
