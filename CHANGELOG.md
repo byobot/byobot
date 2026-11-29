@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Pre-alpha. The Python package is `0.1.0.dev0` and the iOS app is `0.1.0`. Neither is on PyPI or the App Store.
+Pre-alpha. The Python package and the iOS app are `0.1.0`. Neither is on PyPI or the App Store.
 
 ### Added
 
