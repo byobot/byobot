@@ -87,15 +87,25 @@ def test_semantic_text_clears_aa():
 _RAW_COLOR = re.compile(
     r"\.(foregroundStyle|foregroundColor|tint|background)\(\s*\.(red|orange|green)\b"
 )
-_RAW_TOKENS = ("Color.red", "Color.orange", "Color.green")
+_ACCENT = re.compile(r"\.accentColor\b")
+_RAW_TOKENS = re.compile(r"Color\.(red|orange|green)\b")
 
 
 def _banned(text: str) -> str | None:
-    if ".accentColor" in text:
-        return ".accentColor"
+    if match := _ACCENT.search(text):
+        return match.group(0)
     if match := _RAW_COLOR.search(text):
         return match.group(0)
-    return next((token for token in _RAW_TOKENS if token in text), None)
+    if match := _RAW_TOKENS.search(text):
+        return match.group(0)
+    return None
+
+
+def test_bans_stop_at_a_word_boundary():
+    assert _banned(".accentColor") == ".accentColor"
+    assert _banned(".accentColorFill") is None
+    assert _banned("Color.red") == "Color.red"
+    assert _banned("Color.redAlert") is None
 
 
 def _sources() -> dict[str, str]:
