@@ -76,7 +76,7 @@ struct Loop: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.03, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { timeline in
             Cells(grid: reduceMotion ? frames[0].grid : frame(at: timeline.date), cell: cell)
         }
     }
