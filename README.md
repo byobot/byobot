@@ -55,7 +55,7 @@ tailscale funnel --bg 8780    # shows your address, such as https://example-lapt
 byobot remote serve --url https://example-laptop.example.ts.net
 ```
 
-Add `https://example-laptop.example.ts.net/mcp` as a custom connector, and enter the code `byobot remote serve` shows when it asks (tick Only let it read to keep it from writing). Each profile gets its own port and address: the next one is 8781, behind `tailscale funnel --bg --https=8443 8781`. `byobot device list` shows every connected assistant, and `byobot device remove` disconnects one.
+Add `https://example-laptop.example.ts.net/mcp` as a custom connector, and enter the code `byobot remote serve` shows when it asks. Approval lets the assistant read; tick Also let it make changes to let it write. Each profile gets its own port and address: the next one is 8781, behind `tailscale funnel --bg --https=8443 8781`. `byobot device list` shows every connected assistant, and `byobot device remove` disconnects one.
 
 For an assistant that calls an API instead, run `byobot remote key NAME` and point it at `https://example-laptop.example.ts.net/api/v1/openapi.json`.
 
