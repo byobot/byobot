@@ -1,4 +1,5 @@
 // Four tabs: today's session first, then the week, history and settings.
+// Pairing comes first, and a loading screen while the first plan comes in.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -12,6 +13,8 @@ struct RootView: View {
         Group {
             if !model.connected {
                 NavigationStack { PairView() }
+            } else if model.syncing && model.plan == nil && model.state.lastSyncAt == nil {
+                LoadingView()
             } else {
                 TabView {
                     TodayView()

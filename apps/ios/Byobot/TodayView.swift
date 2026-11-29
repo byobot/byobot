@@ -18,9 +18,13 @@ struct TodayView: View {
                     Section(Format.day(next.scheduledOn)) { upNext(next) }
                 } else {
                     Section {
-                        TurtleNote(face: .sleeping, text: model.plan == nil
-                                   ? "Pull down to get your plan from your laptop."
-                                   : "Nothing left in your plan. Ask your coach for the next one, then pull down to sync.")
+                        if model.plan == nil && model.syncing {
+                            TrailNote(text: "Getting your plan from your laptop.")
+                        } else {
+                            TurtleNote(face: .sleeping, text: model.plan == nil
+                                       ? "Pull down to get your plan from your laptop."
+                                       : "Nothing left in your plan. Ask your coach for the next one, then pull down to sync.")
+                        }
                     }
                 }
                 if model.book.activeSession == nil {
@@ -56,7 +60,7 @@ struct TodayView: View {
                             }
                         }
                         Spacer()
-                        Turtle(face: .training, cell: 2)
+                        Loop(frames: Mascot.squat)
                     }
                     Text("Continue").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10)
                         .background(Style.accentFill, in: Rectangle())

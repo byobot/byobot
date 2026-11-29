@@ -19,7 +19,7 @@ struct PairView: View {
     var body: some View {
         Form {
             Section {
-                Turtle(cell: 5).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                Loop(frames: Mascot.beacon, cell: 4).frame(maxWidth: .infinity).listRowBackground(Color.clear)
             }
             Section {
                 Text("On your laptop, run `byobot serve`. Scan the QR code it shows with the Camera app, or enter its details below.")
