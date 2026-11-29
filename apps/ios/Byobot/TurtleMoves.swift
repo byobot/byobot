@@ -69,6 +69,34 @@ struct Walk: View {
     }
 }
 
+/// The wake and the frame it draws share one index. A sample 0.0005 s early still counts as the new frame.
+private enum FrameClock {
+    static let tolerance = 0.0005
+
+    static func index(at date: Date, holds: [Double]) -> Int {
+        let cycle = holds.reduce(0, +)
+        guard cycle > 0 else { return 0 }
+        var t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) + tolerance
+        if t >= cycle { return 0 }
+        for (i, hold) in holds.enumerated() {
+            if t < hold { return i }
+            t -= hold
+        }
+        return 0
+    }
+
+    /// The end of the frame `index(at:)` is showing, so the next wake draws the following one.
+    static func nextBoundary(after date: Date, holds: [Double]) -> Date {
+        let cycle = holds.reduce(0, +)
+        guard cycle > 0, !holds.isEmpty else { return date.addingTimeInterval(1) }
+        let i = index(at: date, holds: holds)
+        var end = holds.prefix(i + 1).reduce(0, +)
+        let elapsed = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
+        if end <= elapsed { end += cycle }
+        return date.addingTimeInterval(max(end - elapsed, 0.001))
+    }
+}
+
 /// Wakes when the current hold ends, then the next, and stays quiet while paused.
 private struct FrameSchedule: TimelineSchedule {
     var holds: [Double]
@@ -76,9 +104,10 @@ private struct FrameSchedule: TimelineSchedule {
 
     func entries(from start: Date, mode: TimelineScheduleMode) -> FrameEntries {
         let cycle = holds.reduce(0, +)
+        let quiet = paused || cycle <= 0 || mode == .lowFrequency
         switch mode {
         case .lowFrequency, .normal:
-            return FrameEntries(holds: holds, cycle: cycle, date: start, quiet: paused || cycle <= 0)
+            return FrameEntries(holds: holds, cycle: cycle, date: start, quiet: quiet)
         @unknown default:
             return FrameEntries(holds: holds, cycle: cycle, date: start, quiet: true)
         }
@@ -92,22 +121,8 @@ private struct FrameEntries: Sequence, IteratorProtocol {
     var quiet: Bool
 
     mutating func next() -> Date? {
-        if quiet || cycle <= 0 { return nil }
-        let elapsed = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
-        let base = date.addingTimeInterval(-elapsed)
-        var covered = 0.0
-        for hold in holds {
-            covered += hold
-            let target = base.addingTimeInterval(covered)
-            // A boundary already reached must not schedule a zero-length wake.
-            if target.timeIntervalSince(date) >= 0.001 {
-                date = target
-                return date
-            }
-        }
-        let first = holds.first(where: { $0 > 0 }) ?? cycle
-        let wrapped = base.addingTimeInterval(cycle + first)
-        date = wrapped > date ? wrapped : date.addingTimeInterval(first)
+        if quiet || cycle <= 0 || holds.isEmpty { return nil }
+        date = FrameClock.nextBoundary(after: date, holds: holds)
         return date
     }
 }
@@ -125,12 +140,7 @@ struct Loop: View {
     }
 
     private func frame(at date: Date) -> [String] {
-        var t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: frames.reduce(0.0) { $0 + $1.hold })
-        for frame in frames {
-            if t < frame.hold { return frame.grid }
-            t -= frame.hold
-        }
-        return frames[0].grid
+        frames[FrameClock.index(at: date, holds: frames.map(\.hold))].grid
     }
 }
 
