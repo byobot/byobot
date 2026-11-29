@@ -59,6 +59,12 @@ WALK = ((0, 2), (), (1, 3), ())  # feet raised on each frame; the shell rises a 
 WALK_STEP = 0.11  # seconds per frame
 SQUAT = ((0, 0.35), (1, 0.09), (2, 0.3), (1, 0.09))  # a rep: knee bend in pixels, seconds held
 FILL = (0.65, 0.3, 0.09)  # seconds held: full and happy, empty, each shell row as it fills
+BEACON = (((), 0.35), ((0,), 0.14), ((0, 1), 0.14), ((0, 1, 2), 0.14), ((1, 2), 0.14), ((2,), 0.14), ((), 0.3))
+ARCS = (  # pairing's signal arcs right of the screen, nearest first: a color and its cells
+    ("p", ((27, 9), (27, 10), (27, 11))),
+    ("p", ((29, 7), (29, 13), *((30, y) for y in range(8, 13)))),
+    ("h", ((31, 5), (32, 6), (32, 14), (31, 15), *((33, y) for y in range(7, 14)))),
+)
 BARBELL = (  # across the shell, its silver bar on the row above it
     "hp........................ph",
     "hps......................sph",
@@ -115,6 +121,17 @@ def fill() -> list[tuple[list[str], float]]:
         _stamp(grid, 16, 9, FACES["idle"])
         frames.append((["".join(row) for row in grid], FILL[2] if full else FILL[1]))
     return frames
+
+
+def beacon(shown: tuple[int, ...]) -> list[str]:
+    """A pairing frame, 35 by 23: eyes to the right and the signal arcs `shown`."""
+    grid = [list(row) + ["."] * 9 for row in GRID]
+    _stamp(grid, 16, 9, ("...p..p.",) * 3)
+    for arc in shown:
+        color, cells = ARCS[arc]
+        for x, y in cells:
+            grid[y][x] = color
+    return ["".join(row) for row in grid]
 
 def tier() -> str:
     if os.environ.get("BYOBOT_ASCII") or os.environ.get("TERM") == "dumb":

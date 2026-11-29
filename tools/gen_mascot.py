@@ -87,16 +87,19 @@ def swift() -> str:
     lines += ["        }", "    }", "", "    /// The walk cycle, a frame per step of two cells.", "    static let walk: [[String]] = ["]
     for raised in mascot.WALK:
         lines += ["        [", *[f'            "{row}",' for row in mascot.step(raised)], "        ],"]
-    lines += ["    ]", f"    static let walkStep = {mascot.WALK_STEP}", "",
-              "    /// A squat rep under a barbell: each frame and how long it holds, in seconds.",
-              "    static let squat: [(grid: [String], hold: Double)] = ["]
-    for bend, hold in mascot.SQUAT:
-        lines += ["        ([", *[f'            "{row}",' for row in mascot.squat(bend)], f"        ], {hold}),"]
-    lines += ["    ]", "", "    /// Syncing: the shell fills pink from the bottom, each frame with how long it holds, in seconds.",
-              "    static let fill: [(grid: [String], hold: Double)] = ["]
-    for grid, hold in mascot.fill():
-        lines += ["        ([", *[f'            "{row}",' for row in grid], f"        ], {hold}),"]
-    lines += ["    ]", "}"]
+    lines += ["    ]", f"    static let walkStep = {mascot.WALK_STEP}"]
+    timed = {
+        "squat": ("A squat rep under a barbell", [(mascot.squat(bend), hold) for bend, hold in mascot.SQUAT]),
+        "fill": ("Syncing: the shell fills pink from the bottom", mascot.fill()),
+        "beacon": ("Pairing: signal arcs pulse out to the right", [(mascot.beacon(s), hold) for s, hold in mascot.BEACON]),
+    }
+    for name, (doc, frames) in timed.items():
+        lines += ["", f"    /// {doc}: each frame and how long it holds, in seconds.",
+                  f"    static let {name}: [(grid: [String], hold: Double)] = ["]
+        for grid, hold in frames:
+            lines += ["        ([", *[f'            "{row}",' for row in grid], f"        ], {hold}),"]
+        lines.append("    ]")
+    lines.append("}")
     return "\n".join(lines) + "\n"
 
 
