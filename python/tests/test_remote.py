@@ -846,7 +846,7 @@ def test_waiting_apps_are_kept_while_approval_is_open(running, monkeypatch):
     resp, page = request(running, "GET", "/oauth/authorize?" + urlencode({
         "response_type": "code", "client_id": first, "redirect_uri": CALLBACK,
         "code_challenge": pkce()[1], "code_challenge_method": "S256"}))
-    assert resp.status == 200 and b"https://client.example" in page
+    assert resp.status == 200 and b"<b>https://client.example</b>" in page
 
 
 def test_a_timeout_before_the_request_line_can_be_logged():
