@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Pre-alpha. The Python package is `0.1.0.dev0` and the iOS app is `0.1.0`. Neither is on PyPI or the App Store.
+
+### Added
+
+- Schema 1, store 6 and sync protocol 1.
+- A CLI and an MCP server for the local store.
+- Sync with the iPhone app over the local network.
+- WHOOP import.
+- `byobot remote`, for an assistant that connects over the internet.
+- The activity library.
