@@ -97,6 +97,26 @@ def test_erase_wins_and_redacts_later_writes():
     assert "effort/e1" not in snap["records"] and snap["erased"] == ["effort/e1"] and not snap["conflicts"]
 
 
+def test_a_second_erase_takes_an_overlay_the_first_had_not_seen():
+    laptop, phone = ModelReplica("laptop"), ModelReplica("phone")
+    recorded = workout("w1", "2026-03-02T10:00:00.000Z", "2026-03-02T11:00:00.000Z", at(1), distance=5000)
+    laptop.ingest("whoop", {"workout": [recorded]}, at(2))
+    sync(laptop, phone)
+    phone.author({"intent": "correct_import", "source": "whoop", "source_id": "w1",
+                  "fields": {"distance_m": 10000}}, at(3), H)
+    laptop.author({"intent": "erase", "record": ["source_record", "whoop:workout:w1"]}, at(4), H)
+    sync(laptop, phone)
+    overlay = "overlay/correct:whoop:workout:w1"
+    assert overlay not in laptop.gone and laptop.fields(overlay)["fields"]["distance_m"] == 10000
+    again = laptop.author({"intent": "erase", "record": ["source_record", "whoop:workout:w1"]}, at(5), H)
+    assert [w.record for w in again] == [overlay]
+    assert overlay in laptop.gone and laptop.fields(overlay) is None
+    phone.deliver(again)
+    assert overlay in phone.gone
+    with pytest.raises(Refused):
+        laptop.author({"intent": "erase", "record": ["source_record", "whoop:workout:w1"]}, at(6), H)
+
+
 def test_inline_efforts_are_records_of_their_own():
     phone = ModelReplica("phone")
     phone.author({"intent": "log_session", "record": {"id": "s1", "started_at": at(0), "efforts": [
