@@ -46,8 +46,12 @@ ACCESS_TTL_S = 3600
 REFRESH_TTL_S = 90 * 86400
 CODE_TTL_S = 300
 MAX_PENDING_CLIENTS = 50
+PENDING_TTL_S = 600  # a registered app that has not been approved is forgotten
+APPROVAL_MISS_BUDGET = 20  # wrong codes, from every app, before this approval window closes
 AUTH_METHODS = ("none", "client_secret_post", "client_secret_basic")
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
+# The host and port of a redirect: letters, digits, dot, hyphen, colon, and IPv6 brackets.
+_NETLOC_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-:[]")
 
 
 def remote_dir() -> Path:
@@ -71,6 +75,8 @@ def _redirect_ok(uri: Any) -> bool:
     parts = urlsplit(uri)
     host = parts.hostname
     if parts.fragment or not host or parts.username is not None or "@" in parts.netloc:
+        return False
+    if any(c not in _NETLOC_CHARS for c in parts.netloc):
         return False
     if any(label.startswith("xn--") for label in host.split(".")):
         return False  # an internationalized name, written in punycode
@@ -203,10 +209,19 @@ class Auth:
             out["client_secret_expires_at"] = 0
             client["secret_sha256"] = web.token_hash(out["client_secret"])
         with self.lock:
+            self._drop_stale_pending()
             if len(self.pending) >= MAX_PENDING_CLIENTS:
                 raise OAuthError("temporarily_unavailable", "too many apps are waiting for approval", 503)
             self.pending[client["client_id"]] = client
         return out
+
+    def _drop_stale_pending(self) -> None:
+        """Forget waiting apps registered more than PENDING_TTL_S ago. Caller holds self.lock."""
+        now = time.time()
+        stale = [cid for cid, c in self.pending.items()
+                 if now - c.get("client_id_issued_at", now) >= PENDING_TTL_S]
+        for cid in stale:
+            self.pending.pop(cid, None)
 
     def connected(self, client_id: str) -> bool:
         """Whether this client has finished sign-in and been saved."""
@@ -217,6 +232,7 @@ class Auth:
         if not isinstance(client_id, str):
             return None
         with self.lock:
+            self._drop_stale_pending()
             return self._load()["clients"].get(client_id) or self.pending.get(client_id)
 
     def clients(self) -> list[dict]:
@@ -385,6 +401,7 @@ class RemoteServer(web.Server):
                  name: str, log: Callable[[str], None] | None = None):
         self.base, self.auth = base, auth
         self.approval_failures: dict[str, int] = {}
+        self.approval_misses = 0
         super().__init__(address, Handler, db, pairing, name, log)
 
     @property
@@ -525,11 +542,20 @@ class Handler(web.Handler):
                 cid = client["client_id"]
                 failures = self.server.approval_failures.get(cid, 0)
                 blocked = failures >= web.PAIRING_TRIES
+                if self.server.approval_misses >= APPROVAL_MISS_BUDGET and pairing is not None:
+                    pairing.tries_left = 0
+                    is_open = False
                 ok = is_open and not blocked and pairing.check(q.get("approval_code", ""), spend=False)
                 if is_open and not blocked and not ok:
                     failures += 1
                     self.server.approval_failures[cid] = failures
+                    self.server.approval_misses += 1
                     blocked = failures >= web.PAIRING_TRIES
+                    if self.server.approval_misses >= APPROVAL_MISS_BUDGET:
+                        pairing.tries_left = 0
+            if blocked:
+                with self.server.auth.lock:
+                    self.server.auth.pending.pop(cid, None)
             if ok:
                 scope = FULL if q.get("allow_write") and requested_scope(q.get("scope")) == FULL else READ
                 code = self.server.auth.grant(client["client_id"], uri, q["code_challenge"],

@@ -69,12 +69,28 @@ def test_register_refuses_unsafe_redirects(auth):
         ["https://client.example/a b"], ["https://client.example/cb\x7f"], ["https://client.example/cb\x00"],
         ["https://b\u00fccher.example/cb"], ["https://xn--bcher-kva.example/cb"],
         ["https://user@client.example/cb"], ["https://user:example@client.example/cb"],
+        ["https://client%2eexample/cb"], ["https://client.example\\evil.com/cb"],
     ]
     for uris in bad:
         with pytest.raises(OAuthError) as exc:
             auth.register({"redirect_uris": uris, "token_endpoint_auth_method": "none"})
         assert exc.value.error == "invalid_redirect_uri"
     assert auth.register({"redirect_uris": ["http://localhost:6274/cb"], "token_endpoint_auth_method": "none"})
+
+
+@pytest.mark.parametrize("uri", [
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+    "http://127.0.0.1:6274/cb",
+    "http://[::1]/cb",
+    "http://[::1]:6274/cb",
+    "http://localhost/cb",
+    "http://localhost:6274/cb",
+    "https://192.0.2.1/cb",
+    "https://[2001:db8::1]/cb",
+])
+def test_register_accepts_ordinary_redirects(auth, uri):
+    assert auth.register({"redirect_uris": [uri], "token_endpoint_auth_method": "none"})["redirect_uris"] == [uri]
 
 
 def test_a_public_client_gets_tokens_with_pkce(auth):
@@ -329,15 +345,79 @@ def test_a_wrong_code_does_not_approve(running):
                 "code_challenge": challenge, "code_challenge_method": "S256"}
 
     wrong = "000000" if running.pairing.code != "000000" else "111111"
+    raw = b""
     for _ in range(web.PAIRING_TRIES):
-        resp, _ = request(running, "POST", "/oauth/authorize", {**params(one), "approval_code": wrong}, FORM)
+        resp, raw = request(running, "POST", "/oauth/authorize", {**params(one), "approval_code": wrong}, FORM)
         assert resp.status == 403 and resp.getheader("Location") is None
-    resp, raw = request(running, "POST", "/oauth/authorize",
-                        {**params(one), "approval_code": running.pairing.code}, FORM)
-    assert resp.status == 403 and b"Approval is closed" in raw
+    assert b"Approval is closed" in raw and running.auth.client(one["client_id"]) is None
+    resp, _ = request(running, "POST", "/oauth/authorize",
+                      {**params(one), "approval_code": running.pairing.code}, FORM)
+    assert resp.getheader("Location") is None and resp.status != 302
     resp, _ = request(running, "POST", "/oauth/authorize",
                       {**params(two), "approval_code": running.pairing.code}, FORM)
     assert resp.status == 302
+
+
+def test_wrong_codes_spread_across_apps_close_approval(running):
+    def sign_up():
+        resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                                 "token_endpoint_auth_method": "none"})
+        assert resp.status == 201
+        return json.loads(raw)
+
+    per = 4
+    assert per < web.PAIRING_TRIES and per * 5 == remote.APPROVAL_MISS_BUDGET
+    apps = [sign_up() for _ in range(6)]
+    _, challenge = pkce()
+
+    def params(client):
+        return {"response_type": "code", "client_id": client["client_id"], "redirect_uri": CALLBACK,
+                "code_challenge": challenge, "code_challenge_method": "S256"}
+
+    wrong = "000000" if running.pairing.code != "000000" else "111111"
+    for client in apps[:-1]:
+        for _ in range(per):
+            resp, _ = request(running, "POST", "/oauth/authorize", {**params(client), "approval_code": wrong}, FORM)
+            assert resp.status == 403 and resp.getheader("Location") is None
+    resp, raw = request(running, "POST", "/oauth/authorize",
+                        {**params(apps[-1]), "approval_code": running.pairing.code}, FORM)
+    assert resp.status == 403 and resp.getheader("Location") is None
+    assert b"Approval is closed" in raw and b"Too many wrong codes for this app" not in raw
+
+
+def test_a_locked_out_app_frees_its_place(running, monkeypatch):
+    monkeypatch.setattr(remote, "MAX_PENDING_CLIENTS", 1)
+    resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                             "token_endpoint_auth_method": "none"})
+    assert resp.status == 201
+    one = json.loads(raw)
+    _, challenge = pkce()
+    params = {"response_type": "code", "client_id": one["client_id"], "redirect_uri": CALLBACK,
+              "code_challenge": challenge, "code_challenge_method": "S256"}
+    wrong = "000000" if running.pairing.code != "000000" else "111111"
+    for _ in range(web.PAIRING_TRIES):
+        assert request(running, "POST", "/oauth/authorize", {**params, "approval_code": wrong}, FORM)[0].status == 403
+    assert running.auth.client(one["client_id"]) is None
+    resp, raw = request(running, "POST", "/oauth/register", {"redirect_uris": [CALLBACK],
+                                                             "token_endpoint_auth_method": "none"})
+    assert resp.status == 201
+    two = json.loads(raw)
+    resp, _ = request(running, "POST", "/oauth/authorize",
+                      {**params, "client_id": two["client_id"], "approval_code": running.pairing.code}, FORM)
+    assert resp.status == 302
+
+
+def test_a_waiting_app_is_forgotten_after_ten_minutes(auth, monkeypatch):
+    now = 1_700_000_000
+    monkeypatch.setattr(remote.time, "time", lambda: now)
+    first = auth.register({"redirect_uris": [CALLBACK], "token_endpoint_auth_method": "none"})
+    monkeypatch.setattr(remote.time, "time", lambda: now + remote.PENDING_TTL_S - 1)
+    assert auth.client(first["client_id"])["client_id"] == first["client_id"]
+    monkeypatch.setattr(remote.time, "time", lambda: now + remote.PENDING_TTL_S)
+    assert auth.client(first["client_id"]) is None
+    monkeypatch.setattr(remote, "MAX_PENDING_CLIENTS", 1)
+    second = auth.register({"redirect_uris": [CALLBACK], "token_endpoint_auth_method": "none"})
+    assert auth.client(second["client_id"]) and auth.client(first["client_id"]) is None
 
 
 def test_an_unknown_return_address_is_not_redirected_to(running):
@@ -787,6 +867,8 @@ BAD_REDIRECTS = [
     "https://xn--bcher-kva.example/cb",
     "https://user@client.example/cb",
     "https://user:example@client.example/cb",
+    "https://client%2eexample/cb",
+    "https://client.example\\evil.com/cb",
 ]
 
 
