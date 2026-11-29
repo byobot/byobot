@@ -94,7 +94,7 @@ struct LogEffortView: View {
                 }
             }
             if let error {
-                Section { Text(error).foregroundStyle(.red) }
+                Section { Text(error).foregroundStyle(Style.danger) }
             }
         }
         .navigationTitle(editing == nil ? "log" : "edit")

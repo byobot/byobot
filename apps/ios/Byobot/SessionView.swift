@@ -35,7 +35,7 @@ struct SessionView: View {
                                 Text(Format.metrics(effort.metrics)).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
-                        .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) } }
+                        .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) }.tint(Style.dangerFill) }
                     }
                 }
             }

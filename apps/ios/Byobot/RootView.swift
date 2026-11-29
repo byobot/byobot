@@ -75,7 +75,7 @@ struct ConfirmPairView: View {
                     Text("The fingerprint should match the one `byobot serve` printed on your laptop.")
                 }
                 if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    Section { Text(error).foregroundStyle(Style.danger) }
                 }
                 Section {
                     Button(buttonTitle) {

@@ -96,6 +96,7 @@ struct WorkoutView: View {
                             Text("Start").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(Style.accentFill)
                         .controlSize(.large)
                     } else {
                         Text("Finish the session you're in before starting another.").foregroundStyle(.secondary)
@@ -106,7 +107,7 @@ struct WorkoutView: View {
                 ForEach(workout.exercises) { item in
                     Button { exercise = item } label: { ExerciseRow(exercise: item, workout: workout) }
                         .swipeActions {
-                            Button("Swap") { exercise = item }.tint(.accentColor)
+                            Button("Swap") { exercise = item }.tint(Style.accentFill)
                         }
                 }
                 .onMove { from, to in
@@ -134,7 +135,7 @@ struct WorkoutView: View {
                                 Text(model.book.name(of: effort.activityId))
                                 Text(Format.metrics(effort.metrics)).font(.subheadline).foregroundStyle(.secondary)
                             }
-                            .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) } }
+                            .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) }.tint(Style.dangerFill) }
                         }
                     }
                 }
@@ -180,13 +181,14 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Every planned set is done", systemImage: "checkmark.seal.fill")
                     .font(.title3.bold())
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(Style.success)
                 Button {
                     confirmFinish = true
                 } label: {
                     Text("Finish session").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Style.accentFill)
                 .controlSize(.large)
             }
             .padding(.vertical, 8)
@@ -258,7 +260,7 @@ private struct FocusCard: View {
                 }
             }
             if let hr = slot.effort.metrics?["heart_rate"] {
-                Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(.tint)
+                Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(Style.danger)
             }
             if let first = lastTime.efforts.first {
                 let sets = lastTime.efforts.count
@@ -266,7 +268,7 @@ private struct FocusCard: View {
                 Text((lastTime.elsewhere ? "Last time, \(place): " : "Last time: ")
                      + Format.metrics(first.metrics) + (sets > 1 ? " (\(sets) sets)" : ""))
                     .font(.footnote)
-                    .foregroundStyle(lastTime.elsewhere ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(lastTime.elsewhere ? Style.warning : Color.secondary)
             }
             if let clockSlots {
                 Button {
@@ -276,6 +278,7 @@ private struct FocusCard: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Style.accentFill)
                 .controlSize(.large)
             }
             HStack {
@@ -284,7 +287,7 @@ private struct FocusCard: View {
                 }
                 .controlSize(.large)
                 if clockSlots == nil {
-                    log.buttonStyle(.borderedProminent)
+                    log.buttonStyle(.borderedProminent).tint(Style.accentFill)
                 } else {
                     log.buttonStyle(.bordered)
                 }
@@ -354,7 +357,7 @@ private struct RestCard: View {
             }
             HStack {
                 Button("+30 s", action: onAdd).buttonStyle(.bordered)
-                Button("Skip", action: onSkip).buttonStyle(.borderedProminent)
+                Button("Skip", action: onSkip).buttonStyle(.borderedProminent).tint(Style.accentFill)
             }
             .controlSize(.large)
         }
@@ -377,14 +380,14 @@ private struct ClockCard: View {
             if let phase, let position {
                 Text(label(phase))
                     .font(.headline)
-                    .foregroundStyle(phase.kind == .work ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(phase.kind == .work ? Style.success : Style.warning)
                 Text(Format.clock(position.remaining))
                     .font(.system(size: 80, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                 Text("\(workout.name(phase.slot.activityId)) · round \(phase.slot.round) of \(phase.slot.rounds)")
                     .font(.subheadline)
                 if let hr = phase.slot.effort.metrics?["heart_rate"], phase.kind == .work {
-                    Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(.tint)
+                    Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(Style.danger)
                 }
                 if position.index + 1 < clock.phases.count {
                     Text("Then: " + label(clock.phases[position.index + 1]))
@@ -396,6 +399,7 @@ private struct ClockCard: View {
             }
             Button("Stop", role: .destructive, action: onStop)
                 .buttonStyle(.bordered)
+                .tint(Style.danger)
                 .controlSize(.large)
         }
         .frame(maxWidth: .infinity)
@@ -419,7 +423,7 @@ private struct ExerciseRow: View {
     var body: some View {
         HStack {
             Image(systemName: exercise.done >= exercise.total ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(exercise.done >= exercise.total ? Color.accentColor : Color.secondary)
+                .foregroundStyle(exercise.done >= exercise.total ? Style.success : Color.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(workout.name(exercise.activityId)).foregroundStyle(.primary)
                 if exercise.swap != nil {

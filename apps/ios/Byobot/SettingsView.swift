@@ -14,6 +14,7 @@ struct SettingsView: View {
             if model.demo {
                 Section {
                     Button("Leave the demo", role: .destructive) { model.leaveDemo() }
+                        .tint(Style.danger)
                 } header: {
                     Text("Demo")
                 } footer: {
@@ -82,6 +83,7 @@ struct SettingsView: View {
             if model.server != nil {
                 Section {
                     Button("Forget this laptop", role: .destructive) { confirmForget = true }
+                        .tint(Style.danger)
                 }
             }
             Section("This phone") {

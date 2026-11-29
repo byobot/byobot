@@ -55,7 +55,7 @@ struct PairView: View {
                 }
             }
             if let error {
-                Section { Text(error).foregroundStyle(.red) }
+                Section { Text(error).foregroundStyle(Style.danger) }
             }
             Section {
                 Button("Try it with sample data") { model.startDemo() }
