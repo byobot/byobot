@@ -22,7 +22,7 @@ byobot log effort '{"activity_id": "barbell_back_squat", "metrics": {"reps": {"v
 byobot query "SELECT activity_id, reps, load_kg FROM strength_sets"
 ```
 
-`byobot` lists every command. Each prints JSON.
+`byobot` lists every command as help text. Most commands then print JSON; `serve`, `mcp` and `remote serve` stay running.
 
 ## Connect an agent
 
@@ -55,13 +55,13 @@ tailscale funnel --bg 8780    # shows your address, such as https://example-lapt
 byobot remote serve --url https://example-laptop.example.ts.net
 ```
 
-Add `https://example-laptop.example.ts.net/mcp` as a custom connector, and enter the code `byobot remote serve` shows when it asks (tick Only let it read to keep it from writing). Each profile gets its own port and address: the next one is 8781, behind `tailscale funnel --bg --https=8443 8781`. `byobot device list` shows every connected assistant, and `byobot device remove` disconnects one.
+Add `https://example-laptop.example.ts.net/mcp` as a custom connector, and enter the code `byobot remote serve` shows when it asks. Approval lets the assistant read; tick Also let it make changes to let it write. An assistant approved before this change keeps read and write until you remove it with `byobot device remove` and approve it again. Each profile gets its own port and address: the next one is 8781, behind `tailscale funnel --bg --https=8443 8781`. `byobot device list` shows every connected assistant, and `byobot device remove` disconnects one.
 
 For an assistant that calls an API instead, run `byobot remote key NAME` and point it at `https://example-laptop.example.ts.net/api/v1/openapi.json`.
 
 ## Pair the iPhone app
 
-Run `byobot serve` and scan the QR code it shows with the iPhone's Camera app, or enter the address, port and code by hand and check the fingerprint matches. To build the app, see [`apps/ios`](apps/ios).
+Run `byobot serve` (port 8765 by default) and scan the QR code it shows with the iPhone's Camera app, or enter the address, port and code by hand and check the fingerprint matches. To build the app, see [`apps/ios`](apps/ios).
 
 The app and byobot work together when they share a release line (app 0.1 with byobot 0.1.x), which speaks sync protocol 1 and schema version 1; `byobot status` shows the version and schema version.
 
@@ -78,7 +78,7 @@ byobot import whoop     # first run goes back 90 days, then picks up where it le
 
 - [`schema/`](schema): the data contract
 - [`library/`](library): the exercises byobot ships
-- [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+- [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md), [`PRIVACY.md`](PRIVACY.md), [`SECURITY.md`](SECURITY.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
 
 ## License
 
