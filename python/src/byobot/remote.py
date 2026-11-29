@@ -72,8 +72,12 @@ def check_url(url: str) -> str:
 def _redirect_ok(uri: Any) -> bool:
     if not isinstance(uri, str) or len(uri) > 2000 or not uri.isascii() or any(c <= " " or c == "\x7f" for c in uri):
         return False
-    parts = urlsplit(uri)
-    host = parts.hostname
+    try:
+        parts = urlsplit(uri)
+        host = parts.hostname
+        parts.port
+    except ValueError:
+        return False
     if parts.fragment or not host or parts.username is not None or "@" in parts.netloc:
         return False
     if any(c not in _NETLOC_CHARS for c in parts.netloc):
