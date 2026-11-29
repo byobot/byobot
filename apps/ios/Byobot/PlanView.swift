@@ -58,7 +58,13 @@ struct PlanView: View {
         .refreshable { await model.sync() }
         .navigationTitle("week")
         .toolbar {
-            if model.syncing && model.plan != nil { ToolbarItem { Loop(frames: Mascot.fill, cell: 1) } }
+            if model.syncing && model.plan != nil {
+                ToolbarItem {
+                    Loop(frames: Mascot.fill, cell: 1)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Syncing")
+                }
+            }
         }
     }
 
