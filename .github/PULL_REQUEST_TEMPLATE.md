@@ -8,10 +8,6 @@
 
 ## How
 
-<!-- The approach. -->
+<!-- The approach, and how you tested it. -->
 
-Testing:
-
-<!-- How you checked it. -->
-
-Keep this short. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+Keep this short. See [CONTRIBUTING.md](https://github.com/byobot/byobot/blob/main/CONTRIBUTING.md).
