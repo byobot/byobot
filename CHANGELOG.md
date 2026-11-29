@@ -17,3 +17,5 @@ Pre-alpha. The Python package and the iOS app are `0.1.0`. Neither is on PyPI or
 - WHOOP import.
 - `byobot remote`, for an assistant that connects over the internet.
 - The activity library.
+- `byobot erase` for one record, and `byobot export` for the logbook.
+- Apple Health import from the iPhone app.
