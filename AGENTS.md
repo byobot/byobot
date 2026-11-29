@@ -22,6 +22,7 @@ CI runs all of these. A change is done when they pass.
 - Library activities follow `library/README.md`.
 - Ask first before changing `SCHEMA_VERSION`, `STORE_VERSION` or the sync protocol.
 - One logical change per commit, messages as Conventional Commits (see `CONTRIBUTING.md`). Minimal comments.
+- A pull request body stays short, in three parts. **Before:** what was wrong or missing. **After:** what changes. **How:** the approach, and how you tested.
 - Merging, force-pushing and releases are for maintainers.
 
 ## Versions

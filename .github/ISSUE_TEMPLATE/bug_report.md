@@ -4,6 +4,8 @@ about: Something byobot does wrong
 title: ""
 ---
 
+Never paste real health data. Use made-up example values.
+
 ## What's wrong
 
 ## Steps to reproduce
@@ -11,5 +13,3 @@ title: ""
 1.
 
 ## Expected
-
-Never paste real health data. Use made-up example values.

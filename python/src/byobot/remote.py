@@ -16,6 +16,7 @@ data stays on this computer; the tunnel only carries requests.
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import os
 import secrets
@@ -75,13 +76,20 @@ def _redirect_ok(uri: Any) -> bool:
     try:
         parts = urlsplit(uri)
         host = parts.hostname
-        parts.port
+        port = parts.port
     except ValueError:
         return False
     if parts.fragment or not host or parts.username is not None or "@" in parts.netloc:
         return False
+    if port == 0 or parts.netloc.endswith(":"):
+        return False
     if any(c not in _NETLOC_CHARS for c in parts.netloc):
         return False
+    if "[" in parts.netloc:
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError:
+            return False
     if any(label.startswith("xn--") for label in host.split(".")):
         return False  # an internationalized name, written in punycode
     return parts.scheme == "https" or (parts.scheme == "http" and host in LOOPBACK)

@@ -105,6 +105,23 @@ def test_unparsable_redirects_are_rejected(auth, uri):
     assert exc.value.error == "invalid_redirect_uri"
 
 
+@pytest.mark.parametrize("uri", [
+    "https://client.example:0/cb",
+    "http://127.0.0.1:0/cb",
+    "http://[::1]:0/cb",
+    "https://client.example:/cb",
+    "http://localhost:/cb",
+    "http://[::1]:/cb",
+    "https://[v1.x]/cb",
+    "https://[v1.x]:443/cb",
+])
+def test_redirects_with_a_bad_port_or_bracketed_host_are_rejected(auth, uri):
+    assert remote._redirect_ok(uri) is False
+    with pytest.raises(OAuthError) as exc:
+        auth.register({"redirect_uris": [uri], "token_endpoint_auth_method": "none"})
+    assert exc.value.error == "invalid_redirect_uri"
+
+
 def test_a_public_client_gets_tokens_with_pkce(auth):
     client, tokens = approved(auth)
     assert "client_secret" not in client
