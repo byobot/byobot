@@ -62,14 +62,21 @@ def _sequences() -> list[list[float]]:
 
 def test_index_at_each_boundary_is_the_new_frame():
     _, tolerance = _clock()
-    for holds in _sequences():
-        covered = 0.0
-        for i, hold in enumerate(holds):
-            covered += hold
-            new = (i + 1) % len(holds)
-            assert frame_index(covered, holds, tolerance) == new
-            assert frame_index(covered - 0.0004, holds, tolerance) == new
-            assert frame_index(covered - 0.01, holds, tolerance) == i
+    # From the epoch, and from the cycle that holds a time near Date's reference (~8.17e8 s).
+    for origin in (0.0, 8.17e8):
+        for holds in _sequences():
+            base = origin
+            if origin:
+                elapsed = math.fmod(origin, sum(holds))
+                base = origin - (elapsed + sum(holds) if elapsed < 0 else elapsed)
+            covered = 0.0
+            for i, hold in enumerate(holds):
+                covered += hold
+                at = base + covered
+                new = (i + 1) % len(holds)
+                assert frame_index(at, holds, tolerance) == new
+                assert frame_index(at - 0.0004, holds, tolerance) == new
+                assert frame_index(at - 0.01, holds, tolerance) == i
 
 
 def test_wake_draws_the_following_frame():
