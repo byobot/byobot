@@ -69,25 +69,25 @@ struct Walk: View {
     }
 }
 
-/// A session in progress: the turtle squats under a barbell, rep after rep.
-struct SquattingTurtle: View {
+/// Frames that each hold for their own time, over and over; the first frame stands still under Reduce Motion.
+struct Loop: View {
+    let frames: [(grid: [String], hold: Double)]
     var cell: CGFloat = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let rep = Mascot.squat.reduce(0.0) { $0 + $1.hold }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.03, paused: reduceMotion)) { timeline in
-            Cells(grid: reduceMotion ? Mascot.squat[0].grid : frame(at: timeline.date), cell: cell)
+            Cells(grid: reduceMotion ? frames[0].grid : frame(at: timeline.date), cell: cell)
         }
     }
 
     private func frame(at date: Date) -> [String] {
-        var t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.rep)
-        for frame in Mascot.squat {
+        var t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: frames.reduce(0.0) { $0 + $1.hold })
+        for frame in frames {
             if t < frame.hold { return frame.grid }
             t -= frame.hold
         }
-        return Mascot.squat[0].grid
+        return frames[0].grid
     }
 }
 

@@ -60,7 +60,7 @@ struct TodayView: View {
                             }
                         }
                         Spacer()
-                        SquattingTurtle(cell: 2)
+                        Loop(frames: Mascot.squat)
                     }
                     Text("Continue").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10)
                         .background(Color.accentColor, in: Rectangle())
