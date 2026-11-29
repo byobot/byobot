@@ -393,3 +393,15 @@ def test_first_imports_without_a_revision_time_on_three_devices_read_the_same_on
         sample = health_workout("h1", day(at, 10, 1), day(at, 10, 59), 1000.0)
         state.world.ingest(REPLICAS[r], "apple_health", [sample])
     state.teardown()
+
+
+def test_an_erased_workout_takes_no_correction_or_same_as():
+    state = Logbook()
+    state.start()
+    wid = WORKOUTS[0]
+    state.import_whoop(at=0, r=0, revision=0, wid=wid)
+    state.erase_source(r=0, wid=wid)
+    state.same_as(r=0, sid="s1", wid=wid)
+    state.correct_import(r=0, wid=wid, distance=5)
+    state.every_replica_matches_the_model()
+    state.teardown()
