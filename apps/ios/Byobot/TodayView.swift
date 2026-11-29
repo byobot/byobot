@@ -59,7 +59,7 @@ struct TodayView: View {
                         Turtle(face: .training, cell: 2)
                     }
                     Text("Continue").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(Color.accentColor, in: Rectangle())
+                        .background(Style.accentFill, in: Rectangle())
                         .foregroundStyle(.white)
                 }
             }
@@ -92,6 +92,7 @@ struct TodayView: View {
                 Text("Start").font(.headline).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(Style.accentFill)
             .controlSize(.large)
             Button("See it first") { path.append(planned.id) }
                 .buttonStyle(.borderless)

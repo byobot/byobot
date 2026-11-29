@@ -73,6 +73,7 @@ struct ExerciseSheet: View {
                         .swipeActions {
                             if model.book.canUndo(effort.id) {
                                 Button("Undo", role: .destructive) { model.undo(effort) }
+                                    .tint(Style.dangerFill)
                             }
                         }
                     }
@@ -148,7 +149,7 @@ private struct AlternativeRow: View {
                 if !alternative.missingEquipment.isEmpty {
                     Text("Needs " + alternative.missingEquipment.joined(separator: ", "))
                         .font(.caption)
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Style.warning)
                 }
             }
             Spacer()

@@ -125,8 +125,29 @@ def asset(contents: dict) -> str:
     return json.dumps({**contents, "info": {"author": "xcode", "version": 1}}, indent=2) + "\n"
 
 
+# Control tint, the mascot pink's hue. The pixel pink is too light for text on white, so the light
+# shade is darker (text on white, and white text on a fill) and the dark shade is lighter (text on
+# the dark backgrounds). Both clear WCAG AA.
+ACCENT_LIGHT = "E11273"
+ACCENT_DARK = "F25FA4"
+
+
+def srgb(hex6: str, *, dark: bool = False) -> dict:
+    entry = {
+        "idiom": "universal",
+        "color": {
+            "color-space": "srgb",
+            "components": {
+                "red": f"0x{hex6[0:2]}", "green": f"0x{hex6[2:4]}", "blue": f"0x{hex6[4:6]}", "alpha": "1.000",
+            },
+        },
+    }
+    if dark:
+        entry = {"appearances": [{"appearance": "luminosity", "value": "dark"}], **entry}
+    return entry
+
+
 def outputs() -> dict[Path, str | bytes]:
-    pink = mascot.PALETTE["p"][0]
     assets = APP / "Assets.xcassets"
     files: dict[Path, str | bytes] = {
         ROOT / "docs" / "assets" / f"byobot_banner_{name}.svg": banner(mascot.PALETTE[key][0])
@@ -137,10 +158,9 @@ def outputs() -> dict[Path, str | bytes]:
     files[assets / "AppIcon.appiconset" / "Contents.json"] = asset({"images": [
         {"filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}]})
     files[assets / "AppIcon.appiconset" / "AppIcon.png"] = icon()
-    files[assets / "AccentColor.colorset" / "Contents.json"] = asset({"colors": [{"idiom": "universal", "color": {
-        "color-space": "srgb",
-        "components": {c: f"0x{pink[i:i + 2]}" for c, i in (("red", 1), ("green", 3), ("blue", 5))} | {"alpha": "1.000"},
-    }}]})
+    files[assets / "AccentColor.colorset" / "Contents.json"] = asset(
+        {"colors": [srgb(ACCENT_LIGHT), srgb(ACCENT_DARK, dark=True)]})
+    files[assets / "AccentFill.colorset" / "Contents.json"] = asset({"colors": [srgb(ACCENT_LIGHT)]})
     return files
 
 
