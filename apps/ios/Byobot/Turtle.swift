@@ -1,0 +1,44 @@
+// The robot turtle, drawn cell by cell from the mascot's pixel grid, as the CLI draws it.
+//
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import SwiftUI
+
+struct Turtle: View {
+    var face: Mascot.Face = .idle
+    /// Points per grid cell; whole numbers keep the edges crisp.
+    var cell: CGFloat = 4
+
+    var body: some View {
+        let grid = Mascot.grid(face)
+        Canvas { context, _ in
+            var paths: [Character: Path] = [:]
+            for (y, row) in grid.enumerated() {
+                for (x, key) in row.enumerated() where Mascot.colors[key] != nil {
+                    paths[key, default: Path()].addRect(
+                        CGRect(x: CGFloat(x) * cell, y: CGFloat(y) * cell, width: cell, height: cell))
+                }
+            }
+            for (key, path) in paths {
+                context.fill(path, with: .color(Mascot.colors[key]!), style: FillStyle(antialiased: false))
+            }
+        }
+        .frame(width: CGFloat(grid[0].count) * cell, height: CGFloat(grid.count) * cell)
+        .accessibilityHidden(true)
+    }
+}
+
+/// An empty state: the turtle above a line of text.
+struct TurtleNote: View {
+    let face: Mascot.Face
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Turtle(face: face, cell: 3)
+            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+    }
+}

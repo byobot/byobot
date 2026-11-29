@@ -15,18 +15,18 @@ struct RootView: View {
             } else {
                 TabView {
                     TodayView()
-                        .tabItem { Label("Today", systemImage: "figure.strengthtraining.traditional") }
+                        .tabItem { Label("today", systemImage: "figure.strengthtraining.traditional") }
                     NavigationStack { PlanView() }
-                        .tabItem { Label("Week", systemImage: "calendar") }
+                        .tabItem { Label("week", systemImage: "calendar") }
                     NavigationStack { HistoryView() }
-                        .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
+                        .tabItem { Label("history", systemImage: "clock.arrow.circlepath") }
                     NavigationStack { SettingsView() }
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                        .tabItem { Label("settings", systemImage: "gearshape") }
                 }
             }
         }
         .sheet(item: Binding(get: { model.pendingLink.map(LinkBox.init) }, set: { if $0 == nil { model.pendingLink = nil } })) {
-            ConfirmPairView(link: $0.link).environmentObject(model)
+            ConfirmPairView(link: $0.link).environmentObject(model).byobotStyle()
         }
         .alert("byobot", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -72,7 +72,7 @@ struct ConfirmPairView: View {
                     Text("The fingerprint should match the one `byobot serve` printed on your laptop.")
                 }
                 if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    Section { Text(error).foregroundStyle(Style.danger) }
                 }
                 Section {
                     Button(buttonTitle) {
@@ -92,7 +92,7 @@ struct ConfirmPairView: View {
                       found.fingerprint == link.fingerprint else { return }
                 newName = found.hello.server.name
             }
-            .navigationTitle("Pair")
+            .navigationTitle("pair")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
