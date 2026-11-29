@@ -289,7 +289,8 @@ def test_mascot_animation_frames_keep_one_size_and_the_palette():
 
     walk = [mascot.step(raised) for raised in mascot.WALK]
     squat = [mascot.squat(bend) for bend, _ in mascot.SQUAT]
-    for frames, width, height in ((walk, 26, 23), (squat, 28, 24)):
+    fill = [grid for grid, _ in mascot.fill()]
+    for frames, width, height in ((walk, 26, 23), (squat, 28, 24), (fill, 26, 23)):
         assert {(len(f), len(row)) for f in frames for row in f} == {(height, width)}
         assert set("".join(r for f in frames for r in f)) <= {".", *mascot.PALETTE}
         assert all(f[-1].strip(".") for f in frames)  # feet on the ground

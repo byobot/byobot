@@ -92,6 +92,10 @@ def swift() -> str:
               "    static let squat: [(grid: [String], hold: Double)] = ["]
     for bend, hold in mascot.SQUAT:
         lines += ["        ([", *[f'            "{row}",' for row in mascot.squat(bend)], f"        ], {hold}),"]
+    lines += ["    ]", "", "    /// Syncing: the shell fills pink from the bottom, each frame with how long it holds, in seconds.",
+              "    static let fill: [(grid: [String], hold: Double)] = ["]
+    for grid, hold in mascot.fill():
+        lines += ["        ([", *[f'            "{row}",' for row in grid], f"        ], {hold}),"]
     lines += ["    ]", "}"]
     return "\n".join(lines) + "\n"
 

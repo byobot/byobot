@@ -58,6 +58,7 @@ FEET = ((1, 6), (6, 11), (11, 16), (16, 23))  # column spans of the four feet
 WALK = ((0, 2), (), (1, 3), ())  # feet raised on each frame; the shell rises a pixel with them
 WALK_STEP = 0.11  # seconds per frame
 SQUAT = ((0, 0.35), (1, 0.09), (2, 0.3), (1, 0.09))  # a rep: knee bend in pixels, seconds held
+FILL = (0.65, 0.3, 0.09)  # seconds held: full and happy, empty, each shell row as it fills
 BARBELL = (  # across the shell, its silver bar on the row above it
     "hp........................ph",
     "hps......................sph",
@@ -102,6 +103,18 @@ def squat(bend: int) -> list[str]:
     _stamp(grid, 0, bend, BARBELL)
     return ["".join(row) for row in grid]
 
+
+
+def fill() -> list[tuple[list[str], float]]:
+    """Syncing, frame by frame with holds: happy and full, then the shell grey, filling pink from the bottom row up."""
+    shell = [y for y, row in enumerate(GRID) if "p" in row or "h" in row]
+    frames = [(pixels("happy"), FILL[0])]
+    for full in range(len(shell)):
+        grey = set(shell[:len(shell) - full])
+        grid = [list(row.translate(str.maketrans("ph", "gw")) if y in grey else row) for y, row in enumerate(GRID)]
+        _stamp(grid, 16, 9, FACES["idle"])
+        frames.append((["".join(row) for row in grid], FILL[2] if full else FILL[1]))
+    return frames
 
 def tier() -> str:
     if os.environ.get("BYOBOT_ASCII") or os.environ.get("TERM") == "dumb":
