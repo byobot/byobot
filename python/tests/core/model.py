@@ -1,4 +1,4 @@
-"""The reference model: schema 1's decided semantics (core-decision.md) in plain Python, without SQLite.
+"""The reference model: schema 1's decided semantics (schema/v1/README.md) in plain Python, without SQLite.
 
 It deliberately shares no code with the store, so a bug can't hide in both. One replica holds a set of
 writes and computes everything an agent can read from them:
@@ -307,6 +307,8 @@ class ModelReplica:
 
     def _overlay(self, intent: dict, at: str, actor: str) -> Write:
         target = f"{intent['source']}:workout:{intent['source_id']}"
+        if key("source_record", target) in self.gone:  # an erased record takes no overlay
+            raise Refused(f"source_record {target} was erased")
         if intent["intent"] == "correct_import":
             rid = f"correct:{target}"
             current = self.fields(key("overlay", rid)) or {"target": target, "fields": {}}
