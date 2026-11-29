@@ -37,7 +37,7 @@ jobs:
     env:
       BYOBOT_DRIVERS: ${{ matrix.drivers }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
       - name: Install from the lock
         run: uv sync --locked --extra test --python ${{ matrix.python }}
@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check the generated Swift is up to date
         run: python3 tools/gen_swift.py --check
       - name: Check the readme banners match the mascot
@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -87,7 +87,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Versions
         run: xcodebuild -version && swift --version
       - name: ByobotKit tests (against the shared fixtures)
