@@ -38,18 +38,3 @@ extension GraphicsContext {
         }
     }
 }
-
-/// An empty state: the turtle above a line of text.
-struct TurtleNote: View {
-    let face: Mascot.Face
-    let text: String
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Turtle(face: face, cell: 3)
-            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-    }
-}
