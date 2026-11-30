@@ -59,6 +59,7 @@ WALK = ((0, 2), (), (1, 3), ())  # feet raised on each frame; the shell rises a 
 WALK_STEP = 0.11  # seconds per frame
 SQUAT = ((0, 0.35), (1, 0.09), (2, 0.3), (1, 0.09))  # a rep: knee bend in pixels, seconds held
 FILL = (0.65, 0.3, 0.09)  # seconds held: full and happy, empty, each shell row as it fills
+DOZE = (8, 0.22)  # frames, seconds each
 BEACON = (((), 0.35), ((0,), 0.14), ((0, 1), 0.14), ((0, 1, 2), 0.14), ((1, 2), 0.14), ((2,), 0.14), ((), 0.3))
 ARCS = (  # pairing's signal arcs right of the screen, nearest first: a color and its cells
     ("p", ((27, 9), (27, 10), (27, 11))),
@@ -132,6 +133,26 @@ def beacon(shown: tuple[int, ...]) -> list[str]:
         for x, y in cells:
             grid[y][x] = color
     return ["".join(row) for row in grid]
+
+
+def doze(frame: int) -> list[str]:
+    """A dozing frame, 30 by 29: the sleeping turtle breathing, two z's drifting up and right as they fade."""
+    rows = [list(row) for row in GRID]
+    _stamp(rows, 16, 9, FACES["sleeping"])
+    body = ["".join(row) for row in rows]
+    if frame >= DOZE[0] // 2:
+        body = body[:17] + [body[16]] + body[17:]
+    grid = [["."] * 30 for _ in range(29)]
+    _stamp(grid, 0, 29 - len(body), body)
+    for start in (0, DOZE[0] // 2):
+        age = (frame - start) % DOZE[0]
+        color = "p" if age < 5 else "h"
+        for dy, row in enumerate(ZZZ):
+            for dx, c in enumerate(row):
+                if c != "." and 21 + age + dx < 30:
+                    grid[7 - age + dy][21 + age + dx] = color
+    return ["".join(row) for row in grid]
+
 
 def tier() -> str:
     if os.environ.get("BYOBOT_ASCII") or os.environ.get("TERM") == "dumb":
