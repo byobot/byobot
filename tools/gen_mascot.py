@@ -92,6 +92,7 @@ def swift() -> str:
         "squat": ("A squat rep under a barbell", [(mascot.squat(bend), hold) for bend, hold in mascot.SQUAT]),
         "fill": ("Syncing: the shell fills pink from the bottom", mascot.fill()),
         "beacon": ("Pairing: signal arcs pulse out to the right", [(mascot.beacon(s), hold) for s, hold in mascot.BEACON]),
+        "doze": ("Asleep, the shell breathing as two z's drift up", [(mascot.doze(f), mascot.DOZE[1]) for f in range(mascot.DOZE[0])]),
     }
     for name, (doc, frames) in timed.items():
         lines += ["", f"    /// {doc}: each frame and how long it holds, in seconds.",

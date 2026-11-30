@@ -57,6 +57,7 @@ def _sequences() -> list[list[float]]:
         [hold for _, hold in mascot.SQUAT],
         [hold for _, hold in mascot.BEACON],
         [hold for _, hold in mascot.fill()],
+        [mascot.DOZE[1]] * mascot.DOZE[0],
     ]
 
 

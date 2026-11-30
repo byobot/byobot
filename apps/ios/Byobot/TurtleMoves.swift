@@ -157,6 +157,20 @@ struct TrailNote: View {
     }
 }
 
+/// An empty state: the turtle dozing above a line of text.
+struct DozeNote: View {
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Loop(frames: Mascot.doze, cell: 3)
+            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+    }
+}
+
 /// The first plan coming in from a newly paired laptop, on a screen of its own.
 struct LoadingView: View {
     var body: some View {

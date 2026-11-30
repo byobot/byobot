@@ -21,9 +21,9 @@ struct TodayView: View {
                         if model.plan == nil && model.syncing {
                             TrailNote(text: "Getting your plan from your laptop.")
                         } else {
-                            TurtleNote(face: .sleeping, text: model.plan == nil
-                                       ? "Pull down to get your plan from your laptop."
-                                       : "Nothing left in your plan. Ask your coach for the next one, then pull down to sync.")
+                            DozeNote(text: model.plan == nil
+                                     ? "Pull down to get your plan from your laptop."
+                                     : "Nothing left in your plan. Ask your coach for the next one, then pull down to sync.")
                         }
                     }
                 }
