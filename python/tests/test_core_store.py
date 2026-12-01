@@ -1029,3 +1029,21 @@ def test_query_says_how_many_rows_a_limit_cut(tmp_path):
                                      "SELECT x FROM n", limit=10)
     assert len(found["rows"]) == 10 and found["total_rows"] == 50 and found["total_rows_exact"] is True
     assert "total_rows" not in query(tmp_path / "s.db", "SELECT 1 AS x")
+
+
+def test_describe_shows_what_data_there_is(tmp_path):
+    from byobot.core.query import describe
+
+    with Store(tmp_path / "s.db", wall=Wall()) as s:
+        commands.log(s, ME, [{"kind": "effort", "payload": effort()}])
+        s.pair("example-phone", "Example iPhone", "ab" * 32)
+    listed = {o["name"]: o for o in describe(tmp_path / "s.db")["objects"]}
+    assert listed["efforts"] == {"name": "efforts", "kind": "table", "rows": 1}
+    assert listed["strength_sets"]["kind"] == "view" and "meta" not in listed
+    out = describe(tmp_path / "s.db", "metrics", values=2)
+    code = next(c for c in out["columns"] if c["name"] == "code")
+    assert out["rows"] >= 1 and code["nulls"] == 0 and 1 <= len(code["top"]) <= 2
+    assert "token_sha256" not in {c["name"] for c in describe(tmp_path / "s.db", "devices")["columns"]}
+    for hidden in ("meta", "metric"):
+        with pytest.raises(ValidationFailed):
+            describe(tmp_path / "s.db", hidden)

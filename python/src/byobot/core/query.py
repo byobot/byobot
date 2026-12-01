@@ -99,13 +99,18 @@ def _count(cur: sqlite3.Cursor, seen: int, cap: int) -> tuple[int, bool]:
     return seen, True
 
 
+def _reader(path: Path, seconds: float) -> sqlite3.Connection:
+    conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    conn.execute("PRAGMA query_only=ON")
+    conn.set_authorizer(_authorize)
+    limit_time(conn, seconds)
+    return conn
+
+
 def query(path: Path, sql: str, params: Iterable[Any] = (), limit: int = 1000, seconds: float = 10) -> dict:
     """Run one read-only SQL statement, stopped after `seconds`. Writes, ATTACH and PRAGMA are refused."""
-    conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    conn = _reader(path, seconds)
     try:
-        conn.execute("PRAGMA query_only=ON")
-        conn.set_authorizer(_authorize)
-        limit_time(conn, seconds)
         try:
             cur = conn.execute(sql, tuple(params))
             columns = [d[0] for d in cur.description or []]
@@ -120,6 +125,43 @@ def query(path: Path, sql: str, params: Iterable[Any] = (), limit: int = 1000, s
         if out["truncated"]:
             out["total_rows"], out["total_rows_exact"] = _count(cur, len(fetched), limit + COUNT_CAP)
         return out
+    finally:
+        conn.close()
+
+
+def describe(path: Path, table: str | None = None, values: int = 10, seconds: float = 10) -> dict:
+    """What the tables and views hold: each one's rows, or for one of them each column's nulls, distinct values,
+    range and commonest values. Long text shows no values."""
+    if table is not None and table not in objects():
+        raise ValidationFailed(f"no table or view named {table!r}", hint(f"no such table: {table}"))
+    conn = _reader(path, seconds)
+    try:
+        def count(t: str) -> int:
+            return conn.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]
+
+        try:
+            if table is None:
+                return {"objects": [{"name": t, "kind": kind, "rows": count(t)} for t, (kind, _) in objects().items()]}
+            kind, cols = objects()[table]
+            columns = []
+            for name, decl in cols:
+                c = f'"{name}"'
+                nulls, distinct, lo, hi, longest = conn.execute(
+                    f'SELECT count(*) - count({c}), count(DISTINCT {c}), min({c}), max({c}), max(length({c})) '
+                    f'FROM "{table}"').fetchone()
+                info: dict[str, Any] = {"name": name, "type": decl or None, "nulls": nulls, "distinct": distinct}
+                if (longest or 0) <= 100:
+                    info["min"], info["max"] = lo, hi
+                    if 0 < distinct <= 100 and values > 0:
+                        info["top"] = [{"value": v, "rows": n} for v, n in conn.execute(
+                            f'SELECT {c}, count(*) FROM "{table}" WHERE {c} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 '
+                            "LIMIT ?", (values,))]
+                columns.append(info)
+            return {"name": table, "kind": kind, "rows": count(table), "columns": columns}
+        except sqlite3.OperationalError as exc:
+            if interrupted(exc):
+                raise ValidationFailed(f"describe stopped after {seconds:g} s; query the table instead") from None
+            raise
     finally:
         conn.close()
 
