@@ -8,7 +8,7 @@ from typing import Iterable
 from ..util import ValidationFailed, plain_text
 from . import mappers
 from .contract import documents, mac, stamp
-from .store import Store
+from .store import Store, revised_after
 
 ACTOR_KIND = "connector"
 
@@ -20,9 +20,9 @@ def record_id(store: Store, source: str, source_type: str, source_id: str) -> st
 def ingest(store: Store, source: str, records: Iterable[tuple[str, str, dict]],
            deleted: Iterable[tuple[str, str]] = ()) -> list[dict]:
     """Write what a source gave, all or none: (source_type, source_id, raw) revisions, and the (source_type,
-    source_id) it says it deleted. A deletion of a record not held yet is kept, so the record never shows. A revision
-    already held, the current one with only a newer revision time, a revision of an erased or deleted record, or a
-    deletion already held, writes nothing. A changed health sample without a revision time is stamped with when it
+    source_id) it says it deleted. A deletion of a record not held yet is kept, so the record shows only once the source
+    revises it after that. A revision already held, the current one with only a newer revision time, a revision of an
+    erased record or of one deleted before it was held, or a deletion already held, writes nothing. A changed health sample without a revision time is stamped with when it
     was imported, so it is current."""
     key = store.store_key
     changes, seen = [], set()
@@ -32,7 +32,7 @@ def ingest(store: Store, source: str, records: Iterable[tuple[str, str, dict]],
         payload = _stamped(store, rid, payload)
         event_id = store.contract.derived("source_revision", [rid, mac(key, payload)])
         if event_id in seen or store.event(event_id) is not None or _erased(store, rid) or _restamped(store, rid, raw) \
-                or _tombstoned(store, rid):
+                or _tombstoned(store, rid, {"id": event_id, "payload": payload}):
             continue
         seen.add(event_id)
         changes.append({"kind": "source_record", "id": rid, "op": "put", "payload": payload, "prev": [],
@@ -101,8 +101,10 @@ def _erased(store: Store, rid: str) -> bool:
     return bool(found and found["erased"])
 
 
-def _tombstoned(store: Store, rid: str) -> bool:
-    return store.event(store.contract.derived("source_deletion", [rid])) is not None
+def _tombstoned(store: Store, rid: str, revision: dict) -> bool:
+    """A deletion sent before the record was held, and a revision the source didn't make after it."""
+    found = store.event(store.contract.derived("source_deletion", [rid]))
+    return found is not None and not revised_after(revision, found)
 
 
 def _stamped(store: Store, rid: str, payload: dict) -> dict:
