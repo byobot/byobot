@@ -25,7 +25,7 @@ DEFAULT_ACTOR = "human:me"
 # `byobot --help` lists the commands in the order someone needs them.
 SECTIONS = {
     "start": ("init", "status", "connect", "disconnect", "import", "serve", "mcp"),
-    "training data": ("log", "list", "review", "query", "effort", "swap"),
+    "training data": ("log", "list", "review", "describe", "query", "effort", "swap"),
     "fixing": ("edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"),
     "setup": ("device", "remote", "export", "restore", "schema", "validate"),
 }

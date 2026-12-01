@@ -18,7 +18,7 @@ from byobot import __version__, library, reads, whoop
 from byobot.core import commands as core
 from byobot.core import sources
 from byobot.core.contract import SCHEMA_NAMES, SCHEMA_VERSION, Contract, Rejected, documents
-from byobot.core.query import busy, ddl, query
+from byobot.core.query import busy, ddl, describe, query
 from byobot.core.store import Store
 from byobot.util import (ByobotError, Conflict, Forbidden, NotFound, ValidationFailed, db_path, home, plain_text,
                          profile, sync_folder_warning, tilde)
@@ -636,12 +636,26 @@ def _effort_history(ctx: Context, activity: str, limit: int, location: str | Non
     "Run one read-only SQL query against the store.",
     Param("sql", "string", "A single SELECT (or WITH ... SELECT) statement.", required=True, positional=True),
     Param("limit", "integer", "At most this many rows.", default=1000, bounds=(0, MAX_LIMIT)),
-    description="Tables are listed by `byobot schema sql`. Every metric is one row in `metrics`, with std_value "
+    description="Tables are listed by `byobot schema sql`, and what each holds by `byobot describe`. Every metric is one row in `metrics`, with std_value "
                 "in its code's own unit; `occurrences` holds each workout once, across you and your sources.",
 )
 def _query(ctx: Context, sql: str, limit: int) -> dict:
     ctx.store()  # make sure the store exists before opening it read-only
     return {**query(ctx.path, sql, limit=limit), **untrusted("rows")}
+
+
+@command(
+    "describe",
+    "Show what data there is: every table and view with its rows, or for one of them each column's nulls, distinct "
+    "values, smallest and largest value, and commonest values.",
+    Param("table", "string", "The table or view. Leave out to list them all.", positional=True),
+    Param("values", "integer", "At most this many commonest values per column.", default=10, bounds=(0, 100)),
+    description="Run it before writing SQL, to see which columns are filled, which dates are covered and what "
+                "values a column takes. Long text shows no values.",
+)
+def _describe(ctx: Context, values: int, table: str | None = None) -> dict:
+    ctx.store()
+    return {**describe(ctx.path, table, values), **untrusted("columns")}
 
 
 SCHEMA_CHOICES = (*SCHEMA_NAMES, "sql", "vocabulary")
