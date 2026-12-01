@@ -137,6 +137,22 @@ def test_s1_undoing_a_resolve_brings_the_conflict_back(world):
     converged(world, "phone", "laptop")
 
 
+def test_s1_undoing_the_undo_of_a_resolve_resolves_again(world):
+    apart(world, "phone", "laptop")
+    world.author("phone", edit(reps=7))
+    world.author("laptop", edit(reps=8))
+    both_ways(world, "phone", "laptop")
+    fixed = world.author("phone", {"intent": "resolve", "record": ["effort", "e1"], "choice": 0})
+    chosen = reps(world, "phone")
+    undo = world.author("phone", {"intent": "undo", "change": fixed.id})
+    again = world.author("phone", {"intent": "undo", "change": undo.id})
+    assert not again.refused
+    both_ways(world, "phone", "laptop")
+    assert "effort/e1" not in world.snapshot("laptop")["conflicts"]
+    assert reps(world, "laptop") == chosen
+    converged(world, "phone", "laptop")
+
+
 def test_s1_two_devices_resolving_differently_conflict_and_converge(world):
     apart(world, "phone", "laptop")
     world.author("phone", edit(reps=7))
