@@ -88,7 +88,7 @@ OBJECTS: dict[str, dict] = {
     },
     "activities": {
         "about": "Exercises and other activities: the library shipped with byobot, and your own.",
-        "columns": {"id": "A lowercase id such as barbell_back_squat.", "name": "Its name.",
+        "columns": {"id": "A lowercase id such as barbell_back_squat; yours start with x.", "name": "Its name.",
                     "movement_type": "compound or isolation.", "fatigue": "1 (little) to 4 (a lot).",
                     "tags": "JSON array of tags.", "load_type": "How it is loaded, such as barbell or bodyweight.",
                     "equipment": "JSON array of the kit it needs.",
