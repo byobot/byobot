@@ -14,7 +14,7 @@ writes and computes everything an agent can read from them:
 * Erase wins over everything: the record and every write to it, earlier or later, are gone.
 * Source revisions are writes too, keyed by their content, so the same revision imported twice is one
   write. Every revision is kept; the latest is current. A deletion hides the revision it names, so a newer
-  revision shows again, and deleting a record not held writes nothing.
+  revision shows again; one of a record not held hides it until the source revises it after.
 * Workouts seen by several sources are one occurrence: your values first, then sources by rank, each
   field from the best item that has it, with its provenance. Corrections are overlays over a source.
 """
@@ -345,7 +345,8 @@ class ModelReplica:
                     (datetime.fromtimestamp(last[1], timezone.utc) + timedelta(milliseconds=1)).isoformat()
             content = {"payload": payload, "revised_at": revised_at}
             wid = "src:" + hashlib.sha256(canonical([source, type_, source_id, content]).encode()).hexdigest()[:24]
-            if wid not in self.writes and _tombstone(f"{source}:{type_}:{source_id}") not in self.writes:
+            tombstone = self.writes.get(_tombstone(f"{source}:{type_}:{source_id}"))
+            if wid not in self.writes and (tombstone is None or _after(revised_at, tombstone)):
                 writes.append(self._write(at, f"connector:{source}", "source_record", f"{source}:{type_}:{source_id}",
                                           "revision", content, wid=wid))
         for type_, source_id in (batch.get("deleted", []) if isinstance(batch, dict) else []):
@@ -374,10 +375,11 @@ class ModelReplica:
         return w
 
     def source_current(self, record: str) -> dict | None:
-        """The latest revision, hidden while a deletion names it, and for good by a tombstone."""
+        """The latest revision, hidden while a deletion names it, and by a tombstone unless made after it."""
         revs = self.revisions(record)
-        if not revs or any(self.writes[i].op == "deletion" and self.writes[i].content in (None, revs[-1].id)
-                           for i in self.by_record.get(record, ())):
+        if not revs or any(w.op == "deletion" and (w.content == revs[-1].id or w.content is None
+                                                   and not _after(revs[-1].content["revised_at"], w))
+                           for w in (self.writes[i] for i in self.by_record.get(record, ()))):
             return None
         return revs[-1].content["payload"]
 
@@ -607,6 +609,11 @@ def _unstamped(sample: dict) -> dict:
     if isinstance(out.get("raw"), dict):
         out["raw"] = {k: v for k, v in out["raw"].items() if k != "modified_at"}
     return out
+
+
+def _after(revised_at: str | None, tombstone: Write) -> bool:
+    timed, seconds = _instant(revised_at)
+    return timed and seconds * 1000 > tombstone.hlc[0]
 
 
 def _tombstone(rid: str) -> str:
