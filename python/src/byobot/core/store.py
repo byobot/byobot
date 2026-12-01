@@ -753,13 +753,20 @@ def _ancestors(starts: Iterable[dict], events: dict[str, dict]) -> set[str]:
 def _source_current(versions: dict[str, dict]) -> tuple:
     """A source record's current revision: the latest by the source's own account, else the last written. A deletion
     hides the record while the revision it names is current; one that names none, sent before the record was held,
-    hides it for good. Source records never conflict."""
+    hides every revision the source didn't make after it. Source records never conflict."""
     puts = [e for e in versions.values() if e["op"] == "put"]
     current = max(puts, key=mappers.revision_order) if puts else None
-    hidden = current is not None and any(e["op"] == "retract" and e["prev"] in ([], [current["id"]])
-                                         for e in versions.values())
+    hidden = current is not None and any(
+        e["op"] == "retract" and (e["prev"] == [current["id"]] or not e["prev"] and not revised_after(current, e))
+        for e in versions.values())
     shown = [current] if current else []
     return current, current is not None and not hidden, False, shown, shown
+
+
+def revised_after(revision: dict, deletion: dict) -> bool:
+    """Whether the source made a revision after a deletion was written, by its own revision time."""
+    timed, seconds, _ = mappers.revision_order(revision)
+    return timed and seconds * 1000 > hlc.parse(deletion["hlc"])[0]
 
 
 def _header(event: dict) -> str:
