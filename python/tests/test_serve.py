@@ -983,7 +983,8 @@ def _connect(port):
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
-    return ctx.wrap_socket(socket.create_connection(("127.0.0.1", port), timeout=5))
+    # Well past the 5 s deadline: a slow runner shows as slow, a closed connection as closed.
+    return ctx.wrap_socket(socket.create_connection(("127.0.0.1", port), timeout=30))
 
 
 def _response(sock) -> tuple[int, dict, bytes]:
