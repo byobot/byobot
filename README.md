@@ -3,9 +3,11 @@
   <img src="docs/assets/byobot_banner_light.svg" alt="byobot" width="100%">
 </picture>
 
-an open source personal health operating system. you own all your own data locally. bring any agent.
+**All your health data in one place, ready for any AI.**
 
-byobot keeps your training and health data in one SQLite database on your machine. Any agent can read it and write plans to it through a CLI or an MCP server, and an iPhone app logs workouts offline and syncs with your laptop over your local network.
+byobot brings together your workouts, sleep and body measurements from the devices you already use. Give any AI agent access, and it can coach you and plan your training from everything you've done. Change your watch, your scale or your AI, and your history comes with you. You own your data, so you can see, export, move or delete it anytime.
+
+The byobot iPhone app is an opinionated workout tracker built around your data. Workouts your AI plans appear in the app automatically, along with its coaching notes, and every set you log flows straight back.
 
 Pre-alpha: not yet on PyPI or the App Store.
 

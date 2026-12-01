@@ -14,6 +14,8 @@ struct SettingsView: View {
             if model.demo {
                 Section {
                     Button("Leave the demo", role: .destructive) { model.leaveDemo() }
+                        .tint(Style.danger)
+                        .foregroundStyle(Style.danger)
                 } header: {
                     Text("Demo")
                 } footer: {
@@ -26,8 +28,12 @@ struct SettingsView: View {
                     LabeledContent("Fingerprint", value: PairingLink.shortFingerprint(server.fingerprint))
                         .monospaced()
                     LabeledContent("Last sync", value: Format.ago(model.state.lastSyncAt))
-                    Button(model.syncing ? "Syncing…" : "Sync now") { Task { await model.sync() } }
-                        .disabled(model.syncing)
+                    HStack {
+                        Button(model.syncing ? "Syncing…" : "Sync now") { Task { await model.sync() } }
+                            .disabled(model.syncing)
+                        Spacer()
+                        if model.syncing { Loop(frames: Mascot.fill, cell: 1) }
+                    }
                 }
             }
             if !model.book.conflicts.isEmpty {
@@ -78,13 +84,15 @@ struct SettingsView: View {
             if model.server != nil {
                 Section {
                     Button("Forget this laptop", role: .destructive) { confirmForget = true }
+                        .tint(Style.danger)
+                        .foregroundStyle(Style.danger)
                 }
             }
             Section("This phone") {
                 Text(model.state.deviceId).font(.caption.monospaced()).textSelection(.enabled)
             }
         }
-        .navigationTitle("Settings")
+        .navigationTitle("settings")
         .confirmationDialog("Forget this laptop?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await model.forgetServer() } }
         } message: {

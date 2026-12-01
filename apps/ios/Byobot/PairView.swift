@@ -19,6 +19,9 @@ struct PairView: View {
     var body: some View {
         Form {
             Section {
+                Loop(frames: Mascot.beacon, cell: 4).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }
+            Section {
                 Text("On your laptop, run `byobot serve`. Scan the QR code it shows with the Camera app, or enter its details below.")
             }
             Section("Pairing link") {
@@ -52,7 +55,7 @@ struct PairView: View {
                 }
             }
             if let error {
-                Section { Text(error).foregroundStyle(.red) }
+                Section { Text(error).foregroundStyle(Style.danger) }
             }
             Section {
                 Button("Try it with sample data") { model.startDemo() }
@@ -60,7 +63,7 @@ struct PairView: View {
                 Text("A sample plan and history to look around with. Nothing leaves this phone.")
             }
         }
-        .navigationTitle("Pair with your laptop")
+        .navigationTitle("pair")
     }
 
     private func probe() async {

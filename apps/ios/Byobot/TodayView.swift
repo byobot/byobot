@@ -18,9 +18,13 @@ struct TodayView: View {
                     Section(Format.day(next.scheduledOn)) { upNext(next) }
                 } else {
                     Section {
-                        Text(model.plan == nil ? "Pull down to get your plan from your laptop."
-                             : "Nothing left in your plan. Ask your coach for the next one, then pull down to sync.")
-                            .foregroundStyle(.secondary)
+                        if model.plan == nil && model.syncing {
+                            TrailNote(text: "Getting your plan from your laptop.")
+                        } else {
+                            DozeNote(text: model.plan == nil
+                                     ? "Pull down to get your plan from your laptop."
+                                     : "Nothing left in your plan. Ask your coach for the next one, then pull down to sync.")
+                        }
                     }
                 }
                 if model.book.activeSession == nil {
@@ -34,7 +38,7 @@ struct TodayView: View {
                 }
             }
             .refreshable { await model.sync() }
-            .navigationTitle("Today")
+            .navigationTitle("today")
             .navigationDestination(for: String.self) { WorkoutView(plannedId: $0) }
         }
     }
@@ -47,13 +51,19 @@ struct TodayView: View {
                 path.append(planned.id)
             } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(planned.name).font(.title2.bold()).foregroundStyle(.primary)
-                    Text("\(workout.done) of \(workout.total) sets done").foregroundStyle(.secondary)
-                    if let next = workout.next {
-                        Text("Next: \(workout.name(next.activityId))").foregroundStyle(.secondary)
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(planned.name).font(.title2.bold()).foregroundStyle(.primary)
+                            Text("\(workout.done) of \(workout.total) sets done").foregroundStyle(.secondary)
+                            if let next = workout.next {
+                                Text("Next: \(workout.name(next.activityId))").foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Loop(frames: Mascot.squat)
                     }
                     Text("Continue").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10))
+                        .background(Style.accentFill, in: Rectangle())
                         .foregroundStyle(.white)
                 }
             }
@@ -86,6 +96,7 @@ struct TodayView: View {
                 Text("Start").font(.headline).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(Style.accentFill)
             .controlSize(.large)
             Button("See it first") { path.append(planned.id) }
                 .buttonStyle(.borderless)

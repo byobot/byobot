@@ -284,6 +284,20 @@ def test_mascot_renders(tier, face):
     assert {len(row) for row in mascot.pixels(face)} == {len(mascot.GRID[0])}
 
 
+def test_mascot_animation_frames_keep_one_size_and_the_palette():
+    from byobot import mascot
+
+    walk = [mascot.step(raised) for raised in mascot.WALK]
+    squat = [mascot.squat(bend) for bend, _ in mascot.SQUAT]
+    fill = [grid for grid, _ in mascot.fill()]
+    beacon = [mascot.beacon(shown) for shown, _ in mascot.BEACON]
+    doze = [mascot.doze(f) for f in range(mascot.DOZE[0])]
+    for frames, width, height in ((walk, 26, 23), (squat, 28, 24), (fill, 26, 23), (beacon, 35, 23), (doze, 30, 29)):
+        assert {(len(f), len(row)) for f in frames for row in f} == {(height, width)}
+        assert set("".join(r for f in frames for r in f)) <= {".", *mascot.PALETTE}
+        assert all(f[-1].strip(".") for f in frames)  # feet on the ground
+
+
 LIBRARY = [
     {"id": "x.pull_up", "name": "Pull-up", "targets": {"main": ["lats"], "synergists": ["biceps"]}, "equipment": ["pull_up_bar"]},
     {"id": "x.lat_pulldown", "name": "Lat pulldown", "targets": {"main": ["lats"], "synergists": []}},
