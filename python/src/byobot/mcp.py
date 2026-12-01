@@ -22,8 +22,9 @@ SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LATEST = SUPPORTED_VERSIONS[0]
 
 INSTRUCTIONS = (
-    "byobot is the user's personal health store. Read with `list`, `review`, `query` (read-only SQL; `schema` "
-    "with name 'sql' lists the tables; plan_vs_actual and strength_sets are ready-made views) and `schema`. "
+    "byobot is the user's personal health store. Read with `list`, `review`, `describe` (what each table holds: "
+    "rows, date ranges, values), `query` (read-only SQL; `schema` with name 'sql' lists the tables; plan_vs_actual "
+    "and strength_sets are ready-made views) and `schema`. "
     "Write with `log` (activities, locations, settings, plans, planned sessions, sessions, efforts, observations), "
     "`edit` and `remove`. Metrics are a map of registry codes such as "
     "{\"reps\": {\"value\": 5}, \"load\": {\"value\": 100, \"unit\": \"kg\"}}; your own codes start with x. "
