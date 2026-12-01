@@ -1020,3 +1020,12 @@ def test_query_errors_name_the_closest_tables_and_columns(tmp_path):
     with pytest.raises(ValidationFailed) as unknown:
         query(tmp_path / "s.db", "SELECT * FROM zzz")
     assert "observations" in unknown.value.details["tables"] and "meta" not in unknown.value.details["tables"]
+
+
+def test_query_says_how_many_rows_a_limit_cut(tmp_path):
+    with Store(tmp_path / "s.db"):
+        pass
+    found = query(tmp_path / "s.db", "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 50) "
+                                     "SELECT x FROM n", limit=10)
+    assert len(found["rows"]) == 10 and found["total_rows"] == 50 and found["total_rows_exact"] is True
+    assert "total_rows" not in query(tmp_path / "s.db", "SELECT 1 AS x")
