@@ -1,11 +1,11 @@
 # Privacy
 
-byobot has no server. Its maintainers receive none of your data and collect no analytics.
+byobot is software you run, not a service. Its maintainers receive none of your data and collect no analytics.
 
 ## Where your data lives
 
-- Your logbook lives on your own devices: a database on your computer (`~/.byobot`) and the iPhone app's own storage.
-- The phone syncs with your computer over your local network, nowhere else.
+- Your logbook is a database on the computer that runs byobot (`~/.byobot`). The iPhone app has its own store and syncs with that computer over your local network.
+- `byobot export` writes the whole logbook, including the store's key, to one file you can back up or move; `byobot restore` reads it into a new store. Keep that file private.
 - Profiles keep two people's logbooks apart, not private from each other: anyone, and any program, using the same user account can read every profile and its sign-ins. For privacy between people, give each their own user account.
 
 ## Other services

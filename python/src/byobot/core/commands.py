@@ -317,27 +317,30 @@ def undo(store: Store, actor: dict, event_id: str) -> list[dict]:
     if target is None:
         raise NotFound(f"no event {event_id}")
     batch = store.batch(target["batch"]) if target.get("batch") else [target]
-    changes = []
+    by_record: dict[tuple[str, str], list[dict]] = {}
     for e in batch:
-        kind, rid = e["record"]["kind"], e["record"]["id"]
-        if e["op"] not in ("put", "retract"):
-            raise ValidationFailed(f"can't undo a {e['op']}")
+        by_record.setdefault((e["record"]["kind"], e["record"]["id"]), []).append(e)
+    changes = []
+    for (kind, rid), undone in by_record.items():
+        if any(e["op"] not in ("put", "retract") for e in undone):
+            raise ValidationFailed(f"can't undo a {undone[0]['op']}")
         if kind not in TAKEN_BACK:
             raise ValidationFailed(f"{kind} records aren't undone by hand")
-        found = store.record(kind, rid)
-        if found["heads"] != [e["id"]]:
-            raise Conflict(f"{kind} {rid} changed after {e['id']}; edit it instead")
-        before = [store.event(p) for p in e["prev"]]
+        ids = sorted(e["id"] for e in undone)
+        if sorted(store.record(kind, rid)["heads"]) != ids:
+            raise Conflict(f"{kind} {rid} changed after {ids[0]}; edit it instead")
+        before = [store.event(p) for p in dict.fromkeys(p for e in undone for p in e["prev"])]
         if any(b is None for b in before):
-            raise Conflict(f"can't undo {e['id']}: its previous version isn't here yet")
-        # Undoing a resolve writes back each version it chose between, so the conflict shows again.
+            raise Conflict(f"can't undo {ids[0]}: its previous version isn't here yet")
+        # Undoing a resolve writes back each version it chose between, so the conflict shows again; undoing that
+        # undo writes back the resolve.
         for base in sorted(before, key=lambda b: (b["hlc"], b["id"])) or [None]:
             if base is None or base["op"] == "retract":
-                changes.append({"kind": kind, "id": rid, "op": "retract", "payload": {}, "reverts": e["id"],
-                                "prev": [e["id"]]})
+                changes.append({"kind": kind, "id": rid, "op": "retract", "payload": {}, "reverts": ids[0],
+                                "prev": ids})
             else:
                 changes.append({"kind": kind, "id": rid, "op": "put", "payload": base["payload"],
-                                "kind_version": base["kind_version"], "reverts": e["id"], "prev": [e["id"]]})
+                                "kind_version": base["kind_version"], "reverts": ids[0], "prev": ids})
     return store.write(actor, changes)
 
 
