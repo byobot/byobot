@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import difflib
 import functools
 import math
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -47,6 +49,19 @@ def _readable() -> dict[str, frozenset[str]]:
     return {**found, "sqlite_master": schema, "sqlite_schema": schema}
 
 
+def hint(error: str) -> dict | None:
+    """For a table or column that doesn't exist, the closest real names."""
+    found = re.search(r"no such (table|column): (?:\w+\.)?(\w+)", error)
+    if not found:
+        return None
+    kind, name = found.groups()
+    tables = list(objects())
+    known = tables if kind == "table" else sorted({c for _, cols in objects().values() for c, _ in cols})
+    contains = sorted((k for k in known if name.lower() in k.lower()), key=len)
+    close = list(dict.fromkeys([*difflib.get_close_matches(name.lower(), known, n=5, cutoff=0.6), *contains]))[:5]
+    return {kind: name, "did_you_mean": close} if close else {kind: name, "tables": tables}
+
+
 def _authorize(action: int, table: Any, column: Any, database: Any, *_: Any) -> int:
     # A read with no database is a row count or a CTE: it carries no column of a stored table.
     if action == sqlite3.SQLITE_READ and database is not None and column.lower() not in _readable().get(table, ()):
@@ -81,7 +96,7 @@ def query(path: Path, sql: str, params: Iterable[Any] = (), limit: int = 1000, s
         except (sqlite3.DatabaseError, sqlite3.Warning) as exc:
             if interrupted(exc):
                 raise ValidationFailed(f"query stopped after {seconds:g} s; narrow it or add a LIMIT") from None
-            raise ValidationFailed(f"query refused: {exc}") from None
+            raise ValidationFailed(f"query refused: {exc}", hint(str(exc))) from None
         rows = [{c: None if isinstance(v, float) and not math.isfinite(v) else v for c, v in zip(columns, r)}
                 for r in fetched[:limit]]  # JSON has no Infinity or NaN
         return {"columns": columns, "rows": rows, "truncated": len(fetched) > limit}

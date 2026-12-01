@@ -1006,3 +1006,17 @@ def test_erasing_again_takes_a_correction_the_first_erase_had_not_seen(pair):
     assert all(e["payload"] == {} for e in a.history("overlay", fix["record"]["id"]))
     with pytest.raises(Conflict, match="already erased"):
         commands.erase(a, ME, "source_record", rid)
+
+
+def test_query_errors_name_the_closest_tables_and_columns(tmp_path):
+    with Store(tmp_path / "s.db"):
+        pass
+    with pytest.raises(ValidationFailed) as column:
+        query(tmp_path / "s.db", "SELECT load FROM strength_sets")
+    assert column.value.details["column"] == "load" and "load_kg" in column.value.details["did_you_mean"]
+    with pytest.raises(ValidationFailed) as table:
+        query(tmp_path / "s.db", "SELECT * FROM efforst")
+    assert table.value.details["did_you_mean"][0] == "efforts"
+    with pytest.raises(ValidationFailed) as unknown:
+        query(tmp_path / "s.db", "SELECT * FROM zzz")
+    assert "observations" in unknown.value.details["tables"] and "meta" not in unknown.value.details["tables"]
