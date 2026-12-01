@@ -108,6 +108,19 @@ def test_a_deletion_that_comes_before_its_sample_keeps_it_from_ever_showing(stor
     assert seen(store, "body_mass") == []
 
 
+def test_a_daily_total_revised_after_its_deletion_came_first_shows(store):
+    def total(steps, read):
+        return {"source": "apple_health", "source_id": "daily:HKQuantityTypeIdentifierStepCount:2026-03-02",
+                "type": "HKQuantityTypeIdentifierStepCount", "start": "2026-03-02T00:00:00-05:00",
+                "end": "2026-03-03T00:00:00-05:00", "value": steps, "unit": "count", "raw": {"modified_at": read}}
+    gone = {"source": "apple_health", "source_id": total(0, "")["source_id"], "type": total(0, "")["type"]}
+    sources.ingest_samples(store, [], [gone])
+    assert sources.ingest_samples(store, [total(4000, "2026-03-02T11:00:00Z")]) == {"apple_health": []}
+    assert len(sources.ingest_samples(store, [total(9000, "2026-03-02T13:00:00Z")])["apple_health"]) == 1
+    store.rebuild()
+    assert seen_value(store, "step_count") == 9000
+
+
 def test_a_sample_keeps_its_origin_app_and_drops_fields_it_doesnt_know(store):
     sample = {"source": "apple_health", "source_id": "h2", "type": "HKQuantityTypeIdentifierBodyMass",
               "start": "2026-03-02T07:00:00Z", "value": 80.1, "unit": "kg", "origin_app": "com.example.scale"}

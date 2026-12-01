@@ -56,6 +56,18 @@ def test_s7_a_workout_deleted_at_the_source_leaves_the_reads(world):
     assert world.occurrences("phone") == world.expected_occurrences("phone") == []
 
 
+def test_s7_a_revision_made_after_a_deletion_that_came_first_shows(world):
+    world.replica("phone")
+    gone = {"samples": [], "deleted": [("HKQuantityTypeIdentifierBodyMass", "w-1")]}
+    world.ingest("phone", "apple_health", gone)
+    world.ingest("phone", "apple_health", [weight("w-1", T("07:00"), 80.4, T("07:00"))])
+    assert world.source_history("phone", "apple_health", "w-1") == []
+    world.tick(3600)
+    world.ingest("phone", "apple_health", [weight("w-1", T("07:00"), 80.1, T("09:30"))])
+    assert [h["value"] for h in world.source_history("phone", "apple_health", "w-1")] == [80.1]
+    assert diff(world.snapshot("phone"), world.expected("phone")) == []
+
+
 # -- S8. the same workout from WHOOP, Apple Health and manual logging ----------------------------------
 
 ORDERS = list(permutations(("log", "whoop", "apple_health")))
