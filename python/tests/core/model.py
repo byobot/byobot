@@ -212,7 +212,10 @@ class ModelReplica:
                 raise Refused(f"no {kind} {rid}")
             return [self._write(at, actor, kind, rid, "retract", None, read=True)]
         if name == "undo":
-            return [w for target in intent["events"] for w in self._undo(target, at, actor)]
+            by_record: dict[str, list[Write]] = {}
+            for target in intent["events"]:
+                by_record.setdefault(target.record, []).append(target)
+            return [w for targets in by_record.values() for w in self._undo(targets, at, actor)]
         if name == "resolve":
             return [self._resolve(intent, at, actor)]
         if name == "erase":  # with every overlay on the record; a later erase takes one the first had not seen
@@ -278,19 +281,22 @@ class ModelReplica:
         content = {k: v for k, v in record.items() if k != "id"} | {"blocks": blocks}
         return [self._write(at, actor, "planned_session", record["id"], "put", content, read=True)]
 
-    def _undo(self, target: Write, at: str, actor: str) -> list[Write]:
-        """Writes back the version before `target`, or each version a resolve chose between."""
-        if target.op not in ("put", "retract"):
+    def _undo(self, targets: list[Write], at: str, actor: str) -> list[Write]:
+        """Writes back the version before `targets`, all of one record, or each version a resolve chose between."""
+        target = targets[0]
+        if any(t.op not in ("put", "retract") for t in targets):
             raise Refused(f"can't undo a {target.op}")
-        if [h.id for h in self.heads(target.record)] != [target.id]:
+        undone = frozenset(t.id for t in targets)
+        if {h.id for h in self.heads(target.record)} != undone:
             raise Refused(f"{target.record} changed after {target.id}")
-        if any(p not in self.writes for p in target.prior):
+        prior = set().union(*(t.prior for t in targets))
+        if any(p not in self.writes for p in prior):
             raise Refused(f"the version before {target.id} isn't here yet")
         out = []
-        for before in self.heads(target.record, set(target.prior)) or [None]:
+        for before in self.heads(target.record, prior) or [None]:
             put = before is not None and before.op != "retract"
             out.append(self._write(at, actor, target.kind, target.rid, "put" if put else "retract",
-                                   before.content if put else None, reverts=target.id, read=True, on=target.id,
+                                   before.content if put else None, reverts=target.id, after=undone,
                                    version=before.version if put else None))
         return out
 
