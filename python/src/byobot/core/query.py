@@ -25,17 +25,24 @@ _UNREADABLE = {("meta", None), ("devices", "token_sha256")}
 
 
 @functools.cache
-def _readable() -> dict[str, frozenset[str]]:
-    """The tables, views and columns `ddl()` documents, less those kept out; anything else in the file stays out."""
+def objects() -> dict[str, tuple[str, tuple[tuple[str, str], ...]]]:
+    """Each documented table and view: whether it is a table or a view, and its (column, type) pairs, less those
+    kept out."""
     conn = sqlite3.connect(":memory:")
     try:
         conn.executescript(ddl())
-        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_schema WHERE type IN ('table', 'view')")]
-        found = {t: frozenset(c[1].lower() for c in conn.execute(f"PRAGMA table_xinfo({t})")
-                              if (t, c[1]) not in _UNREADABLE) | {"rowid"}
-                 for t in tables if (t, None) not in _UNREADABLE}
+        found = conn.execute("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') ORDER BY name")
+        return {t: (kind, tuple((c[1], c[2]) for c in conn.execute(f"PRAGMA table_xinfo({t})")
+                                if (t, c[1]) not in _UNREADABLE))
+                for t, kind in found.fetchall() if (t, None) not in _UNREADABLE}
     finally:
         conn.close()
+
+
+@functools.cache
+def _readable() -> dict[str, frozenset[str]]:
+    """The tables, views and columns `ddl()` documents, less those kept out; anything else in the file stays out."""
+    found = {t: frozenset(c.lower() for c, _ in cols) | {"rowid"} for t, (_, cols) in objects().items()}
     schema = frozenset({"type", "name", "tbl_name", "rootpage", "sql"})
     return {**found, "sqlite_master": schema, "sqlite_schema": schema}
 
