@@ -19,3 +19,4 @@ Pre-alpha. The Python package and the iOS app are `0.1.0`. Neither is on PyPI or
 - The activity library.
 - `byobot erase` for one record, and `byobot export` for the logbook.
 - Apple Health import from the iPhone app.
+- `byobot describe`, and query errors that name the closest tables and columns.
