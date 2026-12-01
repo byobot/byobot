@@ -27,7 +27,7 @@ struct ExerciseSheet: View {
                     swaps(exercise, workout)
                 }
             }
-            .navigationTitle(exercise.map { workout.name($0.activityId) } ?? "Exercise")
+            .navigationTitle(exercise.map { workout.name($0.activityId) } ?? "exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $editing) { form in
@@ -36,6 +36,7 @@ struct ExerciseSheet: View {
                                   activity: model.book.activity(form.slot.activityId), editing: form.editing)
                 }
                 .environmentObject(model)
+                .byobotStyle()
             }
         }
     }
@@ -72,6 +73,7 @@ struct ExerciseSheet: View {
                         .swipeActions {
                             if model.book.canUndo(effort.id) {
                                 Button("Undo", role: .destructive) { model.undo(effort) }
+                                    .tint(Style.dangerFill)
                             }
                         }
                     }
@@ -147,7 +149,7 @@ private struct AlternativeRow: View {
                 if !alternative.missingEquipment.isEmpty {
                     Text("Needs " + alternative.missingEquipment.joined(separator: ", "))
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Style.warning)
                 }
             }
             Spacer()

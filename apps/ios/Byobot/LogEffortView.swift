@@ -94,10 +94,10 @@ struct LogEffortView: View {
                 }
             }
             if let error {
-                Section { Text(error).foregroundStyle(.red) }
+                Section { Text(error).foregroundStyle(Style.danger) }
             }
         }
-        .navigationTitle(editing == nil ? "Log" : "Edit")
+        .navigationTitle(editing == nil ? "log" : "edit")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

@@ -105,9 +105,17 @@ class Logbook(RuleBasedStateMachine):
             assert [m for m in marks if m.encode() in found] == [], name
 
     def _erasable(self, r: int, record: str) -> bool:
-        """The command layer erases only a record it holds that isn't erased yet."""
+        """Erases a held record, and erases again to take an overlay the first erase had not seen."""
         shadow = self.world.shadows[REPLICAS[r]]
-        return bool(shadow.by_record.get(record)) and record not in shadow.gone
+        if not shadow.by_record.get(record):
+            return False
+        if record not in shadow.gone:
+            return True
+        kind, _, rid = record.partition("/")
+        if kind != "source_record":
+            return False
+        return any(w.kind == "overlay" and isinstance(w.content, dict) and w.content.get("target") == rid
+                   and f"overlay/{w.rid}" not in shadow.gone for w in shadow.writes.values())
 
     def _exchange(self, sources: tuple[str, ...], names: tuple[str, ...]) -> None:
         for src in sources:

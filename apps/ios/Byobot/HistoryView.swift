@@ -11,7 +11,7 @@ struct HistoryView: View {
     var body: some View {
         List {
             if model.book.finishedSessions.isEmpty {
-                Text("Sessions you finish show up here.").foregroundStyle(.secondary)
+                DozeNote(text: "Sessions you finish show up here.")
             }
             ForEach(model.book.finishedSessions) { session in
                 NavigationLink {
@@ -24,7 +24,7 @@ struct HistoryView: View {
                 }
             }
         }
-        .navigationTitle("History")
+        .navigationTitle("history")
     }
 
     private func line(_ session: PerformedSession) -> String {
@@ -59,6 +59,6 @@ private struct HistoryDetail: View {
                 }
             }
         }
-        .navigationTitle(session.name ?? "Session")
+        .navigationTitle(session.name ?? "session")
     }
 }

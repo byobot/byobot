@@ -13,12 +13,16 @@ struct SummaryView: View {
     var body: some View {
         List {
             Section {
-                HStack {
-                    Stat(value: "\(summary.done)/\(summary.total)", label: "sets")
-                    if let duration = summary.duration {
-                        Stat(value: Format.duration(duration), label: "time")
+                VStack(spacing: 16) {
+                    Turtle(face: .happy, cell: 3)
+                    HStack {
+                        Stat(value: "\(summary.done)/\(summary.total)", label: "sets")
+                        if let duration = summary.duration {
+                            Stat(value: Format.duration(duration), label: "time")
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity)
             }
             ForEach(summary.rows) { row in
                 Section {
@@ -42,7 +46,7 @@ struct SummaryView: View {
                 }
             }
         }
-        .navigationTitle("Done")
+        .navigationTitle("done")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } } }
     }
 }

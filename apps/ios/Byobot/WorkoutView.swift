@@ -33,10 +33,10 @@ struct WorkoutView: View {
                 content(planned, model.book.workout(planned))
             } else {
                 ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark",
-                                       description: Text("Pull down on Week to sync with your laptop."))
+                                       description: Text("Pull down on week to sync with your laptop."))
             }
         }
-        .navigationTitle(planned?.name ?? "Session")
+        .navigationTitle(planned?.name ?? "session")
         .navigationBarTitleDisplayMode(.inline)
         .onReceive(ticker) { tick in
             now = tick
@@ -50,21 +50,25 @@ struct WorkoutView: View {
                               onSave: saver(form))
             }
             .environmentObject(model)
+            .byobotStyle()
         }
         .sheet(item: $exercise) { item in
             if let planned {
                 ExerciseSheet(planned: planned, effortId: item.id)
                     .environmentObject(model)
+                    .byobotStyle()
             }
         }
         .sheet(item: $summary, onDismiss: { dismiss() }) { summary in
             NavigationStack { SummaryView(summary: summary, names: { model.book.name(of: $0) }) }
+                .byobotStyle()
         }
         .sheet(isPresented: $unplanned) {
             NavigationStack {
                 LogEffortView(planned: nil, round: nil, activity: nil)
             }
             .environmentObject(model)
+            .byobotStyle()
         }
         .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
             Button("Finish") { finish() }
@@ -92,6 +96,7 @@ struct WorkoutView: View {
                             Text("Start").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(Style.accentFill)
                         .controlSize(.large)
                     } else {
                         Text("Finish the session you're in before starting another.").foregroundStyle(.secondary)
@@ -102,7 +107,7 @@ struct WorkoutView: View {
                 ForEach(workout.exercises) { item in
                     Button { exercise = item } label: { ExerciseRow(exercise: item, workout: workout) }
                         .swipeActions {
-                            Button("Swap") { exercise = item }.tint(.indigo)
+                            Button("Swap") { exercise = item }.tint(Style.accentFill)
                         }
                 }
                 .onMove { from, to in
@@ -130,7 +135,7 @@ struct WorkoutView: View {
                                 Text(model.book.name(of: effort.activityId))
                                 Text(Format.metrics(effort.metrics)).font(.subheadline).foregroundStyle(.secondary)
                             }
-                            .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) } }
+                            .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) }.tint(Style.dangerFill) }
                         }
                     }
                 }
@@ -176,13 +181,14 @@ struct WorkoutView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Every planned set is done", systemImage: "checkmark.seal.fill")
                     .font(.title3.bold())
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Style.success)
                 Button {
                     confirmFinish = true
                 } label: {
                     Text("Finish session").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Style.accentFill)
                 .controlSize(.large)
             }
             .padding(.vertical, 8)
@@ -245,7 +251,7 @@ private struct FocusCard: View {
                 Text(workout.name(slot.activityId)).font(.largeTitle.bold())
                 if slot.swap != nil {
                     Text("In place of \(workout.name(slot.effort.activityId))")
-                        .font(.subheadline).foregroundStyle(.indigo)
+                        .font(.subheadline).foregroundStyle(.tint)
                 }
             }
             ForEach(MetricRegistry.sorted(values.keys), id: \.self) { name in
@@ -254,7 +260,7 @@ private struct FocusCard: View {
                 }
             }
             if let hr = slot.effort.metrics?["heart_rate"] {
-                Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(.red)
+                Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(Style.danger)
             }
             if let first = lastTime.efforts.first {
                 let sets = lastTime.efforts.count
@@ -262,7 +268,7 @@ private struct FocusCard: View {
                 Text((lastTime.elsewhere ? "Last time, \(place): " : "Last time: ")
                      + Format.metrics(first.metrics) + (sets > 1 ? " (\(sets) sets)" : ""))
                     .font(.footnote)
-                    .foregroundStyle(lastTime.elsewhere ? Color.orange : Color.secondary)
+                    .foregroundStyle(lastTime.elsewhere ? Style.warning : Color.secondary)
             }
             if let clockSlots {
                 Button {
@@ -272,6 +278,7 @@ private struct FocusCard: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Style.accentFill)
                 .controlSize(.large)
             }
             HStack {
@@ -280,7 +287,7 @@ private struct FocusCard: View {
                 }
                 .controlSize(.large)
                 if clockSlots == nil {
-                    log.buttonStyle(.borderedProminent)
+                    log.buttonStyle(.borderedProminent).tint(Style.accentFill)
                 } else {
                     log.buttonStyle(.bordered)
                 }
@@ -340,7 +347,7 @@ private struct RestCard: View {
         VStack(spacing: 12) {
             Text("Rest").font(.headline).foregroundStyle(.secondary)
             Text(Format.clock(rest.remaining(at: now)))
-                .font(.system(size: 72, weight: .bold, design: .rounded))
+                .font(.system(size: 72, weight: .bold, design: .monospaced))
                 .monospacedDigit()
             ProgressView(value: rest.seconds - rest.remaining(at: now), total: max(rest.seconds, 1))
             if let next {
@@ -349,8 +356,8 @@ private struct RestCard: View {
                     .foregroundStyle(.secondary)
             }
             HStack {
-                Button("+30 s", action: onAdd).buttonStyle(.bordered)
-                Button("Skip", action: onSkip).buttonStyle(.borderedProminent)
+                Button("+30 s", action: onAdd).buttonStyle(.borderedProminent).tint(Style.accentFill)
+                Button("Skip", action: onSkip).buttonStyle(.borderedProminent).tint(Style.accentFill)
             }
             .controlSize(.large)
         }
@@ -373,14 +380,14 @@ private struct ClockCard: View {
             if let phase, let position {
                 Text(label(phase))
                     .font(.headline)
-                    .foregroundStyle(phase.kind == .work ? Color.green : Color.orange)
+                    .foregroundStyle(phase.kind == .work ? Style.success : Style.warning)
                 Text(Format.clock(position.remaining))
-                    .font(.system(size: 80, weight: .bold, design: .rounded))
+                    .font(.system(size: 80, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                 Text("\(workout.name(phase.slot.activityId)) · round \(phase.slot.round) of \(phase.slot.rounds)")
                     .font(.subheadline)
                 if let hr = phase.slot.effort.metrics?["heart_rate"], phase.kind == .work {
-                    Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(.red)
+                    Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(Style.danger)
                 }
                 if position.index + 1 < clock.phases.count {
                     Text("Then: " + label(clock.phases[position.index + 1]))
@@ -391,7 +398,8 @@ private struct ClockCard: View {
                 Text("\(Format.clock(clock.total - elapsed)) left").font(.caption).foregroundStyle(.secondary)
             }
             Button("Stop", role: .destructive, action: onStop)
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderedProminent)
+                .tint(Style.dangerFill)
                 .controlSize(.large)
         }
         .frame(maxWidth: .infinity)
@@ -415,12 +423,12 @@ private struct ExerciseRow: View {
     var body: some View {
         HStack {
             Image(systemName: exercise.done >= exercise.total ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(exercise.done >= exercise.total ? Color.green : Color.secondary)
+                .foregroundStyle(exercise.done >= exercise.total ? Style.success : Color.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(workout.name(exercise.activityId)).foregroundStyle(.primary)
                 if exercise.swap != nil {
                     Text("In place of \(workout.name(exercise.effort.activityId))")
-                        .font(.caption).foregroundStyle(.indigo)
+                        .font(.caption).foregroundStyle(.tint)
                 }
                 Text(Format.plan(exercise))
                     .font(.subheadline)

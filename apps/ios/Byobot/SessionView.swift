@@ -35,7 +35,7 @@ struct SessionView: View {
                                 Text(Format.metrics(effort.metrics)).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
-                        .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) } }
+                        .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) }.tint(Style.dangerFill) }
                     }
                 }
             }
@@ -51,12 +51,13 @@ struct SessionView: View {
                 }
             }
         }
-        .navigationTitle(active?.name ?? "Session")
+        .navigationTitle(active?.name ?? "session")
         .sheet(item: $logging) { target in
             NavigationStack {
                 LogEffortView(planned: nil, round: nil, activity: nil, editing: target.editing)
             }
             .environmentObject(model)
+            .byobotStyle()
         }
         .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
             Button("Finish") {
