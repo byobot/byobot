@@ -352,6 +352,7 @@ def test_measures_are_kept_in_each_codes_own_unit_too(pair):
 def test_derived_tables_rebuild_when_their_shape_changes(tmp_path):
     with Store(tmp_path / "s.db", wall=Wall()) as s:
         commands.log(s, ME, [observation("body_mass", 80, "2026-03-02T07:00:00-05:00", "kg")])
+        s.conn.execute("DROP VIEW daily")
         s.conn.execute("ALTER TABLE observations DROP COLUMN std_value")
         s._set("shape", "older")
         s.conn.commit()

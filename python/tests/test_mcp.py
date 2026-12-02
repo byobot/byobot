@@ -49,7 +49,8 @@ def test_initialize_negotiates_version():
     server = Server()
     reply = call(server, 1, "initialize", {"protocolVersion": "1999-01-01", "clientInfo": {"name": "x"}})
     assert reply["result"]["protocolVersion"] == LATEST
-    assert reply["result"]["capabilities"] == {"tools": {"listChanged": False}, "prompts": {"listChanged": False}}
+    assert reply["result"]["capabilities"] == {"tools": {"listChanged": False}, "prompts": {"listChanged": False},
+                                               "resources": {"listChanged": False}}
     assert reply["result"]["serverInfo"]["name"] == "byobot"
 
 
@@ -109,7 +110,7 @@ def test_old_protocol_gets_no_structured_content():
 
 def test_protocol_errors():
     server = Server()
-    assert call(server, 1, "resources/list")["error"]["code"] == -32601
+    assert call(server, 1, "resources/subscribe")["error"]["code"] == -32601
     assert call(server, 2, "tools/call", {"name": "init"})["error"]["code"] == -32602  # CLI only
     assert server.handle({"id": 3})["error"]["code"] == -32600
     assert call(server, 4, "ping") == {"jsonrpc": "2.0", "id": 4, "result": {}}
@@ -250,3 +251,11 @@ def test_cli_a_query_result_is_always_json():
                            "params": {"name": "query", "arguments": {"sql": "SELECT 1e999 AS x"}}})
     server.close()
     strict_loads(json.dumps(reply, ensure_ascii=False))
+
+
+def test_the_data_guide_is_a_resource():
+    server = Server()
+    assert [r["uri"] for r in call(server, 1, "resources/list")["result"]["resources"]] == ["byobot://guide"]
+    [content] = call(server, 2, "resources/read", {"uri": "byobot://guide"})["result"]["contents"]
+    assert content["mimeType"] == "text/markdown" and "## daily" in content["text"]
+    assert call(server, 3, "resources/read", {"uri": "byobot://other"})["error"]["code"] == -32602

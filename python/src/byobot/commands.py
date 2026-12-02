@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from byobot import __version__, library, reads, whoop
+from byobot import __version__, guide, library, reads, whoop
 from byobot.core import commands as core
 from byobot.core import sources
 from byobot.core.contract import SCHEMA_NAMES, SCHEMA_VERSION, Contract, Rejected, documents
@@ -636,7 +636,8 @@ def _effort_history(ctx: Context, activity: str, limit: int, location: str | Non
     "Run one read-only SQL query against the store.",
     Param("sql", "string", "A single SELECT (or WITH ... SELECT) statement.", required=True, positional=True),
     Param("limit", "integer", "At most this many rows.", default=1000, bounds=(0, MAX_LIMIT)),
-    description="Tables are listed by `byobot schema sql`, and what each holds by `byobot describe`. Every metric is one row in `metrics`, with std_value "
+    description="Start with the views; `byobot schema guide` says what every table, view and column means, and "
+                "`byobot describe` what each holds. Every metric is one row in `metrics`, with std_value "
                 "in its code's own unit; `occurrences` holds each workout once, across you and your sources.",
 )
 def _query(ctx: Context, sql: str, limit: int) -> dict:
@@ -658,13 +659,13 @@ def _describe(ctx: Context, values: int, table: str | None = None) -> dict:
     return {**describe(ctx.path, table, values), **untrusted("columns")}
 
 
-SCHEMA_CHOICES = (*SCHEMA_NAMES, "sql", "vocabulary")
+SCHEMA_CHOICES = (*SCHEMA_NAMES, "sql", "guide", "vocabulary")
 
 
 @command(
     "schema",
-    "Show the byobot contract (JSON Schema and the code registry), the store's SQL tables, or the muscle, load "
-    "type and equipment names (vocabulary).",
+    "Show the byobot contract (JSON Schema and the code registry), the store's SQL tables, the data guide to "
+    "them (guide), or the muscle, load type and equipment names (vocabulary).",
     Param("name", "string", "Which one. Leave out to list them.", choices=SCHEMA_CHOICES, positional=True),
 )
 def _schema(ctx: Context, name: str | None = None) -> Any:
@@ -672,6 +673,8 @@ def _schema(ctx: Context, name: str | None = None) -> Any:
         return {"schema_version": SCHEMA_VERSION, "schemas": list(SCHEMA_CHOICES)}
     if name == "sql":
         return {"name": "sql", "ddl": ddl()}
+    if name == "guide":
+        return {"name": "guide", **guide.guide()}
     if name == "vocabulary":
         return {"name": "vocabulary", **library.vocabulary()}
     schemas, registry = documents()

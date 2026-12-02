@@ -9,7 +9,7 @@ import sqlite3
 from typing import Any, Callable
 
 from .. import library
-from . import hlc, mappers, occurrences
+from . import hlc, mappers, occurrences, views
 from .contract import Contract, instant
 
 DDL = """
@@ -99,6 +99,7 @@ LEFT JOIN metrics t ON t.owner_kind = 'planned_session' AND t.owner_id = e.plann
 LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.planned_session_id
   AND l.part_id = e.planned_effort_id AND l.code = 'load'
 WHERE e.planned_effort_id IS NOT NULL;""",
+    **views.VIEWS,
 }
 DDL += "".join(VIEWS.values()) + "\n"
 RULES = 10  # raise when records are derived differently, so stores rebuild on open

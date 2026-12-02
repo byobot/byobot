@@ -46,7 +46,8 @@ def _readable() -> dict[str, frozenset[str]]:
     """The tables, views and columns `ddl()` documents, less those kept out; anything else in the file stays out."""
     found = {t: frozenset(c.lower() for c, _ in cols) | {"rowid"} for t, (_, cols) in objects().items()}
     schema = frozenset({"type", "name", "tbl_name", "rootpage", "sql"})
-    return {**found, "sqlite_master": schema, "sqlite_schema": schema}
+    json = frozenset({"key", "value", "type", "atom", "id", "parent", "fullkey", "path", "json", "root"})
+    return {**found, "sqlite_master": schema, "sqlite_schema": schema, "json_each": json, "json_tree": json}
 
 
 def hint(error: str) -> dict | None:

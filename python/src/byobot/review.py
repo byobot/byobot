@@ -6,8 +6,6 @@ import json
 from collections import defaultdict
 from datetime import date, timedelta
 
-from byobot.core import occurrences
-from byobot.core.contract import instant
 from byobot.core.store import Store
 from byobot.reads import occurrence_items
 
@@ -40,8 +38,7 @@ def _round(x):
     return int(x) if isinstance(x, float) and x.is_integer() else x
 
 
-# Code -> the unit a review shows it in, as the registry spells units, and the factor from the code's own unit. A
-# day keeps its latest value, except MEAN codes, which average.
+# Code -> the unit a review shows it in, as the registry spells units, and the factor from the code's own unit.
 RECOVERY = {"whoop_recovery_score": ("%", 1), "hrv_rmssd": ("ms", 1), "hrv_sdnn": ("ms", 1),
             "resting_heart_rate": ("/min", 1), "whoop_sleep_performance": ("%", 1), "whoop_strain": (None, 1),
             "skin_temperature": ("Cel", 1), "sleeping_wrist_temperature": ("Cel", 1),
@@ -63,62 +60,17 @@ VITALS = {"blood_pressure_systolic": ("mm[Hg]", 1), "blood_pressure_diastolic": 
 KEYS = {**RECOVERY, **BODY, **ACTIVITY, **MOBILITY, **VITALS}
 ASLEEP_KEY = "asleep"  # time asleep in a night, from its stages, in hours
 UNITS = {**{k: unit for k, (unit, _) in KEYS.items()}, ASLEEP_KEY: "h"}
-MEAN = {*MOBILITY, *VITALS, "heart_rate_recovery_one_minute"}
-# Measured overnight, so they count toward the morning, like sleep.
-OVERNIGHT = {"sleeping_wrist_temperature"}
-ASLEEP = ("sleep_light_duration", "sleep_deep_duration", "sleep_rem_duration")
-ASLEEP_STAGES = ("asleep_unspecified", "asleep_core", "asleep_deep", "asleep_rem")
-# Codes that measure the same thing, so a day takes them from one source.
-SAME = {"hrv_sdnn": "hrv", "hrv_rmssd": "hrv", "sleeping_wrist_temperature": "skin_temperature"}
 
 
-def _night(ended_at: str) -> str:
-    """The day a night belongs to, in the offset it was recorded in: one ending in the evening counts toward
-    the next morning."""
-    return (instant(ended_at) + timedelta(hours=6)).date().isoformat()
-
-
-def _daily(store: Store, lo: str, hi: str) -> dict[str, dict]:
-    """Each day's values by code, each from one source: yours, then sources in source_priority order.
-
-    A source's night of sleep comes from the one device that recorded the most of it.
-    """
-    order, overrides = occurrences.priority(store.conn)
-    codes = [*KEYS, *ASLEEP, "sleep_stage"]
-    rows = store.rows(
-        "SELECT o.code, o.std_value, o.text, o.started_at, o.ended_at, o.start_ms, o.end_ms, o.local_date, o.source,"
-        " coalesce(json_extract(s.raw, '$.device'), '') AS device FROM observations o"
-        " LEFT JOIN source_records s ON s.id = o.source_record_id"
-        f" WHERE o.code IN ({', '.join('?' for _ in codes)}) AND o.local_date >= ? AND o.local_date < ?"
-        " AND coalesce(json_extract(s.raw, '$.nap'), 0) = 0"  # a nap isn't the night's sleep
-        " ORDER BY o.start_ms, o.id", [*codes, lo, hi])
-    found: dict[tuple, dict] = defaultdict(lambda: defaultdict(list))  # (day, group) -> rank -> [(key, value)]
-    nights: dict[tuple, dict] = defaultdict(lambda: defaultdict(float))  # (day, rank) -> device -> seconds
-    for r in rows:
-        rank = occurrences.rank(r["source"], overrides.get(r["code"], order))
-        if r["code"] == "sleep_stage":
-            if r["text"] in ASLEEP_STAGES and r["end_ms"]:
-                nights[(_night(r["ended_at"]), rank)][r["device"]] += (r["end_ms"] - r["start_ms"]) / 1000
-            continue
-        if r["std_value"] is None:
-            continue
-        if r["code"] in ASLEEP:
-            day, key, value = _night(r["ended_at"] or r["started_at"]), ASLEEP_KEY, r["std_value"] / 3600
-        else:
-            key, (_, factor) = r["code"], KEYS[r["code"]]
-            day = _night(r["ended_at"] or r["started_at"]) if r["code"] in OVERNIGHT else r["local_date"]
-            value = r["std_value"] * factor
-        found[(day, SAME.get(key, key))][rank].append((key, value))
-    for (day, rank), devices in nights.items():
-        if not found[(day, ASLEEP_KEY)][rank]:
-            found[(day, ASLEEP_KEY)][rank].append((ASLEEP_KEY, max(devices.values()) / 3600))
+def _daily(store: Store, first: str, last: str) -> dict[str, dict]:
+    """Each day's values by code, from the daily view: each from one source, yours first."""
     days: dict[str, dict] = defaultdict(dict)
-    for (day, _), ranks in found.items():
-        values: dict[str, list] = defaultdict(list)
-        for key, value in ranks[min(ranks)]:
-            values[key].append(value)
-        for key, v in values.items():
-            days[day][key] = sum(v) if key == ASLEEP_KEY else sum(v) / len(v) if key in MEAN else v[-1]
+    for r in store.rows("SELECT date, code, value FROM daily WHERE date >= ? AND date <= ? AND value IS NOT NULL",
+                        [first, last]):
+        if r["code"] == ASLEEP_KEY:
+            days[r["date"]][ASLEEP_KEY] = r["value"] / 3600
+        elif r["code"] in KEYS:
+            days[r["date"]][r["code"]] = r["value"] * KEYS[r["code"]][1]
     return days
 
 
@@ -209,11 +161,10 @@ def review(store: Store, weeks: int, until: str | None = None) -> dict:
     end = date.fromisoformat(until) if until else date.today()
     start = end - timedelta(weeks=weeks)
     first, last = start.isoformat(), end.isoformat()
-    after = (end + timedelta(days=1)).isoformat()
     exercises, weekly = _exercises(store, first, last)
     workouts = _workouts(store, first, last)
     adherence, planned = _adherence(store, first, last)
-    daily = _daily(store, (start - timedelta(days=1)).isoformat(), after)
+    daily = _daily(store, first, last)
     return {
         "from": first,
         "to": last,
