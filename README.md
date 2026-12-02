@@ -3,7 +3,7 @@
   <img src="docs/assets/byobot_banner_light.svg" alt="byobot" width="100%">
 </picture>
 
-**All your health data in one place, ready for any AI.**
+**The AI-native operating system for your health.**
 
 byobot brings together your workouts, sleep and body measurements from the devices you already use. Give any AI agent access, and it can coach you and plan your training from everything you've done. Change your watch, your scale or your AI, and your history comes with you. You own your data, so you can see, export, move or delete it anytime.
 
