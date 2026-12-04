@@ -25,7 +25,7 @@ pub const HUMAN: &str = "human:me";
 pub const AGENT: &str = "agent:example-agent";
 pub const START: &str = "2026-03-02T09:00:00Z";
 /// Each new copy `newer` makes of an event gets its own id, marked in the counter's top bits.
-const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
+pub const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 /// Occurrence metrics and their codes.
 const FIELDS: [(&str, &str); 3] =
     [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
