@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::canonical::{float_repr, jcs};
 use crate::ids::{derived, sha256_hex};
 use crate::num::Num;
+use crate::wall::Moment;
 
 pub const SCHEMA_VERSION: u64 = 1;
 pub const SLUG_KINDS: [&str; 3] = ["activity", "location", "setting"];
@@ -37,7 +38,7 @@ pub struct Rejected(pub String);
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unreadable;
 
-type Read<T> = Result<T, Unreadable>;
+pub(crate) type Read<T> = Result<T, Unreadable>;
 
 impl From<crate::num::Overflow> for Unreadable {
     fn from(_: crate::num::Overflow) -> Self {
@@ -527,8 +528,13 @@ impl<'a> Key<'a> {
     }
 }
 
-/// An RFC 3339 timestamp, as microseconds since 0001-01-01 UTC (Python keeps no finer digits).
+/// An RFC 3339 timestamp, as microseconds since the Unix epoch (Python keeps no finer digits).
 pub(crate) fn instant(v: &Value) -> Read<i64> {
+    moment(v).map(|m| m.micros)
+}
+
+/// An RFC 3339 timestamp and the offset it's written in.
+pub(crate) fn moment(v: &Value) -> Read<Moment> {
     let s = v.as_str().ok_or(Unreadable)?;
     let (day, rest) = s.split_at_checked(10).ok_or(Unreadable)?;
     let days = date(day).ok_or(Unreadable)?;
@@ -555,8 +561,12 @@ pub(crate) fn instant(v: &Value) -> Read<i64> {
         }
         _ => return Err(Unreadable),
     };
-    Ok(((days * 24 + h) * 60 + m - offset) * 60_000_000 + sec * 1_000_000 + micros)
+    let since_0001 = ((days * 24 + h) * 60 + m - offset) * 60_000_000 + sec * 1_000_000 + micros;
+    Ok(Moment { micros: since_0001 - UNIX_EPOCH_DAYS * 86_400_000_000, offset_minutes: offset as i32 })
 }
+
+/// 1970-01-01, in days since 0001-01-01.
+const UNIX_EPOCH_DAYS: i64 = 719_162;
 
 /// A `YYYY-MM-DD` day that exists, as days since 0001-01-01.
 fn date(s: &str) -> Option<i64> {

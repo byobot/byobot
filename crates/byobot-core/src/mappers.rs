@@ -4,9 +4,7 @@ use std::cmp::Ordering;
 
 use serde_json::Value;
 
-use crate::contract::{instant, text, truthy};
-
-const UNIX_EPOCH_DAYS: i64 = 719_162;
+use crate::contract::{moment, text, truthy};
 
 /// When a revision was made, by its own source's account; "" when the source doesn't say.
 pub fn revised(payload: &Value) -> String {
@@ -41,9 +39,7 @@ pub struct RevisionOrder<'a> {
 
 impl<'a> RevisionOrder<'a> {
     pub fn of(event: &'a Value) -> RevisionOrder<'a> {
-        let seconds = instant(&Value::String(revised(&event["payload"])))
-            .ok()
-            .map(|micros| (micros - UNIX_EPOCH_DAYS * 86_400_000_000) as f64 / 1e6);
+        let seconds = moment(&Value::String(revised(&event["payload"]))).ok().map(|m| m.micros as f64 / 1e6);
         RevisionOrder { seconds, id: event["id"].as_str().unwrap_or_default() }
     }
 }
