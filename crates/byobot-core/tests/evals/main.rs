@@ -12,7 +12,7 @@ use byobot_core::commands::{self, New};
 use byobot_core::contract::Contract;
 use byobot_core::library::Library;
 use byobot_core::store::Store;
-use byobot_core::wall::Moment;
+use byobot_core::time::Moment;
 use byobot_core::{query, sources};
 use serde_json::{Value, json};
 

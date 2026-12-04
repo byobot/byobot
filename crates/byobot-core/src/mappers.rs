@@ -3,14 +3,12 @@
 //!
 //! A raw payload the Python mappers can't read (a missing key, a value of the wrong type) can't be read here.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::contract::{Contract, Read, Unreadable, moment, text, truthy};
-use crate::wall::Moment;
+use crate::contract::{Contract, Read, Unreadable, instant, moment, text, truthy};
 
 /// What a revision reads as: observations, a session, and the (source_type, source_id) of records it reads.
 #[derive(Debug, Default, PartialEq)]
@@ -142,25 +140,18 @@ pub fn stamped(mut payload: Value, at: &str) -> Value {
     payload
 }
 
-/// A revision's place in the order its source made them: by revision time as an instant, in seconds. Ties, and
-/// revisions without one, go by id, which every device derives alike, so every device picks the same one.
-#[derive(Debug, PartialEq)]
+/// A revision's place in the order its source made them: by revision time, as microseconds since the epoch, then
+/// by id, which every device derives alike, so every device picks the same one. Revisions without a time go first.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RevisionOrder<'a> {
-    pub seconds: Option<f64>,
+    pub micros: Option<i64>,
     pub id: &'a str,
 }
 
 impl<'a> RevisionOrder<'a> {
     pub fn of(event: &'a Value) -> RevisionOrder<'a> {
-        let seconds = moment(&Value::String(revised(&event["payload"]))).ok().map(Moment::timestamp);
-        RevisionOrder { seconds, id: event["id"].as_str().unwrap_or_default() }
-    }
-}
-
-impl PartialOrd for RevisionOrder<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        let key = |o: &Self| (o.seconds.is_some(), o.seconds.unwrap_or(0.0));
-        Some(key(self).partial_cmp(&key(other))?.then_with(|| self.id.cmp(other.id)))
+        let micros = instant(&Value::String(revised(&event["payload"]))).ok();
+        RevisionOrder { micros, id: event["id"].as_str().unwrap_or_default() }
     }
 }
 

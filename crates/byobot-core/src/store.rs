@@ -18,7 +18,7 @@ use crate::index::Index;
 use crate::library::Library;
 use crate::occurrences::{self, Key};
 use crate::reducers::{self, Fault};
-use crate::wall::Moment;
+use crate::time::Moment;
 
 pub const EXPORT_VERSION: i64 = 1;
 pub const STORE_VERSION: i64 = 1;

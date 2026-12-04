@@ -3,7 +3,7 @@
 
 use byobot_core::library::Library;
 use byobot_core::store::{STORE_VERSION, Store};
-use byobot_core::wall::Moment;
+use byobot_core::time::Moment;
 use serde_json::json;
 
 use crate::scenarios::{at, edit, effort};

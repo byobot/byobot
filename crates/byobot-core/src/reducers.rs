@@ -12,7 +12,6 @@ use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
 use crate::ids::sha256_hex;
 use crate::library::Library;
 use crate::mappers::{self, dict, get, hashable, need};
-use crate::wall::Moment;
 use crate::{occurrences, views};
 
 const TABLES_DDL: &str = r#"
@@ -288,20 +287,15 @@ fn each<'a>(v: &'a Value, key: &str) -> Read<&'a [Value]> {
     v.as_object().ok_or(Unreadable)?.get(key).map_or(Ok(&[]), items)
 }
 
-/// Milliseconds since the epoch, as Python's `int(at.timestamp() * 1000)` truncates them.
-fn millis(at: Moment) -> i64 {
-    (at.timestamp() * 1000.0) as i64
-}
-
 /// started_at, ended_at, start_ms, end_ms, offset_min, local_date, zone
 fn when(t: &Value) -> Read<[Sql; 7]> {
     let (start, end) = (need(t, "start")?, get(t, "end")?);
     let at = moment(start)?;
-    let end_ms = if end.is_null() { Sql::Null } else { Sql::Integer(millis(moment(end)?)) };
+    let end_ms = if end.is_null() { Sql::Null } else { Sql::Integer(moment(end)?.millis()) };
     Ok([
         sql(start)?,
         sql(end)?,
-        Sql::Integer(millis(at)),
+        Sql::Integer(at.millis()),
         end_ms,
         Sql::Integer(at.offset_minutes.into()),
         Sql::Text(at.date()),

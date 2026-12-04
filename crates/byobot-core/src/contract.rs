@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::canonical::{jcs, same};
 use crate::ids::{derived, sha256_hex};
-use crate::wall::Moment;
+use crate::time::{self, Moment};
 
 pub const SCHEMA_VERSION: u64 = 1;
 pub const SLUG_KINDS: [&str; 3] = ["activity", "location", "setting"];
@@ -217,7 +217,7 @@ impl Contract {
         }
         for k in ["starts_on", "ends_on", "scheduled_on"] {
             if let Some(day) = get(p, k)? {
-                date(day.as_str().ok_or(Unreadable)?).ok_or(Unreadable)?;
+                time::date(day.as_str().ok_or(Unreadable)?).ok_or(Unreadable)?;
             }
         }
         if kind == "plan" && get(p, "ends_on")?.is_some() && p["ends_on"].as_str() < index(p, "starts_on")?.as_str() {
@@ -511,68 +511,14 @@ pub(crate) fn items(v: &Value) -> Read<&[Value]> {
     }
 }
 
-/// An RFC 3339 timestamp, as microseconds since the Unix epoch (Python keeps no finer digits).
+/// An RFC 3339 timestamp, as microseconds since the Unix epoch.
 pub(crate) fn instant(v: &Value) -> Read<i64> {
     moment(v).map(|m| m.micros)
 }
 
 /// An RFC 3339 timestamp and the offset it's written in.
 pub(crate) fn moment(v: &Value) -> Read<Moment> {
-    let s = v.as_str().ok_or(Unreadable)?;
-    let (day, rest) = s.split_at_checked(10).ok_or(Unreadable)?;
-    let days = date(day).ok_or(Unreadable)?;
-    let b = rest.as_bytes();
-    if b.len() < 10 || b[0] != b'T' || b[3] != b':' || b[6] != b':' {
-        return Err(Unreadable);
-    }
-    let (h, m, sec) = (digits(&b[1..3], 23)?, digits(&b[4..6], 59)?, digits(&b[7..9], 59)?);
-    let mut micros = 0;
-    let mut i = 9;
-    if b[i] == b'.' {
-        let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-        if !(1..=9).contains(&n) {
-            return Err(Unreadable);
-        }
-        micros = format!("{:0<6}", std::str::from_utf8(&b[i + 1..i + 1 + n.min(6)]).unwrap()).parse().unwrap();
-        i += 1 + n;
-    }
-    let offset = match &b[i..] {
-        b"Z" => 0,
-        [sign @ (b'+' | b'-'), oh @ .., b':', _, _] if oh.len() == 2 => {
-            let minutes = digits(oh, 23)? * 60 + digits(&b[b.len() - 2..], 59)?;
-            if *sign == b'+' { minutes } else { -minutes }
-        }
-        _ => return Err(Unreadable),
-    };
-    let since_0001 = ((days * 24 + h) * 60 + m - offset) * 60_000_000 + sec * 1_000_000 + micros;
-    Ok(Moment { micros: since_0001 - UNIX_EPOCH_DAYS * 86_400_000_000, offset_minutes: offset as i32 })
-}
-
-/// 1970-01-01, in days since 0001-01-01.
-const UNIX_EPOCH_DAYS: i64 = 719_162;
-
-/// A `YYYY-MM-DD` day that exists, as days since 0001-01-01.
-fn date(s: &str) -> Option<i64> {
-    let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-        return None;
-    }
-    let (y, m, d) = (digits(&b[..4], 9999).ok()?, digits(&b[5..7], 12).ok()?, digits(&b[8..10], 31).ok()?);
-    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-    let length = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if y < 1 || m < 1 || d < 1 || d > length[(m - 1) as usize] {
-        return None;
-    }
-    let before = (y - 1) * 365 + (y - 1) / 4 - (y - 1) / 100 + (y - 1) / 400;
-    Some(before + length[..(m - 1) as usize].iter().sum::<i64>() + d - 1)
-}
-
-fn digits(b: &[u8], max: i64) -> Read<i64> {
-    if !b.iter().all(u8::is_ascii_digit) {
-        return Err(Unreadable);
-    }
-    let n = b.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0'));
-    if n > max { Err(Unreadable) } else { Ok(n) }
+    v.as_str().and_then(time::parse).and_then(time::Written::moment).ok_or(Unreadable)
 }
 
 /// A value in a message: a string as it is, anything else as JSON.
@@ -588,11 +534,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn days_and_instants_read_as_python_reads_them() {
-        assert_eq!(date("0001-01-01"), Some(0));
-        assert_eq!(date("2024-02-29"), Some(738_944));
-        assert_eq!(date("2026-02-29"), None);
-        assert_eq!(date("0000-01-01"), None);
+    fn instants_need_an_offset() {
         let at = |s: &str| instant(&json!(s));
         assert_eq!(at("2026-01-01T01:00:00+01:00"), at("2026-01-01T00:00:00Z"));
         assert_eq!(at("2026-01-01T00:00:00.1234569Z"), at("2026-01-01T00:00:00.123456Z"));

@@ -8,7 +8,7 @@ use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::library::Library;
 use byobot_core::sources;
 use byobot_core::store::{Change, Error, Store};
-use byobot_core::wall::Moment;
+use byobot_core::time::Moment;
 use serde_json::{Value, json};
 
 const P: &str = "01a2147e-0000-7000-8000-000000000001";
