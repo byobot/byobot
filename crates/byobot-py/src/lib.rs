@@ -9,7 +9,7 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 mod byobot_core {
     use super::*;
     use ::byobot_core::{
-        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, store, wall::Moment,
+        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, sources, store, wall::Moment,
     };
     use serde_json::Value;
 
@@ -358,6 +358,34 @@ mod byobot_core {
             commands::linked(&self.0, kind, rid, link).map_err(failed)
         }
 
+        // The source lane.
+
+        fn record_id(&self, source: &str, source_type: &str, source_id: &str) -> PyResult<String> {
+            sources::record_id(&self.0, source, source_type, source_id).map_err(failed)
+        }
+
+        /// `records` lists [source_type, source_id, raw] and `deleted` [source_type, source_id], as JSON text.
+        fn ingest(&mut self, source: &str, records: &str, deleted: &str) -> PyResult<Vec<String>> {
+            let records: Vec<(String, String, Value)> = serde_json::from_str(records).map_err(invalid)?;
+            let deleted: Vec<(String, String)> = serde_json::from_str(deleted).map_err(invalid)?;
+            sources::ingest(&mut self.0, source, &records, &deleted).map_err(failed)?.iter().map(text).collect()
+        }
+
+        /// The events written for each source, as (source, [event JSON text]).
+        fn ingest_samples(&mut self, samples: &str, deleted: &str) -> PyResult<Vec<(String, Vec<String>)>> {
+            let list = |t: &str| parse(t)?.as_array().cloned().ok_or_else(|| invalid("a list"));
+            let written = sources::ingest_samples(&mut self.0, &list(samples)?, &list(deleted)?).map_err(failed)?;
+            written.into_iter().map(|(s, events)| Ok((s, events.iter().map(text).collect::<PyResult<_>>()?))).collect()
+        }
+
+        fn last_start(&self, source: &str) -> PyResult<Option<String>> {
+            sources::last_start(&self.0, source).map_err(failed)
+        }
+
+        fn source_history(&self, rid: &str) -> PyResult<Vec<String>> {
+            sources::history(&self.0, rid).map_err(failed)?.iter().map(text).collect()
+        }
+
         #[getter]
         fn store_id(&self) -> String {
             self.0.store_id()
@@ -385,6 +413,17 @@ mod byobot_core {
     #[pyfunction]
     fn fromisoformat(text: &str) -> Option<(i64, Option<i64>)> {
         iso::parse(text).map(|w| (w.wall, w.offset))
+    }
+
+    /// Text another app wrote, on one line with no control or invisible characters, at most `limit` long.
+    #[pyfunction]
+    fn plain_text(text: &str, limit: usize) -> String {
+        sources::plain_text(text, limit)
+    }
+
+    #[pyfunction]
+    fn sample_type(hk_type: &str) -> &'static str {
+        sources::sample_type(hk_type)
     }
 
     /// A time made local in the zone named, or this machine's: None when it stays as written.
