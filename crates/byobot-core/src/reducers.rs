@@ -272,7 +272,7 @@ fn opt(s: Option<&str>) -> Sql {
     s.map_or(Sql::Null, text)
 }
 
-/// `(v or {}).get(key)`.
+/// The value at `key` of an object, null if the value is empty.
 fn field<'a>(v: &'a Value, key: &str) -> Read<&'a Value> {
     if truthy(v) { get(v, key) } else { Ok(&Value::Null) }
 }
@@ -282,7 +282,7 @@ fn link<'a>(p: &'a Value, name: &str, key: &str) -> Read<&'a Value> {
     field(field(get(p, "links")?, name)?, key)
 }
 
-/// `v.get(key, [])`, read as a list.
+/// The list at `key` of an object, empty if it has none.
 fn each<'a>(v: &'a Value, key: &str) -> Read<&'a [Value]> {
     v.as_object().ok_or(Unreadable)?.get(key).map_or(Ok(&[]), items)
 }
@@ -626,7 +626,7 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
     metrics(conn, c, ["source_record", rid], &Value::Object(all), text(""), &fixed)
 }
 
-/// Whether Python's sqlite3 can bind a measure: a text unit or none, and values it can store.
+/// Whether a measure can be stored: a text unit or none, and values SQLite can hold.
 fn storable(m: &Value) -> Read<bool> {
     let unit = matches!(get(m, "unit")?, Value::String(_) | Value::Null);
     Ok(unit && [get(m, "value")?, get(m, "min")?, get(m, "max")?].into_iter().all(|v| sql(v).is_ok()))

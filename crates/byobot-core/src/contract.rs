@@ -1,7 +1,7 @@
 //! The schema/v1 contract: validating events, the rules beyond the schemas, derived ids and outcomes.
 //!
-//! The rules read a payload the way the Python core does, so a payload the schemas didn't check (an
-//! unknown kind, a newer kind version) breaks the same rules, or can't be read, in both.
+//! The rules also read payloads the schemas didn't check (an unknown kind, a newer kind version), so what they
+//! can't read is `Unreadable` rather than a panic.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, OnceLock};
@@ -34,8 +34,7 @@ pub const REGISTRY: &str = include_str!("../../../schema/v1/registry.json");
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejected(pub String);
 
-/// The payload can't be read, where Python raises `KeyError`, `TypeError`, `ValueError`,
-/// `AttributeError` or `OverflowError`.
+/// The payload can't be read: a key is missing, or a value has the wrong type or is out of range.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unreadable;
 
@@ -470,17 +469,17 @@ fn measures(kind: &str, p: &Value) -> Read<Vec<(Value, Value)>> {
     Ok(out)
 }
 
-/// `v.get(key)`, which only a dict has.
+/// The value at `key` of an object.
 fn get<'a>(v: &'a Value, key: &str) -> Read<Option<&'a Value>> {
     v.as_object().map(|o| o.get(key)).ok_or(Unreadable)
 }
 
-/// `v[key]`, which a dict must hold.
+/// The value at `key` of an object, which must have it.
 fn index<'a>(v: &'a Value, key: &str) -> Read<&'a Value> {
     get(v, key)?.ok_or(Unreadable)
 }
 
-/// `v or {}`.
+/// The value, or an empty object if it is empty.
 fn or_empty(v: Option<&Value>) -> &Value {
     static EMPTY: OnceLock<Value> = OnceLock::new();
     match v {
@@ -489,6 +488,7 @@ fn or_empty(v: Option<&Value>) -> &Value {
     }
 }
 
+/// Whether a value holds something: it isn't null, false, zero or empty.
 pub(crate) fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -500,13 +500,11 @@ pub(crate) fn truthy(v: &Value) -> bool {
     }
 }
 
-/// What `for x in v` gives, where every caller then reads x as a dict: a list's items. An empty dict
-/// or string gives nothing; any other value can't be read.
+/// A list's items; null gives none.
 pub(crate) fn items(v: &Value) -> Read<&[Value]> {
     match v {
         Value::Array(a) => Ok(a),
-        Value::Object(o) if o.is_empty() => Ok(&[]),
-        Value::String(s) if s.is_empty() => Ok(&[]),
+        Value::Null => Ok(&[]),
         _ => Err(Unreadable),
     }
 }

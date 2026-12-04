@@ -1,7 +1,7 @@
 //! What each source's records say, read from their raw payloads. Mappers are pure: the same raw always reads the
 //! same, so changing one and rebuilding gives history the new answer.
 //!
-//! A raw payload the Python mappers can't read (a missing key, a value of the wrong type) can't be read here.
+//! A raw payload missing a key a mapper needs, or holding a value of the wrong type, can't be read.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -329,7 +329,7 @@ fn spaced(s: &str) -> String {
     out
 }
 
-// -- reading raw payloads as Python does ------------------------------------------
+// -- reading raw payloads --------------------------------------------------------
 
 /// `ts` as an instant written in `offset` (such as -05:00), so its local date is the source's.
 fn at(ts: &Value, offset: &Value) -> Read<String> {
@@ -389,7 +389,7 @@ fn scored(raw: &Value) -> Read<Option<&Map<String, Value>>> {
     if get(raw, "score_state")? == "SCORED" { dict(get(raw, "score")?) } else { Ok(None) }
 }
 
-/// `v or {}`, read as a dict.
+/// An object, or none if the value is empty.
 pub(crate) fn dict(v: &Value) -> Read<Option<&Map<String, Value>>> {
     if truthy(v) { v.as_object().map(Some).ok_or(Unreadable) } else { Ok(None) }
 }
@@ -398,17 +398,17 @@ fn entry<'a>(map: Option<&'a Map<String, Value>>, key: &str) -> &'a Value {
     map.and_then(|m| m.get(key)).unwrap_or(&Value::Null)
 }
 
-/// `raw.get(key)`.
+/// The value at `key` of an object, null if it has none.
 pub(crate) fn get<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
     Ok(raw.as_object().ok_or(Unreadable)?.get(key).unwrap_or(&Value::Null))
 }
 
-/// `raw[key]`.
+/// The value at `key` of an object, which must have it.
 pub(crate) fn need<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
     raw.as_object().ok_or(Unreadable)?.get(key).ok_or(Unreadable)
 }
 
-/// A value as a dict key: its text if a string, None for another value Python can hash.
+/// A value as a lookup key: its text if a string, none for another scalar. A list or object can't be one.
 pub(crate) fn hashable(v: &Value) -> Read<Option<&str>> {
     match v {
         Value::Array(_) | Value::Object(_) => Err(Unreadable),

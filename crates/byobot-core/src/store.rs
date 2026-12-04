@@ -1,5 +1,5 @@
-//! The byobot logbook in SQLite: an append-only log of events and a record index over it, in the same file
-//! layout as the Python store, and the tables derived from it.
+//! The byobot logbook in SQLite: an append-only log of events, a record index over it, and the tables derived
+//! from it.
 
 use std::collections::BTreeSet;
 use std::path::Path;
