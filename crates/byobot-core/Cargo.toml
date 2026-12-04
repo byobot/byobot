@@ -1,0 +1,15 @@
+[package]
+name = "byobot-core"
+description = "The byobot logbook, contract and commands."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

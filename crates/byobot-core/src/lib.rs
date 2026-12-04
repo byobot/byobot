@@ -1,0 +1,5 @@
+//! The byobot core: the logbook, the schema/v1 contract and the commands that write to it.
+
+#![forbid(unsafe_code)]
+
+pub mod canonical;
