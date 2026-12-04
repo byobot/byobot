@@ -4,6 +4,7 @@ import contextlib
 import copy
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from hypothesis import assume, given, settings
@@ -13,31 +14,42 @@ from byobot.core import reducers, sources
 from byobot.core.store import TOO_BIG, Store
 from byobot.util import ByobotError
 
-from helpers import AGENT, ME, T0, effort, open_store, peer
+from helpers import AGENT, ME, Wall, effort, open_store, peer
 from rust import test_contract, test_index
 
 rust = pytest.importorskip("byobot_core")
 
 IDS = "019bb000-0000-7000-8000-"
-WALL = (int(T0.timestamp()) * 10**6, int(T0.utcoffset().total_seconds()) // 60)
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 EFFORTS = [f"019cc000-0000-7000-8000-{i:012x}" for i in range(3)]
 KINDS = {"Conflict": "conflict", "ValidationFailed": "invalid", "NotFound": "not_found"}
 
 
-def counter():
+def counter(prefix=IDS):
     n = 0
 
     def new_id():
         nonlocal n
         n += 1
-        return f"{IDS}{n:012x}"
+        return f"{prefix}{n:012x}"
     return new_id
+
+
+def moment(at):
+    """A datetime as the Rust core takes it: microseconds since the epoch and its UTC offset in minutes."""
+    return (at - EPOCH) // timedelta(microseconds=1), at.utcoffset() // timedelta(minutes=1)
+
+
+def rust_store(path, device_id="laptop", ids=IDS):
+    """A Rust store on the same clock and ids as a Python test store."""
+    wall = Wall()
+    return rust.Store(str(path), lambda: moment(wall()), counter(ids), device_id)
 
 
 def stores(path):
     """A Python and a Rust store of one logbook, with the same clock and ids."""
     py = open_store(path / "py.db", new_id=counter())
-    rs = rust.Store(str(path / "rs.db"), WALL, IDS, "laptop")
+    rs = rust_store(path / "rs.db")
     rs.adopt(py.store_id, py.store_key.hex())
     return py, rs
 
@@ -141,8 +153,7 @@ def test_an_export_restores_the_same_way(tmp_path):
         source.write(ME, [{"kind": "effort", "id": EFFORTS[0], "op": "erase"}])
         lines = list(source.export())
     for name, given in (("whole", lines), ("cut", lines[:-1]), ("junk", ["{}"]), ("none", [])):
-        py, rs = open_store(tmp_path / f"py-{name}.db", new_id=counter()), rust.Store(
-            str(tmp_path / f"rs-{name}.db"), WALL, IDS, "laptop")
+        py, rs = open_store(tmp_path / f"py-{name}.db", new_id=counter()), rust_store(tmp_path / f"rs-{name}.db")
         with py:
             for _ in range(2):  # the second into a store no longer empty, if the first took
                 expected, error = raised(lambda: py.restore(given))
@@ -174,7 +185,7 @@ def test_a_store_from_a_newer_byobot_is_refused(tmp_path):
     with contextlib.closing(sqlite3.connect(tmp_path / "newer.db")) as c:
         c.execute("PRAGMA user_version = 7")
     with pytest.raises(ValueError, match="written by a newer byobot"):
-        rust.Store(str(tmp_path / "newer.db"), WALL, IDS)
+        rust_store(tmp_path / "newer.db", None)
     with pytest.raises(ByobotError, match="written by a newer byobot"):
         Store(tmp_path / "newer.db")
 
@@ -183,7 +194,7 @@ def test_each_core_opens_the_others_store(tmp_path):
     with open_store(tmp_path / "byobot.db", new_id=counter()) as py:
         py.write(ME, [{"kind": "effort", "id": EFFORTS[0], "op": "put", "payload": effort()}])
         py.conn.execute("CREATE TABLE cloud_meta (key TEXT)")
-    rs = rust.Store(str(tmp_path / "byobot.db"), WALL, "019dd000-0000-7000-8000-")
+    rs = rust_store(tmp_path / "byobot.db", None, "019dd000-0000-7000-8000-")
     rs.write(json.dumps(ME), json.dumps([{"kind": "effort", "id": EFFORTS[0], "op": "put", "payload": effort(8)}]))
     del rs
     with open_store(tmp_path / "byobot.db") as py:

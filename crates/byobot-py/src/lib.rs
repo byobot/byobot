@@ -139,8 +139,8 @@ mod byobot_core {
         }
     }
 
-    /// A logbook store whose clock moves one second each time it's read, from `wall` (microseconds since the
-    /// epoch, UTC offset in minutes), and whose new ids count up from `ids`; for the test suite.
+    /// A logbook store whose clock is `wall()`, giving (microseconds since the epoch, UTC offset in minutes), and
+    /// whose new ids are `new_id()`; for the test suite.
     #[pyclass(unsendable)]
     struct Store(store::Store);
 
@@ -177,31 +177,35 @@ mod byobot_core {
     #[pymethods]
     impl Store {
         #[new]
-        #[pyo3(signature = (path, wall, ids, device_id=None, registry=None))]
+        #[pyo3(signature = (path, wall, new_id, device_id=None, registry=None, schemas=None))]
         fn new(
             path: &str,
-            wall: (i64, i32),
-            ids: &str,
+            wall: Py<PyAny>,
+            new_id: Py<PyAny>,
             device_id: Option<&str>,
             registry: Option<&str>,
+            schemas: Option<&str>,
         ) -> PyResult<Self> {
-            let registry = match registry {
-                Some(text) => parse(text)?,
-                None => contract::Contract::shipped().registry().clone(),
-            };
-            let contract = std::sync::Arc::new(contract::Contract::new(registry).map_err(invalid)?);
-            let mut at = Moment { micros: wall.0, offset_minutes: wall.1 };
+            let contract = std::sync::Arc::new(contract_of(registry, schemas)?);
             let clock = Box::new(move || {
-                at.micros += 1_000_000;
-                at
+                let (micros, offset_minutes) = Python::attach(|py| wall.bind(py).call0()?.extract::<(i64, i32)>())
+                    .expect("wall() gives (microseconds, offset minutes)");
+                Moment { micros, offset_minutes }
             });
-            let (prefix, mut n) = (ids.to_string(), 0);
-            let new_id = Box::new(move || {
-                n += 1;
-                format!("{prefix}{n:012x}")
-            });
+            let new_id =
+                Box::new(move || Python::attach(|py| new_id.bind(py).call0()?.extract()).expect("new_id() gives text"));
             let store = store::Store::open(std::path::Path::new(path), contract, device_id, clock).map_err(failed)?;
             Ok(Store(store.with_ids(new_id)))
+        }
+
+        /// Switch to another contract and re-derive every record.
+        #[pyo3(signature = (registry, schemas=None))]
+        fn use_contract(&mut self, registry: &str, schemas: Option<&str>) -> PyResult<()> {
+            self.0.use_contract(std::sync::Arc::new(contract_of(Some(registry), schemas)?)).map_err(failed)
+        }
+
+        fn rebuild(&mut self) -> PyResult<()> {
+            self.0.rebuild().map_err(failed)
         }
 
         /// Each event as JSON text in, (outcome, reason) out.
