@@ -10,5 +10,8 @@ publish = false
 miniz_oxide = "0.8"
 serde_json.workspace = true
 
+[dev-dependencies]
+regex = "1.13.2"
+
 [lints]
 workspace = true

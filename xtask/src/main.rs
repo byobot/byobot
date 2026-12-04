@@ -1,5 +1,7 @@
 //! Developer commands: `cargo xtask gen [--check]`.
 
+#[cfg(test)]
+mod contrast;
 mod mascot;
 mod swift;
 

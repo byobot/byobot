@@ -1427,6 +1427,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "miniz_oxide",
+ "regex",
  "serde_json",
 ]
 
