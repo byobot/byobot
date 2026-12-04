@@ -35,28 +35,6 @@ pub fn read_json(path: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", full.display()))
 }
 
-/// A number as Python's `repr` writes a float, as the generated files have it.
-pub fn float(x: f64) -> String {
-    let sci = format!("{x:e}");
-    let (mantissa, exp) = sci.split_once('e').unwrap();
-    let exp: i32 = exp.parse().unwrap();
-    let (sign, mantissa) = mantissa.strip_prefix('-').map_or(("", mantissa), |m| ("-", m));
-    let digits = mantissa.replace('.', "");
-    if !(-4..16).contains(&exp) {
-        let rest = if digits.len() > 1 { format!("{}.{}", &digits[..1], &digits[1..]) } else { digits };
-        return format!("{sign}{rest}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs());
-    }
-    if exp < 0 {
-        return format!("{sign}0.{}{digits}", "0".repeat((-exp - 1) as usize));
-    }
-    let point = exp as usize + 1;
-    if digits.len() <= point {
-        format!("{sign}{digits}{}.0", "0".repeat(point - digits.len()))
-    } else {
-        format!("{sign}{}.{}", &digits[..point], &digits[point..])
-    }
-}
-
 fn generate(check: bool) -> ExitCode {
     let mut stale = false;
     for out in swift::outputs().into_iter().chain(mascot::outputs()) {
@@ -91,26 +69,6 @@ fn main() -> ExitCode {
         _ => {
             eprintln!("usage: cargo xtask gen [--check] | cargo xtask whoop-snapshot <openapi.json>");
             ExitCode::FAILURE
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn floats_read_as_python_writes_them() {
-        for (x, want) in [
-            (1.0, "1.0"),
-            (0.35, "0.35"),
-            (1609.344, "1609.344"),
-            (1e6, "1000000.0"),
-            (0.0001, "0.0001"),
-            (0.00001, "1e-05"),
-            (1e16, "1e+16"),
-            (0.621371192237334, "0.621371192237334"),
-            (-2.5, "-2.5"),
-        ] {
-            assert_eq!(super::float(x), want);
         }
     }
 }

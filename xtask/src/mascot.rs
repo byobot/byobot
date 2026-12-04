@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::{Output, float, read_json};
+use crate::{Output, read_json};
 
 const APP: &str = "apps/ios/Byobot";
 /// 21 turtle rows span the 11 wordmark rows, so the turtle reaches from b to y.
@@ -234,7 +234,7 @@ impl Mascot {
             lines.extend(text(&self.step(raised.as_array().unwrap())).iter().map(|r| format!("            \"{r}\",")));
             lines.push("        ],".into());
         }
-        lines.extend(["    ]".into(), format!("    static let walkStep = {}", float(hold(&walk["hold"])))]);
+        lines.extend(["    ]".into(), format!("    static let walkStep = {:?}", hold(&walk["hold"]))]);
         let frames = |key: &str| self.0[key]["frames"].as_array().unwrap().clone();
         let doze_hold = hold(&self.0["doze"]["hold"]);
         let timed: [(&str, &str, Frames); 4] = [
@@ -267,7 +267,7 @@ impl Mascot {
             for (g, hold) in frames {
                 lines.push("        ([".into());
                 lines.extend(text(&g).iter().map(|r| format!("            \"{r}\",")));
-                lines.push(format!("        ], {}),", float(hold)));
+                lines.push(format!("        ], {hold:?}),"));
             }
             lines.push("    ]".into());
         }
