@@ -7,7 +7,7 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Value};
 
-use crate::canonical::dumps;
+use crate::canonical::jcs;
 use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
 use crate::ids::sha256_hex;
 use crate::library::Library;
@@ -185,7 +185,7 @@ pub fn project(
         Some(p) => match kind {
             "activity" => activity(conn, rid, p, "store"),
             "location" => insert(conn, "locations", [text(rid), sql(need(p, "name")?)?]),
-            "setting" => insert(conn, "settings", [text(rid), Sql::Text(dumps(need(p, "value")?, false))]),
+            "setting" => insert(conn, "settings", [text(rid), json(need(p, "value")?)?]),
             "plan" => plan(conn, rid, p),
             "planned_session" => planned_session(conn, c, rid, p),
             "session" => session(conn, c, rid, p),
@@ -256,8 +256,8 @@ fn number(n: Num) -> Read<Sql> {
 }
 
 /// A value kept as JSON text.
-fn json(v: &Value) -> Sql {
-    if v.is_null() { Sql::Null } else { Sql::Text(dumps(v, false)) }
+fn json(v: &Value) -> Read<Sql> {
+    if v.is_null() { Ok(Sql::Null) } else { Ok(Sql::Text(jcs(v)?)) }
 }
 
 /// A value split into its number column and its text column.
@@ -368,7 +368,7 @@ fn none() -> BTreeMap<&'static str, &'static str> {
 }
 
 fn activity(conn: &Connection, rid: &str, p: &Value, source: &str) -> Out {
-    let as_json = |key| get(p, key).map(json);
+    let as_json = |key| json(get(p, key)?);
     insert(
         conn,
         "activities",
@@ -555,7 +555,7 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             sql(need(p, "source_id")?)?,
             Sql::Text(mappers::revised(p)),
             Sql::Integer(excluded.into()),
-            json(need(p, "raw")?),
+            json(need(p, "raw")?)?,
         ],
     )?;
     let bound = sql(source)?;
@@ -653,7 +653,7 @@ fn overlay(conn: &Connection, rid: &str, p: &Value) -> Out {
             sql(need(target, "id")?)?,
             sql(field(other, "kind")?)?,
             sql(field(other, "id")?)?,
-            json(get(p, "fields")?),
+            json(get(p, "fields")?)?,
         ],
     )
 }

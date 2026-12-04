@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use byobot_core::canonical::{BadNumber, jcs};
 use byobot_core::contract::{Contract, Rejected, sync_errors};
 use byobot_core::ids::{derived, mac};
 use serde_json::{Value, json};
@@ -12,6 +13,20 @@ fn read(path: &str) -> Value {
 
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
+}
+
+#[test]
+fn canonical_json_matches_the_rfc_8785_vectors() {
+    let fixture = read("schema/fixtures/v1/canonical.json");
+    let parse = |v: &Value| serde_json::from_str::<Value>(v.as_str().unwrap()).unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let canonical = jcs(&parse(&case["input"])).unwrap();
+        assert_eq!(canonical, case["canonical"].as_str().unwrap(), "{}", case["input"]);
+        assert_eq!(jcs(&serde_json::from_str(&canonical).unwrap()).unwrap(), canonical);
+    }
+    for bad in fixture["refused"].as_array().unwrap() {
+        assert_eq!(jcs(&parse(bad)), Err(BadNumber), "{bad}");
+    }
 }
 
 #[test]

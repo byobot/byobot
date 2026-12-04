@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use serde_json::{Map, Value};
 
-use crate::canonical::dumps;
+use crate::canonical::jcs;
 use crate::ids::sha256_hex;
 
 const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
@@ -39,7 +39,7 @@ impl Library {
     pub fn new(mut activities: Vec<Map<String, Value>>) -> Library {
         activities.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
         let all = Value::from(activities.iter().cloned().map(Value::Object).collect::<Vec<_>>());
-        let fingerprint = sha256_hex(&dumps(&all, true));
+        let fingerprint = sha256_hex(&jcs(&all).expect("the library's numbers are doubles"));
         let by_id = activities.into_iter().map(|mut a| {
             let id = a.remove("id").and_then(|id| id.as_str().map(String::from)).unwrap_or_default();
             (id, Value::Object(a))

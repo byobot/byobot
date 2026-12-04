@@ -1,0 +1,127 @@
+{
+ "description": "Canonical JSON per RFC 8785. Each input is JSON text; implementations must write exactly the canonical text, and must refuse each refused input: a number that isn't a finite double, or a whole number that a double would change.",
+ "cases": [
+  {
+   "input": "0",
+   "canonical": "0"
+  },
+  {
+   "input": "-0.0",
+   "canonical": "0"
+  },
+  {
+   "input": "4.9406564584124654e-324",
+   "canonical": "5e-324"
+  },
+  {
+   "input": "-4.9406564584124654e-324",
+   "canonical": "-5e-324"
+  },
+  {
+   "input": "1.7976931348623157e+308",
+   "canonical": "1.7976931348623157e+308"
+  },
+  {
+   "input": "-1.7976931348623157e+308",
+   "canonical": "-1.7976931348623157e+308"
+  },
+  {
+   "input": "9007199254740992",
+   "canonical": "9007199254740992"
+  },
+  {
+   "input": "-9007199254740992",
+   "canonical": "-9007199254740992"
+  },
+  {
+   "input": "2.9514790517935283e+20",
+   "canonical": "295147905179352830000"
+  },
+  {
+   "input": "9.9999999999999975e+22",
+   "canonical": "9.999999999999997e+22"
+  },
+  {
+   "input": "9.9999999999999992e+22",
+   "canonical": "1e+23"
+  },
+  {
+   "input": "1.0000000000000001e+23",
+   "canonical": "1.0000000000000001e+23"
+  },
+  {
+   "input": "9.9999999999999974e+20",
+   "canonical": "999999999999999700000"
+  },
+  {
+   "input": "9.9999999999999987e+20",
+   "canonical": "999999999999999900000"
+  },
+  {
+   "input": "1e+21",
+   "canonical": "1e+21"
+  },
+  {
+   "input": "9.9999999999999974e-07",
+   "canonical": "9.999999999999997e-7"
+  },
+  {
+   "input": "9.9999999999999995e-07",
+   "canonical": "0.000001"
+  },
+  {
+   "input": "333333333.33333319",
+   "canonical": "333333333.3333332"
+  },
+  {
+   "input": "333333333.33333325",
+   "canonical": "333333333.33333325"
+  },
+  {
+   "input": "333333333.33333331",
+   "canonical": "333333333.3333333"
+  },
+  {
+   "input": "333333333.33333337",
+   "canonical": "333333333.3333334"
+  },
+  {
+   "input": "333333333.33333343",
+   "canonical": "333333333.33333343"
+  },
+  {
+   "input": "-3.3333333333333333e-06",
+   "canonical": "-0.0000033333333333333333"
+  },
+  {
+   "input": "1424953923781206.2",
+   "canonical": "1424953923781206.2"
+  },
+  {
+   "input": "{\"b\": 1, \"a\": [true, null, false]}",
+   "canonical": "{\"a\":[true,null,false],\"b\":1}"
+  },
+  {
+   "input": "{\"\\u20ac\":\"Euro Sign\",\"\\r\":\"Carriage Return\",\"\\ufb33\":\"Hebrew Letter Dalet With Dagesh\",\"1\":\"One\",\"\\ud83d\\ude00\":\"Emoji: Grinning Face\",\"\\u0080\":\"Control\",\"\\u00f6\":\"Latin Small Letter O With Diaeresis\"}",
+   "canonical": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😀\":\"Emoji: Grinning Face\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}"
+  },
+  {
+   "input": "\"\\u0022\\u005c\\u0008\\u000c\\n\\r\\t\\u0001\\u001f\\u007f\\u00e9\\u2028\"",
+   "canonical": "\"\\\"\\\\\\b\\f\\n\\r\\t\\u0001\\u001fé \""
+  },
+  {
+   "input": "[1E2, 1.50, -0.0, 0.0000001, 1e-6, 4.50e1]",
+   "canonical": "[100,1.5,0,1e-7,0.000001,45]"
+  },
+  {
+   "input": "{ \"numbers\": [333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001], \"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\", \"literals\": [null, true, false] }",
+   "canonical": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+  }
+ ],
+ "refused": [
+  "1e400",
+  "-1e400",
+  "9007199254740993",
+  "123456789012345678901234567890"
+ ]
+}

@@ -48,8 +48,8 @@ impl From<crate::num::Overflow> for Unreadable {
     }
 }
 
-impl From<crate::canonical::NotFinite> for Unreadable {
-    fn from(_: crate::canonical::NotFinite) -> Self {
+impl From<crate::canonical::BadNumber> for Unreadable {
+    fn from(_: crate::canonical::BadNumber) -> Self {
         Unreadable
     }
 }

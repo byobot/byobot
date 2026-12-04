@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use crate::canonical::{NotFinite, jcs};
+use crate::canonical::{BadNumber, jcs};
 use crate::contract::later;
 use crate::hlc::Reading;
 use crate::mappers::RevisionOrder;
@@ -25,7 +25,7 @@ pub struct Index {
 
 impl Index {
     /// One record's events as held (redacted ones with `redacted_by`), and which of them this build understands.
-    pub fn of(kind: &str, events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, NotFinite> {
+    pub fn of(kind: &str, events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, BadNumber> {
         let held: BTreeMap<&str, &Value> = events.iter().map(|e| (id(e), e)).collect();
         let erased = events.iter().any(|e| e["op"] == "erase");
         // a redacted event whose erase isn't held yet takes no part, so a forged one can't blank a live record
@@ -107,7 +107,7 @@ fn ancestors<'a>(starts: &[&'a Value], held: &BTreeMap<&str, &'a Value>) -> BTre
 }
 
 /// What two heads must share to be the same version.
-fn version(event: &Value) -> Result<String, NotFinite> {
+fn version(event: &Value) -> Result<String, BadNumber> {
     let put = event["op"] == "put";
     jcs(&json!([event["op"], if put { &event["payload"] } else { &Value::Null }]))
 }
