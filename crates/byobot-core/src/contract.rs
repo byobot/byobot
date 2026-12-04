@@ -63,7 +63,7 @@ enum ValueType {
 #[derive(Debug)]
 struct Code {
     value: ValueType,
-    units: BTreeMap<String, Option<Num>>,
+    units: Vec<(String, Option<Num>)>,
     values: Vec<String>,
     pattern: Option<Regex>,
     minimum: Option<Num>,
@@ -289,7 +289,7 @@ impl Contract {
         let factor = match spec.value {
             ValueType::Text | ValueType::Category => return Ok(true),
             ValueType::Quantity => match unit(&m["unit"])? {
-                Some(u) => spec.units.get(u).cloned().flatten(),
+                Some(u) => spec.factor(u),
                 None => None,
             },
             ValueType::Integer | ValueType::Number => Some(Num::Int(1.into())),
@@ -323,8 +323,8 @@ impl Contract {
                 out.push(format!("{code} isn't used on {kind}"));
             }
             if let Some(u) = m.get("unit") {
-                if unit(u).ok().flatten().is_none_or(|u| !spec.units.contains_key(u)) {
-                    let units = spec.units.keys().map(String::as_str).collect::<Vec<_>>().join(", ");
+                if unit(u).ok().flatten().is_none_or(|u| !spec.units.iter().any(|(k, _)| k == u)) {
+                    let units = spec.units.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ");
                     let units = if units.is_empty() { "none".into() } else { units };
                     out.push(format!("{code} has no unit {}; use one of {units}", text(u)));
                 }
@@ -351,7 +351,7 @@ impl Contract {
                     Some(u) => unit(u)?,
                     None => None,
                 };
-                match u.and_then(|u| spec.units.get(u).cloned().flatten()) {
+                match u.and_then(|u| spec.factor(u)) {
                     Some(factor) => Ok(Some(x.mul(&factor)?)),
                     None => Ok(None),
                 }
@@ -393,6 +393,10 @@ impl Code {
             exclusive_minimum: number("exclusive_minimum"),
             on: strings("on").collect(),
         })
+    }
+
+    fn factor(&self, unit: &str) -> Option<Num> {
+        self.units.iter().find(|(u, _)| u == unit).and_then(|(_, f)| f.clone())
     }
 }
 
