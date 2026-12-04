@@ -384,7 +384,7 @@ fn scored(raw: &Value) -> Read<Option<&Map<String, Value>>> {
 }
 
 /// `v or {}`, read as a dict.
-fn dict(v: &Value) -> Read<Option<&Map<String, Value>>> {
+pub(crate) fn dict(v: &Value) -> Read<Option<&Map<String, Value>>> {
     if truthy(v) { v.as_object().map(Some).ok_or(Unreadable) } else { Ok(None) }
 }
 
@@ -393,17 +393,17 @@ fn entry<'a>(map: Option<&'a Map<String, Value>>, key: &str) -> &'a Value {
 }
 
 /// `raw.get(key)`.
-fn get<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
+pub(crate) fn get<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
     Ok(raw.as_object().ok_or(Unreadable)?.get(key).unwrap_or(&Value::Null))
 }
 
 /// `raw[key]`.
-fn need<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
+pub(crate) fn need<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
     raw.as_object().ok_or(Unreadable)?.get(key).ok_or(Unreadable)
 }
 
 /// A value as a dict key: its text if a string, None for another value Python can hash.
-fn hashable(v: &Value) -> Read<Option<&str>> {
+pub(crate) fn hashable(v: &Value) -> Read<Option<&str>> {
     match v {
         Value::Array(_) | Value::Object(_) => Err(Unreadable),
         _ => Ok(v.as_str()),

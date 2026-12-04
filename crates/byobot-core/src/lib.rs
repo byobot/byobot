@@ -11,5 +11,8 @@ pub mod index;
 pub mod library;
 pub mod mappers;
 pub mod num;
+pub mod occurrences;
+pub mod reducers;
 pub mod store;
+pub mod views;
 pub mod wall;

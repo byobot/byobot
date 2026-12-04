@@ -494,7 +494,7 @@ pub(crate) fn truthy(v: &Value) -> bool {
 
 /// What `for x in v` gives, where every caller then reads x as a dict: a list's items. An empty dict
 /// or string gives nothing; any other value can't be read.
-fn items(v: &Value) -> Read<&[Value]> {
+pub(crate) fn items(v: &Value) -> Read<&[Value]> {
     match v {
         Value::Array(a) => Ok(a),
         Value::Object(o) if o.is_empty() => Ok(&[]),
