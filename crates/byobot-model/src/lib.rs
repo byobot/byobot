@@ -366,11 +366,8 @@ impl Replica {
 
     /// The log without ids or arrival order, for comparing histories.
     pub fn log_digest(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .writes
-            .values()
-            .map(|w| canonical(&json!([w.kind, w.rid, w.op.name(), w.actor, w.content])))
-            .collect();
+        let mut out: Vec<String> =
+            self.writes.values().map(|w| canonical(&json!([w.kind, w.rid, w.op.name(), w.actor, w.content]))).collect();
         out.sort();
         out
     }
@@ -378,7 +375,11 @@ impl Replica {
     // -- the command layer ------------------------------------------------------------------------------------
 
     fn writable(&self, record: &str) -> Result<()> {
-        if self.unread(record) { refused(format!("{record} holds a version written by a newer byobot")) } else { Ok(()) }
+        if self.unread(record) {
+            refused(format!("{record} holds a version written by a newer byobot"))
+        } else {
+            Ok(())
+        }
     }
 
     /// Create records, all or none; an id already live or erased is refused.
@@ -589,7 +590,8 @@ fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
     let mut ids: BTreeMap<(usize, usize), String> = BTreeMap::new();
     for (bi, ei, e) in &given {
         let was = old.get(*bi).map(efforts).unwrap_or_default();
-        if let Some(id) = was.get(*ei).filter(|w| w.get("activity_id") == e.get("activity_id")).and_then(|w| w["id"].as_str())
+        if let Some(id) =
+            was.get(*ei).filter(|w| w.get("activity_id") == e.get("activity_id")).and_then(|w| w["id"].as_str())
             && !kept.contains(id)
         {
             ids.insert((*bi, *ei), id.to_string());

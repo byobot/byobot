@@ -82,7 +82,8 @@ pub fn num(value: f64) -> String {
 pub fn instant_key(text: &str) -> Option<String> {
     let t = time::parse(text)?;
     let whole = t.micros.div_euclid(1_000_000) * 1_000_000;
-    let fraction: String = text[19..].strip_prefix('.').unwrap_or("").chars().take_while(char::is_ascii_digit).collect();
+    let fraction: String =
+        text[19..].strip_prefix('.').unwrap_or("").chars().take_while(char::is_ascii_digit).collect();
     let stamp = time::format(whole, 0);
     Some(format!("{}.{fraction:0<9}Z", &stamp[..19]))
 }

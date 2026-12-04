@@ -11,7 +11,8 @@ const RANK: [&str; 3] = ["you", "whoop", "apple_health"];
 /// The share of the shorter workout two items must overlap to be one occurrence.
 const SAME_OCCURRENCE: f64 = 0.5;
 /// Occurrence metrics and the session metric each comes from.
-const METRICS: [(&str, &str); 3] = [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
+const METRICS: [(&str, &str); 3] =
+    [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
 
 fn hashed(parts: &Value) -> String {
     let mut h = DefaultHasher::new();
@@ -53,7 +54,13 @@ fn revised(source: &str, raw: &Value) -> String {
 
 impl Replica {
     /// Write what a source gave: each (type, id, raw) as a revision, and the deletions it sent.
-    pub fn ingest(&mut self, at: &str, source: &str, records: &[(String, String, Value)], deleted: &[(String, String)]) -> Vec<Write> {
+    pub fn ingest(
+        &mut self,
+        at: &str,
+        source: &str,
+        records: &[(String, String, Value)],
+        deleted: &[(String, String)],
+    ) -> Vec<Write> {
         let actor = format!("connector:{source}");
         let mut out = vec![];
         for (source_type, source_id, raw) in records {
@@ -69,10 +76,14 @@ impl Replica {
                 if unstamped(current) == unstamped(raw) {
                     continue;
                 }
-                let last = self.revisions(&record).last().map(|w| w.content["revised_at"].as_str().unwrap_or_default().to_string());
+                let last = self
+                    .revisions(&record)
+                    .last()
+                    .map(|w| w.content["revised_at"].as_str().unwrap_or_default().to_string());
                 let last = instant(&last.unwrap_or_default());
                 let now = time::parse(at).expect("the world writes valid times");
-                revised_at = if !last.0 || now.micros > last.1 { at.to_string() } else { time::format(last.1 + 1000, 0) };
+                revised_at =
+                    if !last.0 || now.micros > last.1 { at.to_string() } else { time::format(last.1 + 1000, 0) };
             }
             let content = json!({"payload": raw, "revised_at": revised_at});
             let wid = hashed(&json!([source, source_type, source_id, content]));
@@ -87,7 +98,9 @@ impl Replica {
         for (source_type, source_id) in deleted {
             let rid = Source::new(source, source_type, source_id).rid();
             let record = key("source_record", &rid);
-            if self.gone.contains(&record) || (self.by_record.contains_key(&record) && self.source_current(&record).is_none()) {
+            if self.gone.contains(&record)
+                || (self.by_record.contains_key(&record) && self.source_current(&record).is_none())
+            {
                 continue;
             }
             let named = self.revisions(&record).last().map(|w| w.id.clone());
@@ -96,7 +109,8 @@ impl Replica {
                 None => tombstone(&rid),
             };
             if !self.writes.contains_key(&wid) {
-                let mut d = Draft::new("source_record", &rid, Op::Deletion, named.map_or(Value::Null, Value::from), Prior::All);
+                let mut d =
+                    Draft::new("source_record", &rid, Op::Deletion, named.map_or(Value::Null, Value::from), Prior::All);
                 d.id = Some(wid);
                 out.push(self.commit(at, &actor, d));
             }
@@ -137,7 +151,8 @@ impl Replica {
     /// Every revision of the source's record readable, oldest first, whatever its type.
     pub fn source_history(&self, source: &str, source_id: &str) -> Vec<Value> {
         let records = self.by_record.keys().filter(|r| {
-            r.strip_prefix(&format!("source_record/{source}:")).is_some_and(|rest| rest.ends_with(&format!(":{source_id}")))
+            r.strip_prefix(&format!("source_record/{source}:"))
+                .is_some_and(|rest| rest.ends_with(&format!(":{source_id}")))
         });
         records.flat_map(|r| self.revisions(r)).map(|w| w.content["payload"].clone()).collect()
     }
@@ -160,8 +175,11 @@ impl Replica {
         }
         let overlays: Vec<&Value> =
             self.by_record.keys().filter(|r| r.starts_with("overlay/")).filter_map(|r| self.fields(r)).collect();
-        let corrections: BTreeMap<&str, &Value> =
-            overlays.iter().filter(|o| o["effect"] == "correct").filter_map(|o| Some((o["target"].as_str()?, &o["fields"]))).collect();
+        let corrections: BTreeMap<&str, &Value> = overlays
+            .iter()
+            .filter(|o| o["effect"] == "correct")
+            .filter_map(|o| Some((o["target"].as_str()?, &o["fields"])))
+            .collect();
         let links: BTreeMap<String, String> = overlays
             .iter()
             .filter(|o| o["effect"] == "same_as")
