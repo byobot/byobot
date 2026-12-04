@@ -11,7 +11,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::canonical::{float_repr, jcs};
+use crate::canonical::jcs;
 use crate::ids::{derived, sha256_hex};
 use crate::num::Num;
 use crate::wall::Moment;
@@ -620,46 +620,11 @@ fn digits(b: &[u8], max: i64) -> Read<i64> {
     if n > max { Err(Unreadable) } else { Ok(n) }
 }
 
-/// A value as Python's `str` writes it.
+/// A value in a message: a string as it is, anything else as JSON.
 pub(crate) fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        _ => repr(v),
-    }
-}
-
-/// A value as Python's `repr` writes it, taking every character but a control character as printable.
-pub(crate) fn repr(v: &Value) -> String {
-    match v {
-        Value::Null => "None".into(),
-        Value::Bool(b) => if *b { "True" } else { "False" }.into(),
-        Value::Number(n) => match Num::of(n) {
-            Num::Int(i) => i.to_string(),
-            Num::Float(x) if x.is_infinite() => if x > 0.0 { "inf" } else { "-inf" }.into(),
-            Num::Float(x) => float_repr(x),
-        },
-        Value::String(s) => {
-            let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
-            let mut out = String::from(quote);
-            for c in s.chars() {
-                match c {
-                    '\\' => out.push_str("\\\\"),
-                    '\n' => out.push_str("\\n"),
-                    '\r' => out.push_str("\\r"),
-                    '\t' => out.push_str("\\t"),
-                    c if c == quote => out.extend(['\\', c]),
-                    c if c.is_control() => out.push_str(&format!("\\x{:02x}", c as u32)),
-                    c => out.push(c),
-                }
-            }
-            out.push(quote);
-            out
-        }
-        Value::Array(a) => format!("[{}]", a.iter().map(repr).collect::<Vec<_>>().join(", ")),
-        Value::Object(o) => {
-            let pairs = o.iter().map(|(k, v)| format!("{}: {}", repr(&Value::String(k.clone())), repr(v)));
-            format!("{{{}}}", pairs.collect::<Vec<_>>().join(", "))
-        }
+        _ => v.to_string(),
     }
 }
 
@@ -681,12 +646,6 @@ mod tests {
         {
             assert_eq!(at(bad), Err(Unreadable), "{bad}");
         }
-    }
-
-    #[test]
-    fn values_print_as_python_prints_them() {
-        let v = json!([null, true, 1.5, 2, "it's", {"a": "\n"}]);
-        assert_eq!(text(&v), r#"[None, True, 1.5, 2, "it's", {'a': '\n'}]"#);
     }
 
     #[test]

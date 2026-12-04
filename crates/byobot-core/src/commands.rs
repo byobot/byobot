@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
-use crate::contract::{repr, text, truthy};
+use crate::contract::{text, truthy};
 use crate::iso;
 use crate::library::Library;
 use crate::mappers;
@@ -67,7 +67,7 @@ fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {
     let Value::String(s) = ts else { return Ok(ts.clone()) };
     match iso::local(s, zone) {
         Ok(made) => Ok(made.map_or_else(|| ts.clone(), Value::String)),
-        Err(_) => Err(invalid(format!("{} is out of range", repr(ts)))),
+        Err(_) => Err(invalid(format!("{ts} is out of range"))),
     }
 }
 

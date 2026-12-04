@@ -11,7 +11,6 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row};
 use serde_json::{Map, Value, json};
 
-use crate::contract::repr;
 use crate::reducers;
 use crate::store::{DDL, Error, Result};
 
@@ -307,7 +306,7 @@ pub fn query(path: &Path, sql: &str, limit: usize, seconds: f64) -> Result<Value
         Stop::Refused(message) => refused(format!("query refused: {message}"), hint(&message)),
         Stop::Blob(column) => Error::Invalid(format!(
             "query refused: column {} is a BLOB, which JSON can't hold; select hex() of it",
-            repr(&column.into())
+            Value::from(column)
         )),
     })
 }
@@ -440,7 +439,7 @@ fn more(sql: &str) -> bool {
 pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> Result<Value> {
     if let Some(t) = table.filter(|t| !objects().contains_key(*t)) {
         return Err(refused(
-            format!("no table or view named {}", repr(&t.into())),
+            format!("no table or view named {}", Value::from(t)),
             hint(&format!("no such table: {t}")),
         ));
     }
