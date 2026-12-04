@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 fn open(path: &Path) -> Store {
     let wall = Box::new(|| Moment { micros: 1_772_000_000_000_000, offset_minutes: 0 });
     let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-    Store::open(path, contract, Library::shipped(), None, true, wall, None).unwrap()
+    Store::open(path, contract, Library::shipped(), None, wall, None).unwrap()
 }
 
 fn me() -> Value {

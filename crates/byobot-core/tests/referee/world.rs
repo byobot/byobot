@@ -212,7 +212,7 @@ impl World {
             let at = at.clone();
             Box::new(move || at.get())
         };
-        let store = Store::open(&path, self.contract.clone(), Library::shipped(), Some(name), true, wall, None)
+        let store = Store::open(&path, self.contract.clone(), Library::shipped(), Some(name), wall, None)
             .unwrap()
             .with_ids(device_ids(name, counter.clone()));
         let mut rep = Rep {

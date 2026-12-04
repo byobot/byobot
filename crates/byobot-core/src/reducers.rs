@@ -103,7 +103,7 @@ LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.plann
   AND l.part_id = e.planned_effort_id AND l.code = 'load'
 WHERE e.planned_effort_id IS NOT NULL;"#;
 /// Raise when records are derived differently, so stores rebuild on open.
-const RULES: u32 = 10;
+const RULES: u32 = 1;
 /// The tables each kind writes; its rows are those whose owner column (`id` unless named here) is the record's id.
 const TABLES: [(&str, &[&str]); 10] = [
     ("activity", &["activities"]),

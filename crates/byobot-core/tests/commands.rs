@@ -28,7 +28,7 @@ impl Scratch {
         let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
         let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
         let path = self.0.join(format!("{name}.db"));
-        Store::open(&path, contract, Library::shipped(), Some(name), true, wall, None).unwrap()
+        Store::open(&path, contract, Library::shipped(), Some(name), wall, None).unwrap()
     }
 
     /// A second install of `of`'s store.
