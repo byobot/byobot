@@ -1,7 +1,8 @@
 """Schema 1's core on the Rust store: the v1 driver, with every event written and accepted by the Rust core.
 
-The Python commands and source imports still decide what to write, and reads go through a second connection
-to the same file, so a difference in what the Rust store keeps shows up as a scenario failing for this driver.
+The commands are the Rust core's too; source imports still decide in Python what to write. Reads go through a
+second connection to the same file, so a difference in what the Rust core keeps shows up as a scenario failing
+for this driver.
 """
 
 from __future__ import annotations
@@ -75,8 +76,29 @@ class RustStore:
         self.contract = contract
 
 
+def _command(method: str) -> Any:
+    def run(store: RustStore, actor: dict, *args: Any) -> Any:
+        args = [json.dumps(a) if isinstance(a, (dict, list)) else a for a in args]
+        out = store._call(method, json.dumps(actor), *args)
+        return [json.loads(e) for e in out] if isinstance(out, list) else json.loads(out)
+    return staticmethod(run)
+
+
+class RustCommands:
+    """The commands, done by the Rust core."""
+
+    log, correct, same_as, edit, replan, remove, erase, undo = map(
+        _command, ["log", "correct", "same_as", "edit", "replan", "remove", "erase", "undo"])
+
+    @staticmethod
+    def resolve(store: RustStore, actor: dict, kind: str, rid: str, choice: Any, seen: Any = None) -> dict:
+        seen = None if seen is None else json.dumps(seen)
+        return json.loads(store._call("resolve", json.dumps(actor), kind, rid, json.dumps(choice), seen))
+
+
 class Rust(V1):
     name = "rust"
+    commands = RustCommands
 
     def store(self, path: Path, device_id: str, new_id: Any, wall: Any) -> RustStore:
         return RustStore(path, device_id, new_id, wall)
