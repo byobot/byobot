@@ -26,3 +26,4 @@ workspace = true
 
 [dev-dependencies]
 byobot-model = { path = "../byobot-model" }
+proptest = "1.11.0"
