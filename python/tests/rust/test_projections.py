@@ -14,7 +14,7 @@ from core.drivers.v1 import V1
 from core.harness import World
 from core.synth import persona, play
 from helpers import ME, open_store
-from rust.test_store import IDS, WALL, counter, logbook, outcomes
+from rust.test_store import counter, logbook, outcomes, rust_store
 
 rust = pytest.importorskip("byobot_core")
 
@@ -54,7 +54,7 @@ def test_a_synthetic_logbook_projects_as_python_projects_it(tmp_path, seed):
     random.Random(seed).shuffle(events)
     with open_store(tmp_path / "py.db", new_id=counter()) as py:
         py.adopt(source.store_id, source.store_key.hex())
-        rs = rust.Store(str(tmp_path / "rs.db"), WALL, IDS, "laptop")
+        rs = rust_store(tmp_path / "rs.db")
         rs.adopt(source.store_id, source.store_key.hex())
         for at in range(0, len(events), 40):
             batch = events[at:at + 40]
@@ -65,5 +65,5 @@ def test_a_synthetic_logbook_projects_as_python_projects_it(tmp_path, seed):
         del rs
     with contextlib.closing(sqlite3.connect(tmp_path / "rs.db")) as c, c:
         c.execute("UPDATE meta SET value = 'older' WHERE key = 'shape'")
-    rust.Store(str(tmp_path / "rs.db"), WALL, IDS, "laptop")  # rebuilds every derived table
+    rust_store(tmp_path / "rs.db")  # rebuilds every derived table
     assert logbook(tmp_path / "rs.db") == expected

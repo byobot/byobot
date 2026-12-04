@@ -11,7 +11,12 @@ from .harness import World
 from .model import Reference
 
 _ALL = {"model": Reference, "v1": V1}
-# BYOBOT_DRIVERS=v1 runs one driver; the default runs both.
+try:
+    from .drivers.rust import Rust
+    _ALL["rust"] = Rust
+except ImportError:  # the Rust core isn't built
+    pass
+# BYOBOT_DRIVERS=v1 runs one driver; the default runs every one there is.
 DRIVERS = {k: v for k, v in _ALL.items() if k in (os.environ.get("BYOBOT_DRIVERS") or ",".join(_ALL)).split(",")}
 
 _quiet = [HealthCheck.function_scoped_fixture, HealthCheck.too_slow, HealthCheck.data_too_large]

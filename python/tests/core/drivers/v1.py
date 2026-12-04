@@ -80,13 +80,16 @@ class V1:
 
         rep = Replica(name, None)
         rep.counter = counter
-        rep.store = Store(Path(directory) / f"{name}.v1.db", device_id=name, new_id=new_id,
-                          wall=lambda: parse(rep.at[0]) if rep.at[0] else parse("2026-03-02T09:00:00Z"))
+        rep.store = self.store(Path(directory) / f"{name}.{self.name}.db", name, new_id,
+                               lambda: parse(rep.at[0]) if rep.at[0] else parse("2026-03-02T09:00:00Z"))
         if self.identity is None:
             self.identity = (rep.store._get("store_id"), rep.store._get("store_key"))
         elif not rep.store.events():
             rep.store.adopt(*self.identity)
         return rep
+
+    def store(self, path: Path, device_id: str, new_id: Any, wall: Any) -> Store:
+        return Store(path, device_id=device_id, new_id=new_id, wall=wall)
 
     def close(self, rep: Replica) -> None:
         rep.store.close()

@@ -6,6 +6,7 @@ import pytest
 
 from byobot.core.store import Store
 
+from .conftest import DRIVERS
 from .scenarios import both_ways, edit, effort, held_bytes, reps, whoop_workout
 from .snapshot import diff
 from .synth import persona, play
@@ -28,7 +29,7 @@ def same(world, name: str) -> None:
 
 
 def on_disk(world) -> bool:
-    return world.driver.name == "v1"
+    return world.driver.name != "model"
 
 
 def gone(world, name: str, *marks: str) -> None:
@@ -188,7 +189,7 @@ def test_s20_an_export_restored_after_an_erase_holds_nothing_of_it(world):
     gone(world, "restored", MARK(6))
 
 
-@pytest.mark.parametrize("driver", ["v1"])
+@pytest.mark.parametrize("driver", [d for d in DRIVERS if d != "model"])
 def test_s20_an_erased_source_record_and_its_correction_leave_nothing(world, driver):
     world.replica("laptop")
     world.replica("phone")
