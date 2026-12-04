@@ -621,7 +621,7 @@ pub(crate) fn text(v: &Value) -> String {
 }
 
 /// A value as Python's `repr` writes it, taking every character but a control character as printable.
-fn repr(v: &Value) -> String {
+pub(crate) fn repr(v: &Value) -> String {
     match v {
         Value::Null => "None".into(),
         Value::Bool(b) => if *b { "True" } else { "False" }.into(),

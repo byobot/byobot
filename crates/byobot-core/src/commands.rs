@@ -1,6 +1,34 @@
-//! What commands write.
+//! The authoring commands over the store. Each write names the version it was made from as `prev`, so a version
+//! written meanwhile stays a visible conflict.
 
-use serde_json::{Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+use jiff::tz::TimeZone;
+use serde_json::{Map, Value, json};
+
+use crate::contract::{repr, text, truthy};
+use crate::iso;
+use crate::library::Library;
+use crate::mappers;
+use crate::store::{Change, Error, Result, Store};
+
+pub const AUTHORED: [&str; 8] =
+    ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
+const TIMED: [&str; 3] = ["session", "effort", "observation"];
+
+/// What remove and undo work on.
+fn taken_back(kind: &str) -> bool {
+    AUTHORED.contains(&kind) || kind == "overlay"
+}
+
+/// An erased id can't be written again, so a setting never is.
+fn erasable(kind: &str) -> bool {
+    (AUTHORED.contains(&kind) && kind != "setting") || kind == "source_record"
+}
+
+fn invalid(m: impl Into<String>) -> Error {
+    Error::Invalid(m.into())
+}
 
 /// RFC 7386: objects merge key by key, null removes a key, anything else replaces.
 pub fn merge_patch(target: &Value, patch: &Value) -> Value {
@@ -17,10 +45,528 @@ pub fn merge_patch(target: &Value, patch: &Value) -> Value {
     Value::Object(out)
 }
 
+fn authored(kind: &str) -> Result<()> {
+    if AUTHORED.contains(&kind) { Ok(()) } else { Err(invalid(format!("{kind} records aren't written by hand"))) }
+}
+
+/// Your own activities are `x.` ids; a plain id is the library's, which yours may replace.
+pub fn check_activity_id(rid: &str) -> Result<()> {
+    if rid.starts_with("x.") || Library::shipped().by_id().contains_key(rid) {
+        return Ok(());
+    }
+    Err(invalid(format!("{rid} isn't a library activity; your own activities' ids start with x., as in x.{rid}")))
+}
+
+fn home_zone(store: &Store) -> Result<Option<TimeZone>> {
+    let found = store.current("setting", "home_zone")?;
+    let name = found.as_ref().and_then(|e| e["payload"]["value"].as_str());
+    Ok(name.and_then(iso::zone))
+}
+
+fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {
+    let Value::String(s) = ts else { return Ok(ts.clone()) };
+    match iso::local(s, zone) {
+        Ok(made) => Ok(made.map_or_else(|| ts.clone(), Value::String)),
+        Err(_) => Err(invalid(format!("{} is out of range", repr(ts)))),
+    }
+}
+
+/// Times keep the offset they were written in: now, if none was given, and the local one if it was left off.
+fn timed(store: &mut Store, kind: &str, payload: Value) -> Result<Value> {
+    let Value::Object(mut p) = payload else { return Ok(payload) };
+    if !TIMED.contains(&kind) {
+        return Ok(Value::Object(p));
+    }
+    if kind == "observation" && !p.contains_key("modality") {
+        p.insert("modality".into(), "self_reported".into());
+    }
+    if p.get("time").is_none_or(Value::is_null) {
+        p.insert("time".into(), json!({"start": store.now().stamp()}));
+        return Ok(Value::Object(p));
+    }
+    Ok(Value::Object(times(store, p)?))
+}
+
+/// `fields` with a start and end left without an offset made local.
+fn times(store: &Store, mut fields: Map<String, Value>) -> Result<Map<String, Value>> {
+    let Some(Value::Object(t)) = fields.get("time") else { return Ok(fields) };
+    let zone = home_zone(store)?;
+    let mut out = Map::new();
+    for (k, v) in t {
+        let v = if k == "start" || k == "end" { local(v, zone.as_ref())? } else { v.clone() };
+        out.insert(k.clone(), v);
+    }
+    fields.insert("time".into(), Value::Object(out));
+    Ok(fields)
+}
+
+/// The payload as a command writes it: times filled in, and held to the registry, except where it keeps what
+/// `before` already held.
+fn written(store: &mut Store, kind: &str, payload: Value, before: Option<&Value>) -> Result<Value> {
+    let payload = timed(store, kind, payload)?;
+    let mut refused = if payload.is_object() { store.contract.refusals(kind, &payload) } else { vec![] };
+    if let Some(before) = before.filter(|b| truthy(b)) {
+        let held = store.contract.refusals(kind, before);
+        refused.retain(|r| !held.contains(r));
+    }
+    if refused.is_empty() { Ok(payload) } else { Err(invalid(refused.join("; "))) }
+}
+
+/// A record for `log` to create; without an id, it gets a new one.
+#[derive(Debug, Clone)]
+pub struct New {
+    pub kind: String,
+    pub id: Option<String>,
+    pub payload: Value,
+}
+
+fn put(kind: &str, rid: &str, payload: Value, read: Option<&Value>) -> Change {
+    Change {
+        kind: kind.into(),
+        id: rid.into(),
+        op: "put".into(),
+        payload: Some(payload),
+        prev: from(read),
+        ..Change::default()
+    }
+}
+
+/// The `prev` of a write made from what `current` returned.
+fn from(read: Option<&Value>) -> Option<Vec<String>> {
+    read.map(|e| vec![text(&e["id"])])
+}
+
+fn one(mut written: Vec<Value>) -> Value {
+    written.swap_remove(0)
+}
+
+/// Create records, all or none. An id already in use is refused, never overwritten.
+pub fn log(store: &mut Store, actor: &Value, records: &[New]) -> Result<Vec<Value>> {
+    let mut changes = vec![];
+    for r in records {
+        authored(&r.kind)?;
+        let rid = match r.id.as_deref().filter(|i| !i.is_empty()) {
+            Some(rid) => rid.to_string(),
+            None => store.new_record_id(&r.kind)?,
+        };
+        if r.kind == "activity" {
+            check_activity_id(&rid)?;
+        }
+        let payload = match &r.payload {
+            p @ Value::Object(_) if r.kind == "planned_session" => parts(&rid, p.clone(), &[]),
+            p => p.clone(),
+        };
+        let payload = written(store, &r.kind, payload, None)?;
+        changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
+    }
+    let mut seen = BTreeSet::new();
+    if !changes.iter().all(|c| seen.insert((&c.kind, &c.id))) {
+        return Err(invalid("one record twice in one log"));
+    }
+    store.write(actor, &changes)
+}
+
+fn overlay_id(store: &Store, effect: &str, target: &str) -> Result<String> {
+    store.contract.derived("overlay", &json!([effect, "source_record", target])).map_err(|_| invalid("not JSON"))
+}
+
+fn overlay(
+    store: &mut Store,
+    actor: &Value,
+    effect: &str,
+    target: &str,
+    body: Map<String, Value>,
+    read: Option<&Value>,
+) -> Result<Value> {
+    if store.record("source_record", target)?.is_some_and(|f| f.erased) {
+        return Err(Error::Conflict(format!("source_record {target} was erased")));
+    }
+    let rid = overlay_id(store, effect, target)?;
+    let mut payload = Map::new();
+    payload.insert("effect".into(), effect.into());
+    payload.insert("target".into(), json!({"kind": "source_record", "id": target}));
+    payload.extend(body);
+    let payload = Value::Object(payload);
+    let refused = store.contract.refusals("overlay", &payload);
+    if !refused.is_empty() {
+        return Err(invalid(refused.join("; ")));
+    }
+    Ok(one(store.write(actor, &[put("overlay", &rid, payload, read)])?))
+}
+
+/// Use your values over a source record's, whatever it later revises. `fields` merge into earlier corrections; a
+/// null takes one back.
+pub fn correct(store: &mut Store, actor: &Value, target: &str, fields: &Map<String, Value>) -> Result<Value> {
+    let found = store.current("overlay", &overlay_id(store, "correct", target)?)?;
+    let before = found.as_ref().map_or(json!({}), |e| e["payload"]["fields"].clone());
+    let Value::Object(merged) = merge_patch(&before, &Value::Object(fields.clone())) else { unreachable!() };
+    let fields: Map<String, Value> = merged.into_iter().filter(|(_, v)| v != &json!({})).collect();
+    if fields.is_empty() {
+        return Err(invalid("nothing left to correct; remove the correction instead"));
+    }
+    let fields = times(store, fields)?;
+    time_order(store, target, fields.get("time"))?;
+    let mut body = Map::new();
+    body.insert("fields".into(), Value::Object(fields));
+    overlay(store, actor, "correct", target, body, found.as_ref())
+}
+
+/// Refuse a corrected start or end that, with the source's other end, runs backwards.
+fn time_order(store: &Store, target: &str, time: Option<&Value>) -> Result<()> {
+    let (Some(Value::Object(time)), Some(source)) = (time, store.current("source_record", target)?) else {
+        return Ok(());
+    };
+    let Ok(mapped) = mappers::read(&source["payload"], |_, _| None) else { return Ok(()) };
+    let mut merged = match mapped.session.as_ref().map(|s| s.as_object().map(|s| s.get("time"))) {
+        None | Some(Some(None)) => Map::new(),
+        Some(Some(Some(Value::Object(t)))) => t.clone(),
+        _ => return Ok(()),
+    };
+    merged.extend(time.clone());
+    let Some(end) = merged.get("end") else { return Ok(()) };
+    let read = |v: &Value| v.as_str().and_then(iso::instant);
+    let (Some(end), Some(start)) = (read(end), merged.get("start").and_then(read)) else {
+        return Ok(());
+    };
+    let backwards = match (start.offset, end.offset) {
+        (Some(_), Some(_)) => end.instant() < start.instant(),
+        (None, None) => end.wall < start.wall,
+        _ => false, // Python can't compare a time with an offset to one without
+    };
+    if backwards {
+        return Err(invalid("the corrected time would end before it starts; correct both start and end"));
+    }
+    Ok(())
+}
+
+/// Leave a source record out of every read.
+pub fn exclude(store: &mut Store, actor: &Value, target: &str, notes: Option<&str>) -> Result<Value> {
+    let mut body = Map::new();
+    if let Some(notes) = notes.filter(|n| !n.is_empty()) {
+        body.insert("notes".into(), notes.into());
+    }
+    overlay(store, actor, "exclude", target, body, None)
+}
+
+/// Say a source record is the same thing as another record, so reads count it once.
+pub fn same_as(store: &mut Store, actor: &Value, target: &str, kind: &str, rid: &str) -> Result<Value> {
+    let mut body = Map::new();
+    body.insert("with".into(), json!({"kind": kind, "id": rid}));
+    overlay(store, actor, "same_as", target, body, None)
+}
+
+fn live(store: &Store, kind: &str, rid: &str) -> Result<Value> {
+    store.current(kind, rid)?.ok_or_else(|| Error::NotFound(format!("no {kind} {rid}")))
+}
+
+/// Change a live record by a JSON merge patch over its current version. A planned session's new blocks and planned
+/// efforts keep their old ids as `replan` keeps them.
+pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Value) -> Result<Value> {
+    authored(kind)?;
+    let found = live(store, kind, rid)?;
+    let merged = merge_patch(&found["payload"], patch);
+    if kind == "planned_session" {
+        return replan(store, actor, rid, merged);
+    }
+    let payload = written(store, kind, merged, Some(&found["payload"]))?;
+    Ok(one(store.write(actor, &[put(kind, rid, payload, Some(&found))])?))
+}
+
+/// Write a planned session's new version. Blocks and planned efforts given without ids keep their old ids (see
+/// `parts`), so efforts already logged against them stay linked.
+pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Result<Value> {
+    let current = store.current("planned_session", rid)?;
+    let old = current.as_ref().and_then(|e| e["payload"]["blocks"].as_array().cloned()).unwrap_or_default();
+    let payload = parts(rid, payload, &old);
+    let payload = written(store, "planned_session", payload, current.as_ref().map(|e| &e["payload"]))?;
+    Ok(one(store.write(actor, &[put("planned_session", rid, payload, current.as_ref())])?))
+}
+
+fn efforts(block: &Value) -> &[Value] {
+    block.get("efforts").and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+/// Ids for blocks and planned efforts given without them. A block keeps the id at its position in `old`; a planned
+/// effort keeps the one at its position if that's the same activity, else the first of that activity not kept yet,
+/// so a moved or reordered exercise keeps its logged sets and they never move to another one.
+fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
+    let Value::Object(mut payload) = payload else { return payload };
+    let Some(Value::Array(blocks)) = payload.get("blocks") else { return Value::Object(payload) };
+    let readable = |b: &Value| b.as_object().is_some_and(|b| b.get("efforts").is_none_or(Value::is_array));
+    if !blocks.iter().all(readable) {
+        return Value::Object(payload);
+    }
+    let id = |e: &Value| e.get("id").cloned().unwrap_or(Value::Null);
+    let activity = |e: &Value| e.get("activity_id").cloned();
+    let olds: Vec<&Value> = old.iter().flat_map(efforts).collect();
+    let taken: Vec<Value> = olds.iter().map(|e| id(e)).collect();
+    let mut kept: Vec<Value> = blocks.iter().flat_map(efforts).filter(|e| e.get("id").is_some()).map(id).collect();
+    let given: Vec<(usize, usize, &Value)> = (blocks.iter().enumerate())
+        .flat_map(|(bi, b)| efforts(b).iter().enumerate().map(move |(ei, e)| (bi, ei, e)))
+        .filter(|(_, _, e)| e.as_object().is_some_and(|e| !e.contains_key("id")))
+        .collect();
+    let mut ids = BTreeMap::new();
+    for &(bi, ei, e) in &given {
+        let prior = old.get(bi).and_then(|b| efforts(b).get(ei)).filter(|p| truthy(p));
+        if let Some(prior) = prior.filter(|p| activity(p) == activity(e) && !kept.contains(&id(p))) {
+            ids.insert((bi, ei), id(prior));
+            kept.push(id(prior));
+        }
+    }
+    for &(bi, ei, e) in &given {
+        if ids.contains_key(&(bi, ei)) {
+            continue;
+        }
+        let found = olds.iter().find(|o| activity(o) == activity(e) && !kept.contains(&id(o))).map(|o| id(o));
+        let new = match found.filter(truthy) {
+            Some(found) => found,
+            None => unused(format!("{rid}.{bi}.{ei}"), &taken, &kept).into(),
+        };
+        kept.push(new.clone());
+        ids.insert((bi, ei), new);
+    }
+    let out = blocks.iter().enumerate().map(|(bi, block)| {
+        let efforts = efforts(block).iter().enumerate().map(|(ei, e)| match (ids.get(&(bi, ei)), e) {
+            (Some(new), Value::Object(e)) => with_id(new.clone(), e),
+            _ => e.clone(),
+        });
+        let own = old.get(bi).and_then(|b| b.get("id")).cloned().unwrap_or_else(|| format!("{rid}.{bi}").into());
+        let mut block = with_id(own, block.as_object().expect("checked above"));
+        block.as_object_mut().expect("made above").insert("efforts".into(), Value::Array(efforts.collect()));
+        block
+    });
+    let out = Value::Array(out.collect());
+    payload.insert("blocks".into(), out);
+    Value::Object(payload)
+}
+
+/// `{"id": id, **fields}`: the id first, unless `fields` gives its own.
+fn with_id(id: Value, fields: &Map<String, Value>) -> Value {
+    let mut out = Map::new();
+    out.insert("id".into(), id);
+    out.extend(fields.clone());
+    Value::Object(out)
+}
+
+fn unused(base: String, taken: &[Value], kept: &[Value]) -> String {
+    let mut n = 1;
+    let mut rid = base.clone();
+    while taken.iter().chain(kept).any(|t| t.as_str() == Some(&rid)) {
+        n += 1;
+        rid = format!("{base}.{n}");
+    }
+    rid
+}
+
+pub fn remove(store: &mut Store, actor: &Value, kind: &str, rid: &str, reason: Option<&str>) -> Result<Value> {
+    if !taken_back(kind) {
+        return Err(invalid(format!("{kind} records aren't removed by hand")));
+    }
+    let found = live(store, kind, rid)?;
+    let payload = reason.filter(|r| !r.is_empty()).map_or(json!({}), |r| json!({"reason": r}));
+    let change = Change { op: "retract".into(), ..put(kind, rid, payload, Some(&found)) };
+    Ok(one(store.write(actor, &[change])?))
+}
+
+fn erase_change(kind: &str, rid: &str) -> Change {
+    Change { kind: kind.into(), id: rid.into(), op: "erase".into(), ..Change::default() }
+}
+
+/// Destroy a record's content everywhere, with every overlay on it, and a session's efforts if asked. Can't be
+/// undone.
+pub fn erase(store: &mut Store, actor: &Value, kind: &str, rid: &str, with_efforts: bool) -> Result<Vec<Value>> {
+    if kind == "setting" || (kind == "activity" && !rid.starts_with("x.")) {
+        let what = if kind == "setting" { "setting" } else { "library activity" };
+        return Err(invalid(format!("a {what} can't be erased, or it could never be set again; remove it instead")));
+    }
+    if !erasable(kind) {
+        return Err(invalid(format!("{kind} records can't be erased on their own")));
+    }
+    if store.record(kind, rid)?.is_none() {
+        return Err(Error::NotFound(format!("no {kind} {rid}")));
+    }
+    if with_efforts && kind != "session" {
+        return Err(invalid("only a session has efforts to erase with it"));
+    }
+    let mut targets = vec![(kind.to_string(), rid.to_string())];
+    if with_efforts {
+        for e in linked(store, kind, rid, Some("part_of"))? {
+            if e.0 == "effort" && in_session(store, &e, rid)? {
+                targets.push(e);
+            }
+        }
+    }
+    let mut changes = vec![];
+    for (k, r) in &targets {
+        if store.record(k, r)?.is_some_and(|f| !f.erased) {
+            changes.push(erase_change(k, r));
+        }
+        let mut stmt = store.conn().prepare(
+            "SELECT DISTINCT record_id FROM events WHERE kind = 'overlay' AND json_extract(payload, '$.target.kind') \
+             = ? AND json_extract(payload, '$.target.id') = ? ORDER BY record_id",
+        )?;
+        let overlays: Vec<String> = stmt.query_map([k, r], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        for o in overlays {
+            if store.record("overlay", &o)?.is_some_and(|f| !f.erased) {
+                changes.push(erase_change("overlay", &o));
+            }
+        }
+    }
+    if changes.is_empty() {
+        // erased again, it takes overlays written where the first erase wasn't seen
+        return Err(Error::Conflict(format!("{kind} {rid} was already erased")));
+    }
+    store.write(actor, &changes)
+}
+
+/// Whether a set's current version is in the session; one since moved to another isn't.
+fn in_session(store: &Store, effort: &(String, String), session: &str) -> Result<bool> {
+    let found = store.current(&effort.0, &effort.1)?;
+    let target = found.as_ref().map(|e| &e["payload"]["links"]["part_of"]);
+    Ok(target.is_some_and(|t| t["kind"] == "session" && t["id"] == session))
+}
+
+/// Records not erased that any version links to this one, by any link or the one named.
+pub fn linked(store: &Store, kind: &str, rid: &str, link: Option<&str>) -> Result<Vec<(String, String)>> {
+    let mut stmt = store.conn().prepare(
+        "SELECT e.kind, e.record_id, e.payload FROM events e JOIN records r ON r.kind = e.kind AND r.id = \
+         e.record_id WHERE r.erased = 0 AND e.op = 'put' AND instr(e.payload, ?) > 0",
+    )?;
+    let rows =
+        stmt.query_map([rid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    let mut out = BTreeSet::new();
+    for row in rows {
+        let (k, r, payload) = row?;
+        let payload: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
+        let Some(links) = payload.get("links").and_then(Value::as_object) else { continue };
+        for (name, target) in links {
+            if link.is_none_or(|l| l == name) && target.is_object() && target["kind"] == kind && target["id"] == rid {
+                out.insert((k.clone(), r.clone()));
+            }
+        }
+    }
+    Ok(out.into_iter().collect())
+}
+
+/// Take an event back by writing its record's previous version (a retract if it had none), or each of them for a
+/// resolve. Only the record's one current version can be undone, so a later edit is never thrown away. An event
+/// written in a batch is undone with the rest of its batch.
+pub fn undo(store: &mut Store, actor: &Value, event_id: &str) -> Result<Vec<Value>> {
+    let target = store.event(event_id)?.ok_or_else(|| Error::NotFound(format!("no event {event_id}")))?;
+    let batch = match target.get("batch").filter(|b| truthy(b)) {
+        Some(b) => store.batch(&text(b))?,
+        None => vec![target],
+    };
+    let mut by_record: Vec<((String, String), Vec<Value>)> = vec![];
+    for e in batch {
+        let key = (text(&e["record"]["kind"]), text(&e["record"]["id"]));
+        match by_record.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, events)) => events.push(e),
+            None => by_record.push((key, vec![e])),
+        }
+    }
+    let mut changes = vec![];
+    for ((kind, rid), undone) in by_record {
+        if undone.iter().any(|e| !matches!(e["op"].as_str(), Some("put" | "retract"))) {
+            return Err(invalid(format!("can't undo a {}", text(&undone[0]["op"]))));
+        }
+        if !taken_back(&kind) {
+            return Err(invalid(format!("{kind} records aren't undone by hand")));
+        }
+        let mut ids: Vec<String> = undone.iter().map(|e| text(&e["id"])).collect();
+        ids.sort();
+        let mut heads = store.record(&kind, &rid)?.map(|r| r.heads).unwrap_or_default();
+        heads.sort();
+        if heads != ids {
+            return Err(Error::Conflict(format!("{kind} {rid} changed after {}; edit it instead", ids[0])));
+        }
+        let mut prevs: Vec<String> = vec![];
+        for p in undone.iter().flat_map(|e| e["prev"].as_array().into_iter().flatten()) {
+            if !prevs.contains(&text(p)) {
+                prevs.push(text(p));
+            }
+        }
+        let mut before = vec![];
+        for p in &prevs {
+            let Some(base) = store.event(p)? else {
+                return Err(Error::Conflict(format!("can't undo {}: its previous version isn't here yet", ids[0])));
+            };
+            before.push(base);
+        }
+        // Undoing a resolve writes back each version it chose between, so the conflict shows again; undoing that
+        // undo writes back the resolve.
+        before.sort_by_key(|b| (text(&b["hlc"]), text(&b["id"])));
+        let reverts = Some(Value::String(ids[0].clone()));
+        let base =
+            Change { kind: kind.clone(), id: rid.clone(), reverts, prev: Some(ids.clone()), ..Change::default() };
+        if before.is_empty() {
+            changes.push(Change { op: "retract".into(), payload: Some(json!({})), ..base });
+            continue;
+        }
+        for b in before {
+            changes.push(if b["op"] == "retract" {
+                Change { op: "retract".into(), payload: Some(json!({})), ..base.clone() }
+            } else {
+                let kind_version = b["kind_version"].as_i64();
+                Change { op: "put".into(), payload: Some(b["payload"].clone()), kind_version, ..base.clone() }
+            });
+        }
+    }
+    store.write(actor, &changes)
+}
+
+/// End a conflict: keep one version (its event id), "remove" the record, or write a combined payload. `seen` is
+/// the versions the person was shown; a version that arrived since keeps the conflict open.
+pub fn resolve(
+    store: &mut Store,
+    actor: &Value,
+    kind: &str,
+    rid: &str,
+    choice: &Value,
+    seen: Option<&Value>,
+) -> Result<Value> {
+    let found = store.conflicts()?.into_iter().find(|(r, _)| {
+        (kind.is_empty() || r.kind == kind) && (rid.is_empty() || r.id == rid) // as Python's filters skip an empty one
+    });
+    let Some((_, versions)) = found else { return Err(Error::NotFound(format!("{kind} {rid} has no conflict"))) };
+    let prev: Vec<String> = match seen {
+        Some(seen) => {
+            let held: Vec<String> = store.history(kind, rid)?.iter().map(|e| text(&e["id"])).collect();
+            let listed = seen.as_array().filter(|s| !s.is_empty());
+            let ids: Option<BTreeSet<String>> = listed.and_then(|s| {
+                s.iter().map(|i| i.as_str().filter(|i| held.iter().any(|h| h == i)).map(String::from)).collect()
+            });
+            ids.ok_or_else(|| invalid(format!("seen must list versions of {kind} {rid}")))?.into_iter().collect()
+        }
+        None => versions.iter().map(|v| text(&v["id"])).collect(),
+    };
+    let change = match choice {
+        Value::Object(_) => put(kind, rid, written(store, kind, choice.clone(), None)?, None),
+        Value::String(c) if c == "remove" => Change { op: "retract".into(), ..put(kind, rid, json!({}), None) },
+        Value::String(c) => {
+            let Some(picked) = versions.iter().find(|v| v["id"] == *c) else {
+                return Err(invalid(format!("{c} is not a version of {kind} {rid}")));
+            };
+            if !prev.contains(c) {
+                return Err(invalid(format!("{c} is not one of the versions you saw")));
+            }
+            if picked["op"] == "put" {
+                Change {
+                    kind_version: picked["kind_version"].as_i64(),
+                    ..put(kind, rid, picked["payload"].clone(), None)
+                }
+            } else {
+                Change { op: text(&picked["op"]), ..put(kind, rid, json!({}), None) }
+            }
+        }
+        _ => return Err(invalid(format!("{} is not a version of {kind} {rid}", text(choice)))),
+    };
+    Ok(one(store.write(actor, &[Change { prev: Some(prev), ..change }])?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn the_rfc_7386_examples() {
@@ -38,5 +584,17 @@ mod tests {
         for (target, patch, out) in cases {
             assert_eq!(merge_patch(&target, &patch), out);
         }
+    }
+
+    #[test]
+    fn a_replanned_exercise_keeps_its_ids() {
+        let old = json!([{"id": "p.0", "efforts": [{"id": "p.0.0", "activity_id": "row"},
+                                                   {"id": "p.0.1", "activity_id": "plank"}]}]);
+        let new = json!({"blocks": [{"efforts": [{"activity_id": "plank"}, {"activity_id": "row"},
+                                                {"activity_id": "row"}]}]});
+        let out = parts("p", new, old.as_array().unwrap());
+        let ids: Vec<&Value> = out["blocks"][0]["efforts"].as_array().unwrap().iter().map(|e| &e["id"]).collect();
+        assert_eq!(out["blocks"][0]["id"], "p.0");
+        assert_eq!(ids, ["p.0.1", "p.0.0", "p.0.2"]);
     }
 }

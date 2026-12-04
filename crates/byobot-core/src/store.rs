@@ -690,6 +690,14 @@ impl Store {
         Ok(self.conn.query_row(sql, [kind, rid], record).optional()?)
     }
 
+    /// The live record's current version.
+    pub fn current(&self, kind: &str, rid: &str) -> Result<Option<Value>> {
+        match self.record(kind, rid)? {
+            Some(Record { live: true, current: Some(current), .. }) => self.event(&current),
+            _ => Ok(None),
+        }
+    }
+
     /// Records that also hold a version written by a newer byobot.
     pub fn newer(&self) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare("SELECT kind, id FROM records WHERE tips != heads ORDER BY kind, id")?;
@@ -969,6 +977,15 @@ impl Store {
             event["batch"] = batch.into();
         }
         Ok(event)
+    }
+
+    /// The wall clock's reading, for a time a command fills in.
+    pub fn now(&mut self) -> Moment {
+        (self.wall)()
+    }
+
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
     }
 
     pub fn new_record_id(&mut self, kind: &str) -> Result<String> {
