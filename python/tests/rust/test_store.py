@@ -9,7 +9,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from byobot.core import sources
+from byobot.core import reducers, sources
 from byobot.core.store import TOO_BIG, Store
 from byobot.util import ByobotError
 
@@ -43,11 +43,11 @@ def stores(path):
 
 
 def logbook(path):
-    """Every table the logbook keeps, and its meta less the projections' shape."""
+    """Every table the store keeps, the derived ones too, and its meta."""
     with contextlib.closing(sqlite3.connect(path)) as c:
-        tables = {t: c.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall()
-                  for t in ("events", "records", "unprojected", "clocks", "devices", "rejections")}
-        return {**tables, "meta": c.execute("SELECT * FROM meta WHERE key != 'shape' ORDER BY key").fetchall(),
+        tables = {t: sorted(c.execute(f"SELECT * FROM {t}").fetchall(), key=repr) for t in (
+            "events", "records", "unprojected", "clocks", "devices", "rejections", *sorted(reducers.DERIVED))}
+        return {**tables, "meta": c.execute("SELECT * FROM meta ORDER BY key").fetchall(),
                 "version": c.execute("PRAGMA user_version").fetchone()}
 
 
@@ -118,12 +118,6 @@ def test_the_logbook_is_what_the_python_store_keeps(tmp_path_factory, actions):
         assert rs.hlc == py.hlc
         assert rs.export() == list(py.export())
         assert logbook(path / "rs.db") == logbook(path / "py.db")
-        del rs
-        with open_store(path / "rs.db", new_id=counter()) as opened:  # rebuilds what the Rust store didn't project
-            assert opened.records() == py.records()
-            assert opened.counts() == py.counts()
-            assert opened.rows("SELECT * FROM occurrences ORDER BY 1, 2") == py.rows(
-                "SELECT * FROM occurrences ORDER BY 1, 2")
 
 
 @settings(max_examples=150, deadline=None)
