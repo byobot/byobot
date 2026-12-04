@@ -1,0 +1,675 @@
+//! Random histories on the logbook, checked against the model at every step.
+//!
+//! Three replicas author every command the core has, import source revisions and deletions, write as a newer
+//! install, upgrade, and sync random subsets in shuffled order with duplicates. After each step every replica matches
+//! the model; a rebuild, a shuffled replay of its log into a fresh store and an erase are checked as they happen; at
+//! the end everything is delivered everywhere, every conflict is resolved, and all replicas agree.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use byobot_model::{Choice, Op as WriteOp, Source};
+use proptest::prelude::*;
+use serde_json::{Value, json};
+
+use crate::scenarios::{Rng, health_workout, whoop_workout};
+use crate::world::{AGENT, HUMAN, Intent, World, assert_same, day, rid, snapshot, upgraded};
+
+const REPLICAS: [&str; 3] = ["laptop", "phone", "tablet"];
+const ACTIVITIES: [&str; 2] = ["x.row", "x.squat"];
+const EFFORTS: [&str; 3] = ["e1", "e2", "e3"];
+const SESSIONS: [&str; 2] = ["s1", "s2"];
+const WORKOUTS: [&str; 2] = ["9a1b0000-0000-4000-8000-0000000000a1", "9a1b0000-0000-4000-8000-0000000000a2"];
+const HEALTH: [&str; 2] = ["h1", "h2"];
+/// Records the machine edits; the first five can also be removed and erased.
+const EDITABLE: [(&str, &str); 9] = [
+    ("effort", "e1"),
+    ("effort", "e2"),
+    ("effort", "e3"),
+    ("session", "s1"),
+    ("session", "s2"),
+    ("activity", "x.row"),
+    ("location", "example_gym"),
+    ("plan", "p1"),
+    ("planned_session", "ps1"),
+];
+const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
+
+#[derive(Debug, Clone)]
+pub enum Step {
+    LogEffort {
+        r: usize,
+        e: usize,
+        reps: i64,
+        activity: usize,
+        session: Option<usize>,
+        at: i64,
+    },
+    LogSession {
+        r: usize,
+        s: usize,
+        at: i64,
+        inline: bool,
+        planned: bool,
+    },
+    DefineLocation {
+        r: usize,
+        gym: bool,
+    },
+    DefinePlan {
+        r: usize,
+    },
+    PlanSession {
+        r: usize,
+        swap: bool,
+        rounds: i64,
+        again: bool,
+    },
+    Edit {
+        r: usize,
+        which: usize,
+        reps: i64,
+        renote: bool,
+    },
+    Remove {
+        r: usize,
+        which: usize,
+    },
+    Undo {
+        r: usize,
+        pick: usize,
+    },
+    /// The same record edited on two or three replicas before they hear of each other.
+    EditOnSeveral {
+        which: usize,
+        sides: usize,
+        reps: i64,
+    },
+    Resolve {
+        r: usize,
+        pick: usize,
+        choice: usize,
+    },
+    Erase {
+        r: usize,
+        pick: usize,
+    },
+    ImportWhoop {
+        r: usize,
+        w: usize,
+        revision: i64,
+        at: i64,
+    },
+    ImportHealth {
+        r: usize,
+        h: usize,
+        distance: i64,
+        at: i64,
+        delete: bool,
+        stamped: bool,
+    },
+    CorrectImport {
+        r: usize,
+        w: usize,
+        distance: Option<i64>,
+    },
+    SameAs {
+        r: usize,
+        w: usize,
+        s: usize,
+    },
+    EraseSource {
+        r: usize,
+        w: usize,
+    },
+    WriteAsNewer {
+        r: usize,
+        variant: usize,
+        pick: usize,
+    },
+    Upgrade {
+        r: usize,
+    },
+    Sync {
+        src: usize,
+        dst: usize,
+        seed: u64,
+        share: usize,
+        dupes: usize,
+    },
+    Skew {
+        r: usize,
+        hours: i64,
+    },
+    Rebuild {
+        r: usize,
+    },
+    Replay {
+        r: usize,
+        seed: u64,
+    },
+}
+
+use Step::*;
+
+fn step() -> impl Strategy<Value = Step> {
+    let r = || 0..3usize;
+    prop_oneof![
+        (r(), 0..3usize, 1..10i64, 0..2usize, prop::option::of(0..2usize), 0..7i64)
+            .prop_map(|(r, e, reps, activity, session, at)| LogEffort { r, e, reps, activity, session, at }),
+        (r(), 0..2usize, 0..7i64, any::<bool>(), any::<bool>()).prop_map(|(r, s, at, inline, planned)| LogSession {
+            r,
+            s,
+            at,
+            inline,
+            planned
+        }),
+        (r(), any::<bool>()).prop_map(|(r, gym)| DefineLocation { r, gym }),
+        r().prop_map(|r| DefinePlan { r }),
+        (r(), any::<bool>(), 1..5i64, any::<bool>()).prop_map(|(r, swap, rounds, again)| PlanSession {
+            r,
+            swap,
+            rounds,
+            again
+        }),
+        (r(), 0..9usize, 1..10i64, any::<bool>()).prop_map(|(r, which, reps, renote)| Edit { r, which, reps, renote }),
+        (r(), 0..5usize).prop_map(|(r, which)| Remove { r, which }),
+        (r(), 0..51usize).prop_map(|(r, pick)| Undo { r, pick }),
+        (0..5usize, 2..4usize, 1..10i64).prop_map(|(which, sides, reps)| EditOnSeveral { which, sides, reps }),
+        (r(), 0..51usize, 0..4usize).prop_map(|(r, pick, choice)| Resolve { r, pick, choice }),
+        (r(), 0..51usize).prop_map(|(r, pick)| Erase { r, pick }),
+        (r(), 0..2usize, 0..4i64, 0..7i64).prop_map(|(r, w, revision, at)| ImportWhoop { r, w, revision, at }),
+        (r(), 0..2usize, 1..10i64, 0..7i64, any::<bool>(), any::<bool>())
+            .prop_map(|(r, h, distance, at, delete, stamped)| ImportHealth { r, h, distance, at, delete, stamped }),
+        (r(), 0..2usize, prop::option::of(1..21i64)).prop_map(|(r, w, distance)| CorrectImport { r, w, distance }),
+        (r(), 0..2usize, 0..2usize).prop_map(|(r, w, s)| SameAs { r, w, s }),
+        (r(), 0..2usize).prop_map(|(r, w)| EraseSource { r, w }),
+        (r(), 0..3usize, 0..51usize).prop_map(|(r, variant, pick)| WriteAsNewer { r, variant, pick }),
+        r().prop_map(|r| Upgrade { r }),
+        (r(), r(), any::<u64>(), 1..5usize, 0..4usize).prop_map(|(src, dst, seed, share, dupes)| Sync {
+            src,
+            dst,
+            seed,
+            share,
+            dupes
+        }),
+        (r(), -72..73i64).prop_map(|(r, hours)| Skew { r, hours }),
+        r().prop_map(|r| Rebuild { r }),
+        (r(), any::<u64>()).prop_map(|(r, seed)| Replay { r, seed }),
+    ]
+}
+
+fn key(kind: &str, id: &str) -> String {
+    format!("{kind}/{}", rid(kind, id))
+}
+
+fn link(kind: &str, id: &str) -> Value {
+    json!({"kind": kind, "id": rid(kind, id)})
+}
+
+fn log(kind: &str, id: &str, payload: Value) -> (String, String, Value) {
+    (kind.into(), rid(kind, id), payload)
+}
+
+pub struct Machine {
+    pub w: World,
+    /// Text written into each record, to look for once it is erased.
+    marks: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Default for Machine {
+    fn default() -> Self {
+        Machine::new()
+    }
+}
+
+impl Machine {
+    pub fn new() -> Machine {
+        let mut w = World::new();
+        for name in REPLICAS {
+            w.replica(name);
+        }
+        for a in ACTIVITIES {
+            w.author("laptop", Intent::Log(vec![log("activity", a, json!({"name": a}))]));
+        }
+        for name in &REPLICAS[1..] {
+            w.sync("laptop", name);
+        }
+        Machine { w, marks: BTreeMap::new() }
+    }
+
+    fn mark(&mut self, record: &str) -> String {
+        let mark = format!("zq-mark-{}-zq", self.marks.values().map(BTreeSet::len).sum::<usize>());
+        self.marks.entry(record.into()).or_default().insert(mark.clone());
+        mark
+    }
+
+    fn author(&mut self, r: usize, intent: Intent) -> usize {
+        self.author_as(r, intent, HUMAN)
+    }
+
+    fn author_as(&mut self, r: usize, intent: Intent, actor: &str) -> usize {
+        self.w.tick(60);
+        self.w.author_as(REPLICAS[r], intent, actor)
+    }
+
+    fn deliver(&mut self, name: &str, changes: &[usize]) {
+        let outcomes = self.w.deliver(name, changes);
+        assert!(!outcomes.contains(&"rejected"), "{name} rejected a delivery: {outcomes:?}");
+    }
+
+    pub fn check(&self) {
+        self.w.check_all();
+    }
+
+    fn no_erased_bytes(&mut self, name: &str) {
+        let gone = self.w.replicas[name].shadow.gone().clone();
+        let kept: BTreeSet<&String> =
+            self.marks.iter().filter(|(r, _)| !gone.contains(*r)).flat_map(|(_, m)| m).collect();
+        let marks: Vec<String> = gone
+            .iter()
+            .flat_map(|r| self.marks.get(r).into_iter().flatten())
+            .filter(|m| !kept.contains(m))
+            .cloned()
+            .collect();
+        if marks.is_empty() {
+            return;
+        }
+        let found = String::from_utf8_lossy(&self.w.held_bytes(name)).into_owned();
+        let left: Vec<&String> = marks.iter().filter(|m| found.contains(m.as_str())).collect();
+        assert!(left.is_empty(), "{name} still holds erased text: {left:?}");
+    }
+
+    /// Erases a held record, and erases again to take an overlay the first erase had not seen.
+    fn erasable(&self, r: usize, record: &str) -> bool {
+        let shadow = &self.w.replicas[REPLICAS[r]].shadow;
+        if shadow.held(record).next().is_none() {
+            return false;
+        }
+        if !shadow.gone().contains(record) {
+            return true;
+        }
+        let Some(("source_record", target)) = record.split_once('/') else { return false };
+        shadow.writes().any(|w| {
+            w.kind == "overlay"
+                && w.content["target"] == target
+                && !shadow.gone().contains(&format!("overlay/{}", w.rid))
+        })
+    }
+
+    /// The conflicts on records this machine names; a newer install's copies are left alone.
+    fn resolvable(&self, name: &str) -> Vec<(String, usize)> {
+        let shown = self.w.expected(name)["conflicts"].as_object().cloned().unwrap_or_default();
+        let named: BTreeSet<String> = EDITABLE.iter().map(|(k, i)| key(k, i)).collect();
+        shown.into_iter().filter(|(r, _)| named.contains(r)).map(|(r, v)| (r, v.as_array().unwrap().len())).collect()
+    }
+
+    fn resolve(&mut self, r: usize, record: &str, choice: Choice) {
+        let (kind, id) = record.split_once('/').unwrap();
+        self.author(r, Intent::Resolve(kind.into(), id.into(), choice));
+    }
+
+    fn removable(record: &str) -> bool {
+        EDITABLE[..5].iter().any(|(k, i)| key(k, i) == record)
+    }
+
+    fn exchange(&mut self, from: &[&str], to: &[&str]) {
+        for src in from {
+            for dst in to {
+                if src != dst {
+                    let missing = self.w.missing(src, dst);
+                    self.deliver(dst, &missing);
+                }
+            }
+        }
+    }
+
+    fn settle(&mut self, rng: &mut Rng) {
+        for name in REPLICAS {
+            let mut todo: Vec<usize> =
+                (0..self.w.changes.len()).filter(|c| !self.w.replicas[name].held.contains(c)).collect();
+            rng.shuffle(&mut todo);
+            self.deliver(name, &todo);
+        }
+    }
+
+    fn agree(&mut self) {
+        let first = self.w.snapshot(REPLICAS[0]);
+        for name in REPLICAS {
+            self.w.check(name);
+            assert_same(&self.w.snapshot(name), &first, name);
+            self.no_erased_bytes(name);
+        }
+    }
+
+    /// Deliver everything everywhere, upgrade, resolve every conflict left, and agree.
+    pub fn finish(&mut self) {
+        self.settle(&mut Rng(0));
+        for name in REPLICAS {
+            self.w.upgrade(name, 2);
+        }
+        self.agree();
+        let mut rng = Rng(1);
+        for (record, n) in self.resolvable(REPLICAS[0]) {
+            let pick = rng.below(n + usize::from(Self::removable(&record)));
+            let r = rng.below(REPLICAS.len());
+            self.resolve(r, &record, if pick == n { Choice::Remove } else { Choice::Version(pick) });
+            self.w.check(REPLICAS[r]);
+        }
+        self.settle(&mut Rng(2));
+        self.agree();
+    }
+
+    pub fn run(&mut self, s: &Step) {
+        match *s {
+            LogEffort { r, e, reps, activity, session, at } => {
+                let notes = self.mark(&key("effort", EFFORTS[e]));
+                let mut payload = json!({"activity_id": ACTIVITIES[activity], "time": {"start": day(at, 10, 0)},
+                    "metrics": {"reps": {"value": reps}}, "notes": notes});
+                if let Some(s) = session {
+                    payload["links"] = json!({"part_of": link("session", SESSIONS[s])});
+                }
+                self.author(r, Intent::Log(vec![log("effort", EFFORTS[e], payload)]));
+            }
+            LogSession { r, s, at, inline, planned } => {
+                let (id, minute) = (SESSIONS[s], s as i64 * 5);
+                let notes = self.mark(&key("session", id));
+                let start = day(at, 10, minute);
+                let mut payload = json!({"time": {"start": start, "end": day(at, 11, minute)}, "notes": notes});
+                if planned {
+                    payload["links"] = json!({"answers": link("planned_session", "ps1")});
+                }
+                let mut records = vec![log("session", id, payload)];
+                if inline {
+                    let e = format!("{id}x");
+                    let notes = self.mark(&key("effort", &e));
+                    records.push(log(
+                        "effort",
+                        &e,
+                        json!({"activity_id": "x.row", "time": {"start": start},
+                        "notes": notes, "links": {"part_of": link("session", id)}}),
+                    ));
+                }
+                self.author(r, Intent::Log(records));
+            }
+            DefineLocation { r, gym } => {
+                let name = if gym { "Gym" } else { "Home" };
+                self.author(r, Intent::Log(vec![log("location", "example_gym", json!({"name": name}))]));
+            }
+            DefinePlan { r } => {
+                let notes = self.mark(&key("plan", "p1"));
+                let payload = json!({"name": "Strength", "starts_on": "2026-03-01", "notes": notes});
+                self.author_as(r, Intent::Log(vec![log("plan", "p1", payload)]), AGENT);
+            }
+            PlanSession { r, swap, rounds, again } => {
+                let first = if swap { "x.squat" } else { "x.row" };
+                let blocks = [(rounds, first), (3, "x.row")];
+                let ids = !again;
+                let blocks: Vec<Value> = blocks
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (rounds, activity))| {
+                        let mut effort = json!({"activity_id": activity});
+                        let mut block = json!({"rounds": rounds});
+                        if ids {
+                            effort["id"] = format!("pe{i}").into();
+                            block["id"] = format!("b{i}").into();
+                        }
+                        block["efforts"] = json!([effort]);
+                        block
+                    })
+                    .collect();
+                let payload = json!({"scheduled_on": "2026-03-04", "name": "Legs", "blocks": blocks,
+                    "links": {"part_of": link("plan", "p1")}});
+                let intent = if again {
+                    Intent::Replan(rid("planned_session", "ps1"), payload)
+                } else {
+                    Intent::Log(vec![log("planned_session", "ps1", payload)])
+                };
+                self.author_as(r, intent, AGENT);
+            }
+            Edit { r, which, reps, renote } => {
+                let (kind, id) = EDITABLE[which];
+                let mut patch = match kind {
+                    "effort" => json!({"metrics": {"reps": {"value": reps}}}),
+                    "activity" | "location" | "planned_session" => json!({"name": format!("name {reps}")}),
+                    _ => json!({}),
+                };
+                if renote || patch == json!({}) {
+                    patch["notes"] = self.mark(&key(kind, id)).into();
+                }
+                self.author(r, Intent::Edit(kind.into(), rid(kind, id), patch));
+            }
+            Remove { r, which } => {
+                let (kind, id) = EDITABLE[which];
+                self.author(r, Intent::Remove(kind.into(), rid(kind, id)));
+            }
+            Undo { r, pick } => {
+                let name = REPLICAS[r];
+                let held: Vec<usize> = self.w.replicas[name]
+                    .held
+                    .iter()
+                    .copied()
+                    .filter(|&c| {
+                        let c = &self.w.changes[c];
+                        !c.events.is_empty()
+                            && c.writes.len() == c.events.len()
+                            && c.writes
+                                .iter()
+                                .all(|w| w.kind != "source_record" && matches!(w.op, WriteOp::Put | WriteOp::Retract))
+                            && c.events.iter().all(|e| e["record"]["kind"] != "meal")
+                    })
+                    .collect();
+                if !held.is_empty() {
+                    let target = held[held.len() - 1 - pick % held.len().min(6)];
+                    self.author(r, Intent::Undo(target));
+                }
+            }
+            EditOnSeveral { which, sides, reps } => {
+                let (kind, id) = EDITABLE[which];
+                let notes = self.mark(&key(kind, id));
+                let payload = if kind == "effort" {
+                    json!({"activity_id": "x.row", "time": {"start": day(1, 10, 0)}, "notes": notes})
+                } else {
+                    json!({"time": {"start": day(1, 10, 30), "end": day(1, 11, 30)}, "notes": notes})
+                };
+                self.author(0, Intent::Log(vec![log(kind, id, payload)]));
+                let names = &REPLICAS[..sides];
+                self.exchange(&names[..1], names);
+                for i in 0..sides {
+                    let mut patch = json!({"notes": self.mark(&key(kind, id))});
+                    if kind == "effort" {
+                        patch["metrics"] = json!({"reps": {"value": reps + i as i64}});
+                    }
+                    self.author(i, Intent::Edit(kind.into(), rid(kind, id), patch));
+                }
+                self.exchange(names, names);
+            }
+            Resolve { r, pick, choice } => {
+                let shown = self.resolvable(REPLICAS[r]);
+                if shown.is_empty() {
+                    return;
+                }
+                let (record, n) = shown[pick % shown.len()].clone();
+                let choice =
+                    if choice == 3 && Self::removable(&record) { Choice::Remove } else { Choice::Version(choice % n) };
+                self.resolve(r, &record, choice);
+            }
+            Erase { r, pick } => {
+                let held: Vec<(&str, &str)> =
+                    EDITABLE[..5].iter().copied().filter(|(k, i)| self.erasable(r, &key(k, i))).collect();
+                if held.is_empty() {
+                    return;
+                }
+                let (kind, id) = held[pick % held.len()];
+                self.author(r, Intent::Erase(kind.into(), rid(kind, id)));
+                self.no_erased_bytes(REPLICAS[r]);
+            }
+            ImportWhoop { r, w, revision, at } => {
+                let minute = w as i64 * 2;
+                let (start, end) = (day(at, 10, 2 + minute), day(at, 10, 58 + minute));
+                let workout =
+                    whoop_workout(WORKOUTS[w], &start, &end, &day(at, 12, revision), 10.0 + revision as f64, None);
+                self.w.tick(60);
+                self.w.ingest(REPLICAS[r], "whoop", &[("workout", WORKOUTS[w], workout)], &[]);
+            }
+            ImportHealth { r, h, distance, at, delete, stamped } => {
+                self.w.tick(60);
+                let id = HEALTH[h];
+                if delete {
+                    self.w.ingest(REPLICAS[r], "apple_health", &[], &[("workout", id)]);
+                    return;
+                }
+                let minute = (h as i64 + 1) * 2;
+                let mut sample =
+                    health_workout(id, &day(at, 10, minute - 1), &day(at, 10, 57 + minute), distance as f64 * 1000.0);
+                if stamped {
+                    // A changed sample says when; one that doesn't is ordered by its id.
+                    sample["raw"]["modified_at"] = day(at, 12, distance).into();
+                }
+                self.w.ingest(REPLICAS[r], "apple_health", &[("workout", id, sample)], &[]);
+            }
+            CorrectImport { r, w, distance } => {
+                let distance = distance.map_or(Value::Null, |d| json!({"value": d * 1000, "unit": "m"}));
+                let s = Source::new("whoop", "workout", WORKOUTS[w]);
+                self.author(r, Intent::Correct(s, json!({"metrics": {"distance": distance}})));
+            }
+            SameAs { r, w, s } => {
+                let source = Source::new("whoop", "workout", WORKOUTS[w]);
+                self.author(r, Intent::SameAs(source, rid("session", SESSIONS[s])));
+            }
+            EraseSource { r, w } => {
+                let s = Source::new("whoop", "workout", WORKOUTS[w]);
+                if self.erasable(r, &format!("source_record/{}", s.rid())) {
+                    self.author(r, Intent::EraseSource(s));
+                }
+            }
+            WriteAsNewer { r, variant, pick } => {
+                let name = REPLICAS[r];
+                let made: BTreeSet<&str> = self
+                    .w
+                    .changes
+                    .iter()
+                    .filter_map(|c| c.writes.first())
+                    .filter(|w| w.id.contains('~'))
+                    .map(|w| w.id.as_str())
+                    .collect();
+                let logs: Vec<usize> = self.w.replicas[name]
+                    .held
+                    .iter()
+                    .copied()
+                    .filter(|&c| {
+                        let c = &self.w.changes[c];
+                        let [event] = c.events.as_slice() else { return false };
+                        let Some(w) = c.writes.first() else { return false };
+                        w.kind == "effort"
+                            && w.op == WriteOp::Put
+                            && !w.id.contains('~')
+                            && event["record"]["kind"] == "effort"
+                            && !made.iter().any(|m| m.starts_with(&format!("{}~", w.id)))
+                    })
+                    .collect();
+                if logs.is_empty() {
+                    return;
+                }
+                let change = self.w.newer(logs[pick % logs.len()], VARIANTS[variant]);
+                if VARIANTS[variant] == "unknown_kind" {
+                    // The copy is another record holding the same notes.
+                    let rid = self.w.changes[change].writes[0].rid.clone();
+                    let same = self.marks.get(&format!("effort/{rid}")).cloned().unwrap_or_default();
+                    self.marks.entry(format!("meal/{rid}")).or_default().extend(same);
+                }
+                self.deliver(name, &[change]);
+            }
+            Upgrade { r } => self.w.upgrade(REPLICAS[r], 2),
+            Sync { src, dst, seed, share, dupes } => {
+                if src == dst {
+                    return;
+                }
+                let mut rng = Rng(seed);
+                let mut missing = self.w.missing(REPLICAS[src], REPLICAS[dst]);
+                rng.shuffle(&mut missing);
+                missing.truncate(if share < 4 { missing.len() * share / 4 } else { missing.len() });
+                let held: Vec<usize> = self.w.replicas[REPLICAS[dst]].held.iter().copied().collect();
+                if !held.is_empty() {
+                    missing.extend((0..dupes).map(|_| held[rng.below(held.len())]));
+                }
+                rng.shuffle(&mut missing);
+                self.deliver(REPLICAS[dst], &missing);
+                self.no_erased_bytes(REPLICAS[dst]);
+            }
+            Skew { r, hours } => self.w.clock(REPLICAS[r]).skew_ms = hours * 3_600_000,
+            Rebuild { r } => {
+                let name = REPLICAS[r];
+                let before = self.w.tables(name);
+                self.w.rebuild(name);
+                assert_eq!(before, self.w.tables(name), "{name}: a rebuild changed the derived tables");
+            }
+            Replay { r, seed } => {
+                let name = REPLICAS[r];
+                let mut events = self.w.store(name).events(0).unwrap();
+                let mut rng = Rng(seed);
+                if !events.is_empty() {
+                    let again: Vec<Value> =
+                        (0..events.len().min(3)).map(|_| events[rng.below(events.len())].clone()).collect();
+                    events.extend(again);
+                }
+                rng.shuffle(&mut events);
+                let version = self.w.replicas[name].shadow.version;
+                let mut fresh = self.w.fresh("replay");
+                if version > 1 {
+                    fresh.use_contract(upgraded(version)).unwrap();
+                }
+                let outcomes = fresh.accept_many(&events).unwrap();
+                assert!(outcomes.iter().all(|(o, _)| o.as_str() != "rejected"), "a replay was rejected");
+                assert_same(&snapshot(&fresh), &self.w.snapshot(name), "a shuffled replay");
+            }
+        }
+    }
+}
+
+pub fn steps() -> impl Strategy<Value = Vec<Step>> {
+    prop::collection::vec(step(), 1..31)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(crate::scenarios::cases(32)))]
+
+    #[test]
+    fn the_logbook_matches_the_model_at_every_step(steps in steps()) {
+        let mut m = Machine::new();
+        for s in &steps {
+            m.run(s);
+            m.check();
+        }
+        m.finish();
+    }
+}
+
+#[test]
+fn a_sample_without_a_revision_time_imported_on_two_devices_reads_the_same_on_both() {
+    let mut m = Machine::new();
+    for (r, at) in [(0, 1), (0, 0), (1, 1)] {
+        m.run(&ImportHealth { r, h: 0, distance: 1, at, delete: false, stamped: false });
+    }
+    m.finish();
+}
+
+#[test]
+fn first_imports_without_a_revision_time_on_three_devices_read_the_same_on_all() {
+    let mut m = Machine::new();
+    for (r, at) in [(0, 1), (1, 0), (2, 1)] {
+        m.run(&ImportHealth { r, h: 0, distance: 1, at, delete: false, stamped: false });
+    }
+    m.finish();
+}
+
+#[test]
+fn an_erased_workout_takes_no_correction_or_same_as() {
+    let mut m = Machine::new();
+    m.run(&ImportWhoop { r: 0, w: 0, revision: 0, at: 0 });
+    m.run(&EraseSource { r: 0, w: 0 });
+    m.run(&SameAs { r: 0, w: 0, s: 0 });
+    m.run(&CorrectImport { r: 0, w: 0, distance: Some(5) });
+    m.check();
+    m.finish();
+}

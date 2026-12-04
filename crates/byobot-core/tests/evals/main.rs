@@ -1,0 +1,263 @@
+//! Questions an agent is asked, each with SQL over the views that answers it, checked against a fixed store. Add a
+//! case to cases.json; `build` says what the store holds.
+//!
+//! Nov 2 to 20, 2026, in UTC-05:00. Squat, bench press and row on Mondays, Wednesdays and Fridays, all at
+//! example_gym but Wednesday Nov 11 at home. A plan for every one of those days; Friday Nov 20 was missed. Apple
+//! Health gives resting heart rate, steps, sleep and weekly weight; WHOOP gives Nov 18's sleep and recovery and a
+//! workout that is the same as that day's session.
+
+use std::path::Path;
+
+use byobot_core::commands::{self, New};
+use byobot_core::contract::Contract;
+use byobot_core::library::Library;
+use byobot_core::store::Store;
+use byobot_core::wall::Moment;
+use byobot_core::{query, sources};
+use serde_json::{Value, json};
+
+const OFFSET: &str = "-05:00";
+const TRAINING: [u32; 9] = [2, 4, 6, 9, 11, 13, 16, 18, 20];
+const HOME_DAY: u32 = 11;
+
+fn uid(n: u32) -> String {
+    format!("01a2147e-0000-7000-8000-{n:012x}")
+}
+
+fn at(day: u32, time: &str) -> String {
+    format!("2026-11-{day:02}T{time}{OFFSET}")
+}
+
+fn new(kind: &str, id: Option<String>, payload: Value) -> New {
+    New { kind: kind.into(), id, payload }
+}
+
+/// (activity, reps, kg, rpe) for the i-th session.
+fn sets(i: usize, day: u32) -> Vec<(&'static str, i64, f64, Option<f64>)> {
+    let squat = if day == HOME_DAY { 60.0 } else { 100.0 + 2.5 * i as f64 };
+    let bench = 60.0 + 1.25 * i as f64;
+    let row = 50.0 + 2.5 * (i / 2) as f64;
+    let mut out: Vec<_> = (0..3).map(|n| ("x.squat", 5, squat, (n == 2).then_some(7.0 + (i % 2) as f64))).collect();
+    out.extend((0..3).map(|n| ("x.bench_press", if i == 6 && n == 2 { 6 } else { 8 }, bench, None)));
+    out.extend((0..3).map(|_| ("x.row", 10, row, None)));
+    out
+}
+
+fn sample(
+    kind: &str,
+    id: &str,
+    start: &str,
+    end: &str,
+    value: Value,
+    unit: Option<&str>,
+    device: Option<&str>,
+) -> Value {
+    let mut s = json!({"source": "apple_health", "source_id": id, "type": format!("HK{kind}"), "start": start,
+        "end": end, "value": value});
+    if let Some(u) = unit {
+        s["unit"] = u.into();
+    }
+    if let Some(d) = device {
+        s["device"] = d.into();
+    }
+    s
+}
+
+fn build(path: &Path) {
+    let me = json!({"kind": "human", "id": "me"});
+    let wall = Box::new(|| Moment { micros: 1_795_500_000_000_000, offset_minutes: 0 });
+    let contract =
+        std::sync::Arc::new(Contract::new(serde_json::from_str(byobot_core::contract::REGISTRY).unwrap()).unwrap());
+    let mut s = Store::open(path, contract, Library::shipped(), None, true, wall, None).unwrap();
+    let plan = uid(1);
+    let mut records = vec![
+        new("activity", Some("x.squat".into()), json!({"name": "Squat", "targets": {"main": ["quads", "glutes"]}})),
+        new(
+            "activity",
+            Some("x.bench_press".into()),
+            json!({"name": "Bench Press", "targets": {"main": ["chest"], "synergists": ["triceps", "front_delts"]}}),
+        ),
+        new(
+            "activity",
+            Some("x.row".into()),
+            json!({"name": "Row", "targets": {"main": ["lats"], "synergists": ["biceps"]}}),
+        ),
+        new("location", Some("example_gym".into()), json!({"name": "Example gym"})),
+        new("location", Some("home".into()), json!({"name": "Home"})),
+        new("plan", Some(plan.clone()), json!({"name": "Base block", "starts_on": "2026-11-02"})),
+    ];
+    for day in TRAINING {
+        records.push(new(
+            "planned_session",
+            Some(uid(100 + day)),
+            json!({"scheduled_on": format!("2026-11-{day:02}"),
+            "name": "Full body", "location_id": "example_gym", "links": {"part_of": {"kind": "plan", "id": plan}},
+            "blocks": [{"id": "b", "efforts": [
+                {"id": "squat", "activity_id": "x.squat", "metrics": {"reps": {"value": 5}}},
+                {"id": "bench", "activity_id": "x.bench_press", "metrics": {"reps": {"min": 8, "max": 10}}},
+                {"id": "row", "activity_id": "x.row", "metrics": {"reps": {"value": 10}}}]}]}),
+        ));
+    }
+    commands::log(&mut s, &me, &records).unwrap();
+    for (i, &day) in TRAINING[..TRAINING.len() - 1].iter().enumerate() {
+        let sid = uid(200 + day);
+        let planned = json!({"kind": "planned_session", "id": uid(100 + day)});
+        let location = if day == HOME_DAY { "home" } else { "example_gym" };
+        let mut batch = vec![new(
+            "session",
+            Some(sid.clone()),
+            json!({"name": "Full body", "location_id": location,
+            "time": {"start": at(day, "10:00:00"), "end": at(day, "11:00:00")},
+            "links": {"answers": planned, "part_of": {"kind": "plan", "id": plan}}}),
+        )];
+        for (n, (activity, reps, kg, rpe)) in sets(i, day).into_iter().enumerate() {
+            let mut metrics = json!({"reps": {"value": reps}, "load": {"value": kg, "unit": "kg"}});
+            if let Some(r) = rpe {
+                metrics["rpe"] = json!({"value": r});
+            }
+            let part = &activity[2..activity.find('_').unwrap_or(activity.len())];
+            let mut answers = planned.clone();
+            answers["part"] = part.into();
+            batch.push(new(
+                "effort",
+                None,
+                json!({"activity_id": activity, "round": n % 3 + 1,
+                "time": {"start": at(day, &format!("10:{:02}:00", n * 5))}, "metrics": metrics,
+                "links": {"part_of": {"kind": "session", "id": sid}, "answers": answers}}),
+            ));
+        }
+        commands::log(&mut s, &me, &batch).unwrap();
+    }
+    let mut health = vec![];
+    for (d, day) in (2..=20u32).enumerate() {
+        let d = d as u32;
+        let (morning, monday) = (at(day, "08:00:00"), (day - 2) % 7 == 0);
+        health.push(sample(
+            "QuantityTypeIdentifierRestingHeartRate",
+            &format!("rhr{d}"),
+            &morning,
+            &morning,
+            json!(52 + d % 3),
+            Some("count/min"),
+            None,
+        ));
+        health.push(sample(
+            "QuantityTypeIdentifierStepCount",
+            &format!("steps{d}"),
+            &at(day, "00:00:00"),
+            &at(day, "23:59:00"),
+            json!(8000 + 500 * (d % 4)),
+            None,
+            None,
+        ));
+        let watch = Some("Example Watch");
+        if day == 10 {
+            health.push(sample(
+                "CategoryTypeIdentifierSleepAnalysis",
+                &format!("core{d}"),
+                &at(day, "00:00:00"),
+                &at(day, "05:00:00"),
+                json!("asleepCore"),
+                None,
+                watch,
+            ));
+        } else {
+            let night = if day == 2 { "2026-11-01T23:00:00-05:00".to_string() } else { at(day - 1, "23:00:00") };
+            health.push(sample(
+                "CategoryTypeIdentifierSleepAnalysis",
+                &format!("core{d}"),
+                &night,
+                &at(day, "03:00:00"),
+                json!("asleepCore"),
+                None,
+                watch,
+            ));
+            health.push(sample(
+                "CategoryTypeIdentifierSleepAnalysis",
+                &format!("rem{d}"),
+                &at(day, "03:00:00"),
+                &at(day, "06:30:00"),
+                json!("asleepREM"),
+                None,
+                watch,
+            ));
+        }
+        if monday {
+            let kg = 82.0 - 0.4 * (d / 7) as f64;
+            health.push(sample(
+                "QuantityTypeIdentifierBodyMass",
+                &format!("mass{d}"),
+                &at(day, "07:00:00"),
+                &at(day, "07:00:00"),
+                json!(kg),
+                Some("kg"),
+                None,
+            ));
+        }
+    }
+    sources::ingest_samples(&mut s, &health, &[]).unwrap();
+    let observed = json!({"code": "body_mass", "value": 80.9, "unit": "kg", "time": {"start": at(20, "07:30:00")},
+        "modality": "self_reported"});
+    commands::log(&mut s, &me, &[new("observation", None, observed)]).unwrap();
+    let scored = |mut v: Value| {
+        v["updated_at"] = "2026-11-18T14:00:00Z".into();
+        v["score_state"] = "SCORED".into();
+        v
+    };
+    let whoop = [
+        (
+            "sleep",
+            "n18",
+            scored(json!({"id": "n18", "start": "2026-11-18T04:00:00Z", "end": "2026-11-18T11:00:00Z",
+            "timezone_offset": OFFSET, "score": {"stage_summary": {"total_light_sleep_time_milli": 10_800_000,
+                "total_slow_wave_sleep_time_milli": 5_400_000, "total_rem_sleep_time_milli": 7_200_000}}})),
+        ),
+        (
+            "recovery",
+            "18",
+            scored(json!({"cycle_id": 18, "sleep_id": "n18", "created_at": "2026-11-18T12:00:00Z",
+            "score": {"recovery_score": 35, "resting_heart_rate": 49, "hrv_rmssd_milli": 40}})),
+        ),
+        (
+            "workout",
+            "w18",
+            scored(json!({"id": "w18", "start": "2026-11-18T15:05:00Z", "end": "2026-11-18T15:55:00Z",
+            "timezone_offset": OFFSET, "sport_name": "weightlifting", "score": {"strain": 9.5}})),
+        ),
+    ];
+    let whoop: Vec<(String, String, Value)> = whoop.into_iter().map(|(t, i, v)| (t.into(), i.into(), v)).collect();
+    sources::ingest(&mut s, "whoop", &whoop, &[]).unwrap();
+}
+
+/// Equal as an agent reads them: 6 and 6.0 are one number.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        _ => a == b,
+    }
+}
+
+#[test]
+fn every_question_gets_its_answer() {
+    let dir = std::env::temp_dir().join(format!("byobot-evals-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("byobot.db");
+    build(&path);
+    let cases: Vec<Value> = serde_json::from_str(include_str!("cases.json")).unwrap();
+    let mut wrong = vec![];
+    for case in &cases {
+        let got = query::query(&path, case["sql"].as_str().unwrap(), 1000, 10.0).unwrap();
+        let rows: Vec<Value> = got["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| Value::Array(r.as_object().unwrap().values().cloned().collect()))
+            .collect();
+        if !same(&Value::Array(rows.clone()), &case["answer"]) {
+            wrong.push(format!("{}\n  got {rows:?}\n  want {}", case["question"], case["answer"]));
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

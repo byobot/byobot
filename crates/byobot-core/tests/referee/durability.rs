@@ -1,0 +1,253 @@
+//! Restoring from an export, and erasing.
+
+use byobot_core::commands::{self, New};
+use byobot_model::Source;
+use serde_json::{Value, json};
+
+use crate::scenarios::{ROW, at, edit, effort, erase, key, reps, whoop_workout};
+use crate::world::{Intent, World, rid};
+
+fn mark(n: u32) -> String {
+    format!("zq-erase-mark-{n}")
+}
+
+fn noted(id: &str, mark: &str) -> Intent {
+    let payload =
+        json!({"activity_id": ROW, "time": {"start": at(0)}, "metrics": {"reps": {"value": 5}}, "notes": mark});
+    Intent::Log(vec![("effort".into(), rid("effort", id), payload)])
+}
+
+fn renote(id: &str, mark: &str) -> Intent {
+    Intent::Edit("effort".into(), rid("effort", id), json!({"notes": mark}))
+}
+
+#[track_caller]
+fn gone(w: &mut World, name: &str, marks: &[&str]) {
+    let held = String::from_utf8_lossy(&w.held_bytes(name)).into_owned();
+    let left: Vec<&&str> = marks.iter().filter(|m| held.contains(**m)).collect();
+    assert!(left.is_empty(), "{name} still holds {left:?}");
+}
+
+fn records(w: &World, name: &str) -> Value {
+    w.expected(name)["records"].clone()
+}
+
+#[test]
+fn a_restored_install_is_the_store_it_came_from() {
+    let mut w = World::new();
+    w.replica("laptop");
+    w.author("laptop", effort("e1", 5, &at(0)));
+    w.author("laptop", edit("e1", 8));
+    w.author("laptop", effort("e2", 3, &at(1)));
+    w.author("laptop", Intent::Remove("effort".into(), rid("effort", "e2")));
+    let backup = w.export("laptop");
+    w.restore("new_laptop", &backup);
+    w.check("new_laptop");
+    assert_eq!(w.snapshot("new_laptop"), w.snapshot("laptop"));
+    assert_eq!(w.log_digest("new_laptop"), w.log_digest("laptop"));
+    w.rebuild("new_laptop");
+    w.check("new_laptop");
+}
+
+#[test]
+fn a_replaced_phone_gets_everything_the_laptop_had() {
+    let mut w = World::new();
+    w.replica("phone");
+    w.replica("laptop");
+    w.author("phone", effort("e1", 5, &at(0)));
+    w.sync("phone", "laptop");
+    w.author("phone", effort("e2", 3, &at(1))); // pending when the phone is lost
+    let backup = w.export("laptop");
+    w.restore("new_phone", &backup);
+    w.check("new_phone");
+    assert_eq!(reps(&w, "new_phone", "e1"), Some(5));
+    assert!(records(&w, "new_phone").get(key("effort", "e2")).is_none());
+    w.author("new_phone", edit("e1", 7));
+    w.sync("new_phone", "laptop");
+    assert_eq!(reps(&w, "laptop", "e1"), Some(7));
+    w.check("laptop");
+}
+
+#[test]
+fn a_week_old_backup_catches_up_from_the_phone() {
+    let mut w = World::new();
+    w.replica("laptop");
+    w.replica("phone");
+    w.author("laptop", effort("e1", 5, &at(0)));
+    w.sync("laptop", "phone");
+    let backup = w.export("laptop");
+    for day in 0..7 {
+        w.tick(86_400);
+        w.author("phone", effort(&format!("p{day}"), day + 1, &at(day)));
+        w.author("laptop", edit("e1", 10 + day));
+        w.both_ways(&["laptop", "phone"]);
+    }
+    w.restore("restored", &backup);
+    w.sync("phone", "restored");
+    w.check("restored");
+    assert_eq!(w.snapshot("restored"), w.snapshot("phone"));
+}
+
+fn place(store: &mut byobot_core::store::Store, n: u32) {
+    let new =
+        New { kind: "location".into(), id: Some(format!("place_{n}")), payload: json!({"name": format!("Place {n}")}) };
+    commands::log(store, &json!({"kind": "human", "id": "me"}), &[new]).unwrap();
+}
+
+#[test]
+fn restoring_needs_an_empty_store() {
+    let mut w = World::new();
+    let (mut a, mut b) = (w.fresh("a"), w.fresh("b"));
+    place(&mut a, 0);
+    place(&mut b, 0);
+    let lines = a.export().unwrap();
+    let err = b.restore(lines.iter().map(String::as_str)).unwrap_err();
+    assert!(err.to_string().contains("empty"), "{err}");
+}
+
+#[test]
+fn a_cut_short_export_restores_nothing() {
+    let mut w = World::new();
+    w.replica("a");
+    let mut b = World::new().fresh("b");
+    for n in 0..3 {
+        place(w.store("a"), n);
+    }
+    let lines = w.store("a").export().unwrap();
+    let err = b.restore(lines[..lines.len() - 1].iter().map(String::as_str)).unwrap_err();
+    assert!(err.to_string().contains("cut short"), "{err}");
+    assert!(b.is_empty().unwrap());
+    assert_ne!(b.store_id(), w.store("a").store_id());
+}
+
+#[test]
+fn an_erased_record_with_edits_leaves_nothing_anywhere() {
+    let mut w = World::new();
+    for name in ["phone", "laptop", "old"] {
+        w.replica(name);
+    }
+    w.author("phone", noted("e1", &mark(1)));
+    w.author("phone", renote("e1", &mark(2)));
+    w.both_ways(&["phone", "laptop", "old"]);
+    assert!(String::from_utf8_lossy(&w.held_bytes("laptop")).contains(&mark(1)), "the search would find it");
+    w.author("phone", erase("e1"));
+    w.sync("phone", "laptop");
+    for name in ["phone", "laptop"] {
+        w.check(name);
+        assert_eq!(w.expected(name)["erased"], json!([key("effort", "e1")]));
+        gone(&mut w, name, &[&mark(1), &mark(2)]);
+        w.rebuild(name);
+        w.check(name);
+    }
+    w.sync("laptop", "old"); // synced before the erase, and gets it later
+    w.check("old");
+    gone(&mut w, "old", &[&mark(1), &mark(2)]);
+}
+
+#[test]
+fn an_edit_arriving_after_the_erase_is_stored_blank() {
+    let mut w = World::new();
+    w.replica("phone");
+    w.replica("laptop");
+    w.author("phone", noted("e1", &mark(1)));
+    w.sync("phone", "laptop");
+    w.author("laptop", renote("e1", &mark(3)));
+    w.author("phone", erase("e1"));
+    w.both_ways(&["phone", "laptop"]);
+    for name in ["phone", "laptop"] {
+        w.check(name);
+        gone(&mut w, name, &[&mark(1), &mark(3)]);
+    }
+    assert_eq!(w.log_digest("phone"), w.log_digest("laptop"));
+}
+
+#[test]
+fn erasing_a_record_in_conflict_ends_the_conflict() {
+    let mut w = World::new();
+    w.replica("phone");
+    w.replica("laptop");
+    w.author("phone", noted("e1", &mark(1)));
+    w.sync("phone", "laptop");
+    w.author("phone", renote("e1", &mark(4)));
+    w.author("laptop", renote("e1", &mark(5)));
+    w.both_ways(&["phone", "laptop"]);
+    assert!(w.expected("phone")["conflicts"].get(key("effort", "e1")).is_some());
+    w.author("laptop", erase("e1"));
+    w.both_ways(&["phone", "laptop"]);
+    for name in ["phone", "laptop"] {
+        w.check(name);
+        assert_eq!(w.expected(name)["conflicts"], json!({}));
+        gone(&mut w, name, &[&mark(1), &mark(4), &mark(5)]);
+    }
+}
+
+#[test]
+fn two_erases_of_one_record_name_the_first_everywhere() {
+    let mut w = World::new();
+    w.replica("phone");
+    w.replica("laptop");
+    w.author("phone", noted("e1", &mark(1)));
+    w.sync("phone", "laptop");
+    let first = w.author("phone", erase("e1"));
+    w.author("laptop", renote("e1", &mark(6)));
+    w.author("laptop", erase("e1"));
+    w.both_ways(&["phone", "laptop"]);
+    let first = w.changes[first].events[0]["id"].clone();
+    for name in ["phone", "laptop"] {
+        w.check(name);
+        gone(&mut w, name, &[&mark(1), &mark(6)]);
+        // Every replica names the same erase on what it blanked.
+        let named: Vec<Value> = w
+            .store(name)
+            .events(0)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e["op"] != "erase")
+            .map(|e| e["redacted_by"].clone())
+            .collect();
+        assert!(!named.is_empty() && named.iter().all(|n| *n == first), "{name}: {named:?}");
+    }
+}
+
+#[test]
+fn an_export_restored_after_an_erase_holds_nothing_of_it() {
+    let mut w = World::new();
+    w.replica("laptop");
+    w.author("laptop", noted("e1", &mark(6)));
+    w.author("laptop", erase("e1"));
+    let backup = w.export("laptop");
+    w.restore("restored", &backup);
+    w.check("restored");
+    gone(&mut w, "restored", &[&mark(6)]);
+}
+
+#[test]
+fn an_erased_source_record_and_its_correction_leave_nothing() {
+    let mut w = World::new();
+    w.replica("laptop");
+    w.replica("phone");
+    let wid = "9a1b0000-0000-4000-8000-0000000000e1";
+    let mut workout = whoop_workout(
+        wid,
+        "2026-03-02T10:00:00.000Z",
+        "2026-03-02T10:50:00.000Z",
+        "2026-03-02T11:00:00.000Z",
+        12.0,
+        None,
+    );
+    workout["sport_name"] = mark(7).into();
+    w.ingest("laptop", "whoop", &[("workout", wid, workout)], &[]);
+    let s = Source::new("whoop", "workout", wid);
+    w.author("laptop", Intent::Correct(s.clone(), json!({"metrics": {"distance": {"value": 4321.5, "unit": "m"}}})));
+    w.sync("laptop", "phone");
+    let held = String::from_utf8_lossy(&w.held_bytes("phone")).into_owned();
+    assert!(held.contains(&mark(7)) && held.contains("4321.5"));
+    w.author("laptop", Intent::EraseSource(s));
+    w.sync("laptop", "phone");
+    for name in ["laptop", "phone"] {
+        w.check(name);
+        assert_eq!(w.expected(name)["workouts"], json!([]));
+        assert!(w.source_history(name, "whoop", wid).is_empty());
+        gone(&mut w, name, &[&mark(7), "4321.5"]);
+    }
+}

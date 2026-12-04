@@ -13,7 +13,7 @@ import pytest
 from byobot.core.query import query
 from evals.store import build
 
-CASES = json.loads((Path(__file__).parent / "evals" / "cases.json").read_text())
+CASES = json.loads((Path(__file__).parents[2] / "crates/byobot-core/tests/evals/cases.json").read_text())
 
 
 @pytest.fixture(scope="module")
