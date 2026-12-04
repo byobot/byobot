@@ -227,6 +227,32 @@
    }
   },
   {
+   "name": "location/id-ending-in-newline",
+   "outcome": "rejected",
+   "description": "An id is the slug alone; one with a newline after it doesn't match.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-00000000007f",
+    "schema_version": 1,
+    "record": {
+     "kind": "location",
+     "id": "example_gym\n"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "example-laptop",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Example Gym"
+    }
+   }
+  },
+  {
    "name": "plan/put",
    "outcome": "accepted",
    "description": "A plan over a span of days.",

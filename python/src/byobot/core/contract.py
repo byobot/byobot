@@ -13,8 +13,8 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import best_match
+from jsonschema import Draft202012Validator, validators
+from jsonschema.exceptions import ValidationError, best_match
 from referencing import Registry, Resource
 
 from ..util import ValidationFailed
@@ -84,9 +84,23 @@ def _where(error, default: str) -> str:
     return "/".join(str(p) for p in error.absolute_path) or default
 
 
+@lru_cache(maxsize=None)
+def _regex(pattern: str) -> re.Pattern:
+    """A schema pattern as JSON Schema reads it: Python's `$` also matches before a final newline, so it becomes `\\Z`."""
+    return re.compile(re.sub(r"\\.|\[(?:\\.|[^\]\\])*\]|\$", lambda m: r"\Z" if m[0] == "$" else m[0], pattern))
+
+
+def _pattern(validator, pattern, instance, schema):
+    if validator.is_type(instance, "string") and not _regex(pattern).search(instance):
+        yield ValidationError(f"{instance!r} does not match {pattern!r}")
+
+
+_Validator = validators.extend(Draft202012Validator, {"pattern": _pattern})
+
+
 def _validator(schemas: dict[str, dict], root: dict) -> Draft202012Validator:
     resources = Registry().with_resources((d["$id"], Resource.from_contents(d)) for d in schemas.values())
-    return Draft202012Validator(root, registry=resources)
+    return _Validator(root, registry=resources)
 
 
 @lru_cache(maxsize=None)

@@ -26,22 +26,17 @@ CODES = sorted(SHIPPED.registry["codes"])
 UNITS = sorted({u for c in SHIPPED.registry["codes"].values() for u in c.get("units", {})})
 
 
-def text_without_a_trailing_newline():
-    # Python's `$` also matches before a final newline, so its schema checks accept "id\n"; JSON Schema doesn't.
-    return st.text(max_size=12).filter(lambda s: not s.endswith("\n"))
-
-
 days = st.builds("{:04}-{:02}-{:02}".format, st.integers(0, 9999), st.integers(1, 12), st.integers(1, 31))
 times = st.builds("{}T{:02}:{:02}:{:02}{}{}".format, days, st.integers(0, 23), st.integers(0, 59), st.integers(0, 59),
                   st.sampled_from(["", ".1", ".123456", ".1234567", ".999999999"]),
                   st.sampled_from(["Z", "+00:00", "-05:00", "+14:00", "+23:59"]))
 numbers = (st.integers(-(10**400), 10**400) | st.integers(-5, 5000) | st.floats(allow_nan=False, allow_infinity=False)
            | st.sampled_from([0.5, 1.0, -0.0, 1e21, 2.5e-7]))
-scalars = (st.none() | st.booleans() | numbers | text_without_a_trailing_newline() | days | times
+scalars = (st.none() | st.booleans() | numbers | st.text(max_size=12) | days | times
            | st.sampled_from(CODES + UNITS + ["x.mine", "a", "b"]))
 measures = st.dictionaries(st.sampled_from(["value", "min", "max", "unit"]), scalars | st.sampled_from(UNITS))
 documents = st.recursive(scalars | measures,
-                         lambda c: st.lists(c, max_size=3) | st.dictionaries(text_without_a_trailing_newline()
+                         lambda c: st.lists(c, max_size=3) | st.dictionaries(st.text(max_size=12)
                                                                               | st.sampled_from(CODES), c, max_size=3),
                          max_leaves=12)
 
