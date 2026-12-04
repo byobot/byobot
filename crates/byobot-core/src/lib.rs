@@ -8,6 +8,7 @@ pub mod contract;
 pub mod hlc;
 pub mod ids;
 pub mod index;
+pub mod library;
 pub mod mappers;
 pub mod num;
 pub mod store;
