@@ -12,7 +12,7 @@ repository = "https://github.com/byobot/byobot"
 
 [workspace.dependencies]
 byobot-core = { path = "crates/byobot-core" }
-serde_json = { version = "1", features = ["arbitrary_precision"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

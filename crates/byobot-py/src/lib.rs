@@ -8,7 +8,7 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 #[pymodule]
 mod byobot_core {
     use super::*;
-    use ::byobot_core::{canonical, hlc::Reading, ids};
+    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids};
     use serde_json::Value;
 
     fn parse(text: &str) -> PyResult<Value> {
@@ -61,6 +61,79 @@ mod byobot_core {
     #[pyfunction]
     fn hlc_out_of_range(seen: (u64, u32)) -> bool {
         Reading::new(seen.0, seen.1).out_of_range()
+    }
+
+    /// The contract, for the shipped registry or a newer one; events and payloads go in as JSON text.
+    #[pyclass(frozen)]
+    struct Contract(contract::Contract);
+
+    #[pymethods]
+    impl Contract {
+        #[new]
+        #[pyo3(signature = (registry=None))]
+        fn new(registry: Option<&str>) -> PyResult<Self> {
+            let registry = match registry {
+                Some(text) => parse(text)?,
+                None => contract::Contract::shipped().registry().clone(),
+            };
+            contract::Contract::new(registry).map(Contract).map_err(invalid)
+        }
+
+        /// Why the event is rejected, or None.
+        fn check(&self, event: &str) -> PyResult<Option<String>> {
+            Ok(self.0.check(&parse(event)?).err().map(|r| r.0))
+        }
+
+        fn understands(&self, event: &str) -> PyResult<bool> {
+            Ok(self.0.understands(&parse(event)?))
+        }
+
+        /// The rules the event breaks, or None when its payload can't be read.
+        fn broken_rules(&self, event: &str) -> PyResult<Option<Vec<&'static str>>> {
+            Ok(self.0.broken_rules(&parse(event)?).ok().map(|b| b.into_iter().collect()))
+        }
+
+        #[pyo3(signature = (kind, payload, rid=None))]
+        fn payload_errors(&self, kind: &str, payload: &str, rid: Option<&str>) -> PyResult<Vec<String>> {
+            Ok(self.0.payload_errors(kind, &parse(payload)?, rid))
+        }
+
+        /// Whether the measure keeps to the code's registry entry, or None when it can't be read.
+        fn code_ok(&self, code: &str, measure: &str) -> PyResult<Option<bool>> {
+            let Value::Object(m) = parse(measure)? else { return Err(invalid("a measure is an object")) };
+            Ok(self.0.code_ok(&parse(code)?, &m).ok())
+        }
+
+        fn refusals(&self, kind: &str, payload: &str) -> PyResult<Vec<String>> {
+            Ok(self.0.refusals(kind, &parse(payload)?))
+        }
+
+        /// The value in the code's own unit, as JSON text, or None.
+        fn canonical(&self, code: &str, measure: &str, key: &str) -> PyResult<Option<String>> {
+            let Value::Object(m) = parse(measure)? else { return Err(invalid("a measure is an object")) };
+            let value = self.0.canonical(code, &m, key).map_err(|_| invalid("can't be read"))?;
+            Ok(value.map(|n| n.to_value().to_string()))
+        }
+
+        fn fingerprint(&self) -> String {
+            self.0.fingerprint()
+        }
+    }
+
+    /// The target with the RFC 7386 patch applied, as JSON text.
+    #[pyfunction]
+    fn merge_patch(target: &str, patch: &str) -> PyResult<String> {
+        Ok(commands::merge_patch(&parse(target)?, &parse(patch)?).to_string())
+    }
+
+    #[pyfunction]
+    fn later(event: &str) -> PyResult<bool> {
+        Ok(contract::later(&parse(event)?))
+    }
+
+    #[pyfunction]
+    fn sync_errors(definition: &str, document: &str) -> PyResult<Vec<String>> {
+        Ok(contract::sync_errors(definition, &parse(document)?))
     }
 
     fn uuid_of(text: &str) -> PyResult<uuid::Uuid> {

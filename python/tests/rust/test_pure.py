@@ -8,6 +8,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from byobot.core import hlc
+from byobot.core.commands import merge_patch
 from byobot.core.contract import Contract, NotFinite, jcs, mac
 
 rust = pytest.importorskip("byobot_core")
@@ -68,3 +69,8 @@ def test_floats_where_shortest_digits_tie_or_the_gap_is_uneven():
     values = [8796093022208.812, 5.960464477539063e-08, 9007199254740993.0, 5e-324, 1.7976931348623157e308]
     values += [s * 2.0**e for e in range(-1074, 1024) for s in (1, -1)]
     assert [rust.jcs(json.dumps(x)) for x in values] == [jcs(x) for x in values]
+
+
+@given(documents, documents)
+def test_merge_patches_are_the_same(target, patch):
+    assert json.loads(rust.merge_patch(json.dumps(target), json.dumps(patch))) == merge_patch(target, patch)

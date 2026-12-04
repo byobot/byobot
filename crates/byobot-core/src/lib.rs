@@ -3,5 +3,8 @@
 #![forbid(unsafe_code)]
 
 pub mod canonical;
+pub mod commands;
+pub mod contract;
 pub mod hlc;
 pub mod ids;
+pub mod num;
