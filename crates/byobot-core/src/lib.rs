@@ -7,4 +7,6 @@ pub mod commands;
 pub mod contract;
 pub mod hlc;
 pub mod ids;
+pub mod index;
+pub mod mappers;
 pub mod num;

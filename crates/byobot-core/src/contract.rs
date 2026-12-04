@@ -480,7 +480,7 @@ fn or_empty(v: Option<&Value>) -> &Value {
     }
 }
 
-fn truthy(v: &Value) -> bool {
+pub(crate) fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
@@ -528,7 +528,7 @@ impl<'a> Key<'a> {
 }
 
 /// An RFC 3339 timestamp, as microseconds since 0001-01-01 UTC (Python keeps no finer digits).
-fn instant(v: &Value) -> Read<i64> {
+pub(crate) fn instant(v: &Value) -> Read<i64> {
     let s = v.as_str().ok_or(Unreadable)?;
     let (day, rest) = s.split_at_checked(10).ok_or(Unreadable)?;
     let days = date(day).ok_or(Unreadable)?;
@@ -583,7 +583,7 @@ fn digits(b: &[u8], max: i64) -> Read<i64> {
 }
 
 /// A value as Python's `str` writes it.
-fn text(v: &Value) -> String {
+pub(crate) fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         _ => repr(v),
