@@ -1,0 +1,16 @@
+[package]
+name = "byobot-model"
+description = "The naive reference logbook the core's tests check it against."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,298 @@
+//! Source revisions, and workouts merged across sources into occurrences.
+
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use serde_json::{Map, Value, json};
+
+use crate::{Draft, Op, Prior, Replica, Source, Write, canonical, instant_key, json::float, key, num, time};
+
+const RANK: [&str; 3] = ["you", "whoop", "apple_health"];
+/// The share of the shorter workout two items must overlap to be one occurrence.
+const SAME_OCCURRENCE: f64 = 0.5;
+/// Occurrence metrics and the session metric each comes from.
+const METRICS: [(&str, &str); 3] = [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
+
+fn hashed(parts: &Value) -> String {
+    let mut h = DefaultHasher::new();
+    canonical(parts).hash(&mut h);
+    format!("src:{:016x}", h.finish())
+}
+
+fn tombstone(rid: &str) -> String {
+    hashed(&json!([rid, "deleted"]))
+}
+
+/// A revision time as a moment; one without a time sorts first.
+fn instant(at: &str) -> (bool, i64) {
+    time::parse(at).map_or((false, 0), |t| (true, t.micros))
+}
+
+/// A revision made after the tombstone was written.
+fn after(revised_at: &str, tombstone: &Write) -> bool {
+    let (timed, micros) = instant(revised_at);
+    timed && micros > tombstone.hlc.0 * 1000
+}
+
+fn unstamped(sample: &Value) -> Value {
+    let mut out = sample.clone();
+    if let Value::Object(o) = &mut out {
+        o.remove("modified_at");
+        if let Some(Value::Object(raw)) = o.get_mut("raw") {
+            raw.remove("modified_at");
+        }
+    }
+    out
+}
+
+/// When the source says it last changed the record.
+fn revised(source: &str, raw: &Value) -> String {
+    let at = if source == "whoop" { &raw["updated_at"] } else { &raw["raw"]["modified_at"] };
+    at.as_str().unwrap_or_default().to_string()
+}
+
+impl Replica {
+    /// Write what a source gave: each (type, id, raw) as a revision, and the deletions it sent.
+    pub fn ingest(&mut self, at: &str, source: &str, records: &[(String, String, Value)], deleted: &[(String, String)]) -> Vec<Write> {
+        let actor = format!("connector:{source}");
+        let mut out = vec![];
+        for (source_type, source_id, raw) in records {
+            let rid = Source::new(source, source_type, source_id).rid();
+            let record = key("source_record", &rid);
+            if self.gone.contains(&record) {
+                continue;
+            }
+            let mut revised_at = revised(source, raw);
+            if revised_at.is_empty()
+                && let Some(current) = self.source_current(&record)
+            {
+                if unstamped(current) == unstamped(raw) {
+                    continue;
+                }
+                let last = self.revisions(&record).last().map(|w| w.content["revised_at"].as_str().unwrap_or_default().to_string());
+                let last = instant(&last.unwrap_or_default());
+                let now = time::parse(at).expect("the world writes valid times");
+                revised_at = if !last.0 || now.micros > last.1 { at.to_string() } else { time::format(last.1 + 1000, 0) };
+            }
+            let content = json!({"payload": raw, "revised_at": revised_at});
+            let wid = hashed(&json!([source, source_type, source_id, content]));
+            let fresh = !self.writes.contains_key(&wid) && !out.iter().any(|w: &Write| w.id == wid);
+            let buried = self.writes.get(&tombstone(&rid)).is_some_and(|t| !after(&revised_at, t));
+            if fresh && !buried {
+                let mut d = Draft::new("source_record", &rid, Op::Revision, content, Prior::All);
+                d.id = Some(wid);
+                out.push(self.commit(at, &actor, d));
+            }
+        }
+        for (source_type, source_id) in deleted {
+            let rid = Source::new(source, source_type, source_id).rid();
+            let record = key("source_record", &rid);
+            if self.gone.contains(&record) || (self.by_record.contains_key(&record) && self.source_current(&record).is_none()) {
+                continue;
+            }
+            let named = self.revisions(&record).last().map(|w| w.id.clone());
+            let wid = match &named {
+                Some(n) => hashed(&json!([rid, "deleted", n])),
+                None => tombstone(&rid),
+            };
+            if !self.writes.contains_key(&wid) {
+                let mut d = Draft::new("source_record", &rid, Op::Deletion, named.map_or(Value::Null, Value::from), Prior::All);
+                d.id = Some(wid);
+                out.push(self.commit(at, &actor, d));
+            }
+        }
+        out
+    }
+
+    /// Order a revision as its store does, by the id the store wrote it under.
+    pub fn stamp(&mut self, wid: &str, order: &str) -> Write {
+        let w = self.writes.get_mut(wid).expect("a revision this replica wrote");
+        w.order = order.into();
+        w.clone()
+    }
+
+    fn revisions(&self, record: &str) -> Vec<&Write> {
+        if self.gone.contains(record) {
+            return vec![];
+        }
+        let mut found: Vec<&Write> = self.held(record).filter(|w| w.op == Op::Revision).collect();
+        found.sort_by_cached_key(|w| {
+            let at = instant(w.content["revised_at"].as_str().unwrap_or_default());
+            (at, w.order.clone(), w.hlc, canonical(&w.content["payload"]))
+        });
+        found
+    }
+
+    /// The latest revision, hidden while a deletion names it, and by a tombstone unless made after it.
+    fn source_current(&self, record: &str) -> Option<&Value> {
+        let revs = self.revisions(record);
+        let last = revs.last()?;
+        let revised_at = last.content["revised_at"].as_str().unwrap_or_default();
+        let hidden = self.held(record).any(|w| {
+            w.op == Op::Deletion && (w.content == last.id.as_str() || (w.content.is_null() && !after(revised_at, w)))
+        });
+        (!hidden).then_some(&last.content["payload"])
+    }
+
+    /// Every revision of the source's record readable, oldest first, whatever its type.
+    pub fn source_history(&self, source: &str, source_id: &str) -> Vec<Value> {
+        let records = self.by_record.keys().filter(|r| {
+            r.strip_prefix(&format!("source_record/{source}:")).is_some_and(|rest| rest.ends_with(&format!(":{source_id}")))
+        });
+        records.flat_map(|r| self.revisions(r)).map(|w| w.content["payload"].clone()).collect()
+    }
+
+    /// Workouts as reads see them: one per occurrence, your values first, then sources by rank.
+    pub fn occurrences(&self) -> Vec<Value> {
+        let mut items = vec![];
+        for record in self.by_record.keys() {
+            let (kind, rid) = record.split_once('/').unwrap_or_default();
+            if kind == "session" {
+                if let Some(f) = self.fields(record) {
+                    items.push(session_item(rid, f));
+                }
+            } else if kind == "source_record"
+                && let Some(p) = self.source_current(record)
+                && let Some((source, "workout")) = rid.split(':').next().zip(rid.split(':').nth(1))
+            {
+                items.extend(source_item(source, rid, p));
+            }
+        }
+        let overlays: Vec<&Value> =
+            self.by_record.keys().filter(|r| r.starts_with("overlay/")).filter_map(|r| self.fields(r)).collect();
+        let corrections: BTreeMap<&str, &Value> =
+            overlays.iter().filter(|o| o["effect"] == "correct").filter_map(|o| Some((o["target"].as_str()?, &o["fields"]))).collect();
+        let links: BTreeMap<String, String> = overlays
+            .iter()
+            .filter(|o| o["effect"] == "same_as")
+            .filter_map(|o| Some((o["target"].as_str()?.to_string(), key("session", o["with"]["id"].as_str()?))))
+            .collect();
+        for item in &mut items {
+            if let Some(fields) = corrections.get(item.id.as_str()) {
+                item.metrics.extend(metrics(&fields["metrics"]).into_iter().map(|(k, v)| (k, (v, "you".to_string()))));
+            }
+        }
+        let mut out: Vec<Value> = clusters(items, &links)
+            .into_iter()
+            .map(|mut cluster| {
+                cluster.sort_by(|a, b| (rank(&a.rank), &a.start, &a.id).cmp(&(rank(&b.rank), &b.start, &b.id)));
+                let (mut got, mut by) = (Map::new(), Map::new());
+                for item in &cluster {
+                    for (name, (value, from)) in &item.metrics {
+                        if !got.contains_key(name) {
+                            got.insert(name.clone(), num(*value).into());
+                            by.insert(name.clone(), if from == "you" { from } else { &item.rank }.as_str().into());
+                        }
+                    }
+                }
+                let key = |t: &str| instant_key(t).unwrap_or_else(|| t.to_string());
+                json!({"start": key(&cluster[0].start), "end": key(&cluster[0].end), "metrics": got, "provenance": by})
+            })
+            .collect();
+        out.sort_by_cached_key(canonical);
+        out
+    }
+}
+
+struct Item {
+    id: String,
+    rank: String,
+    start: String,
+    end: String,
+    metrics: BTreeMap<String, (f64, String)>,
+}
+
+impl Item {
+    fn span(&self) -> (i64, i64) {
+        (time::millis(&self.start).unwrap_or(0), time::millis(&self.end).unwrap_or(0))
+    }
+}
+
+fn rank(name: &str) -> usize {
+    RANK.iter().position(|r| *r == name).unwrap_or(RANK.len())
+}
+
+/// Occurrence metrics from a session's or a correction's metrics, in standard units.
+fn metrics(m: &Value) -> BTreeMap<String, f64> {
+    METRICS
+        .iter()
+        .filter_map(|(name, code)| {
+            let v = float(&m[code]["value"])?;
+            let unit = m[code]["unit"].as_str().unwrap_or("s");
+            Some((name.to_string(), if *code == "heart_rate" { v } else { v * crate::factor(unit) }))
+        })
+        .collect()
+}
+
+fn session_item(rid: &str, f: &Value) -> Item {
+    let start = f["time"]["start"].as_str().unwrap_or_default().to_string();
+    let end = f["time"]["end"].as_str().map_or_else(|| start.clone(), String::from);
+    let metrics = metrics(&f["metrics"]).into_iter().map(|(k, v)| (k, (v, "you".to_string()))).collect();
+    Item { id: key("session", rid), rank: "you".into(), start, end, metrics }
+}
+
+fn source_item(source: &str, rid: &str, p: &Value) -> Option<Item> {
+    let (start, end) = (p["start"].as_str()?.to_string(), p["end"].as_str()?.to_string());
+    let (distance, heart_rate) = if source == "whoop" {
+        let score = if p["score_state"] == "SCORED" { &p["score"] } else { &Value::Null };
+        (&score["distance_meter"], &score["average_heart_rate"])
+    } else {
+        (&p["raw"]["distance_m"], &p["raw"]["heart_rate_avg_bpm"])
+    };
+    let mut metrics = BTreeMap::new();
+    for (name, v) in [("distance_m", distance), ("heart_rate", heart_rate)] {
+        if let Some(v) = float(v) {
+            metrics.insert(name.to_string(), (v, source.to_string()));
+        }
+    }
+    let ms = time::millis(&end)? - time::millis(&start)?;
+    metrics.insert("duration_s".into(), (ms as f64 / 1000.0, source.to_string()));
+    Some(Item { id: rid.into(), rank: source.into(), start, end, metrics })
+}
+
+fn overlap(a: &Item, b: &Item) -> bool {
+    let (sa, sb) = (a.span(), b.span());
+    let (point, other) = if sa.1 - sa.0 <= sb.1 - sb.0 { (sa, sb) } else { (sb, sa) };
+    if point.1 == point.0 {
+        return other.0 <= point.0 && point.0 < other.1;
+    }
+    let shared = sa.1.min(sb.1) - sa.0.max(sb.0);
+    let shorter = (sa.1 - sa.0).min(sb.1 - sb.0);
+    shared > 0 && shared as f64 >= SAME_OCCURRENCE * shorter as f64
+}
+
+/// Items linked by `same_as` first, then the rest by overlap; two of your own sessions are never one.
+fn clusters(mut items: Vec<Item>, links: &BTreeMap<String, String>) -> Vec<Vec<Item>> {
+    items.sort_by(|a, b| (a.span().0, &a.id).cmp(&(b.span().0, &b.id)));
+    let present: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+    let tied = |item: &Item, ids: &[&String]| {
+        links.get(&item.id).is_some_and(|l| ids.contains(&l)) || ids.iter().any(|i| links.get(*i) == Some(&item.id))
+    };
+    let all: Vec<&String> = present.iter().collect();
+    let by_link: Vec<bool> = items.iter().map(|i| tied(i, &all)).collect();
+    let mut clusters: Vec<Vec<Item>> = vec![];
+    let mut pending: Vec<Option<Item>> = items.into_iter().map(Some).collect();
+    for linked in [true, false] {
+        for (i, slot) in pending.iter_mut().enumerate() {
+            if by_link[i] != linked {
+                continue;
+            }
+            let item = slot.take().expect("each item placed once");
+            let home = clusters.iter().position(|c| {
+                if item.rank == "you" && c.iter().any(|i| i.rank == "you") {
+                    return false;
+                }
+                if linked {
+                    tied(&item, &c.iter().map(|i| &i.id).collect::<Vec<_>>())
+                } else {
+                    c.iter().any(|i| overlap(&item, i))
+                }
+            });
+            match home {
+                Some(h) => clusters[h].push(item),
+                None => clusters.push(vec![item]),
+            }
+        }
+    }
+    clusters
+}
