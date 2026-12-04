@@ -2,16 +2,15 @@
 
 import json
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from byobot.core import mappers
-from byobot.core.contract import UNREADABLE
+from oracle import mappers
+from oracle.contract import UNREADABLE
 
 from rust.test_contract import numbers
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
 times = st.builds("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}{}".format, st.integers(1900, 2100), st.integers(1, 12),
                   st.integers(1, 28), st.integers(0, 23), st.integers(0, 59), st.integers(0, 59),

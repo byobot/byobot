@@ -6,16 +6,12 @@ import pytest
 from hypothesis import HealthCheck, settings
 
 from .driver import Unsupported
+from .drivers.rust import Rust
 from .drivers.v1 import V1
 from .harness import World
 from .model import Reference
 
-_ALL = {"model": Reference, "v1": V1}
-try:
-    from .drivers.rust import Rust
-    _ALL["rust"] = Rust
-except ImportError:  # the Rust core isn't built
-    pass
+_ALL = {"model": Reference, "v1": V1, "rust": Rust}
 # BYOBOT_DRIVERS=v1 runs one driver; the default runs every one there is.
 DRIVERS = {k: v for k, v in _ALL.items() if k in (os.environ.get("BYOBOT_DRIVERS") or ",".join(_ALL)).split(",")}
 

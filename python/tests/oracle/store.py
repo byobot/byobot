@@ -1,0 +1,800 @@
+"""Schema 1's store: the byobot logbook (an append-only log of events), a record index over it and
+per-record projections.
+
+Each event writes one record. A record's heads are its put and retract events that no other event has seen
+(through `prev`); more than one distinct head is a conflict, shown until a resolve names the heads it ends.
+Accepting an event re-derives only that record, so cost doesn't grow with history.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import sys
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Iterable, Iterator
+
+from byobot import library
+from byobot.util import ByobotError, Conflict, NotFound, ValidationFailed, uuid7
+from . import hlc, mappers, occurrences, reducers
+from .contract import SLUG_KINDS, UNREADABLE, Contract, Rejected, jcs, later, mac, stamp
+
+EXPORT_VERSION = 1
+STORE_VERSION = 6  # above every v0 store, so v0 refuses to open a v1 file
+MAX_PREV = 64
+MAX_REJECTIONS = 1000  # per device, newest kept
+BUSY_MS = 5000
+# Drive sync's tables, which held its keys; a store that had them drops them on open.
+RETIRED = ("cloud_meta", "cloud_keys", "cloud_read", "cloud_refused")
+SELECT_EVENTS = "SELECT header, payload, redacted_by FROM events"
+
+# Each event is kept once: `header` is the event as received less its payload; the other columns are read from it.
+DDL = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events (
+  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+  kind TEXT AS (json_extract(header, '$.record.kind')), record_id TEXT AS (json_extract(header, '$.record.id')),
+  op TEXT AS (json_extract(header, '$.op')), kind_version INTEGER AS (json_extract(header, '$.kind_version')),
+  hlc TEXT AS (json_extract(header, '$.hlc')), ts TEXT AS (json_extract(header, '$.ts')),
+  device_id TEXT AS (json_extract(header, '$.device_id')),
+  actor_kind TEXT AS (json_extract(header, '$.actor.kind')), actor_id TEXT AS (json_extract(header, '$.actor.id')),
+  actor_model TEXT AS (json_extract(header, '$.actor.model')), prev TEXT AS (json_extract(header, '$.prev')),
+  batch TEXT AS (json_extract(header, '$.batch')), reverts TEXT AS (json_extract(header, '$.reverts')),
+  redacted_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_record ON events (kind, record_id);
+CREATE INDEX IF NOT EXISTS events_batch ON events (batch) WHERE batch IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_device ON events (device_id, hlc);
+CREATE INDEX IF NOT EXISTS events_erase ON events (kind, record_id) WHERE op = 'erase';
+CREATE TRIGGER IF NOT EXISTS events_redact_only BEFORE UPDATE ON events
+  WHEN OLD.op = 'erase' OR NEW.payload != '{}' OR NEW.redacted_by IS NULL OR NEW.seq IS NOT OLD.seq
+    OR NEW.id IS NOT OLD.id OR NEW.header IS NOT OLD.header
+  BEGIN SELECT RAISE(ABORT, 'events are append-only; erase only blanks payloads'); END;
+CREATE TRIGGER IF NOT EXISTS events_append_only_delete BEFORE DELETE ON events
+  BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+CREATE TABLE IF NOT EXISTS records (
+  kind TEXT NOT NULL, id TEXT NOT NULL, current TEXT, live INTEGER NOT NULL DEFAULT 0,
+  conflict INTEGER NOT NULL DEFAULT 0, erased INTEGER NOT NULL DEFAULT 0,
+  heads TEXT NOT NULL DEFAULT '[]', tips TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (kind, id));
+CREATE INDEX IF NOT EXISTS records_conflict ON records (conflict) WHERE conflict = 1;
+CREATE TABLE IF NOT EXISTS unprojected (event_id TEXT PRIMARY KEY, kind TEXT NOT NULL, record_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS clocks (device_id TEXT PRIMARY KEY, hlc TEXT NOT NULL, seen_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS devices (
+  id TEXT PRIMARY KEY, name TEXT, last_seen_at TEXT,
+  token_sha256 TEXT UNIQUE, paired_at TEXT, revoked_at TEXT);
+CREATE TABLE IF NOT EXISTS rejections (
+  device_id TEXT NOT NULL, event_id TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL,
+  PRIMARY KEY (device_id, event_id));
+"""
+# One row per device paired with the hub.
+PEER_COLUMNS = "id AS device_id, name, paired_at, last_seen_at, revoked_at"
+
+
+def _local_now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _order(event: dict) -> tuple[str, str]:
+    return event["hlc"], event["id"]
+
+
+def _version(event: dict) -> str:
+    return jcs([event["op"], event["payload"] if event["op"] == "put" else None])
+
+
+def _private(path: Path) -> None:
+    """Health data: the folder and the files are the owner's alone. SQLite gives its -wal and -shm
+    files the database file's mode."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        return
+    os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+    for f in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
+        try:
+            if f.stat().st_mode & 0o077:
+                f.chmod(0o600)
+        except FileNotFoundError:
+            pass
+
+
+class Store:
+    def __init__(self, path: Path | str, *, contract: Contract | None = None, device_id: str | None = None,
+                 wall: Callable[[], datetime] = _local_now, new_id: Callable[[], str] = uuid7, migrate: bool = True):
+        self.path = Path(path)
+        _private(self.path)
+        self.contract = contract or Contract.shipped()
+        self.wall, self.new_id = wall, new_id
+        self.conn = sqlite3.connect(self.path, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        # A write acknowledged to a phone must survive power loss, so every commit is flushed; on macOS only
+        # fullfsync reaches the disk itself.
+        self.conn.execute("PRAGMA synchronous=FULL")
+        if sys.platform == "darwin":
+            self.conn.execute("PRAGMA fullfsync=ON")
+        self.conn.execute(f"PRAGMA busy_timeout={BUSY_MS}")
+        # Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
+        self.conn.execute("PRAGMA secure_delete=ON")
+        self._migrate(device_id, migrate)
+        self._compact()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    def _migrate(self, device_id: str | None, migrate: bool) -> None:
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version == STORE_VERSION and "header" not in {r[1] for r in self.conn.execute("PRAGMA table_info(events)")}:
+            version = STORE_VERSION - 1  # written at version 6 before events kept their header (#156)
+        if version not in (0, STORE_VERSION):
+            self.conn.close()
+            if version < STORE_VERSION:
+                raise ByobotError(f"{self.path} was written by an older byobot that this one can't read; move it "
+                                  "aside to start a new store, and import your sources again")
+            raise ByobotError(f"{self.path} was written by a newer byobot (store version {version}); upgrade byobot")
+        reshaped = version != 0 and self._get("shape") != self._shape(self.contract)
+        retired = [r[0] for r in self.conn.execute(
+            f"SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ({','.join('?' * len(RETIRED))})",
+            RETIRED)]
+        # A store already at this version and shape opens without the write lock, so a read never waits on a
+        # writer; `migrate=False` (each hub request) leaves the shape to whoever opened it with migration.
+        if version and (not (reshaped or retired) or not migrate) and device_id in (None, self._get("device_id")):
+            self._repair_clock()
+            return
+        with self.transaction():
+            # Another process may have created or rebuilt the store while this one waited for the write lock.
+            version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+            reshaped = version != 0 and self._get("shape") != self._shape(self.contract)
+            if reshaped:
+                reducers.drop(self.conn)
+            for table in retired:
+                self.conn.execute(f"DROP TABLE IF EXISTS {table}")
+            if retired:
+                self._set("compact_pending", "1")
+            for ddl in (DDL, reducers.DDL):
+                for statement in _statements(ddl):
+                    self.conn.execute(statement)
+            if reshaped:
+                self.use(self.contract)  # in the same transaction, so no reader sees the tables empty
+            if version == 0:
+                self._set("store_id", uuid7())
+                self._set("store_key", secrets.token_hex(32))
+                self._set("device_id", device_id or f"device-{secrets.token_hex(4)}")
+                self._set("hlc", hlc.format((0, 0)))
+                self._set("shape", self._shape(self.contract))
+                reducers.seed_library(self.conn)
+                self.conn.execute(f"PRAGMA user_version = {STORE_VERSION}")
+            elif device_id is not None:
+                self._set("device_id", device_id)
+        self._repair_clock()
+
+    def _repair_clock(self) -> None:
+        """A store that took a clock reading past the ceiling before such events were refused writes after the
+        latest one that isn't."""
+        if not hlc.out_of_range(hlc.parse(self._get("hlc"))):
+            return
+        held = [hlc.parse(r[0]) for r in self.conn.execute("SELECT hlc FROM events")]
+        with self.transaction():
+            self._set("hlc", hlc.format(max((h for h in held if not hlc.out_of_range(h)), default=(0, 0))))
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Writes inside commit together; nested, they roll back on their own."""
+        owner = not self.conn.in_transaction
+        self.conn.execute("BEGIN IMMEDIATE" if owner else "SAVEPOINT tx")
+        try:
+            yield
+        except BaseException:
+            if owner:
+                self.conn.execute("ROLLBACK")
+            else:
+                self.conn.execute("ROLLBACK TO tx")
+                self.conn.execute("RELEASE tx")
+            raise
+        self.conn.execute("COMMIT" if owner else "RELEASE tx")
+
+    @contextmanager
+    def _no_wait(self) -> Iterator[None]:
+        """Statements inside fail at once, rather than wait, while another connection holds the lock."""
+        self.conn.execute("PRAGMA busy_timeout=0")
+        try:
+            yield
+        finally:
+            self.conn.execute(f"PRAGMA busy_timeout={BUSY_MS}")
+
+    @contextmanager
+    def snapshot(self) -> Iterator[None]:
+        """Reads inside see one version of the store, whatever commits meanwhile."""
+        own = not self.conn.in_transaction
+        if own:
+            self.conn.execute("BEGIN")
+        try:
+            yield
+        finally:
+            if own:
+                self.conn.execute("COMMIT")
+
+    # -- meta ----------------------------------------------------------------
+
+    def _get(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row and row[0]
+
+    def _set(self, key: str, value: str) -> None:
+        self.conn.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                          (key, value))
+
+    @property
+    def store_id(self) -> str:
+        return self._get("store_id")
+
+    @property
+    def device_id(self) -> str:
+        return self._get("device_id")
+
+    @property
+    def store_key(self) -> bytes:
+        return bytes.fromhex(self._get("store_key"))
+
+    @property
+    def hlc(self) -> str:
+        """The highest clock reading this store has written or seen."""
+        return self._get("hlc")
+
+    # -- the logbook ----------------------------------------------------------
+
+    def event(self, event_id: str) -> dict | None:
+        row = self.conn.execute(f"{SELECT_EVENTS} WHERE id = ?", (event_id,)).fetchone()
+        return row and _envelope(row)
+
+    def events(self, since: int = 0) -> list[dict]:
+        """Every event after arrival position `since`, in arrival order."""
+        return [_envelope(r) for r in self.conn.execute(f"{SELECT_EVENTS} WHERE seq > ? ORDER BY seq", (since,))]
+
+    def history(self, kind: str, rid: str) -> list[dict]:
+        """One record's events, in arrival order."""
+        return [_envelope(r) for r in self.conn.execute(
+            f"{SELECT_EVENTS} WHERE kind = ? AND record_id = ? ORDER BY seq", (kind, rid))]
+
+    def batch(self, batch_id: str) -> list[dict]:
+        return [_envelope(r) for r in self.conn.execute(f"{SELECT_EVENTS} WHERE batch = ? ORDER BY seq",
+                                                        (batch_id,))]
+
+    def position(self) -> int:
+        return self.conn.execute("SELECT coalesce(max(seq), 0) FROM events").fetchone()[0]
+
+    def is_empty(self) -> bool:
+        return self.conn.execute("SELECT 1 FROM events LIMIT 1").fetchone() is None
+
+    def accept(self, event: Any) -> tuple[str, str]:
+        """Take in one event from anywhere. Returns (outcome, reason); never raises for bad input."""
+        return self.accept_many([event])[0]
+
+    def accept_many(self, events: Iterable[Any]) -> list[tuple[str, str]]:
+        with self.transaction():
+            out = [self._accept(event) for event in events]
+        self._compact()
+        return out
+
+    def _compact(self) -> None:
+        """After an erase: rewrite the file and empty the WAL, so no page still holds what was erased. While
+        another connection reads that can't finish, so it's tried again after each later write and on open."""
+        if self.conn.in_transaction or not self.compact_pending():
+            return
+        try:
+            with self._no_wait():
+                if self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                    return  # a reader holds an older snapshot; a rewrite now would only grow the WAL
+                self.conn.execute("VACUUM")
+                busy = self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+        except sqlite3.OperationalError:  # another connection is reading
+            return
+        if not busy:
+            self.conn.execute("DELETE FROM meta WHERE key = 'compact_pending'")
+
+    def compact_pending(self) -> bool:
+        """An erase whose content may still be on disk."""
+        return self._get("compact_pending") is not None
+
+    def _accept(self, event: Any) -> tuple[str, str]:
+        if not isinstance(event, dict) or not isinstance(event.get("id"), str):
+            return "rejected", "not an event"
+        canonical = _canonical(event)
+        if not canonical:
+            return "rejected", "not JSON"
+        held = self.event(event["id"])
+        if held is not None:
+            blank = "redacted_by" in held or "redacted_by" in event
+            if held["record"]["kind"] == "source_record":
+                same = _content(held, blank) == _content(event, blank)
+            elif blank:
+                same = _header(held) == _header(event)
+            else:
+                same = jcs(held) == canonical
+            return ("duplicate", "") if same else ("rejected", "id reused with other content")
+        try:
+            self.contract.check(event)
+        except Rejected as exc:
+            return "rejected", exc.reason
+        if hlc.out_of_range(hlc.parse(event["hlc"])):
+            return "rejected", "clock reading past 2200"
+        if event["record"]["kind"] == "source_record" and event["op"] != "erase" and "redacted_by" not in event and \
+                not later(event) and event["id"] != self._source_event_id(event):
+            return "rejected", "broken rule: derived_id"
+        kind, rid = event["record"]["kind"], event["record"]["id"]
+        self._insert(event)
+        erase = self._erase_of(kind, rid)
+        if erase:
+            self._redact(kind, rid, erase)
+        understood = self.contract.understands(event)
+        if not understood:
+            self.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)",
+                              (event["id"], event["record"]["kind"], event["record"]["id"]))
+        self._reindex(event["record"]["kind"], event["record"]["id"])
+        return ("accepted", "") if understood else ("stored_unprojected", "")
+
+    def _erase_of(self, kind: str, rid: str) -> str | None:
+        """The record's erase event, the earliest if several replicas erased it, so every replica names the same."""
+        row = self.conn.execute("SELECT id FROM events WHERE kind = ? AND record_id = ? AND op = 'erase' "
+                                "ORDER BY hlc, id LIMIT 1", (kind, rid)).fetchone()
+        return row and row[0]
+
+    def _redact(self, kind: str, rid: str, erase: str) -> None:
+        """Blank every other event of an erased record, keeping ids and order so the logbook still replays."""
+        changed = self.conn.execute(
+            "UPDATE events SET payload = '{}', redacted_by = ? WHERE kind = ? AND record_id = ? AND op != 'erase' "
+            "AND (redacted_by IS NULL OR redacted_by != ?)", (erase, kind, rid, erase)).rowcount
+        if changed:
+            self._set("compact_pending", erase)
+
+    def _source_event_id(self, event: dict) -> str | None:
+        """A source event's id: derived from its content with the store key, so two devices importing the same
+        revision write one event, and nothing else can pass for it."""
+        rid, prev = event["record"]["id"], event["prev"]
+        if event["op"] == "put" and not prev:
+            return self.contract.derived("source_revision", [rid, mac(self.store_key, event["payload"])])
+        if event["op"] == "retract":
+            return self.contract.derived("source_deletion", [rid, *prev[:1]])
+        return None
+
+    def _insert(self, e: dict) -> None:
+        redacted_by = e.get("redacted_by") if isinstance(e.get("redacted_by"), str) else None
+        self.conn.execute("INSERT INTO events (id, redacted_by, payload, header) VALUES (?, ?, ?, ?)",
+                          (e["id"], redacted_by, jcs(e["payload"]), _header(e)))
+        seen = hlc.parse(e["hlc"])
+        floor = hlc.parse(self._get("hlc"))
+        if seen > floor:
+            self._set("hlc", e["hlc"])
+        wall = self.wall()
+        if hlc.runaway(seen, hlc.millis(wall)):
+            self.conn.execute("INSERT INTO clocks VALUES (?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET "
+                              "hlc = max(hlc, excluded.hlc), seen_at = excluded.seen_at",
+                              (_text(e.get("device_id")), e["hlc"], stamp(wall)))
+
+    # -- the record index ------------------------------------------------------
+
+    def _reindex(self, kind: str, rid: str) -> None:
+        rows = self.conn.execute(f"{SELECT_EVENTS} WHERE kind = ? AND record_id = ?", (kind, rid)).fetchall()
+        events = {e["id"]: e for e in map(_envelope, rows)}
+        erased = any(e["op"] == "erase" for e in events.values())
+        # a redacted event whose erase isn't held yet takes no part, so a forged one can't blank a live record
+        versions = {i: e for i, e in events.items()
+                    if (e["op"] in ("put", "retract") or later(e)) and not erased and "redacted_by" not in e}
+        understood = {i: e for i, e in versions.items() if self.contract.understands(e)}
+        if kind == "source_record":
+            current, live, conflict, heads, tips = _source_current(understood)
+        else:
+            tips = sorted((e for i, e in versions.items() if i not in _ancestors(versions.values(), events)),
+                          key=_order)
+            heads = sorted((e for i, e in understood.items() if i not in _ancestors(understood.values(), events)),
+                           key=_order)
+            current = heads[-1] if heads else None
+            live = current is not None and current["op"] == "put"
+            conflict = len({_version(h) for h in heads}) > 1
+        self.conn.execute(
+            "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET "
+            "current = excluded.current, live = excluded.live, conflict = excluded.conflict, "
+            "erased = excluded.erased, heads = excluded.heads, tips = excluded.tips",
+            (kind, rid, current and current["id"], int(live), int(conflict), int(erased),
+             jcs([h["id"] for h in heads]), jcs([t["id"] for t in tips])))
+        if self.contract.version(kind) is not None:
+            self._project(kind, rid, current["payload"] if live else None)
+
+    def _project(self, kind: str, rid: str, payload: dict | None) -> None:
+        """Rewrite one record's rows, then what reads it: the source records it feeds and the merged workouts
+        around it."""
+        conn = self.conn
+        touched = {(kind, rid)} | occurrences.links(conn, kind, rid)
+        before = self._overlay_targets(kind, rid)
+        spans = [s for k, i in touched | before if (s := occurrences.span(conn, k, i))]
+        try:
+            with self.transaction():
+                reducers.project(conn, self.contract, kind, rid, payload)
+        except UNREADABLE:  # a version its reducer can't read
+            reducers.project(conn, self.contract, kind, rid, None)
+        after = self._overlay_targets(kind, rid)
+        for k, i in sorted((before | after) - {(kind, rid)}):
+            if k == "source_record" and (kind, rid) != (k, i):
+                self._reproject(i)
+        if kind == "source_record":
+            for (dependent,) in conn.execute("SELECT id FROM source_links WHERE related_id = ?", (rid,)).fetchall():
+                if dependent != rid:
+                    self._reproject(dependent)
+        touched |= before | after | occurrences.links(conn, kind, rid)
+        spans += [s for k, i in touched if (s := occurrences.span(conn, k, i))]
+        if kind in ("session", "source_record", "overlay"):
+            occurrences.resolve(conn, touched, spans)
+        elif kind == "setting" and rid == "source_priority":
+            occurrences.rebuild(self.conn)
+
+    def _overlay_targets(self, kind: str, rid: str) -> set[tuple[str, str]]:
+        if kind != "overlay":
+            return set()
+        row = self.conn.execute("SELECT target_kind, target_id, with_kind, with_id FROM overlays WHERE id = ?",
+                                (rid,)).fetchone()
+        if row is None:
+            return set()
+        return {(row[0], row[1])} | ({(row[2], row[3])} if row[3] else set())
+
+    def _reproject(self, rid: str) -> None:
+        found = self.record("source_record", rid)
+        if found and found["live"]:
+            self._project("source_record", rid, self.event(found["current"])["payload"])
+
+    def adopt(self, store_id: str, store_key: str) -> None:
+        """Become a replica of another store: take its id and key. Only an empty store can, since events made with
+        the old key no longer verify."""
+        if not self.is_empty():
+            raise Conflict("only an empty store can join another")
+        with self.transaction():
+            self._set("store_id", store_id)
+            self._set("store_key", store_key)
+
+    @staticmethod
+    def _shape(contract: Contract) -> str:
+        """Everything derived tables are computed from besides the logbook: their DDL and rules, the contract
+        and the library, plus the store's own DDL so a new table is made. Any change rebuilds them."""
+        parts = [DDL, reducers.SHAPE, contract.fingerprint(), library.fingerprint()]
+        return hashlib.sha256(jcs(parts).encode()).hexdigest()
+
+    def use(self, contract: Contract) -> None:
+        """Switch to another contract (an upgrade or a downgrade) and re-derive every record. The new shape is
+        recorded with the rebuild, so one cut short runs again on the next open."""
+        self.contract = contract
+        with self.transaction():
+            self.conn.execute("DELETE FROM unprojected")
+            for (header,) in self.conn.execute("SELECT header FROM events").fetchall():
+                event = json.loads(header)
+                if not contract.understands(event):
+                    self.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)",
+                                      (event["id"], event["record"]["kind"], event["record"]["id"]))
+            self.rebuild()
+            self._set("shape", self._shape(contract))
+
+    def rebuild(self) -> None:
+        """Re-derive every record from the logbook. A repair tool: accepting never needs it."""
+        with self.transaction():
+            self.conn.execute("DELETE FROM records")
+            reducers.clear(self.conn)
+            for kind, rid in self.conn.execute("SELECT DISTINCT kind, record_id FROM events").fetchall():
+                self._reindex(kind, rid)
+            occurrences.rebuild(self.conn)
+
+    # -- reads ---------------------------------------------------------------
+
+    def record(self, kind: str, rid: str) -> dict | None:
+        """The record's index row: current event, whether it's live, conflicted or erased, and its heads."""
+        row = self.conn.execute("SELECT * FROM records WHERE kind = ? AND id = ?", (kind, rid)).fetchone()
+        if row is None:
+            return None
+        return {"kind": kind, "id": rid, "current": row["current"], "live": bool(row["live"]),
+                "conflict": bool(row["conflict"]), "erased": bool(row["erased"]),
+                "heads": json.loads(row["heads"]), "tips": json.loads(row["tips"])}
+
+    def get(self, kind: str, rid: str) -> dict | None:
+        """The live record's content and who wrote it, or None. `newer` says the record also holds a version
+        written by a newer byobot, which this one can't read."""
+        found = self.record(kind, rid)
+        if not found or not found["live"]:
+            return None
+        event = self.event(found["current"])
+        return {"kind": kind, "id": rid, "payload": event["payload"], "event": event, "conflict": found["conflict"],
+                "newer": found["tips"] != found["heads"]}
+
+    def newer(self, kind: str | None = None) -> set[tuple[str, str]]:
+        """Records that also hold a version written by a newer byobot."""
+        sql = "SELECT kind, id FROM records WHERE tips != heads" + (" AND kind = ?" if kind else "")
+        return {tuple(r) for r in self.conn.execute(sql, (kind,) if kind else ())}
+
+    def records(self, kind: str | None = None) -> list[dict]:
+        """Every live record, current version, in kind then id order."""
+        sql = ("SELECT e.header, e.payload, e.redacted_by, r.kind, r.id, r.conflict AS r_conflict, "
+               "r.tips != r.heads AS r_newer FROM records r JOIN events e ON e.id = r.current WHERE r.live = 1" +
+               (" AND r.kind = ?" if kind else "") + " ORDER BY r.kind, r.id")
+        out = []
+        for r in self.conn.execute(sql, (kind,) if kind else ()):
+            event = _envelope(r)
+            out.append({"kind": r["kind"], "id": r["id"], "conflict": bool(r["r_conflict"]),
+                        "newer": bool(r["r_newer"]), "payload": event["payload"], "event": event})
+        return out
+
+    def conflicts(self, kind: str | None = None, rid: str | None = None) -> list[dict]:
+        """Records with more than one current version, each version with its author, device and time."""
+        sql = "SELECT kind, id, heads FROM records WHERE conflict = 1"
+        args: list = []
+        if kind:
+            sql, args = sql + " AND kind = ?", args + [kind]
+        if rid:
+            sql, args = sql + " AND id = ?", args + [rid]
+        out = []
+        for k, i, heads in self.conn.execute(sql + " ORDER BY kind, id", args).fetchall():
+            out.append({"kind": k, "id": i, "versions": [self.event(h) for h in json.loads(heads)]})
+        return out
+
+    def rows(self, sql: str, params: Iterable[Any] = ()) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(sql, tuple(params))]
+
+    def erased(self) -> list[tuple[str, str]]:
+        return [tuple(r) for r in self.conn.execute("SELECT kind, id FROM records WHERE erased = 1 ORDER BY kind, id")]
+
+    def clock_warnings(self) -> list[dict]:
+        """Devices whose clocks run far ahead of this one's."""
+        return [dict(r) for r in self.conn.execute("SELECT * FROM clocks ORDER BY device_id")]
+
+    def counts(self) -> dict:
+        tables = ("events", "records", "activities", "locations", "plans", "planned_sessions", "sessions", "efforts",
+                  "observations", "source_records", "overlays", "occurrences")
+        out = {t: self.conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in tables}
+        return {**out, "conflicts": self.conn.execute("SELECT count(*) FROM records WHERE conflict").fetchone()[0],
+                "newer": self.conn.execute("SELECT count(*) FROM records WHERE tips != heads").fetchone()[0]}
+
+    # -- backup ----------------------------------------------------------------
+
+    def export(self) -> Iterable[str]:
+        """The whole logbook as JSON lines: a header with the store's id and key, then every event in arrival
+        order. Paired devices stay behind; they pair again with the restored store."""
+        with self.snapshot():  # so a write meanwhile can't make the count disagree
+            events, key = self.events(), self._get("store_key")
+        yield jcs({"byobot_export": EXPORT_VERSION, "schema_version": 1, "store_id": self.store_id,
+                   "store_key": key, "exported_at": stamp(self.wall()), "events": len(events)}) + "\n"
+        for event in events:
+            yield jcs(event) + "\n"
+
+    def restore(self, lines: Iterable[str]) -> dict:
+        """Become the store an export came from: its id, its key and every event. Only an empty store can."""
+        it = iter(lines)
+        try:
+            header = json.loads(next(it))
+        except (StopIteration, ValueError):
+            raise ValidationFailed("not a byobot export") from None
+        if not isinstance(header, dict) or header.get("byobot_export") != EXPORT_VERSION:
+            raise ValidationFailed("not a byobot export this version can read")
+        if not all(isinstance(header.get(k), str) for k in ("store_id", "store_key")):
+            raise ValidationFailed("not a byobot export: the header has no store_id or store_key")
+        outcomes: dict[str, int] = {}
+        with self.transaction():  # all or nothing
+            self.adopt(header["store_id"], header["store_key"])
+            for line in it:
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    event = None
+                outcome, _ = self._accept(event)
+                outcomes[outcome] = outcomes.get(outcome, 0) + 1
+            if outcomes.get("rejected"):
+                raise ValidationFailed(f"{outcomes['rejected']} events in the export were refused; nothing restored")
+            if sum(outcomes.values()) != header.get("events"):
+                raise ValidationFailed(f"the export is cut short: {sum(outcomes.values())} of {header.get('events')} "
+                                       "events")
+        self._compact()
+        return {"store_id": self.store_id, "events": outcomes}
+
+    # -- paired devices: local to this store, never in the logbook -----------------
+
+    def pair(self, device_id: str, name: str, token_sha256: str) -> dict:
+        """Pair a device, or pair it again with a new token (which also lifts an earlier unpair)."""
+        at = stamp(self.wall())
+        with self.transaction():
+            self.conn.execute(
+                "INSERT INTO devices (id, name, token_sha256, paired_at, last_seen_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (id) DO UPDATE SET name = excluded.name, token_sha256 = excluded.token_sha256, "
+                "paired_at = excluded.paired_at, last_seen_at = excluded.last_seen_at, revoked_at = NULL",
+                (device_id, name, token_sha256, at, at))
+        return self.peer(device_id)
+
+    def peer(self, device_id: str) -> dict | None:
+        row = self.conn.execute(f"SELECT {PEER_COLUMNS} FROM devices WHERE id = ? AND token_sha256 IS NOT NULL",
+                                (device_id,)).fetchone()
+        return dict(row) if row else None
+
+    def peer_for_token(self, token_sha256: Any) -> dict | None:
+        """The paired device a token belongs to, if it is still paired, marked as seen. Every live hash is compared
+        in constant time, so the check doesn't stop at the first byte that differs or the first peer that fits."""
+        offered = token_sha256 if isinstance(token_sha256, str) else ""
+        found = None
+        for device_id, stored in self.conn.execute("SELECT id, token_sha256 FROM devices WHERE token_sha256 IS NOT "
+                                                   "NULL AND revoked_at IS NULL").fetchall():
+            if len(stored) == len(offered) and secrets.compare_digest(stored, offered):
+                found = device_id
+        if found is None:
+            return None
+        try:
+            with self._no_wait(), self.transaction():
+                self.conn.execute("UPDATE devices SET last_seen_at = ? WHERE id = ?", (stamp(self.wall()), found))
+        except sqlite3.OperationalError:  # another connection is writing: last seen can wait for the next request
+            pass
+        return self.peer(found)
+
+    def peers(self) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            f"SELECT {PEER_COLUMNS} FROM devices WHERE token_sha256 IS NOT NULL ORDER BY paired_at DESC")]
+
+    def received(self, device_id: str) -> str | None:
+        """The clock reading of the latest event this store holds from a device."""
+        return self.conn.execute("SELECT max(hlc) FROM events WHERE device_id = ?", (device_id,)).fetchone()[0]
+
+    def note_rejections(self, device_id: str, results: list[tuple[str, str | None]]) -> None:
+        """Keep what a device sent and was refused ((event id, reason), reason None once accepted), so a device
+        that can't hear a push's answer still learns of it."""
+        at = stamp(self.wall())
+        with self.transaction():
+            for event_id, reason in results:
+                if reason is None:
+                    self.conn.execute("DELETE FROM rejections WHERE device_id = ? AND event_id = ?",
+                                      (device_id, event_id))
+                else:
+                    self.conn.execute("INSERT INTO rejections VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET "
+                                      "reason = excluded.reason, at = excluded.at", (device_id, event_id, reason, at))
+            self.conn.execute("DELETE FROM rejections WHERE device_id = ? AND event_id NOT IN (SELECT event_id FROM "
+                              "rejections WHERE device_id = ? ORDER BY at DESC, event_id LIMIT ?)",
+                              (device_id, device_id, MAX_REJECTIONS))
+
+    def rejections(self, device_id: str, limit: int = MAX_REJECTIONS) -> list[dict]:
+        """A device's refused events, newest first."""
+        return [dict(r) for r in self.conn.execute(
+            "SELECT event_id AS id, reason FROM rejections WHERE device_id = ? ORDER BY at DESC, event_id LIMIT ?",
+            (device_id, limit))]
+
+    def unpair(self, device_id: str) -> dict:
+        if not self.peer(device_id):
+            raise NotFound(f"no paired device {device_id}")
+        with self.transaction():
+            self.conn.execute("UPDATE devices SET revoked_at = coalesce(revoked_at, ?) WHERE id = ?",
+                              (stamp(self.wall()), device_id))
+            self.conn.execute("DELETE FROM rejections WHERE device_id = ?", (device_id,))
+        return self.peer(device_id)
+
+    # -- writing ---------------------------------------------------------------
+
+    def write(self, actor: dict, changes: list[dict]) -> list[dict]:
+        """Author events, all or none. Each change is {kind, id, op, payload?, reverts?, prev?, create?}; a create
+        is refused if the record is live or erased by the time it is written."""
+        batch = self.new_id() if len(changes) > 1 else None
+        written = []
+        with self.transaction():
+            for change in changes:
+                event = self._event(actor, change, batch)
+                outcome, reason = self._accept(event)
+                if outcome == "duplicate" and change["kind"] == "source_record" and change.get("event_id"):
+                    continue  # another import wrote the same revision first
+                if outcome != "accepted":
+                    raise ValidationFailed(f"{change['kind']} {change['id']}: {reason or outcome}")
+                written.append(event)
+        self._compact()
+        return written
+
+    def _event(self, actor: dict, change: dict, batch: str | None) -> dict:
+        kind, rid, op = change["kind"], change["id"], change["op"]
+        found = self.record(kind, rid)
+        if change.get("create") and found and (found["live"] or found["erased"]):
+            raise Conflict(f"{kind} {rid} {'was erased' if found['erased'] else 'already exists'}")
+        if found and kind != "source_record" and op != "erase" and not set(found["tips"]) <= set(found["heads"]):
+            raise Conflict(f"{kind} {rid} holds a version written by a newer byobot; upgrade to change it")
+        prev = change.get("prev")
+        if prev is None:  # a write names the version it was made from, so a concurrent one stays a conflict
+            prev = [found["current"]] if found and found["current"] else []
+        if len(prev) > MAX_PREV:
+            raise Conflict(f"{kind} {rid} has more than {MAX_PREV} current versions; resolve some first")
+        wall = self.wall()
+        reading = hlc.tick(hlc.parse(self._get("hlc")), hlc.millis(wall))
+        event = {"id": change.get("event_id") or self.new_id(), "schema_version": 1, "record": {"kind": kind, "id": rid}, "op": op,
+                 "hlc": hlc.format(reading), "ts": stamp(wall), "device_id": self.device_id,
+                 "actor": {k: v for k, v in actor.items() if k in ("kind", "id", "model")},
+                 "prev": prev, "payload": change.get("payload", {}) if op != "erase" else {}}
+        if op == "put":
+            event["kind_version"] = change.get("kind_version") or self.contract.version(kind) or 1
+        if change.get("reverts"):
+            event["reverts"] = change["reverts"]
+        if batch:
+            event["batch"] = batch
+        return event
+
+    def new_record_id(self, kind: str) -> str:
+        if kind in SLUG_KINDS:
+            raise ValidationFailed(f"a {kind} needs an id")
+        return self.new_id()
+
+
+def _ancestors(starts: Iterable[dict], events: dict[str, dict]) -> set[str]:
+    """Every event id reachable through `prev` from `starts`, held or not."""
+    seen: set[str] = set()
+    stack = [p for e in starts for p in e["prev"]]
+    while stack:
+        i = stack.pop()
+        if i in seen:
+            continue
+        seen.add(i)
+        if i in events:
+            stack.extend(events[i]["prev"])
+    return seen
+
+
+def _source_current(versions: dict[str, dict]) -> tuple:
+    """A source record's current revision: the latest by the source's own account, else the last written. A deletion
+    hides the record while the revision it names is current; one that names none, sent before the record was held,
+    hides every revision the source didn't make after it. Source records never conflict."""
+    puts = [e for e in versions.values() if e["op"] == "put"]
+    current = max(puts, key=mappers.revision_order) if puts else None
+    hidden = current is not None and any(
+        e["op"] == "retract" and (e["prev"] == [current["id"]] or not e["prev"] and not revised_after(current, e))
+        for e in versions.values())
+    shown = [current] if current else []
+    return current, current is not None and not hidden, False, shown, shown
+
+
+def revised_after(revision: dict, deletion: dict) -> bool:
+    """Whether the source made a revision after a deletion was written, by its own revision time."""
+    timed, seconds, _ = mappers.revision_order(revision)
+    return timed and seconds * 1000 > hlc.parse(deletion["hlc"])[0]
+
+
+def _header(event: dict) -> str:
+    """An event without what erase blanks."""
+    return jcs({k: v for k, v in event.items() if k not in ("payload", "redacted_by")})
+
+
+def _content(event: dict, blank: bool = False) -> str:
+    """What makes two deliveries of a source event the same; `blank` leaves out what erase blanks."""
+    return jcs([event.get("record"), event.get("op"), event.get("kind_version"), event.get("prev"),
+                {} if blank else event.get("payload")])
+
+
+def _envelope(row: sqlite3.Row) -> dict:
+    e = {**json.loads(row["header"]), "payload": json.loads(row["payload"])}
+    if row["redacted_by"] is not None:
+        e["redacted_by"] = row["redacted_by"]
+    return e
+
+
+def _text(x: Any) -> str:
+    return x if isinstance(x, str) else ""
+
+
+def _canonical(event: dict) -> str:
+    try:
+        text = jcs(event)
+        text.encode("utf-8")
+        return text
+    except (TypeError, ValueError, RecursionError):
+        return ""
+
+
+def _statements(ddl: str) -> list[str]:
+    out, pending = [], ""
+    for line in ddl.splitlines(keepends=True):
+        pending += line
+        if sqlite3.complete_statement(pending):
+            out.append(pending)
+            pending = ""
+    return out

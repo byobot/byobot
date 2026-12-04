@@ -5,17 +5,16 @@ import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, available_timezones
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from byobot.core import commands
+from oracle import commands
 from byobot.util import ValidationFailed
 
 from helpers import AGENT, ME
 from rust.test_store import logbook, raised, stores
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
 EPOCH = datetime(1970, 1, 1)
 ZONES = sorted(available_timezones())

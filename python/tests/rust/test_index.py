@@ -3,15 +3,15 @@
 import copy
 import json
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from byobot.core import sources
+from oracle import sources
+from oracle.store import Store
 
 from helpers import fixture, open_store, peer
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
 BASE = next(c["data"] for c in fixture("cases.json")["cases"] if c["name"] == "setting/home-zone")
 ZONES = ["America/New_York", "Europe/Paris", "Asia/Tokyo"]
@@ -51,7 +51,7 @@ def histories(draw):
 @settings(max_examples=500, deadline=None)
 @given(histories())
 def test_the_index_is_what_the_python_store_keeps(tmp_path_factory, events):
-    with open_store(tmp_path_factory.mktemp("s") / "byobot.db") as store:
+    with open_store(tmp_path_factory.mktemp("s") / "byobot.db", core=Store) as store:
         store.accept_many(events)
         kept = store.record("setting", "home_zone")
         if kept is None:
@@ -100,7 +100,7 @@ def imports(draw):
 @given(imports(), st.randoms())
 def test_a_source_records_index_is_what_the_python_store_keeps(tmp_path_factory, steps, random):
     path = tmp_path_factory.mktemp("s")
-    with open_store(path / "a.db") as a, peer(a, path / "b.db", "phone") as b:
+    with open_store(path / "a.db", core=Store) as a, peer(a, path / "b.db", "phone") as b:
         replicas = (a, b)
         for at, source, records, deleted in steps:
             sources.ingest(replicas[at], source, records, deleted)

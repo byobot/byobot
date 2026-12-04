@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-import byobot_core
+from byobot import byobot_core
 
 from byobot.core.contract import Contract
 from byobot.util import Conflict, NotFound, ValidationFailed

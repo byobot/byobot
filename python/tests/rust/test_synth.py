@@ -6,16 +6,16 @@ from datetime import datetime, timezone
 
 import pytest
 
-from byobot.core import query
-from byobot.core.store import Store
+from oracle import query
+from oracle.store import Store
 
 from core.drivers.v1 import V1
 from core.harness import World
 from core.synth import persona, play
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
-from core.drivers.rust import Rust, RustStore  # noqa: E402
+from core.drivers.rust import Rust, RustStore
 
 LATER = datetime(2027, 6, 1, tzinfo=timezone.utc)
 CORES = {

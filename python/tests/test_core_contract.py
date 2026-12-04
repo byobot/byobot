@@ -2,7 +2,7 @@
 
 import pytest
 
-from byobot.core.contract import Contract, Rejected, mac
+from oracle.contract import Contract, Rejected, mac
 from conftest import newer_contract
 
 from helpers import fixture

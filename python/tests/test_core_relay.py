@@ -1,15 +1,23 @@
 """The rules every transport checks a relay device's events and samples with."""
 
 import json
+import sqlite3
 
 import pytest
 
-from byobot.core import commands, hlc, relay
-from byobot.core.contract import sync_errors
-from byobot.core.store import Store
 from byobot.util import ValidationFailed, uuid7
 
+from oracle import commands, hlc, relay
+from oracle.contract import sync_errors
+from oracle.store import Store
 from helpers import ME, PHONE
+
+
+@pytest.fixture
+def store(byobot_home):
+    """A store kept by the Python core."""
+    with Store(byobot_home / "byobot.db") as s:
+        yield s
 
 
 def event(kind="effort", op="put", device_id=PHONE, actor=ME, **extra):
@@ -129,7 +137,7 @@ def test_a_hub_restored_from_an_older_backup_ends_complete(store, tmp_path):
 
 
 def test_a_device_s_refusals_stay_bounded_and_go_when_it_is_unpaired(store, monkeypatch):
-    monkeypatch.setattr("byobot.core.store.MAX_REJECTIONS", 3)
+    monkeypatch.setattr("oracle.store.MAX_REJECTIONS", 3)
     store.pair(PHONE, "Example iPhone", "ab" * 32)
     for _ in range(2):
         relay.accept_events(store, PHONE, [event(device_id="another-device") for _ in range(2)])
@@ -171,3 +179,42 @@ def test_a_newer_phones_event_of_a_later_schema_is_kept_not_refused(tmp_path):
                  "actor": relay.PERSON, "prev": [], "payload": {}}
         [result] = relay.push_events(s, "example-iphone", {"events": [event]})["results"]
         assert result["status"] == "stored_unprojected", result
+
+
+def test_a_plan_is_one_snapshot_even_when_an_erase_lands_while_it_is_read(store, byobot_home, monkeypatch):
+    commands.log(store, ME, [{"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}}])
+    real = relay._device_state
+
+    def erase_meanwhile(s, device_id):
+        with Store(byobot_home / "byobot.db") as other:  # the CLI, on its own connection
+            commands.erase(other, ME, "location", "example_gym")
+        return real(s, device_id)
+
+    monkeypatch.setattr(relay, "_device_state", erase_meanwhile)
+    window = relay.plan_window(store, "2026-11-01", "2026-11-14", PHONE)
+    live = {e["id"] for e in window["locations"]}
+    erased = {e["id"] for e in window["erased"] if e["kind"] == "location"}
+    assert not live & erased, "the window shows example_gym as live, with its payload, and as erased"
+
+
+def test_a_push_after_an_erase_compacts_the_file_at_most_once(store, byobot_home):
+    commands.log(store, ME, [{"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}}])
+    reader = sqlite3.connect(byobot_home / "byobot.db", isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT count(*) FROM events").fetchone()  # another process mid-read, e.g. a remote tool call
+    commands.erase(store, ME, "location", "example_gym")
+    assert store.compact_pending()
+
+    vacuums = []
+    store.conn.set_trace_callback(lambda sql: vacuums.append(sql) if sql.strip().upper() == "VACUUM" else None)
+    events = []
+    for i in range(20):
+        events.append({"id": uuid7(), "schema_version": 1, "record": {"kind": "location", "id": f"example_place_{i}"},
+                       "op": "put", "kind_version": 1, "hlc": hlc.format((1795700000000 + i * 1000, 0)),
+                       "ts": "2026-11-23T08:00:00-05:00", "device_id": PHONE, "actor": ME, "prev": [],
+                       "payload": {"name": f"Example place {i}"}})
+    results = relay.accept_events(store, PHONE, events)
+    reader.execute("COMMIT")
+    reader.close()
+    assert all(r["status"] == "accepted" for r in results)
+    assert len(vacuums) <= 1, f"one push of {len(events)} events ran VACUUM {len(vacuums)} times"

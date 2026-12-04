@@ -15,7 +15,7 @@ from byobot import mcp
 from byobot.cli import main
 from byobot.core.store import Store
 
-REPO = next(p for p in Path(__file__).resolve().parents if (p / "schema" / "v1").is_dir())
+REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "schema" / "fixtures" / "v1"
 
 ME = {"kind": "human", "id": "me"}
@@ -40,13 +40,13 @@ class Wall:
         return self.at
 
 
-def open_store(path, device_id="laptop", wall=None, **kw) -> Store:
-    return Store(path, device_id=device_id, wall=wall or Wall(), **kw)
+def open_store(path, device_id="laptop", wall=None, *, core=Store, **kw) -> Store:
+    return core(path, device_id=device_id, wall=wall or Wall(), **kw)
 
 
 def peer(store: Store, path, device_id="laptop", **kw) -> Store:
     """A second, empty store of the same logbook."""
-    other = open_store(path, device_id, **kw)
+    other = open_store(path, device_id, core=type(store), **kw)
     other.adopt(store.store_id, store.store_key.hex())
     return other
 

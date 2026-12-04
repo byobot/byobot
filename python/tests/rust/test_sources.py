@@ -3,17 +3,16 @@
 import copy
 import json
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from byobot.core import sources
+from oracle import sources
 from byobot.util import plain_text
 
 from rust import test_index
 from rust.test_store import logbook, raised, stores
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
 
 @given(st.text(), st.integers(0, 120))

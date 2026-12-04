@@ -3,10 +3,10 @@
 import pytest
 
 from byobot.commands import Context, run
-from byobot.core import commands
-from byobot.core.contract import Contract
-from byobot.core.store import Store
 from byobot.util import Conflict, ValidationFailed
+from oracle import commands
+from oracle.contract import Contract
+from oracle.store import Store
 from conftest import newer_contract
 
 from helpers import AGENT, ME, Wall, effort, open_store, peer, reps, sync
@@ -14,7 +14,7 @@ from helpers import AGENT, ME, Wall, effort, open_store, peer, reps, sync
 
 @pytest.fixture
 def stores(tmp_path):
-    phone = open_store(tmp_path / "phone.db", "phone")
+    phone = open_store(tmp_path / "phone.db", "phone", core=Store)
     made = [phone, *(peer(phone, tmp_path / f"{n}.db", n) for n in ("laptop", "tablet"))]
     yield made
     for s in made:
