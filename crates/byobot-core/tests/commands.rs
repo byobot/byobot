@@ -215,6 +215,23 @@ fn a_correction_merges_and_is_refused_when_it_would_run_backwards() {
 }
 
 #[test]
+fn a_corrected_time_may_end_as_it_starts_but_never_before() {
+    let d = Scratch::new("instant");
+    let mut s = d.open("a");
+    let fields = |v: Value| v.as_object().unwrap().clone();
+    let target = workout(&mut s);
+    let instant = json!({"time": {"start": "2026-03-02T11:00:00-05:00"}});
+    commands::correct(&mut s, &me(), &target, &fields(instant)).unwrap();
+    let cycle = json!({"id": "c1", "start": "2026-03-02T05:00:00Z", "timezone_offset": "-05:00",
+        "updated_at": "2026-03-02T17:00:00Z", "score_state": "SCORED", "score": {"strain": 9.5}});
+    sources::ingest(&mut s, "whoop", &[("cycle".into(), "c1".into(), cycle)], &[]).unwrap();
+    let (record, _) = s.records("source_record").unwrap().into_iter().find(|(r, _)| r.id != target).unwrap();
+    let backwards = json!({"time": {"start": "2026-03-02T12:00:00-05:00", "end": "2026-03-02T09:00:00-05:00"}});
+    let m = invalid(commands::correct(&mut s, &me(), &record.id, &fields(backwards)));
+    assert!(m.contains("end before it starts"), "{m}");
+}
+
+#[test]
 fn an_exclusion_keeps_its_notes_only_when_there_are_some() {
     let d = Scratch::new("exclude");
     let mut s = d.open("a");
