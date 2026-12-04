@@ -9,3 +9,5 @@ mod machine;
 mod model;
 mod sources;
 mod sync;
+mod synth;
+mod year;
