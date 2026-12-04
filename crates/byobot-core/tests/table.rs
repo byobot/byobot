@@ -384,8 +384,13 @@ fn erase_says_what_still_links_to_the_record() {
     let mut s = scratch("erase");
     let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T18:00:00Z"}})));
     squat(&mut s, "2026-11-20T18:00:00Z", None, Some(&sid), None);
+    s.log("plan", Some(&sid), json!({"name": "Strength", "starts_on": "2026-11-23"}));
+    let legs = json!({"name": "Legs", "scheduled_on": "2026-11-25",
+        "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}], "links": {"part_of": {"kind": "plan", "id": sid}}});
+    s.log("planned_session", None, legs);
     let out = s.run("erase", json!({"kind": "session", "id": sid}));
-    assert_eq!(out["still_linked"][0]["kind"], "effort");
+    let still: Vec<_> = out["still_linked"].as_array().unwrap().iter().map(|l| &l["kind"]).collect();
+    assert_eq!(still, ["effort"]);
     assert!(out["note"].as_str().unwrap().starts_with("Phones keep"));
 }
 
