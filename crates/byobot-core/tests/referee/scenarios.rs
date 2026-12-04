@@ -39,7 +39,9 @@ pub fn session(id: &str, start: &str, end: &str) -> Intent {
 
 /// The reps the model says an effort shows on a replica.
 pub fn reps(w: &World, name: &str, id: &str) -> Option<i64> {
-    w.expected(name)["records"].get(key("effort", id)).map(|r| r["fields"]["metrics"]["reps"]["value"].as_i64().unwrap())
+    w.expected(name)["records"]
+        .get(key("effort", id))
+        .map(|r| r["fields"]["metrics"]["reps"]["value"].as_i64().unwrap())
 }
 
 pub fn whoop_workout(id: &str, start: &str, end: &str, updated: &str, strain: f64, distance: Option<f64>) -> Value {

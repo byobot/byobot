@@ -3,7 +3,7 @@
 use byobot_model::{Choice, Source};
 use serde_json::json;
 
-use crate::scenarios::{ROW, at, health_workout, whoop_workout, edit, effort, erase, key, reps};
+use crate::scenarios::{ROW, at, edit, effort, erase, health_workout, key, reps, whoop_workout};
 use crate::world::{Intent, World, rid};
 
 /// A phone that logged an effort and a laptop that has it.
@@ -112,7 +112,8 @@ fn a_second_erase_takes_an_overlay_the_first_had_not_seen() {
     w.replica("laptop");
     w.replica("phone");
     let s = Source::new("whoop", "workout", "w1");
-    let recorded = whoop_workout("w1", "2026-03-02T10:00:00.000Z", "2026-03-02T11:00:00.000Z", &at(1), 12.0, Some(5000.0));
+    let recorded =
+        whoop_workout("w1", "2026-03-02T10:00:00.000Z", "2026-03-02T11:00:00.000Z", &at(1), 12.0, Some(5000.0));
     w.ingest("laptop", "whoop", &[("workout", "w1", recorded)], &[]);
     w.sync("laptop", "phone");
     w.author("phone", Intent::Correct(s.clone(), json!({"metrics": {"distance": {"value": 10000, "unit": "m"}}})));

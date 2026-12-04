@@ -36,29 +36,117 @@ const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 
 #[derive(Debug, Clone)]
 pub enum Step {
-    LogEffort { r: usize, e: usize, reps: i64, activity: usize, session: Option<usize>, at: i64 },
-    LogSession { r: usize, s: usize, at: i64, inline: bool, planned: bool },
-    DefineLocation { r: usize, gym: bool },
-    DefinePlan { r: usize },
-    PlanSession { r: usize, swap: bool, rounds: i64, again: bool },
-    Edit { r: usize, which: usize, reps: i64, renote: bool },
-    Remove { r: usize, which: usize },
-    Undo { r: usize, pick: usize },
+    LogEffort {
+        r: usize,
+        e: usize,
+        reps: i64,
+        activity: usize,
+        session: Option<usize>,
+        at: i64,
+    },
+    LogSession {
+        r: usize,
+        s: usize,
+        at: i64,
+        inline: bool,
+        planned: bool,
+    },
+    DefineLocation {
+        r: usize,
+        gym: bool,
+    },
+    DefinePlan {
+        r: usize,
+    },
+    PlanSession {
+        r: usize,
+        swap: bool,
+        rounds: i64,
+        again: bool,
+    },
+    Edit {
+        r: usize,
+        which: usize,
+        reps: i64,
+        renote: bool,
+    },
+    Remove {
+        r: usize,
+        which: usize,
+    },
+    Undo {
+        r: usize,
+        pick: usize,
+    },
     /// The same record edited on two or three replicas before they hear of each other.
-    EditOnSeveral { which: usize, sides: usize, reps: i64 },
-    Resolve { r: usize, pick: usize, choice: usize },
-    Erase { r: usize, pick: usize },
-    ImportWhoop { r: usize, w: usize, revision: i64, at: i64 },
-    ImportHealth { r: usize, h: usize, distance: i64, at: i64, delete: bool, stamped: bool },
-    CorrectImport { r: usize, w: usize, distance: Option<i64> },
-    SameAs { r: usize, w: usize, s: usize },
-    EraseSource { r: usize, w: usize },
-    WriteAsNewer { r: usize, variant: usize, pick: usize },
-    Upgrade { r: usize },
-    Sync { src: usize, dst: usize, seed: u64, share: usize, dupes: usize },
-    Skew { r: usize, hours: i64 },
-    Rebuild { r: usize },
-    Replay { r: usize, seed: u64 },
+    EditOnSeveral {
+        which: usize,
+        sides: usize,
+        reps: i64,
+    },
+    Resolve {
+        r: usize,
+        pick: usize,
+        choice: usize,
+    },
+    Erase {
+        r: usize,
+        pick: usize,
+    },
+    ImportWhoop {
+        r: usize,
+        w: usize,
+        revision: i64,
+        at: i64,
+    },
+    ImportHealth {
+        r: usize,
+        h: usize,
+        distance: i64,
+        at: i64,
+        delete: bool,
+        stamped: bool,
+    },
+    CorrectImport {
+        r: usize,
+        w: usize,
+        distance: Option<i64>,
+    },
+    SameAs {
+        r: usize,
+        w: usize,
+        s: usize,
+    },
+    EraseSource {
+        r: usize,
+        w: usize,
+    },
+    WriteAsNewer {
+        r: usize,
+        variant: usize,
+        pick: usize,
+    },
+    Upgrade {
+        r: usize,
+    },
+    Sync {
+        src: usize,
+        dst: usize,
+        seed: u64,
+        share: usize,
+        dupes: usize,
+    },
+    Skew {
+        r: usize,
+        hours: i64,
+    },
+    Rebuild {
+        r: usize,
+    },
+    Replay {
+        r: usize,
+        seed: u64,
+    },
 }
 
 use Step::*;
@@ -68,11 +156,21 @@ fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         (r(), 0..3usize, 1..10i64, 0..2usize, prop::option::of(0..2usize), 0..7i64)
             .prop_map(|(r, e, reps, activity, session, at)| LogEffort { r, e, reps, activity, session, at }),
-        (r(), 0..2usize, 0..7i64, any::<bool>(), any::<bool>())
-            .prop_map(|(r, s, at, inline, planned)| LogSession { r, s, at, inline, planned }),
+        (r(), 0..2usize, 0..7i64, any::<bool>(), any::<bool>()).prop_map(|(r, s, at, inline, planned)| LogSession {
+            r,
+            s,
+            at,
+            inline,
+            planned
+        }),
         (r(), any::<bool>()).prop_map(|(r, gym)| DefineLocation { r, gym }),
         r().prop_map(|r| DefinePlan { r }),
-        (r(), any::<bool>(), 1..5i64, any::<bool>()).prop_map(|(r, swap, rounds, again)| PlanSession { r, swap, rounds, again }),
+        (r(), any::<bool>(), 1..5i64, any::<bool>()).prop_map(|(r, swap, rounds, again)| PlanSession {
+            r,
+            swap,
+            rounds,
+            again
+        }),
         (r(), 0..9usize, 1..10i64, any::<bool>()).prop_map(|(r, which, reps, renote)| Edit { r, which, reps, renote }),
         (r(), 0..5usize).prop_map(|(r, which)| Remove { r, which }),
         (r(), 0..51usize).prop_map(|(r, pick)| Undo { r, pick }),
@@ -87,8 +185,13 @@ fn step() -> impl Strategy<Value = Step> {
         (r(), 0..2usize).prop_map(|(r, w)| EraseSource { r, w }),
         (r(), 0..3usize, 0..51usize).prop_map(|(r, variant, pick)| WriteAsNewer { r, variant, pick }),
         r().prop_map(|r| Upgrade { r }),
-        (r(), r(), any::<u64>(), 1..5usize, 0..4usize)
-            .prop_map(|(src, dst, seed, share, dupes)| Sync { src, dst, seed, share, dupes }),
+        (r(), r(), any::<u64>(), 1..5usize, 0..4usize).prop_map(|(src, dst, seed, share, dupes)| Sync {
+            src,
+            dst,
+            seed,
+            share,
+            dupes
+        }),
         (r(), -72..73i64).prop_map(|(r, hours)| Skew { r, hours }),
         r().prop_map(|r| Rebuild { r }),
         (r(), any::<u64>()).prop_map(|(r, seed)| Replay { r, seed }),
@@ -187,7 +290,9 @@ impl Machine {
         }
         let Some(("source_record", target)) = record.split_once('/') else { return false };
         shadow.writes().any(|w| {
-            w.kind == "overlay" && w.content["target"] == target && !shadow.gone().contains(&format!("overlay/{}", w.rid))
+            w.kind == "overlay"
+                && w.content["target"] == target
+                && !shadow.gone().contains(&format!("overlay/{}", w.rid))
         })
     }
 
@@ -277,8 +382,12 @@ impl Machine {
                 if inline {
                     let e = format!("{id}x");
                     let notes = self.mark(&key("effort", &e));
-                    records.push(log("effort", &e, json!({"activity_id": "x.row", "time": {"start": start},
-                        "notes": notes, "links": {"part_of": link("session", id)}})));
+                    records.push(log(
+                        "effort",
+                        &e,
+                        json!({"activity_id": "x.row", "time": {"start": start},
+                        "notes": notes, "links": {"part_of": link("session", id)}}),
+                    ));
                 }
                 self.author(r, Intent::Log(records));
             }
@@ -344,7 +453,9 @@ impl Machine {
                         let c = &self.w.changes[c];
                         !c.events.is_empty()
                             && c.writes.len() == c.events.len()
-                            && c.writes.iter().all(|w| w.kind != "source_record" && matches!(w.op, WriteOp::Put | WriteOp::Retract))
+                            && c.writes
+                                .iter()
+                                .all(|w| w.kind != "source_record" && matches!(w.op, WriteOp::Put | WriteOp::Retract))
                             && c.events.iter().all(|e| e["record"]["kind"] != "meal")
                     })
                     .collect();
@@ -396,7 +507,8 @@ impl Machine {
             ImportWhoop { r, w, revision, at } => {
                 let minute = w as i64 * 2;
                 let (start, end) = (day(at, 10, 2 + minute), day(at, 10, 58 + minute));
-                let workout = whoop_workout(WORKOUTS[w], &start, &end, &day(at, 12, revision), 10.0 + revision as f64, None);
+                let workout =
+                    whoop_workout(WORKOUTS[w], &start, &end, &day(at, 12, revision), 10.0 + revision as f64, None);
                 self.w.tick(60);
                 self.w.ingest(REPLICAS[r], "whoop", &[("workout", WORKOUTS[w], workout)], &[]);
             }
@@ -497,7 +609,8 @@ impl Machine {
                 let mut events = self.w.store(name).events(0).unwrap();
                 let mut rng = Rng(seed);
                 if !events.is_empty() {
-                    let again: Vec<Value> = (0..events.len().min(3)).map(|_| events[rng.below(events.len())].clone()).collect();
+                    let again: Vec<Value> =
+                        (0..events.len().min(3)).map(|_| events[rng.below(events.len())].clone()).collect();
                     events.extend(again);
                 }
                 rng.shuffle(&mut events);
@@ -560,4 +673,3 @@ fn an_erased_workout_takes_no_correction_or_same_as() {
     m.check();
     m.finish();
 }
-

@@ -27,7 +27,8 @@ pub const START: &str = "2026-03-02T09:00:00Z";
 /// Each new copy `newer` makes of an event gets its own id, marked in the counter's top bits.
 const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 /// Occurrence metrics and their codes.
-const FIELDS: [(&str, &str); 3] = [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
+const FIELDS: [(&str, &str); 3] =
+    [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
 
 /// What a person or agent asks of one replica, in schema 1's terms.
 #[derive(Debug, Clone)]
@@ -214,7 +215,15 @@ impl World {
         let store = Store::open(&path, self.contract.clone(), Library::shipped(), Some(name), true, wall, None)
             .unwrap()
             .with_ids(device_ids(name, counter.clone()));
-        let mut rep = Rep { store, shadow: Replica::new(name), held: BTreeSet::new(), clock: Clock::default(), path, at, counter };
+        let mut rep = Rep {
+            store,
+            shadow: Replica::new(name),
+            held: BTreeSet::new(),
+            clock: Clock::default(),
+            path,
+            at,
+            counter,
+        };
         match &self.identity {
             None => self.identity = Some((rep.store.store_id(), hex(&rep.store.store_key()))),
             Some((id, key)) if rep.store.is_empty().unwrap() => rep.store.adopt(id, key).unwrap(),
@@ -294,7 +303,13 @@ impl World {
     }
 
     /// A connector delivering (type, id, raw) records and the (type, id) it deleted.
-    pub fn ingest(&mut self, name: &str, source: &str, records: &[(&str, &str, Value)], deleted: &[(&str, &str)]) -> usize {
+    pub fn ingest(
+        &mut self,
+        name: &str,
+        source: &str,
+        records: &[(&str, &str, Value)],
+        deleted: &[(&str, &str)],
+    ) -> usize {
         let at = self.at(name);
         let records: Vec<(String, String, Value)> =
             records.iter().map(|(t, i, r)| (t.to_string(), i.to_string(), r.clone())).collect();
@@ -424,7 +439,8 @@ impl World {
         prefix[..name.len()].copy_from_slice(name.as_bytes());
         let own = rep.store.events(0).unwrap().into_iter().filter_map(|e| {
             let b = *Uuid::parse_str(e["id"].as_str()?).ok()?.as_bytes();
-            (b[..10] == prefix && b[10] & 0x80 == 0).then(|| u64::from_be_bytes([0, 0, b[10], b[11], b[12], b[13], b[14], b[15]]))
+            (b[..10] == prefix && b[10] & 0x80 == 0)
+                .then(|| u64::from_be_bytes([0, 0, b[10], b[11], b[12], b[13], b[14], b[15]]))
         });
         rep.counter.set(own.max().unwrap_or(0));
         rep.shadow = Replica::restore(name, &backup.writes);
@@ -514,7 +530,13 @@ fn model_outcome(o: byobot_model::Outcome) -> &'static str {
     }
 }
 
-fn model_author(m: &mut Replica, at: &str, actor: &str, intent: &Intent, targets: &[Write]) -> Result<Vec<Write>, String> {
+fn model_author(
+    m: &mut Replica,
+    at: &str,
+    actor: &str,
+    intent: &Intent,
+    targets: &[Write],
+) -> Result<Vec<Write>, String> {
     let r = match intent {
         Intent::Log(records) => m.log(at, actor, records),
         Intent::Replan(rid, payload) => m.replan(at, actor, rid, payload).map(|w| vec![w]),
@@ -523,7 +545,9 @@ fn model_author(m: &mut Replica, at: &str, actor: &str, intent: &Intent, targets
         Intent::Undo(_) => m.undo(at, actor, targets),
         Intent::Resolve(kind, rid, choice) => m.resolve(at, actor, kind, rid, choice).map(|w| vec![w]),
         Intent::Erase(kind, rid) => m.erase(at, actor, kind, rid),
-        Intent::EraseSource(s) => m.erase(at, actor, "source_record", &format!("{}:{}:{}", s.source, s.source_type, s.source_id)),
+        Intent::EraseSource(s) => {
+            m.erase(at, actor, "source_record", &format!("{}:{}:{}", s.source, s.source_type, s.source_id))
+        }
         Intent::Correct(s, patch) => m.correct(at, actor, s, patch).map(|w| vec![w]),
         Intent::SameAs(s, session) => m.same_as(at, actor, s, session).map(|w| vec![w]),
     };
@@ -604,12 +628,16 @@ fn rows(store: &Store, sql: &str, args: &[Sql]) -> Vec<Vec<Value>> {
 
 /// What an agent could learn from a store, in the model's shape.
 pub fn snapshot(store: &Store) -> Value {
-    let shown_kind = |kind: &str| AUTHORED.contains(&kind) || (kind == "meal" && store.contract.version("meal").is_some());
+    let shown_kind =
+        |kind: &str| AUTHORED.contains(&kind) || (kind == "meal" && store.contract.version("meal").is_some());
     let mut records = Map::new();
     for (r, e) in store.records("").unwrap() {
         if shown_kind(&r.kind) {
             let by = format!("{}:{}", text(&e["actor"]["kind"]), text(&e["actor"]["id"]));
-            records.insert(format!("{}/{}", r.kind, r.id), json!({"fields": e["payload"], "by": by, "on": e["device_id"]}));
+            records.insert(
+                format!("{}/{}", r.kind, r.id),
+                json!({"fields": e["payload"], "by": by, "on": e["device_id"]}),
+            );
         }
     }
     let mut conflicts = Map::new();

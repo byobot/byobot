@@ -91,7 +91,9 @@ fn effort_changes(w: &World, name: &str, own: bool) -> Vec<usize> {
         .copied()
         .filter(|&c| {
             let c = &w.changes[c];
-            !c.events.is_empty() && !c.writes.is_empty() && c.writes.iter().all(|x| x.kind == "effort")
+            !c.events.is_empty()
+                && !c.writes.is_empty()
+                && c.writes.iter().all(|x| x.kind == "effort")
                 && (!own || c.replica == name)
         })
         .collect()
@@ -246,4 +248,3 @@ proptest! {
         i17_resolutions(&program, seed);
     }
 }
-

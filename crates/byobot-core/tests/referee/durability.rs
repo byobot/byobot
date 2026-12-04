@@ -12,7 +12,8 @@ fn mark(n: u32) -> String {
 }
 
 fn noted(id: &str, mark: &str) -> Intent {
-    let payload = json!({"activity_id": ROW, "time": {"start": at(0)}, "metrics": {"reps": {"value": 5}}, "notes": mark});
+    let payload =
+        json!({"activity_id": ROW, "time": {"start": at(0)}, "metrics": {"reps": {"value": 5}}, "notes": mark});
     Intent::Log(vec![("effort".into(), rid("effort", id), payload)])
 }
 
@@ -88,7 +89,8 @@ fn a_week_old_backup_catches_up_from_the_phone() {
 }
 
 fn place(store: &mut byobot_core::store::Store, n: u32) {
-    let new = New { kind: "location".into(), id: Some(format!("place_{n}")), payload: json!({"name": format!("Place {n}")}) };
+    let new =
+        New { kind: "location".into(), id: Some(format!("place_{n}")), payload: json!({"name": format!("Place {n}")}) };
     commands::log(store, &json!({"kind": "human", "id": "me"}), &[new]).unwrap();
 }
 
@@ -225,8 +227,14 @@ fn an_erased_source_record_and_its_correction_leave_nothing() {
     w.replica("laptop");
     w.replica("phone");
     let wid = "9a1b0000-0000-4000-8000-0000000000e1";
-    let mut workout =
-        whoop_workout(wid, "2026-03-02T10:00:00.000Z", "2026-03-02T10:50:00.000Z", "2026-03-02T11:00:00.000Z", 12.0, None);
+    let mut workout = whoop_workout(
+        wid,
+        "2026-03-02T10:00:00.000Z",
+        "2026-03-02T10:50:00.000Z",
+        "2026-03-02T11:00:00.000Z",
+        12.0,
+        None,
+    );
     workout["sport_name"] = mark(7).into();
     w.ingest("laptop", "whoop", &[("workout", wid, workout)], &[]);
     let s = Source::new("whoop", "workout", wid);

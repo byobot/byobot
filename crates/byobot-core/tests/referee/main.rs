@@ -7,4 +7,5 @@ mod convergence;
 mod durability;
 mod machine;
 mod model;
+mod sources;
 mod sync;
