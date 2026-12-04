@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 byobot-core.workspace = true
+rusqlite.workspace = true
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
 serde_json.workspace = true
 uuid = "1.26.1"

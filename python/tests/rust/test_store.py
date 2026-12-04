@@ -128,6 +128,50 @@ def test_the_logbook_is_what_the_python_store_keeps(tmp_path_factory, actions):
         assert rs.hlc == py.hlc
         assert rs.export() == list(py.export())
         assert logbook(path / "rs.db") == logbook(path / "py.db")
+        assert reads(rs) == reads(py)
+
+
+def reads(store):
+    """Everything the shell reads from a store, from either core, in the Python store's shape."""
+    if isinstance(store, Store):
+        return _reads(store, lambda v: v)
+    return _reads(store, lambda v: json.loads(v) if isinstance(v, str) else [
+        json.loads(i) if isinstance(i, str) else i for i in v] if isinstance(v, list) else v)
+
+
+def _reads(s, out):
+    keys = [(r["kind"], r["id"]) for r in s.rows("SELECT kind, id FROM records ORDER BY kind, id")]
+    batches = [r["batch"] for r in s.rows("SELECT DISTINCT batch FROM events WHERE batch IS NOT NULL ORDER BY batch")]
+    return {
+        "records": out(s.records()), "efforts": out(s.records("effort")), "conflicts": out(s.conflicts()),
+        "conflict": out(s.conflicts("effort", EFFORTS[0])), "newer": set(map(tuple, s.newer())),
+        "erased": [tuple(e) for e in s.erased()], "clocks": out(s.clock_warnings()), "counts": dict(out(s.counts())),
+        "position": s.position(), "empty": s.is_empty(), "compact": s.compact_pending(), "device": s.device_id,
+        "each": [(out(s.record(k, i)), out(s.get(k, i)), out(s.history(k, i))) for k, i in keys],
+        "batches": [out(s.batch(b)) for b in batches], "missing": (out(s.record("effort", "nothing")),
+                                                                    out(s.get("effort", "nothing"))),
+        "event": out(s.event(f"{IDS}{1:012x}")),
+        "rows": s.rows("SELECT * FROM metrics WHERE owner_kind = ? AND code != ? ORDER BY owner_id, code",
+                       ["effort", "rir"]),
+    }
+
+
+def test_rows_bind_and_give_values_as_sqlite3_does(tmp_path):
+    py, rs = stores(tmp_path)
+    sql = "SELECT ? AS a, ? AS b, ? AS c, ? AS d, ? AS e, ? AS f, 1.5 AS g, x'00ff' AS h, 1 AS a"
+    params = [None, True, 7, 2.5, "text", b"\x01"]
+    with py:
+        assert rs.rows(sql, params) == py.rows(sql, params) == [
+            {"a": None, "b": 1, "c": 7, "d": 2.5, "e": "text", "f": b"\x01", "g": 1.5, "h": b"\x00\xff"}]
+        assert rs.rows("SELECT 1 AS n WHERE 0") == py.rows("SELECT 1 AS n WHERE 0") == []
+
+
+def test_a_read_past_its_time_limit_is_interrupted(tmp_path):
+    rs = rust_store(tmp_path / "rs.db")
+    rs.limit_time(0.05)
+    with pytest.raises(ValueError) as raised:
+        rs.rows("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n")
+    assert raised.value.args == ("sqlite", "interrupted")
 
 
 @settings(max_examples=150, deadline=None)

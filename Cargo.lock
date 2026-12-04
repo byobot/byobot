@@ -102,6 +102,7 @@ version = "0.0.1"
 dependencies = [
  "byobot-core",
  "pyo3",
+ "rusqlite",
  "serde_json",
  "uuid",
 ]
