@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, available_timezones
 
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from oracle import commands
@@ -84,11 +84,13 @@ def stamps(draw):
 @given(stamps())
 def test_local_times_are_written_as_python_writes_them(stamp):
     ts, zone = stamp
+    expected = local(ts, zone)
+    assume(expected != "out of range" or not ts.startswith("0001-01-0"))  # Python can't count back from year 1
     try:
         got = rust.local(ts, zone) or ts
     except ValueError:
         got = "out of range"
-    assert got == local(ts, zone)
+    assert got == expected
 
 
 def planned(blocks, name="Legs"):
