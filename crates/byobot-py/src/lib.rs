@@ -8,7 +8,7 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 #[pymodule]
 mod byobot_core {
     use super::*;
-    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids};
+    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids, index::Index};
     use serde_json::Value;
 
     fn parse(text: &str) -> PyResult<Value> {
@@ -117,6 +117,15 @@ mod byobot_core {
 
         fn fingerprint(&self) -> String {
             self.0.fingerprint()
+        }
+
+        /// One record's index row from its events (a JSON list), as JSON text.
+        fn index(&self, events: &str) -> PyResult<String> {
+            let events: Vec<Value> = serde_json::from_str(events).map_err(invalid)?;
+            let i = Index::of(&events, |e| self.0.understands(e)).map_err(invalid)?;
+            let row = serde_json::json!({"current": i.current, "live": i.live, "conflict": i.conflict,
+                "erased": i.erased, "heads": i.heads, "tips": i.tips});
+            Ok(row.to_string())
         }
     }
 
