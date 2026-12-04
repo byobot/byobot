@@ -73,12 +73,14 @@ struct Code {
     on: Vec<String>,
 }
 
-/// The schemas and registry one install knows. The registry may be newer than the shipped one.
+/// The schemas and registry one install knows. The registry may be newer than the shipped one, and so may the
+/// schemas events are checked against.
 pub struct Contract {
     registry: Value,
     kinds: BTreeMap<String, Num>,
     namespaces: BTreeMap<String, Uuid>,
     codes: BTreeMap<String, Code>,
+    events: Option<[Validator; 2]>, // now and later, when not the shipped schemas
 }
 
 impl Contract {
@@ -100,7 +102,15 @@ impl Contract {
         for (name, spec) in registry["codes"].as_object().unwrap() {
             codes.insert(name.clone(), Code::new(spec)?);
         }
-        Ok(Contract { registry, kinds, namespaces, codes })
+        Ok(Contract { registry, kinds, namespaces, codes, events: None })
+    }
+
+    /// A contract for `registry` whose events are checked against `schemas`, each with its `$id`, in place of
+    /// the shipped ones.
+    pub fn with_schemas(registry: Value, schemas: Vec<Value>) -> Result<Contract, String> {
+        let prepared = prepare(schemas)?;
+        let events = [build(&prepared, "event.schema.json")?, build(&prepared, "event.schema.json#/$defs/later")?];
+        Ok(Contract { events: Some(events), ..Contract::new(registry)? })
     }
 
     pub fn registry(&self) -> &Value {
@@ -130,7 +140,11 @@ impl Contract {
     /// Ok if the event keeps to the schemas and the rules.
     pub fn check(&self, event: &Value) -> Result<(), Rejected> {
         let later = later(event);
-        let validator = validator(if later { "event.schema.json#/$defs/later" } else { "event.schema.json" });
+        let target = if later { "event.schema.json#/$defs/later" } else { "event.schema.json" };
+        let validator = match &self.events {
+            Some(own) => &own[usize::from(later)],
+            None => validator(target),
+        };
         if let Some(error) = validator.iter_errors(event).next() {
             return Err(Rejected(format!("{}: {error}", place(&error, "event"))));
         }
@@ -416,14 +430,20 @@ pub fn sync_errors(definition: &str, document: &Value) -> Vec<String> {
 fn validator(target: &str) -> &'static Validator {
     static PREPARED: OnceLock<Registry<'static>> = OnceLock::new();
     static BUILT: Mutex<BTreeMap<String, &'static Validator>> = Mutex::new(BTreeMap::new());
-    let registry = PREPARED.get_or_init(|| {
-        let schemas = SCHEMAS.iter().map(|s| serde_json::from_str::<Value>(s).unwrap());
-        Registry::new().extend(schemas.map(|s| (s["$id"].as_str().unwrap().to_string(), s))).unwrap().prepare().unwrap()
-    });
-    BUILT.lock().unwrap().entry(target.to_string()).or_insert_with(|| {
-        let options = jsonschema::options().with_registry(registry).should_validate_formats(false);
-        Box::leak(Box::new(options.build(&json!({"$ref": format!("{BASE}{target}")})).unwrap()))
-    })
+    let registry =
+        PREPARED.get_or_init(|| prepare(SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect()).unwrap());
+    let mut built = BUILT.lock().unwrap();
+    built.entry(target.to_string()).or_insert_with(|| Box::leak(Box::new(build(registry, target).unwrap())))
+}
+
+fn prepare(schemas: Vec<Value>) -> Result<Registry<'static>, String> {
+    let named = schemas.into_iter().map(|s| (s["$id"].as_str().unwrap_or_default().to_string(), s));
+    Registry::new().extend(named).and_then(|r| r.prepare()).map_err(|e| e.to_string())
+}
+
+fn build(registry: &Registry<'static>, target: &str) -> Result<Validator, String> {
+    let options = jsonschema::options().with_registry(registry).should_validate_formats(false);
+    options.build(&json!({"$ref": format!("{BASE}{target}")})).map_err(|e| e.to_string())
 }
 
 fn place(error: &jsonschema::ValidationError, default: &str) -> String {
@@ -659,5 +679,21 @@ mod tests {
     fn values_print_as_python_prints_them() {
         let v = json!([null, true, 1.5, 2, "it's", {"a": "\n"}]);
         assert_eq!(text(&v), r#"[None, True, 1.5, 2, "it's", {'a': '\n'}]"#);
+    }
+
+    #[test]
+    fn a_contract_checks_events_against_its_own_schemas() {
+        let effort = json!({
+            "id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": 1,
+            "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
+            "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"}, "prev": [],
+            "payload": {"activity_id": "row", "time": {"start": "2026-01-01T00:00:00Z"}, "x_new_field": 1},
+        });
+        let shipped = Contract::shipped();
+        assert!(shipped.check(&effort).is_err());
+        let mut schemas: Vec<Value> = SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
+        schemas[1]["$defs"]["effort"]["properties"]["x_new_field"] = json!({"type": "integer"});
+        let newer = Contract::with_schemas(shipped.registry().clone(), schemas).unwrap();
+        assert_eq!(newer.check(&effort), Ok(()));
     }
 }

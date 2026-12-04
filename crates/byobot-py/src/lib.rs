@@ -63,6 +63,20 @@ mod byobot_core {
         Reading::new(seen.0, seen.1).out_of_range()
     }
 
+    /// A contract for `registry` (shipped if None), checking events against `schemas` (a list) if given.
+    fn contract_of(registry: Option<&str>, schemas: Option<&str>) -> PyResult<contract::Contract> {
+        let registry = match registry {
+            Some(text) => parse(text)?,
+            None => contract::Contract::shipped().registry().clone(),
+        };
+        match schemas {
+            Some(text) => serde_json::from_str(text)
+                .map_err(invalid)
+                .and_then(|schemas| contract::Contract::with_schemas(registry, schemas).map_err(invalid)),
+            None => contract::Contract::new(registry).map_err(invalid),
+        }
+    }
+
     /// The contract, for the shipped registry or a newer one; events and payloads go in as JSON text.
     #[pyclass(frozen)]
     struct Contract(contract::Contract);
@@ -70,13 +84,9 @@ mod byobot_core {
     #[pymethods]
     impl Contract {
         #[new]
-        #[pyo3(signature = (registry=None))]
-        fn new(registry: Option<&str>) -> PyResult<Self> {
-            let registry = match registry {
-                Some(text) => parse(text)?,
-                None => contract::Contract::shipped().registry().clone(),
-            };
-            contract::Contract::new(registry).map(Contract).map_err(invalid)
+        #[pyo3(signature = (registry=None, schemas=None))]
+        fn new(registry: Option<&str>, schemas: Option<&str>) -> PyResult<Self> {
+            contract_of(registry, schemas).map(Contract)
         }
 
         /// Why the event is rejected, or None.
