@@ -1,0 +1,313 @@
+//! A digest of recent training and recovery, so an agent can coach without writing SQL.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::types::Value as SqlValue;
+use serde_json::{Map, Value, json};
+
+use crate::reads::{objects, occurrence_items};
+use crate::store::{Error, Result, Store};
+use crate::time;
+
+/// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
+pub fn readable_seconds(seconds: f64) -> String {
+    if seconds < 60.0 {
+        return format!("{} s", seconds.round());
+    }
+    if seconds < 600.0 {
+        let s = seconds.round() as i64;
+        return if s % 60 == 0 { format!("{} min", s / 60) } else { format!("{} min {} s", s / 60, s % 60) };
+    }
+    let m = (seconds / 60.0).round() as i64;
+    match (m / 60, m % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
+
+/// A number as it reads: whole numbers without a fraction.
+fn number(v: &Value) -> String {
+    match v.as_f64() {
+        Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", f as i64),
+        Some(f) => format!("{f}"),
+        None => v.as_str().map_or_else(|| v.to_string(), String::from),
+    }
+}
+
+/// Each metric as one short value, its unit written in.
+fn compact(rows: Vec<Map<String, Value>>) -> Map<String, Value> {
+    let mut out = Map::new();
+    for m in rows {
+        let code = m["code"].as_str().unwrap_or_default().to_string();
+        let bound = |k: &str| if m[k].is_null() { String::new() } else { number(&m[k]) };
+        let value = match (&m["text"], &m["value"]) {
+            (Value::String(t), _) => Value::from(t.as_str()),
+            (_, Value::Null) if !m["min"].is_null() || !m["max"].is_null() => {
+                format!("{}-{}", bound("min"), bound("max")).into()
+            }
+            (_, v) => v.clone(),
+        };
+        let shown = match (m["unit"].as_str(), value.as_f64()) {
+            (Some("s"), Some(s)) => readable_seconds(s).into(),
+            (Some(unit), _) => format!("{} {unit}", number(&value)).into(),
+            (None, Some(f)) if f.fract() == 0.0 && value.is_f64() => Value::from(f as i64),
+            (None, _) => value,
+        };
+        out.insert(code, shown);
+    }
+    out
+}
+
+type Shown = (&'static str, Option<&'static str>, f64);
+
+// Code, the unit a review shows it in, as the registry spells units, and the factor from the code's own unit.
+const RECOVERY: [Shown; 10] = [
+    ("whoop_recovery_score", Some("%"), 1.0),
+    ("hrv_rmssd", Some("ms"), 1.0),
+    ("hrv_sdnn", Some("ms"), 1.0),
+    ("resting_heart_rate", Some("/min"), 1.0),
+    ("whoop_sleep_performance", Some("%"), 1.0),
+    ("whoop_strain", None, 1.0),
+    ("skin_temperature", Some("Cel"), 1.0),
+    ("sleeping_wrist_temperature", Some("Cel"), 1.0),
+    ("respiratory_rate", Some("/min"), 1.0),
+    ("oxygen_saturation", Some("%"), 1.0),
+];
+const BODY: [Shown; 7] = [
+    ("body_mass", Some("kg"), 1.0),
+    ("body_fat_percentage", Some("%"), 1.0),
+    ("lean_body_mass", Some("kg"), 1.0),
+    ("vo2_max", Some("mL/(kg.min)"), 1.0),
+    ("body_mass_index", Some("kg/m2"), 1.0),
+    ("waist_circumference", Some("cm"), 100.0),
+    ("height", Some("cm"), 100.0),
+];
+const ACTIVITY: [Shown; 12] = [
+    ("step_count", None, 1.0),
+    ("distance_walking_running", Some("km"), 0.001),
+    ("distance_cycling", Some("km"), 0.001),
+    ("distance_swimming", Some("km"), 0.001),
+    ("flights_climbed", None, 1.0),
+    ("active_energy", Some("kcal"), 1.0),
+    ("basal_energy", Some("kcal"), 1.0),
+    ("exercise_time", Some("min"), 1.0 / 60.0),
+    ("stand_time", Some("min"), 1.0 / 60.0),
+    ("heart_rate", Some("/min"), 1.0),
+    ("walking_heart_rate_average", Some("/min"), 1.0),
+    ("heart_rate_recovery_one_minute", Some("/min"), 1.0),
+];
+const MOBILITY: [Shown; 8] = [
+    ("walking_speed", Some("km/h"), 3.6),
+    ("walking_step_length", Some("cm"), 100.0),
+    ("walking_double_support_percentage", Some("%"), 1.0),
+    ("walking_asymmetry_percentage", Some("%"), 1.0),
+    ("walking_steadiness", Some("%"), 1.0),
+    ("six_minute_walk_test_distance", Some("m"), 1.0),
+    ("stair_ascent_speed", Some("km/h"), 3.6),
+    ("stair_descent_speed", Some("km/h"), 3.6),
+];
+const VITALS: [Shown; 4] = [
+    ("blood_pressure_systolic", Some("mm[Hg]"), 1.0),
+    ("blood_pressure_diastolic", Some("mm[Hg]"), 1.0),
+    ("blood_glucose", Some("mg/dL"), 1.0),
+    ("body_temperature", Some("Cel"), 1.0),
+];
+/// Time asleep in a night, from its stages, shown in hours.
+const ASLEEP: Shown = ("asleep", Some("h"), 1.0 / 3600.0);
+
+fn text(s: &str) -> SqlValue {
+    SqlValue::Text(s.into())
+}
+
+fn groups() -> impl Iterator<Item = &'static Shown> {
+    RECOVERY.iter().chain(&BODY).chain(&ACTIVITY).chain(&MOBILITY).chain(&VITALS).chain([&ASLEEP])
+}
+
+/// Each day's value by code, from the daily view: each from one source, yours first.
+fn daily(store: &Store, first: &str, last: &str) -> Result<BTreeMap<String, BTreeMap<&'static str, f64>>> {
+    let sql = "SELECT date, code, value FROM daily WHERE date >= ? AND date <= ? AND value IS NOT NULL";
+    let mut days: BTreeMap<String, BTreeMap<&str, f64>> = BTreeMap::new();
+    for r in objects(store, sql, &[text(first), text(last)])? {
+        if let (Some(&(code, _, factor)), Some(v)) = (groups().find(|g| r["code"] == g.0), r["value"].as_f64()) {
+            days.entry(r["date"].as_str().unwrap_or_default().into()).or_default().insert(code, v * factor);
+        }
+    }
+    Ok(days)
+}
+
+fn by_day(days: &BTreeMap<String, BTreeMap<&str, f64>>, shown: &[Shown]) -> Vec<Value> {
+    let mut out = vec![];
+    for (date, values) in days {
+        let mut row = Map::new();
+        for (code, v) in values {
+            if let Some((_, unit, _)) = shown.iter().find(|s| s.0 == *code) {
+                let mut value = Map::from_iter([("value".to_string(), json!((v * 10.0).round() / 10.0))]);
+                if let Some(unit) = unit {
+                    value.insert("unit".into(), (*unit).into());
+                }
+                row.insert((*code).into(), value.into());
+            }
+        }
+        if !row.is_empty() {
+            row.insert("date".into(), date.as_str().into());
+            out.push(row.into());
+        }
+    }
+    out
+}
+
+fn metric_rows(store: &Store, kind: &str, rid: &str) -> Result<Vec<Map<String, Value>>> {
+    let sql = "SELECT code, value, min, max, text, unit FROM metrics WHERE owner_kind = ? AND owner_id = ? \
+               AND part_id = '' ORDER BY code";
+    objects(store, sql, &[text(kind), text(rid)])
+}
+
+/// The Monday a day's week starts on.
+fn monday(day: &str) -> String {
+    let days = time::date(day).unwrap_or_default();
+    time::day(days - (days + 3).rem_euclid(7))
+}
+
+type Weekly = BTreeMap<String, BTreeMap<String, (u64, u64)>>;
+/// (activity, location) and the sets done there each day.
+type Occasion = ((Value, Value), BTreeMap<String, Vec<Value>>);
+
+/// Each activity's sets by location, most often done first, and the sets each muscle got each week.
+fn exercises(store: &Store, first: &str, last: &str) -> Result<(Vec<Value>, Weekly)> {
+    let mut targets: BTreeMap<String, Value> = BTreeMap::new();
+    for r in objects(store, "SELECT id, targets FROM activities", &[])? {
+        let t = r["targets"].as_str().and_then(|t| serde_json::from_str(t).ok()).unwrap_or(json!({}));
+        targets.insert(r["id"].as_str().unwrap_or_default().into(), t);
+    }
+    let sql = "SELECT e.id, e.activity_id, e.local_date, e.side, coalesce(e.location_id, s.location_id) AS location_id \
+               FROM efforts e LEFT JOIN sessions s ON s.id = e.session_id \
+               WHERE e.local_date >= ? AND e.local_date <= ? ORDER BY e.start_ms, e.id";
+    let mut occasions: Vec<Occasion> = vec![];
+    let mut weekly = Weekly::new();
+    for e in objects(store, sql, &[text(first), text(last)])? {
+        let day = e["local_date"].as_str().unwrap_or_default().to_string();
+        let key = (e["activity_id"].clone(), e["location_id"].clone());
+        let at = match occasions.iter().position(|(k, _)| *k == key) {
+            Some(at) => at,
+            None => {
+                occasions.push((key, BTreeMap::new()));
+                occasions.len() - 1
+            }
+        };
+        let mut entry = compact(metric_rows(store, "effort", e["id"].as_str().unwrap_or_default())?);
+        if e["side"].as_str().is_some_and(|s| !s.is_empty()) {
+            entry.insert("side".into(), e["side"].clone());
+        }
+        occasions[at].1.entry(day.clone()).or_default().push(entry.into());
+        let worked = &targets.get(e["activity_id"].as_str().unwrap_or_default()).cloned().unwrap_or_default();
+        let week = weekly.entry(monday(&day)).or_default();
+        for (role, main) in [("main", true), ("synergists", false)] {
+            for muscle in worked[role].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                let count = week.entry(muscle.into()).or_default();
+                if main { count.0 += 1 } else { count.1 += 1 }
+            }
+        }
+    }
+    occasions.sort_by_key(|(_, days)| std::cmp::Reverse(days.len()));
+    let exercises = occasions
+        .into_iter()
+        .map(|((activity, location), days)| {
+            let done = days.len();
+            let recent: Vec<Value> =
+                days.into_iter().rev().take(2).rev().map(|(date, sets)| json!({"date": date, "sets": sets})).collect();
+            json!({"activity_id": activity, "location_id": location, "days_done": done, "recent": recent})
+        })
+        .collect();
+    Ok((exercises, weekly))
+}
+
+fn workouts(store: &Store, first: &str, last: &str) -> Result<Vec<Value>> {
+    let sql = "SELECT * FROM occurrences WHERE local_date >= ? AND local_date <= ? ORDER BY start_ms, id";
+    let mut out = vec![];
+    for o in objects(store, sql, &[text(first), text(last)])? {
+        let items = occurrence_items(store, o["id"].as_str().unwrap_or_default())?;
+        let mine = items.iter().find(|i| i["kind"] == "session").and_then(|i| i["id"].as_str());
+        let mut entry =
+            Map::from_iter([("date".to_string(), o["local_date"].clone()), ("name".into(), o["name"].clone())]);
+        if let Some(session) = mine {
+            let sql = "SELECT location_id, planned_session_id FROM sessions WHERE id = ?";
+            entry.extend(objects(store, sql, &[text(session)])?.into_iter().flatten());
+            let sets = objects(store, "SELECT count(*) AS n FROM efforts WHERE session_id = ?", &[text(session)])?;
+            entry.insert("sets".into(), sets[0]["n"].clone());
+        }
+        let sql = "SELECT code, value, NULL AS min, NULL AS max, text, unit FROM occurrence_metrics \
+                   WHERE occurrence_id = ? ORDER BY code";
+        let found = compact(objects(store, sql, &[text(o["id"].as_str().unwrap_or_default())])?);
+        if !found.is_empty() {
+            entry.insert("metrics".into(), found.into());
+        }
+        let sources: BTreeSet<&str> = items.iter().filter_map(|i| i["source"].as_str()).collect();
+        if !sources.is_empty() {
+            entry.insert("sources".into(), json!(sources));
+        }
+        out.push(entry.into());
+    }
+    Ok(out)
+}
+
+/// How many planned sessions before `last` were done, and the planned sessions from `first` on.
+fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<String, Value>>)> {
+    let sql = "SELECT planned_session_id AS p FROM sessions WHERE planned_session_id IS NOT NULL \
+               UNION SELECT planned_session_id FROM efforts WHERE planned_session_id IS NOT NULL";
+    let done: BTreeSet<String> =
+        objects(store, sql, &[])?.into_iter().filter_map(|r| r["p"].as_str().map(String::from)).collect();
+    let sql = "SELECT id, scheduled_on, name, plan_id, location_id, status FROM planned_sessions \
+               WHERE scheduled_on >= ? ORDER BY scheduled_on, id";
+    let planned = objects(store, sql, &[text(first)])?;
+    let past: Vec<&Map<String, Value>> = planned
+        .iter()
+        .filter(|p| {
+            p["scheduled_on"].as_str() < Some(last)
+                && !["skipped", "cancelled"].contains(&p["status"].as_str().unwrap_or_default())
+        })
+        .collect();
+    let missed: Vec<Value> = past
+        .iter()
+        .filter(|p| !p["id"].as_str().is_some_and(|id| done.contains(id)))
+        .map(|p| json!({"id": p["id"], "scheduled_on": p["scheduled_on"], "name": p["name"]}))
+        .collect();
+    let adherence = json!({"planned": past.len(), "done": past.len() - missed.len(), "missed": missed});
+    Ok((adherence, planned))
+}
+
+/// The `weeks` up to `until` (a date; today if None).
+pub fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
+    let last = match until {
+        Some(day) => time::date(day).map(|_| day.to_string()).ok_or_else(|| {
+            Error::Invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day)))
+        })?,
+        None => store.now().date(),
+    };
+    let first = time::day(time::date(&last).unwrap_or_default() - 7 * i64::from(weeks));
+    let (exercises, weekly) = exercises(store, &first, &last)?;
+    let (adherence, planned) = adherence(store, &first, &last)?;
+    let days = daily(store, &first, &last)?;
+    let weekly: Map<String, Value> = weekly
+        .into_iter()
+        .map(|(week, muscles)| {
+            let m = muscles.into_iter().map(|(muscle, (main, syn))| (muscle, json!({"main": main, "synergist": syn})));
+            (week, Value::Object(m.collect()))
+        })
+        .collect();
+    let recovery: Vec<Shown> = RECOVERY.into_iter().chain([ASLEEP]).collect();
+    Ok(json!({
+        "from": first,
+        "to": last,
+        "sessions": workouts(store, &first, &last)?,
+        "plan_adherence": adherence,
+        "exercises": exercises,
+        "weekly_sets_per_muscle": weekly,
+        "recovery": by_day(&days, &recovery),
+        "body": by_day(&days, &BODY),
+        "activity": by_day(&days, &ACTIVITY),
+        "mobility": by_day(&days, &MOBILITY),
+        "vitals": by_day(&days, &VITALS),
+        "upcoming": planned.into_iter().filter(|p| p["scheduled_on"].as_str() >= Some(last.as_str())).collect::<Vec<_>>(),
+    }))
+}
