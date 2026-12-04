@@ -1,0 +1,54 @@
+import Foundation
+import XCTest
+@testable import ByobotKit
+
+/// FrameClock over the mascot's own holds in brand/mascot.json.
+final class FrameClockTests: XCTestCase {
+    private struct Mascot: Decodable {
+        struct Frame: Decodable { let hold: Double }
+        struct Frames: Decodable { let frames: [Frame] }
+        struct Doze: Decodable { let frames: Int; let hold: Double }
+        let squat: Frames
+        let beacon: Frames
+        let doze: Doze
+    }
+
+    private func sequences() throws -> [[Double]] {
+        let data = try Data(contentsOf: Fixtures.root.appendingPathComponent("brand/mascot.json"))
+        let m = try JSONDecoder().decode(Mascot.self, from: data)
+        return [m.squat.frames.map(\.hold), m.beacon.frames.map(\.hold), Array(repeating: m.doze.hold, count: m.doze.frames)]
+    }
+
+    private func at(_ seconds: Double) -> Date { Date(timeIntervalSinceReferenceDate: seconds) }
+
+    func testIndexAtEachBoundaryIsTheNewFrame() throws {
+        for holds in try sequences() {
+            let cycle = holds.reduce(0, +)
+            // From the reference date, and from the cycle that holds a time near now.
+            for origin in [0.0, 8.17e8] {
+                let base = origin - origin.truncatingRemainder(dividingBy: cycle)
+                var covered = 0.0
+                for (i, hold) in holds.enumerated() {
+                    covered += hold
+                    let new = (i + 1) % holds.count
+                    XCTAssertEqual(FrameClock.index(at: at(base + covered), holds: holds), new)
+                    XCTAssertEqual(FrameClock.index(at: at(base + covered - 0.0004), holds: holds), new)
+                    XCTAssertEqual(FrameClock.index(at: at(base + covered - 0.01), holds: holds), i)
+                }
+            }
+        }
+    }
+
+    func testWakeDrawsTheFollowingFrame() throws {
+        for holds in try sequences() {
+            var t = at(0)
+            for _ in 0..<40 {
+                let shown = FrameClock.index(at: t, holds: holds)
+                let wake = FrameClock.nextBoundary(after: t, holds: holds)
+                XCTAssertGreaterThan(wake, t)
+                XCTAssertEqual(FrameClock.index(at: wake, holds: holds), (shown + 1) % holds.count)
+                t = wake
+            }
+        }
+    }
+}
