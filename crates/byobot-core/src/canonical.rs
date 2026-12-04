@@ -149,6 +149,15 @@ mod tests {
     }
 
     #[test]
+    fn values_are_the_same_with_numbers_compared_by_value() {
+        assert!(same(&json!([1, {"a": [2.0]}]), &json!([1.0, {"a": [2]}])));
+        assert!(!same(&json!([1]), &json!([1, 2])));
+        assert!(!same(&json!({"a": 1}), &json!({"a": 1, "b": 2})));
+        assert!(!same(&json!({"a": 1}), &json!({"b": 1})));
+        assert!(!same(&json!(["1"]), &json!([1])));
+    }
+
+    #[test]
     fn sorts_keys_by_utf16_code_units() {
         assert_eq!(canon(r#"{"b": 1, "a": [true, null]}"#).unwrap(), r#"{"a":[true,null],"b":1}"#);
         assert_eq!(jcs(&json!({"\u{ff61}": 1, "\u{1f600}": 2})).unwrap(), "{\"\u{1f600}\":2,\"\u{ff61}\":1}");
