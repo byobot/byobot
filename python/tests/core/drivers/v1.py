@@ -84,7 +84,7 @@ class V1:
         rep.store = self.store(Path(directory) / f"{name}.{self.name}.db", name, new_id,
                                lambda: parse(rep.at[0]) if rep.at[0] else parse("2026-03-02T09:00:00Z"))
         if self.identity is None:
-            self.identity = (rep.store._get("store_id"), rep.store._get("store_key"))
+            self.identity = (rep.store.store_id, rep.store.store_key.hex())
         elif not rep.store.events():
             rep.store.adopt(*self.identity)
         return rep
@@ -279,9 +279,9 @@ class V1:
                 out["conflicts"][key(c["kind"], self.back(c["id"]))] = list(versions.values())
         out["erased"] = sorted(key(k, self.back(i)) for k, i in store.erased() if k in AUTHORED)
         out["derived"] = {k: {"local_date": d, "metrics": {}} for k, d in self.local_dates(rep).items()}
-        for kind, oid, code, std in store.conn.execute(
+        for kind, oid, code, std in map(dict.values, store.rows(
                 "SELECT owner_kind, owner_id, code, std_value FROM metrics "
-                "WHERE owner_kind IN ('session', 'effort') AND part_id = ''"):
+                "WHERE owner_kind IN ('session', 'effort') AND part_id = ''")):
             if std is not None:
                 out["derived"].setdefault(key(kind, self.back(oid)), {"metrics": {}})["metrics"][code] = num(std)
         out["workouts"] = self.workouts(rep)
@@ -289,16 +289,16 @@ class V1:
 
     def workouts(self, rep: Replica) -> list[dict]:
         """Occurrences with the provenance of each metric: you, or the source it came from."""
-        conn, out = rep.store.conn, []
+        store, out = rep.store, []
         named = {s: s for s in ("whoop", "apple_health")}
-        for oid, start, end in conn.execute("SELECT id, started_at, ended_at FROM occurrences"):
+        for oid, start, end in map(dict.values, store.rows("SELECT id, started_at, ended_at FROM occurrences")):
             got, by = {}, {}
-            for code, v, from_kind, from_id, overlay in conn.execute(
+            for code, v, from_kind, from_id, overlay in map(dict.values, store.rows(
                     "SELECT code, std_value, from_kind, from_id, overlay_id FROM occurrence_metrics "
-                    "WHERE occurrence_id = ?", (oid,)):
+                    "WHERE occurrence_id = ?", (oid,))):
                 got[code] = v
-                source = conn.execute("SELECT source FROM source_records WHERE id = ?", (from_id,)).fetchone()
-                by[code] = "you" if from_kind == "session" or overlay else named.get(source and source[0], "?")
+                source = store.rows("SELECT source FROM source_records WHERE id = ?", (from_id,))
+                by[code] = "you" if from_kind == "session" or overlay else named.get(source and source[0]["source"], "?")
             o = occurrence(start, end or start, {k: got.get(code) for k, (code, _) in FIELDS.items()})
             o["provenance"] = {k: by[code] for k, (code, _) in FIELDS.items() if got.get(code) is not None}
             out.append(o)
@@ -320,7 +320,7 @@ class V1:
     def local_dates(self, rep: Replica) -> dict[str, str]:
         out = {}
         for kind, table in (("session", "sessions"), ("effort", "efforts")):
-            for rid, day in rep.store.conn.execute(f"SELECT id, local_date FROM {table}"):
+            for rid, day in map(dict.values, rep.store.rows(f"SELECT id, local_date FROM {table}")):
                 out[key(kind, self.back(rid))] = day
         return out
 
