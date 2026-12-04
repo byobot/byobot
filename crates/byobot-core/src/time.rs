@@ -22,8 +22,7 @@ impl Moment {
 
     /// The day the moment falls on in its own offset, as `YYYY-MM-DD`.
     pub fn date(self) -> String {
-        let (y, m, d) = civil(self.wall().div_euclid(DAY));
-        format!("{y:04}-{m:02}-{d:02}")
+        day(self.wall().div_euclid(DAY))
     }
 
     fn wall(self) -> i64 {
@@ -103,6 +102,12 @@ pub fn date(s: &str) -> Option<i64> {
     let yoe = y - era * 400;
     let doy = (153 * m + 2) / 5 + d - 1;
     Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
+}
+
+/// The day `days` after 1970-01-01, as `YYYY-MM-DD`.
+pub fn day(days: i64) -> String {
+    let (y, m, d) = civil(days);
+    format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// Decimal digits, at most `max`.

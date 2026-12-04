@@ -12,6 +12,7 @@ pub mod library;
 pub mod mappers;
 pub mod occurrences;
 pub mod query;
+pub mod reads;
 pub mod reducers;
 pub mod sources;
 pub mod store;
