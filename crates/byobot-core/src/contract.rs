@@ -28,7 +28,8 @@ pub const SCHEMAS: [&str; 5] = [
     include_str!("../../../schema/v1/registry.schema.json"),
     include_str!("../../../schema/v1/sync.schema.json"),
 ];
-const BASE: &str = "https://raw.githubusercontent.com/byobot/byobot/v0.1.0/schema/v1/";
+const BASE: &str =
+    concat!("https://raw.githubusercontent.com/byobot/byobot/v", env!("CARGO_PKG_VERSION"), "/schema/v1/");
 pub const REGISTRY: &str = include_str!("../../../schema/v1/registry.json");
 
 #[derive(Debug, Clone, PartialEq, Eq)]

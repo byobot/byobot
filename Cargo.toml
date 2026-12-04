@@ -3,7 +3,7 @@ members = ["crates/byobot-core", "crates/byobot-model", "crates/byobot-py", "xta
 resolver = "3"
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"

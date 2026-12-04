@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod contrast;
 mod mascot;
+#[cfg(test)]
+mod release;
 mod swift;
 
 use std::path::{Path, PathBuf};

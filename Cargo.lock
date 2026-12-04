@@ -87,7 +87,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "byobot-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "byobot-model",
  "getrandom 0.4.3",
@@ -106,14 +106,14 @@ dependencies = [
 
 [[package]]
 name = "byobot-model"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "byobot-py"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "byobot-core",
  "pyo3",
@@ -1424,7 +1424,7 @@ checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "miniz_oxide",
  "regex",
