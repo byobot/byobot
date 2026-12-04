@@ -8,7 +8,8 @@ import uuid
 from datetime import datetime
 
 import pytest
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
+from jsonschema.exceptions import ValidationError
 from referencing import Registry, Resource
 
 from helpers import FIXTURES, REPO
@@ -20,9 +21,17 @@ CASES = json.loads((FIXTURES / "cases.json").read_text())["cases"]
 IDS = json.loads((FIXTURES / "ids.json").read_text())
 RULES = {"time_order", "date_order", "range_order", "code_value", "part_ids", "self_reference", "derived_id"}
 
+
+def pattern(validator, regex, instance, schema):
+    # JSON Schema's `$` is the end of the string; Python's also matches before a final newline.
+    if validator.is_type(instance, "string") and not re.search(regex.removesuffix("$") + r"\Z", instance):
+        yield ValidationError(f"{instance!r} does not match {regex!r}")
+
+
+Validator = validators.extend(Draft202012Validator, {"pattern": pattern})
 _resources = Registry().with_resources((d["$id"], Resource.from_contents(d)) for d in SCHEMAS.values())
-EVENT = Draft202012Validator(SCHEMAS["event"], registry=_resources)
-LATER = Draft202012Validator({"$ref": SCHEMAS["event"]["$id"] + "#/$defs/later"}, registry=_resources)
+EVENT = Validator(SCHEMAS["event"], registry=_resources)
+LATER = Validator({"$ref": SCHEMAS["event"]["$id"] + "#/$defs/later"}, registry=_resources)
 
 
 def jcs(value):
@@ -39,7 +48,9 @@ def mac(key, payload):
 
 
 def instant(ts):
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    # Python 3.10 reads only three or six digits of a second; RFC 3339 allows any number.
+    whole, fraction, offset = re.fullmatch(r"(.{19})(?:\.([0-9]+))?(.+)", ts).groups()
+    return datetime.fromisoformat(f"{whole}.{(fraction or '')[:6]:0<6}{offset.replace('Z', '+00:00')}")
 
 
 def measures(kind, payload):

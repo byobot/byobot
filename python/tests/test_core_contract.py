@@ -65,3 +65,9 @@ def test_payload_errors_names_what_is_wrong():
 def test_a_day_that_does_not_exist_is_refused():
     assert CONTRACT.payload_errors("plan", {"name": "Base", "starts_on": "2026-02-30"})
     assert CONTRACT.payload_errors("plan", {"name": "Base", "starts_on": "2026-02-28"}) == []
+
+
+def test_a_number_too_large_for_a_float_makes_the_payload_unreadable():
+    mass = {"code": "body_mass", "value": 10**400, "unit": "[lb_av]", "modality": "self_reported",
+            "time": {"start": "2026-01-01T08:00:00Z"}}
+    assert CONTRACT.payload_errors("observation", mass) == ["payload can't be read"]

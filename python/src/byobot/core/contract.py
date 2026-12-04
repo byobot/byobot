@@ -13,8 +13,8 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import best_match
+from jsonschema import Draft202012Validator, validators
+from jsonschema.exceptions import ValidationError, best_match
 from referencing import Registry, Resource
 
 from ..util import ValidationFailed
@@ -39,6 +39,10 @@ def documents() -> tuple[dict[str, dict], dict]:
     return docs, json.loads((schema_dir() / "registry.json").read_text(encoding="utf-8"))
 
 
+# what reading a payload raises when it isn't in its kind's shape or holds a number too large for a float
+UNREADABLE = (KeyError, TypeError, ValueError, AttributeError, OverflowError)
+
+
 class NotFinite(ValidationFailed, ValueError):
     pass
 
@@ -61,8 +65,25 @@ def _numbers(value: Any) -> Any:
     return value
 
 
+TIMESTAMP = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\.([0-9]{1,9}))?"
+                       r"(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
+DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
 def instant(ts: str) -> datetime:
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    """An RFC 3339 timestamp, the schema's form, read alike on every Python; digits past the microsecond are dropped."""
+    found = TIMESTAMP.fullmatch(ts)
+    if found is None:
+        raise ValueError(f"not an RFC 3339 timestamp: {ts!r}")
+    whole, fraction, offset = found.groups()
+    return datetime.fromisoformat(f"{whole}.{(fraction or '')[:6]:0<6}{'+00:00' if offset == 'Z' else offset}")
+
+
+def day(text: str) -> date:
+    """A YYYY-MM-DD day that exists, read alike on every Python."""
+    if DAY.fullmatch(text) is None:
+        raise ValueError(f"not a YYYY-MM-DD day: {text!r}")
+    return date.fromisoformat(text)
 
 
 def stamp(at: datetime) -> str:
@@ -84,9 +105,23 @@ def _where(error, default: str) -> str:
     return "/".join(str(p) for p in error.absolute_path) or default
 
 
+@lru_cache(maxsize=None)
+def _regex(pattern: str) -> re.Pattern:
+    """A schema pattern as JSON Schema reads it: Python's `$` also matches before a final newline, so it becomes `\\Z`."""
+    return re.compile(re.sub(r"\\.|\[(?:\\.|[^\]\\])*\]|\$", lambda m: r"\Z" if m[0] == "$" else m[0], pattern))
+
+
+def _pattern(validator, pattern, instance, schema):
+    if validator.is_type(instance, "string") and not _regex(pattern).search(instance):
+        yield ValidationError(f"{instance!r} does not match {pattern!r}")
+
+
+_Validator = validators.extend(Draft202012Validator, {"pattern": _pattern})
+
+
 def _validator(schemas: dict[str, dict], root: dict) -> Draft202012Validator:
     resources = Registry().with_resources((d["$id"], Resource.from_contents(d)) for d in schemas.values())
-    return Draft202012Validator(root, registry=resources)
+    return _Validator(root, registry=resources)
 
 
 @lru_cache(maxsize=None)
@@ -137,7 +172,7 @@ class Contract:
             return
         try:
             broken = self.broken_rules(event)
-        except (KeyError, TypeError, ValueError, AttributeError):
+        except UNREADABLE:
             if self.understands(event):
                 raise Rejected("payload can't be read") from None
             broken = set()  # a newer payload: its own install checked it, and this one checks it on upgrade
@@ -180,7 +215,7 @@ class Contract:
                 broken.add("time_order")
         for k in ("starts_on", "ends_on", "scheduled_on"):
             if k in p:
-                date.fromisoformat(p[k])  # a day that doesn't exist can't be read
+                day(p[k])  # a day that doesn't exist can't be read
         if kind == "plan" and "ends_on" in p and p["ends_on"] < p["starts_on"]:
             broken.add("date_order")
         for metrics in _measures(kind, p):
