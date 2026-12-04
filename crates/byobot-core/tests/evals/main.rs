@@ -115,7 +115,7 @@ fn build(path: &Path) {
             if let Some(r) = rpe {
                 metrics["rpe"] = json!({"value": r});
             }
-            let part = &activity[2..activity.find('_').map_or(activity.len(), |i| i)];
+            let part = &activity[2..activity.find('_').unwrap_or(activity.len())];
             let mut answers = planned.clone();
             answers["part"] = part.into();
             batch.push(new(
