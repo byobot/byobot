@@ -81,16 +81,14 @@ jobs:
               | grep -q "Found an issue" || { echo "the rules missed the planted bug: $bug"; exit 1; }
           done
 
-  contract:
-    name: Swift types match the contract
+  generated:
+    name: Generated files are up to date
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check the generated Swift is up to date
-        run: python3 tools/gen_swift.py --check
-      - name: Check the readme banners match the mascot
-        run: python3 tools/gen_mascot.py --check
+      - name: Check the Swift types, the library and the mascot's images
+        run: cargo xtask gen --check
 
   package:
     name: Build and smoke-test the wheel

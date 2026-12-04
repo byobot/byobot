@@ -6,8 +6,7 @@
 cd python && uv sync --extra test        # builds the Rust core too; CI installs from uv.lock; run `uv lock` after changing dependencies
 uv run python -m pytest                  # from python/
 uv run python -m pytest tests/test_core_store.py -k NAME
-python tools/gen_swift.py                # from the repo root, after any change to schema/v1 or library/; --check verifies
-python tools/gen_mascot.py               # from the repo root, after any change to the mascot; --check verifies
+cargo xtask gen                          # after any change to schema/v1, library/ or brand/mascot.json; --check verifies
 cd apps/ios/ByobotKit && swift test      # macOS only
 cargo test                               # from the repo root: the Rust core in crates/
 cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; npm i -g @informalsystems/quint
