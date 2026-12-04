@@ -14,6 +14,7 @@ pub mod mappers;
 pub mod num;
 pub mod occurrences;
 pub mod reducers;
+pub mod sources;
 pub mod store;
 pub mod views;
 pub mod wall;

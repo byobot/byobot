@@ -1,6 +1,6 @@
 """Schema 1's core on the Rust store: the v1 driver, with every event written and accepted by the Rust core.
 
-The commands are the Rust core's too; source imports still decide in Python what to write. Reads go through a
+The commands and source imports are the Rust core's too. Reads go through a
 second connection to the same file, so a difference in what the Rust core keeps shows up as a scenario failing
 for this driver.
 """
@@ -96,9 +96,29 @@ class RustCommands:
         return json.loads(store._call("resolve", json.dumps(actor), kind, rid, json.dumps(choice), seen))
 
 
+class RustSources:
+    """The source lane, kept by the Rust core."""
+
+    sample_type = staticmethod(byobot_core.sample_type)
+
+    @staticmethod
+    def record_id(store: RustStore, source: str, source_type: str, source_id: str) -> str:
+        return store._call("record_id", source, source_type, str(source_id))
+
+    @staticmethod
+    def ingest(store: RustStore, source: str, records: list, deleted: list = ()) -> list[dict]:
+        records = [(t, str(i), raw) for t, i, raw in records]
+        written = store._call("ingest", source, json.dumps(records), json.dumps([(t, str(i)) for t, i in deleted]))
+        return [json.loads(e) for e in written]
+
+    @staticmethod
+    def history(store: RustStore, rid: str) -> list[dict]:
+        return [json.loads(e) for e in store._call("source_history", rid)]
+
+
 class Rust(V1):
     name = "rust"
-    commands = RustCommands
+    commands, sources = RustCommands, RustSources
 
     def store(self, path: Path, device_id: str, new_id: Any, wall: Any) -> RustStore:
         return RustStore(path, device_id, new_id, wall)

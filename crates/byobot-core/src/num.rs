@@ -93,6 +93,24 @@ impl PartialEq for Num {
 
 impl Eq for Num {}
 
+/// Whether two JSON values are equal as Python compares them: numbers by value, `true` as 1 and `false` as 0.
+pub fn same(a: &Value, b: &Value) -> bool {
+    let num = |v: &Value| match v {
+        Value::Bool(b) => Some(Num::Int(BigInt::from(u8::from(*b)))),
+        _ => Num::from_value(v),
+    };
+    match (a, b) {
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y)),
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, x)| b.get(k).is_some_and(|y| same(x, y)))
+        }
+        _ => match (num(a), num(b)) {
+            (Some(x), Some(y)) => x == y,
+            _ => a == b,
+        },
+    }
+}
+
 fn int_vs_float(a: &BigInt, b: f64) -> Ordering {
     if b.is_infinite() {
         return if b > 0.0 { Ordering::Less } else { Ordering::Greater };

@@ -420,6 +420,12 @@ pub fn later(event: &Value) -> bool {
     matches!(event.get("schema_version").and_then(Num::from_value), Some(Num::Int(v)) if v > SCHEMA_VERSION.into())
 }
 
+/// A shipped schema document by its file name, such as `sync.schema.json`.
+pub(crate) fn shipped_schema(name: &str) -> Value {
+    let found = SCHEMAS.iter().map(|s| serde_json::from_str::<Value>(s).unwrap());
+    found.into_iter().find(|s| s["$id"].as_str().is_some_and(|id| id.ends_with(name))).unwrap()
+}
+
 /// Why a sync protocol message (a `$defs` entry of sync.schema.json, such as plan_window) is malformed.
 pub fn sync_errors(definition: &str, document: &Value) -> Vec<String> {
     let errors = validator(&format!("sync.schema.json#/$defs/{definition}")).iter_errors(document);

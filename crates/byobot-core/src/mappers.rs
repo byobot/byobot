@@ -119,6 +119,30 @@ fn sample_revised(raw: &Value) -> Option<&Value> {
     Some(from_inner.filter(|v| truthy(v)).or_else(|| raw.get("modified_at")).unwrap_or(&Value::Null))
 }
 
+/// `raw` without the time it was revised, to tell a new revision from the same one sent again.
+pub fn unstamped(raw: &Value) -> Value {
+    let Some(raw) = raw.as_object() else { return raw.clone() };
+    let mut out: Map<String, Value> = raw
+        .iter()
+        .filter(|(k, _)| *k != "updated_at" && *k != "modified_at")
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if let Some(Value::Object(inner)) = out.get_mut("raw") {
+        inner.remove("modified_at");
+    }
+    Value::Object(out)
+}
+
+/// A health sample with `at` as its revision time, for a changed one sent again without a time of its own.
+pub fn stamped(mut payload: Value, at: &str) -> Value {
+    let sample = payload["source"] == "apple_health"
+        && matches!(payload["source_type"].as_str(), Some("quantity_sample" | "category_sample" | "workout"));
+    if let (true, Some(raw)) = (sample, payload.get_mut("raw").and_then(Value::as_object_mut)) {
+        raw.insert("modified_at".into(), at.into());
+    }
+    payload
+}
+
 /// A revision's place in the order its source made them: by revision time as an instant, in seconds. Ties, and
 /// revisions without one, go by id, which every device derives alike, so every device picks the same one.
 #[derive(Debug, PartialEq)]
