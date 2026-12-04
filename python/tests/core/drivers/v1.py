@@ -45,6 +45,7 @@ class Replica:
 
 class V1:
     name = "v1"
+    commands = commands
 
     def __init__(self):
         self.identity: tuple[str, str] | None = None  # every replica of a world is one store
@@ -156,19 +157,19 @@ class V1:
         rep.at[0] = at
         store, name = rep.store, intent["intent"]
         if name in LOGS:
-            return commands.log(store, actor, self._records(LOGS[name], intent["record"]))
+            return self.commands.log(store, actor, self._records(LOGS[name], intent["record"]))
         if name == "replan_session":
             record = intent["record"]
             rid = self.rid("planned_session", record["id"])
             payload = self.to_v1("planned_session", {**{k: v for k, v in record.items() if k != "id"},
                                                      "_id": rid})
-            return [commands.replan(store, actor, rid, payload)]
+            return [self.commands.replan(store, actor, rid, payload)]
         if name == "edit":
             kind, intent_id = intent["record"]
             rid = self.rid(kind, intent_id)
             found = store.get(kind, rid)
             if found is None:
-                return [commands.edit(store, actor, kind, rid, {})]  # raises NotFound
+                return [self.commands.edit(store, actor, kind, rid, {})]  # raises NotFound
             current = self.from_v1(kind, rid, found["payload"])
             wanted = {k: v for k, v in {**current, **intent["fields"]}.items() if v is not None}
             if kind == "planned_session":  # parts keep the ids the store gave them
@@ -177,26 +178,26 @@ class V1:
                           for x in (b, *b["efforts"])}
                 wanted["blocks"] = [{**b, "id": stored.get(b["id"], b["id"]), "efforts": [
                     {**e, "id": stored.get(e["id"], e["id"])} for e in b["efforts"]]} for b in wanted["blocks"]]
-            return [commands.edit(store, actor, kind, rid, _diff(found["payload"], self.to_v1(kind, wanted)))]
+            return [self.commands.edit(store, actor, kind, rid, _diff(found["payload"], self.to_v1(kind, wanted)))]
         if name == "remove":
             kind, intent_id = intent["record"]
-            return [commands.remove(store, actor, kind, self.rid(kind, intent_id))]
+            return [self.commands.remove(store, actor, kind, self.rid(kind, intent_id))]
         if name == "undo":
-            return commands.undo(store, actor, intent["event"]["id"])
+            return self.commands.undo(store, actor, intent["event"]["id"])
         if name == "erase":
             if "source" in intent:
-                return commands.erase(store, actor, "source_record", self._workout(store, intent))
+                return self.commands.erase(store, actor, "source_record", self._workout(store, intent))
             kind, intent_id = intent["record"]
-            return commands.erase(store, actor, kind, self.rid(kind, intent_id))
+            return self.commands.erase(store, actor, kind, self.rid(kind, intent_id))
         if name == "resolve":
             return [self._resolve(store, actor, *intent["record"], intent["choice"])]
         if name == "correct_import":
             metrics = {FIELDS[k][0]: None if v is None else {"value": v, "unit": FIELDS[k][1]}
                        for k, v in intent["fields"].items()}
-            return [commands.correct(store, actor, self._workout(store, intent), {"metrics": metrics})]
+            return [self.commands.correct(store, actor, self._workout(store, intent), {"metrics": metrics})]
         if name == "same_as":
-            return [commands.same_as(store, actor, self._workout(store, intent), "session",
-                                     self.rid("session", intent["session"]))]
+            return [self.commands.same_as(store, actor, self._workout(store, intent), "session",
+                                          self.rid("session", intent["session"]))]
         raise Unsupported(f"{name} comes with a later core step")
 
     def _workout(self, store: Store, intent: dict) -> str:
@@ -218,18 +219,18 @@ class V1:
         rid = self.rid(kind, intent_id)
         found = store.conflicts(kind, rid)
         if not found:
-            return commands.resolve(store, actor, kind, rid, "remove")  # raises NotFound
+            return self.commands.resolve(store, actor, kind, rid, "remove")  # raises NotFound
         versions = {}
         for v in found[0]["versions"]:
             versions.setdefault(canonical(self._version(v)), v["id"])
         ordered = [versions[k] for k in sorted(versions)]
         if choice == "remove":
-            return commands.resolve(store, actor, kind, rid, "remove")
+            return self.commands.resolve(store, actor, kind, rid, "remove")
         if isinstance(choice, dict):
             if choice.get("_removed"):
-                return commands.resolve(store, actor, kind, rid, "remove")
-            return commands.resolve(store, actor, kind, rid, self.to_v1(kind, choice))
-        return commands.resolve(store, actor, kind, rid, ordered[choice])
+                return self.commands.resolve(store, actor, kind, rid, "remove")
+            return self.commands.resolve(store, actor, kind, rid, self.to_v1(kind, choice))
+        return self.commands.resolve(store, actor, kind, rid, ordered[choice])
 
     def _version(self, event: dict) -> dict:
         if event["op"] != "put":
