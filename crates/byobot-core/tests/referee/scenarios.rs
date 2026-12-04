@@ -6,6 +6,11 @@ use crate::world::{Intent, World, rid};
 
 pub const ROW: &str = "x.row";
 
+/// Generated cases per property; `BYOBOT_SOAK` runs fifty times as many.
+pub fn cases(n: u32) -> u32 {
+    if std::env::var("BYOBOT_SOAK").is_ok() { n * 50 } else { n }
+}
+
 /// 2026-03-02 at ten past `minute` minutes, UTC.
 pub fn at(minute: i64) -> String {
     format!("2026-03-02T10:{minute:02}:00.000Z")

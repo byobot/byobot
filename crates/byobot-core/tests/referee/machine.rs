@@ -632,7 +632,7 @@ pub fn steps() -> impl Strategy<Value = Vec<Step>> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(32))]
+    #![proptest_config(ProptestConfig::with_cases(crate::scenarios::cases(32)))]
 
     #[test]
     fn the_logbook_matches_the_model_at_every_step(steps in steps()) {

@@ -221,7 +221,7 @@ fn examples() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
+    #![proptest_config(ProptestConfig::with_cases(crate::scenarios::cases(64)))]
 
     #[test]
     fn i1_replicas_converge_whatever_the_delivery_order(program in programs(), seed in any::<u64>()) {
