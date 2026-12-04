@@ -319,6 +319,22 @@ fn a_new_planned_effort_takes_the_next_unused_id() {
 }
 
 #[test]
+fn undo_writes_a_version_back_at_the_kind_version_it_was_written_in() {
+    let d = Scratch::new("kind_version");
+    let mut s = d.open("a");
+    let first = log(&mut s, "effort", None, effort(5));
+    let second = commands::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
+    drop(s);
+    let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
+    registry["kinds"]["effort"]["version"] = json!(2);
+    let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
+    let contract = Arc::new(Contract::new(registry).unwrap());
+    let mut s = Store::open(&d.0.join("a.db"), contract, Library::shipped(), Some("a"), wall, None).unwrap();
+    let undone = commands::undo(&mut s, &me(), second["id"].as_str().unwrap()).unwrap();
+    assert_eq!(undone[0]["kind_version"], 1);
+}
+
+#[test]
 fn undo_takes_back_only_the_current_version() {
     let d = Scratch::new("undo");
     let mut s = d.open("a");
