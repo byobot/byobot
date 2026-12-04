@@ -45,7 +45,7 @@ class Replica:
 
 class V1:
     name = "v1"
-    commands = commands
+    commands, sources = commands, sources
 
     def __init__(self):
         self.identity: tuple[str, str] | None = None  # every replica of a world is one store
@@ -201,7 +201,7 @@ class V1:
         raise Unsupported(f"{name} comes with a later core step")
 
     def _workout(self, store: Store, intent: dict) -> str:
-        return sources.record_id(store, intent["source"], "workout", intent["source_id"])
+        return self.sources.record_id(store, intent["source"], "workout", intent["source_id"])
 
     def _records(self, kind: str, record: dict) -> list[dict]:
         rid = self.rid(kind, record["id"])
@@ -248,9 +248,10 @@ class V1:
                 records += [(t, whoop.record_key(t, r), r) for r in batch.get(t, [])]
         else:
             samples = batch.get("samples", []) if isinstance(batch, dict) else batch
-            records = [(sources.sample_type(s["type"]), s["source_id"], s) for s in samples]
-            deleted = [(sources.sample_type(t), i) for t, i in (batch.get("deleted", []) if isinstance(batch, dict) else [])]
-        return sources.ingest(rep.store, source, records, deleted)
+            records = [(self.sources.sample_type(s["type"]), s["source_id"], s) for s in samples]
+            gone = batch.get("deleted", []) if isinstance(batch, dict) else []
+            deleted = [(self.sources.sample_type(t), i) for t, i in gone]
+        return self.sources.ingest(rep.store, source, records, deleted)
 
     def log_events(self, rep: Replica) -> list[dict]:
         return rep.store.events()
@@ -309,7 +310,7 @@ class V1:
     def source_history(self, rep: Replica, source: str, source_id: str) -> list[dict]:
         name = source
         return [e["payload"]["raw"] for t in SOURCE_TYPES
-                for e in sources.history(rep.store, sources.record_id(rep.store, name, t, source_id))]
+                for e in self.sources.history(rep.store, self.sources.record_id(rep.store, name, t, source_id))]
 
     def log_digest(self, rep: Replica) -> list[str]:
         return sorted(canonical([e["record"]["kind"], self.back(e["record"]["id"]), e["op"],
