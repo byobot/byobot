@@ -8,7 +8,9 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 #[pymodule]
 mod byobot_core {
     use super::*;
-    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids, index::Index, mappers, store, wall::Moment};
+    use ::byobot_core::{
+        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, store, wall::Moment,
+    };
     use serde_json::Value;
 
     fn parse(text: &str) -> PyResult<Value> {
@@ -277,6 +279,85 @@ mod byobot_core {
             self.0.rejections(device_id, limit).map_err(failed)
         }
 
+        /// The live record's current version, as JSON text.
+        fn current(&self, kind: &str, rid: &str) -> PyResult<Option<String>> {
+            self.0.current(kind, rid).map_err(failed)?.as_ref().map(text).transpose()
+        }
+
+        // The commands: JSON text in, the written events as JSON text out.
+
+        /// `records` lists {kind, id?, payload}.
+        fn log(&mut self, actor: &str, records: &str) -> PyResult<Vec<String>> {
+            let records = parse(records)?
+                .as_array()
+                .ok_or_else(|| invalid("records are a list"))?
+                .iter()
+                .map(|r| commands::New {
+                    kind: r["kind"].as_str().unwrap_or_default().into(),
+                    id: r["id"].as_str().map(String::from),
+                    payload: r["payload"].clone(),
+                })
+                .collect::<Vec<_>>();
+            commands::log(&mut self.0, &parse(actor)?, &records).map_err(failed)?.iter().map(text).collect()
+        }
+
+        fn correct(&mut self, actor: &str, target: &str, fields: &str) -> PyResult<String> {
+            let fields = parse(fields)?.as_object().cloned().ok_or_else(|| invalid("fields are an object"))?;
+            text(&commands::correct(&mut self.0, &parse(actor)?, target, &fields).map_err(failed)?)
+        }
+
+        #[pyo3(signature = (actor, target, notes=None))]
+        fn exclude(&mut self, actor: &str, target: &str, notes: Option<&str>) -> PyResult<String> {
+            text(&commands::exclude(&mut self.0, &parse(actor)?, target, notes).map_err(failed)?)
+        }
+
+        fn same_as(&mut self, actor: &str, target: &str, kind: &str, rid: &str) -> PyResult<String> {
+            text(&commands::same_as(&mut self.0, &parse(actor)?, target, kind, rid).map_err(failed)?)
+        }
+
+        fn edit(&mut self, actor: &str, kind: &str, rid: &str, patch: &str) -> PyResult<String> {
+            text(&commands::edit(&mut self.0, &parse(actor)?, kind, rid, &parse(patch)?).map_err(failed)?)
+        }
+
+        fn replan(&mut self, actor: &str, rid: &str, payload: &str) -> PyResult<String> {
+            text(&commands::replan(&mut self.0, &parse(actor)?, rid, parse(payload)?).map_err(failed)?)
+        }
+
+        #[pyo3(signature = (actor, kind, rid, reason=None))]
+        fn remove(&mut self, actor: &str, kind: &str, rid: &str, reason: Option<&str>) -> PyResult<String> {
+            text(&commands::remove(&mut self.0, &parse(actor)?, kind, rid, reason).map_err(failed)?)
+        }
+
+        #[pyo3(signature = (actor, kind, rid, with_efforts=false))]
+        fn erase(&mut self, actor: &str, kind: &str, rid: &str, with_efforts: bool) -> PyResult<Vec<String>> {
+            let written = commands::erase(&mut self.0, &parse(actor)?, kind, rid, with_efforts).map_err(failed)?;
+            written.iter().map(text).collect()
+        }
+
+        fn undo(&mut self, actor: &str, event_id: &str) -> PyResult<Vec<String>> {
+            commands::undo(&mut self.0, &parse(actor)?, event_id).map_err(failed)?.iter().map(text).collect()
+        }
+
+        /// `choice` and `seen` as JSON text.
+        #[pyo3(signature = (actor, kind, rid, choice, seen=None))]
+        fn resolve(
+            &mut self,
+            actor: &str,
+            kind: &str,
+            rid: &str,
+            choice: &str,
+            seen: Option<&str>,
+        ) -> PyResult<String> {
+            let seen = seen.map(parse).transpose()?;
+            let written = commands::resolve(&mut self.0, &parse(actor)?, kind, rid, &parse(choice)?, seen.as_ref());
+            text(&written.map_err(failed)?)
+        }
+
+        #[pyo3(signature = (kind, rid, link=None))]
+        fn linked(&self, kind: &str, rid: &str, link: Option<&str>) -> PyResult<Vec<(String, String)>> {
+            commands::linked(&self.0, kind, rid, link).map_err(failed)
+        }
+
         #[getter]
         fn store_id(&self) -> String {
             self.0.store_id()
@@ -297,6 +378,21 @@ mod byobot_core {
     #[pyfunction]
     fn merge_patch(target: &str, patch: &str) -> PyResult<String> {
         Ok(commands::merge_patch(&parse(target)?, &parse(patch)?).to_string())
+    }
+
+    /// A time as Python's `datetime.fromisoformat` reads it: (microseconds since 1970-01-01 on its own clock,
+    /// UTC offset in microseconds or None), or None when it can't be read.
+    #[pyfunction]
+    fn fromisoformat(text: &str) -> Option<(i64, Option<i64>)> {
+        iso::parse(text).map(|w| (w.wall, w.offset))
+    }
+
+    /// A time made local in the zone named, or this machine's: None when it stays as written.
+    #[pyfunction]
+    #[pyo3(signature = (ts, zone=None))]
+    fn local(ts: &str, zone: Option<&str>) -> PyResult<Option<String>> {
+        let zone = zone.map(|z| iso::zone(z).ok_or_else(|| invalid(format!("no time zone {z}")))).transpose()?;
+        iso::local(ts, zone.as_ref()).map_err(|_| invalid("out of range"))
     }
 
     /// What a source record's payload reads as, as JSON text, or None when it can't be read; `related` lists the
