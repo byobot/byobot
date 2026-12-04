@@ -4,7 +4,7 @@
 use byobot_model::Choice;
 use proptest::prelude::*;
 
-use crate::scenarios::{edit, effort, erase, remove};
+use crate::scenarios::{Rng, edit, effort, erase, remove};
 use crate::world::{Intent, World};
 
 const REPLICAS: [&str; 3] = ["laptop", "phone", "tablet"];
@@ -81,29 +81,6 @@ fn same_log_undone() -> Vec<Step> {
 /// An effort logged again while its removal is in conflict keeps the conflict.
 fn relog_over_conflict() -> Vec<Step> {
     vec![Log(0, 0, 1), Log(2, 0, 2), Undo(0, 0), Sync(2, 0), Log(0, 0, 1)]
-}
-
-/// A small seeded generator, so a failing delivery order replays.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
-    }
-
-    fn shuffle<T>(&mut self, items: &mut [T]) {
-        for i in (1..items.len()).rev() {
-            items.swap(i, self.below(i + 1));
-        }
-    }
 }
 
 /// The effort changes a replica holds, in change order; with `own`, only those it made.

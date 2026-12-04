@@ -87,6 +87,8 @@ pub struct World {
     pub changes: Vec<Change>,
     identity: Option<(String, String)>,
     contract: Arc<Contract>,
+    /// Stores opened so far, so each gets its own file.
+    opened: usize,
 }
 
 /// A directory removed when dropped.
@@ -119,6 +121,23 @@ pub fn rid(kind: &str, name: &str) -> String {
 
 pub fn shipped() -> Arc<Contract> {
     Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap())
+}
+
+/// The contract of an install that knows `version` of efforts, meals and the field a newer effort has.
+pub fn upgraded(version: u32) -> Arc<Contract> {
+    let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
+    registry["kinds"]["effort"]["version"] = version.into();
+    if version >= 2 {
+        registry["kinds"]["meal"] = json!({"version": version, "description": "meal"});
+    }
+    let mut schemas: Vec<Value> =
+        byobot_core::contract::SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
+    for s in &mut schemas {
+        if s["$id"].as_str().is_some_and(|id| id.ends_with("records.schema.json")) {
+            s["$defs"]["effort"]["properties"]["x_new_field"] = json!({"type": "integer"});
+        }
+    }
+    Arc::new(Contract::with_schemas(registry, schemas).unwrap())
 }
 
 pub fn ms(text: &str) -> i64 {
@@ -167,6 +186,7 @@ impl World {
             changes: vec![],
             identity: None,
             contract: shipped(),
+            opened: 0,
         }
     }
 
@@ -182,7 +202,9 @@ impl World {
         &mut self.rep(name).store
     }
 
-    fn open(&mut self, name: &str, path: PathBuf) -> Rep {
+    fn open(&mut self, name: &str) -> Rep {
+        self.opened += 1;
+        let path = self.dir().join(format!("{name}-{}.db", self.opened));
         let at = Rc::new(Cell::new(Clock::default().read(self.now_ms)));
         let counter = Rc::new(Cell::new(0));
         let wall = {
@@ -202,8 +224,7 @@ impl World {
     }
 
     pub fn replica(&mut self, name: &str) -> &mut Rep {
-        let path = self.dir().join(format!("{name}.db"));
-        let rep = self.open(name, path);
+        let rep = self.open(name);
         self.replicas.insert(name.into(), rep);
         self.rep(name)
     }
@@ -325,22 +346,25 @@ impl World {
 
     /// The replica as an install that knows `version` of efforts, meals and the field a newer effort has.
     pub fn upgrade(&mut self, name: &str, version: u32) {
-        let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
-        registry["kinds"]["effort"]["version"] = version.into();
-        if version >= 2 {
-            registry["kinds"]["meal"] = json!({"version": version, "description": "meal"});
-        }
-        let mut schemas: Vec<Value> =
-            byobot_core::contract::SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
-        for s in &mut schemas {
-            if s["$id"].as_str().is_some_and(|id| id.ends_with("records.schema.json")) {
-                s["$defs"]["effort"]["properties"]["x_new_field"] = json!({"type": "integer"});
-            }
-        }
-        let contract = Arc::new(Contract::with_schemas(registry, schemas).unwrap());
         let rep = self.rep(name);
-        rep.store.use_contract(contract).unwrap();
+        rep.store.use_contract(upgraded(version)).unwrap();
         rep.shadow.upgrade(version);
+    }
+
+    /// A store opened beside the world's replicas, of the same logbook, held by no replica.
+    pub fn fresh(&mut self, name: &str) -> Store {
+        self.open(name).store
+    }
+
+    /// Every byte a replica keeps on disk, and its export.
+    pub fn held_bytes(&mut self, name: &str) -> Vec<u8> {
+        let rep = self.rep(name);
+        let mut out = vec![];
+        for suffix in ["", "-wal", "-shm"] {
+            out.extend(std::fs::read(format!("{}{suffix}", rep.path.display())).unwrap_or_default());
+        }
+        out.extend(rep.store.export().unwrap().concat().into_bytes());
+        out
     }
 
     // -- sync -----------------------------------------------------------------------------------------------
@@ -394,8 +418,7 @@ impl World {
 
     /// A new install of `name` restored from a backup, on the same device.
     pub fn restore(&mut self, name: &str, backup: &Backup) {
-        let path = self.dir().join(format!("{name}-restore-{}.db", self.changes.len()));
-        let mut rep = self.open(name, path);
+        let mut rep = self.open(name);
         rep.store.restore(backup.lines.iter().map(String::as_str)).unwrap();
         let mut prefix = [0u8; 10];
         prefix[..name.len()].copy_from_slice(name.as_bytes());

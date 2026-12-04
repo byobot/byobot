@@ -229,7 +229,7 @@ impl Replica {
         if wall > self.floor.0 { (wall, 0) } else { (self.floor.0, self.floor.1 + 1) }
     }
 
-    fn held(&self, record: &str) -> impl Iterator<Item = &Write> {
+    pub fn held(&self, record: &str) -> impl Iterator<Item = &Write> {
         self.by_record.get(record).into_iter().flatten().map(|i| &self.writes[i])
     }
 

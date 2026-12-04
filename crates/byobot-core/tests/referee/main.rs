@@ -4,4 +4,5 @@ mod scenarios;
 mod world;
 
 mod convergence;
+mod machine;
 mod model;
