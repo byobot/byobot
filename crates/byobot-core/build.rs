@@ -3,7 +3,7 @@
 use std::{env, fs, path::Path};
 
 fn main() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library/activities");
+    let dir = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../../library/activities");
     println!("cargo::rerun-if-changed={}", dir.display());
     let mut entries = String::new();
     for entry in fs::read_dir(&dir).expect("the library at the repository root") {
