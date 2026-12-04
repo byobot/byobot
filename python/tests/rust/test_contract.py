@@ -2,7 +2,6 @@
 
 import copy
 import json
-import re
 
 import pytest
 from hypothesis import assume, given, settings
@@ -20,16 +19,15 @@ SYNC = fixture("sync.json")["cases"]
 SHIPPED = Contract.shipped()
 NEWER = newer_contract(SHIPPED, 2, {"meal": {"version": 1, "description": "A meal."}})
 CONTRACTS = {"shipped": (SHIPPED, rust.Contract()), "newer": (NEWER, rust.Contract(json.dumps(NEWER.registry)))}
-COMMON = SHIPPED.schemas["common"]["$defs"]
-TIMESTAMP, DAY = re.compile(COMMON["timestamp"]["pattern"]), re.compile(COMMON["date"]["pattern"])
 CODES = sorted(SHIPPED.registry["codes"])
 UNITS = sorted({u for c in SHIPPED.registry["codes"].values() for u in c.get("units", {})})
 
 
-days = st.builds("{:04}-{:02}-{:02}".format, st.integers(0, 9999), st.integers(1, 12), st.integers(1, 31))
-times = st.builds("{}T{:02}:{:02}:{:02}{}{}".format, days, st.integers(0, 23), st.integers(0, 59), st.integers(0, 59),
-                  st.sampled_from(["", ".1", ".123456", ".1234567", ".999999999"]),
-                  st.sampled_from(["Z", "+00:00", "-05:00", "+14:00", "+23:59"]))
+days = st.builds("{:04}-{:02}-{:02}".format, st.integers(0, 9999), st.integers(1, 12), st.integers(1, 31)) | \
+    st.sampled_from(["20261124", "2026-W48-1", "2026-11-24T00:00:00Z", "2026-11-24\n"])
+times = st.builds("{}T{:02}:{:02}:{:02}{}{}".format, days, st.integers(0, 24), st.integers(0, 60), st.integers(0, 60),
+                  st.sampled_from(["", ".1", ".123", ".123456", ".1234567", ".999999999", ".1234567890", ",5"]),
+                  st.sampled_from(["Z", "+00:00", "-05:00", "+14:00", "+23:59", "+24:00", "", "+0500", "z", "Z\n"]))
 numbers = (st.integers(-(10**400), 10**400) | st.integers(-5, 5000) | st.floats(allow_nan=False, allow_infinity=False)
            | st.sampled_from([0.5, 1.0, -0.0, 1e21, 2.5e-7]))
 scalars = (st.none() | st.booleans() | numbers | st.text(max_size=12) | days | times
@@ -78,18 +76,6 @@ def events(draw):
     return event
 
 
-def schema_times(event):
-    """Whether the times and days the rules read are in the schema's forms. Python reads other forms too, and which
-    ones depends on its version."""
-    p = event["payload"]
-    fields = p.get("fields") or {}
-    times = [t.get(k) for t in (p.get("time"), fields.get("time") if isinstance(fields, dict) else None)
-             if isinstance(t, dict) for k in ("start", "end")]
-    days = [p.get(k) for k in ("starts_on", "ends_on", "scheduled_on")]
-    return all(not isinstance(t, str) or TIMESTAMP.fullmatch(t) for t in times) and \
-        all(not isinstance(d, str) or DAY.fullmatch(d) for d in days)
-
-
 def python(contract, event):
     try:
         contract.check(event)
@@ -134,7 +120,6 @@ def test_every_shared_case_has_the_same_outcome(case, name):
 @settings(max_examples=3000)
 @given(events(), st.sampled_from(sorted(CONTRACTS)))
 def test_events_made_from_the_cases_have_the_same_outcome(event, name):
-    assume(schema_times(event))
     same(name, event)
 
 

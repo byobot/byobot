@@ -61,8 +61,25 @@ def _numbers(value: Any) -> Any:
     return value
 
 
+TIMESTAMP = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\.([0-9]{1,9}))?"
+                       r"(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
+DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
 def instant(ts: str) -> datetime:
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    """An RFC 3339 timestamp, the schema's form, read alike on every Python; digits past the microsecond are dropped."""
+    found = TIMESTAMP.fullmatch(ts)
+    if found is None:
+        raise ValueError(f"not an RFC 3339 timestamp: {ts!r}")
+    whole, fraction, offset = found.groups()
+    return datetime.fromisoformat(f"{whole}.{(fraction or '')[:6]:0<6}{'+00:00' if offset == 'Z' else offset}")
+
+
+def day(text: str) -> date:
+    """A YYYY-MM-DD day that exists, read alike on every Python."""
+    if DAY.fullmatch(text) is None:
+        raise ValueError(f"not a YYYY-MM-DD day: {text!r}")
+    return date.fromisoformat(text)
 
 
 def stamp(at: datetime) -> str:
@@ -194,7 +211,7 @@ class Contract:
                 broken.add("time_order")
         for k in ("starts_on", "ends_on", "scheduled_on"):
             if k in p:
-                date.fromisoformat(p[k])  # a day that doesn't exist can't be read
+                day(p[k])  # a day that doesn't exist can't be read
         if kind == "plan" and "ends_on" in p and p["ends_on"] < p["starts_on"]:
             broken.add("date_order")
         for metrics in _measures(kind, p):

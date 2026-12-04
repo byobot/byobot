@@ -12,11 +12,12 @@ from rust.test_contract import numbers
 
 rust = pytest.importorskip("byobot_core")
 
-# Python reads more forms of a time than the schema's, and which ones depends on its version.
 times = st.builds("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}{}".format, st.integers(1900, 2100), st.integers(1, 12),
                   st.integers(1, 28), st.integers(0, 23), st.integers(0, 59), st.integers(0, 59),
                   st.sampled_from(["", ".5", ".123", ".999999"]),
-                  st.sampled_from(["Z", "+00:00", "-00:00", "-05:00", "+05:30", "+14:00"]))
+                  st.sampled_from(["Z", "+00:00", "-00:00", "-05:00", "+05:30", "+14:00"])) | \
+    st.sampled_from(["2026-11-22T10:00:00", "2026-11-22 10:00:00Z", "2026-11-22T10:00:00.1234567Z", "20261122T100000Z",
+                     "2026-11-22T10:00:00Z\n", "2026-11-22T10:00:00+0500"])
 offsets = st.sampled_from(["-05:00", "+05:30", "+00:00", "-00:00", "+23:59", "+05:99", "+24:00", "-23:99", "05:00",
                            "+5:00", "Z", ""])
 junk = st.none() | st.booleans() | numbers | st.text(max_size=8) | st.sampled_from([[], [1], {}, {"a": 1}])

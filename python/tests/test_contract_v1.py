@@ -48,7 +48,9 @@ def mac(key, payload):
 
 
 def instant(ts):
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    # Python 3.10 reads only three or six digits of a second; RFC 3339 allows any number.
+    whole, fraction, offset = re.fullmatch(r"(.{19})(?:\.([0-9]+))?(.+)", ts).groups()
+    return datetime.fromisoformat(f"{whole}.{(fraction or '')[:6]:0<6}{offset.replace('Z', '+00:00')}")
 
 
 def measures(kind, payload):

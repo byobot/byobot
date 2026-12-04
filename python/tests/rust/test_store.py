@@ -107,7 +107,6 @@ steps = st.one_of(
 def step(py, rs, action):
     if action[0] == "accept":
         events = action[1]
-        assume(all(not isinstance(e, dict) or "payload" not in e or test_contract.schema_times(e) for e in events))
         got = py.accept_many(copy.deepcopy(events))
         assume(all(reason != TOO_BIG for _, reason in got))  # Python's float overflow, an open question
         assert outcomes(rs.accept_many([json.dumps(e) for e in events])) == outcomes(got)
