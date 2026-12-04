@@ -31,6 +31,15 @@ impl Scratch {
         Store::open(&path, contract, Library::shipped(), Some(name), wall, None).unwrap()
     }
 
+    /// `name`'s store, opened by a byobot that ships effort at version 2.
+    fn reopen_with_effort_v2(&self, name: &str) -> Store {
+        let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
+        registry["kinds"]["effort"]["version"] = json!(2);
+        let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
+        let contract = Arc::new(Contract::new(registry).unwrap());
+        Store::open(&self.0.join(format!("{name}.db")), contract, Library::shipped(), Some(name), wall, None).unwrap()
+    }
+
     /// A second install of `of`'s store.
     fn peer(&self, of: &Store, name: &str) -> Store {
         let mut store = self.open(name);
@@ -325,11 +334,7 @@ fn undo_writes_a_version_back_at_the_kind_version_it_was_written_in() {
     let first = log(&mut s, "effort", None, effort(5));
     let second = commands::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
     drop(s);
-    let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
-    registry["kinds"]["effort"]["version"] = json!(2);
-    let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
-    let contract = Arc::new(Contract::new(registry).unwrap());
-    let mut s = Store::open(&d.0.join("a.db"), contract, Library::shipped(), Some("a"), wall, None).unwrap();
+    let mut s = d.reopen_with_effort_v2("a");
     let undone = commands::undo(&mut s, &me(), second["id"].as_str().unwrap()).unwrap();
     assert_eq!(undone[0]["kind_version"], 1);
 }
@@ -363,6 +368,22 @@ fn undoing_a_log_retracts_the_record() {
     let undone = commands::undo(&mut s, &me(), first["id"].as_str().unwrap()).unwrap();
     assert_eq!((undone[0]["op"].as_str(), &undone[0]["payload"]), (Some("retract"), &json!({})));
     assert!(s.current("effort", &rid(&first)).unwrap().is_none());
+}
+
+#[test]
+fn a_resolve_keeps_the_kind_version_of_the_version_it_picks() {
+    let d = Scratch::new("resolve_version");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let r = rid(&log(&mut a, "effort", None, effort(5)));
+    sync(&mut a, &mut b);
+    let six = commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    commands::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
+    sync(&mut a, &mut b);
+    drop(a);
+    let mut a = d.reopen_with_effort_v2("a");
+    let kept = commands::resolve(&mut a, &me(), "effort", &r, &six["id"], None).unwrap();
+    assert_eq!(kept["kind_version"], 1);
 }
 
 #[test]
