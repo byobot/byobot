@@ -1,0 +1,153 @@
+//! The analysis views, read as an agent reads them: through `query`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use byobot_core::commands::{self, New};
+use byobot_core::contract::{Contract, REGISTRY};
+use byobot_core::library::Library;
+use byobot_core::store::Store;
+use byobot_core::wall::Moment;
+use byobot_core::{query, sources};
+use serde_json::{Value, json};
+
+fn open(path: &Path) -> Store {
+    let wall = Box::new(|| Moment { micros: 1_772_000_000_000_000, offset_minutes: 0 });
+    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
+    Store::open(path, contract, Library::shipped(), None, true, wall, None).unwrap()
+}
+
+fn me() -> Value {
+    json!({"kind": "human", "id": "me"})
+}
+
+fn lift(activity: &str, start: &str, reps: i64, kg: Option<f64>, rpe: Option<f64>, location: &str) -> New {
+    let mut metrics = json!({"reps": {"value": reps}});
+    if let Some(kg) = kg {
+        metrics["load"] = json!({"value": kg, "unit": "kg"});
+    }
+    if let Some(rpe) = rpe {
+        metrics["rpe"] = json!({"value": rpe});
+    }
+    let payload =
+        json!({"activity_id": activity, "location_id": location, "time": {"start": start}, "metrics": metrics});
+    New { kind: "effort".into(), id: None, payload }
+}
+
+struct Fixture(PathBuf);
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+    }
+}
+
+fn fixture(name: &str) -> Fixture {
+    let dir = std::env::temp_dir().join(format!("byobot-views-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("s.db");
+    let mut s = open(&path);
+    let row = New {
+        kind: "activity".into(),
+        id: Some("x.row".into()),
+        payload: json!({"name": "Row", "targets": {"main": ["lats"], "synergists": ["biceps", "rear_delts"]}}),
+    };
+    commands::log(
+        &mut s,
+        &me(),
+        &[
+            row,
+            lift("x.row", "2026-03-04T10:00:00-05:00", 8, Some(60.0), Some(7.0), "example_gym"),
+            lift("x.row", "2026-03-04T10:05:00-05:00", 6, Some(70.0), Some(9.0), "example_gym"),
+            lift("x.row", "2026-03-04T10:10:00-05:00", 20, None, None, "example_gym"),
+            lift("x.row", "2026-03-06T10:00:00-05:00", 5, Some(80.0), None, "home"),
+            lift("x.row", "2026-03-09T10:00:00-05:00", 8, Some(62.0), None, "example_gym"),
+        ],
+    )
+    .unwrap();
+    Fixture(path)
+}
+
+fn rows(path: &Path, sql: &str) -> Value {
+    query::query(path, sql, 1000, 10.0).unwrap()["rows"].clone()
+}
+
+/// Equal as an agent reads them: 6 and 6.0 are one number.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
+fn assert_rows(got: Value, want: Value) {
+    assert!(same(&got, &want), "got {got}\nwant {want}");
+}
+
+#[test]
+fn exercise_progress_is_one_row_per_activity_location_and_day() {
+    let f = fixture("progress");
+    assert_rows(
+        rows(&f.0, "SELECT * FROM exercise_progress WHERE date = '2026-03-04'"),
+        json!([{"date": "2026-03-04", "activity_id": "x.row", "activity_name": "Row", "location_id": "example_gym",
+            "sets": 3, "total_reps": 34, "max_reps": 20, "top_load_kg": 70.0, "volume_kg": 900.0,
+            "best_e1rm_kg": 84.0, "avg_rpe": 8.0}]),
+    );
+    assert_rows(
+        rows(&f.0, "SELECT location_id FROM exercise_progress ORDER BY date"),
+        json!([{"location_id": "example_gym"}, {"location_id": "home"}, {"location_id": "example_gym"}]),
+    );
+}
+
+#[test]
+fn weekly_volume_counts_each_set_for_every_muscle_it_works() {
+    let f = fixture("volume");
+    let week = |start: &str, muscle: &str, main: i64, synergist: i64, kg: Option<f64>| {
+        json!({"week_start": start, "muscle": muscle, "main_sets": main, "synergist_sets": synergist,
+            "main_volume_kg": kg})
+    };
+    assert_rows(
+        rows(&f.0, "SELECT * FROM weekly_volume_by_muscle ORDER BY week_start, muscle"),
+        json!([
+            week("2026-03-02", "biceps", 0, 4, None),
+            week("2026-03-02", "lats", 4, 0, Some(1300.0)),
+            week("2026-03-02", "rear_delts", 0, 4, None),
+            week("2026-03-09", "biceps", 0, 1, None),
+            week("2026-03-09", "lats", 1, 0, Some(496.0)),
+            week("2026-03-09", "rear_delts", 0, 1, None),
+        ]),
+    );
+}
+
+#[test]
+fn daily_takes_each_value_from_one_source_yours_first() {
+    let f = fixture("daily");
+    let mut s = open(&f.0);
+    let sample = |id: &str, kind: &str, at: &str, value: f64, unit: &str| {
+        json!({"source": "apple_health", "source_id": id, "type": format!("HKQuantityTypeIdentifier{kind}"),
+            "start": at, "end": at, "value": value, "unit": unit})
+    };
+    let samples = [
+        sample("bm0", "BodyMass", "2026-03-04T07:00:00-05:00", 82.0, "kg"),
+        sample("bm1", "BodyMass", "2026-03-05T07:00:00-05:00", 81.6, "kg"),
+        sample("ws0", "WalkingSpeed", "2026-03-05T09:00:00-05:00", 1.2, "m/s"),
+        sample("ws1", "WalkingSpeed", "2026-03-05T17:00:00-05:00", 1.4, "m/s"),
+    ];
+    sources::ingest_samples(&mut s, &samples, &[]).unwrap();
+    let observed = json!({"code": "body_mass", "value": 81.5, "unit": "kg",
+        "time": {"start": "2026-03-04T08:00:00-05:00"}, "modality": "self_reported"});
+    commands::log(&mut s, &me(), &[New { kind: "observation".into(), id: None, payload: observed }]).unwrap();
+    drop(s);
+    assert_rows(
+        rows(&f.0, "SELECT date, code, round(value, 2) AS value, unit, source FROM daily ORDER BY date, code"),
+        json!([
+            {"date": "2026-03-04", "code": "body_mass", "value": 81.5, "unit": "kg", "source": null},
+            {"date": "2026-03-05", "code": "body_mass", "value": 81.6, "unit": "kg", "source": "apple_health"},
+            {"date": "2026-03-05", "code": "walking_speed", "value": 1.3, "unit": "m/s", "source": "apple_health"},
+        ]),
+    );
+}
