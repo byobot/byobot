@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::contract::{Contract, Read, Unreadable, moment, text, truthy};
 use crate::num::Num;
+use crate::wall::Moment;
 
 /// What a revision reads as: observations, a session, and the (source_type, source_id) of records it reads.
 #[derive(Debug, Default, PartialEq)]
@@ -128,7 +129,7 @@ pub struct RevisionOrder<'a> {
 
 impl<'a> RevisionOrder<'a> {
     pub fn of(event: &'a Value) -> RevisionOrder<'a> {
-        let seconds = moment(&Value::String(revised(&event["payload"]))).ok().map(|m| m.micros as f64 / 1e6);
+        let seconds = moment(&Value::String(revised(&event["payload"]))).ok().map(Moment::timestamp);
         RevisionOrder { seconds, id: event["id"].as_str().unwrap_or_default() }
     }
 }
@@ -383,7 +384,7 @@ fn scored(raw: &Value) -> Read<Option<&Map<String, Value>>> {
 }
 
 /// `v or {}`, read as a dict.
-fn dict(v: &Value) -> Read<Option<&Map<String, Value>>> {
+pub(crate) fn dict(v: &Value) -> Read<Option<&Map<String, Value>>> {
     if truthy(v) { v.as_object().map(Some).ok_or(Unreadable) } else { Ok(None) }
 }
 
@@ -392,17 +393,17 @@ fn entry<'a>(map: Option<&'a Map<String, Value>>, key: &str) -> &'a Value {
 }
 
 /// `raw.get(key)`.
-fn get<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
+pub(crate) fn get<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
     Ok(raw.as_object().ok_or(Unreadable)?.get(key).unwrap_or(&Value::Null))
 }
 
 /// `raw[key]`.
-fn need<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
+pub(crate) fn need<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
     raw.as_object().ok_or(Unreadable)?.get(key).ok_or(Unreadable)
 }
 
 /// A value as a dict key: its text if a string, None for another value Python can hash.
-fn hashable(v: &Value) -> Read<Option<&str>> {
+pub(crate) fn hashable(v: &Value) -> Read<Option<&str>> {
     match v {
         Value::Array(_) | Value::Object(_) => Err(Unreadable),
         _ => Ok(v.as_str()),

@@ -12,17 +12,35 @@ impl Moment {
         self.micros.div_euclid(1000)
     }
 
+    /// Seconds since the epoch, as Python's `timestamp()` gives them: the nearest float.
+    pub fn timestamp(self) -> f64 {
+        // Past 2^53 a count of microseconds isn't a float, but there the whole seconds and the rest add exactly.
+        if self.micros.unsigned_abs() < 1 << 53 {
+            self.micros as f64 / 1e6
+        } else {
+            (self.micros / 1_000_000) as f64 + (self.micros % 1_000_000) as f64 / 1e6
+        }
+    }
+
+    /// The day the moment falls on in its own offset, as `YYYY-MM-DD`.
+    pub fn date(self) -> String {
+        let (y, m, d) = civil(self.local().div_euclid(86_400_000_000));
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+
+    fn local(self) -> i64 {
+        self.micros + i64::from(self.offset_minutes) * 60_000_000
+    }
+
     /// ISO 8601 to the millisecond in the moment's own offset, `Z` for UTC.
     pub fn stamp(self) -> String {
-        let local = self.micros + i64::from(self.offset_minutes) * 60_000_000;
-        let (days, micros) = (local.div_euclid(86_400_000_000), local.rem_euclid(86_400_000_000));
-        let (y, m, d) = civil(days);
+        let micros = self.local().rem_euclid(86_400_000_000);
         let (s, ms) = (micros / 1_000_000, micros / 1000 % 1000);
         let offset = match self.offset_minutes {
             0 => "Z".to_string(),
             o => format!("{}{:02}:{:02}", if o < 0 { '-' } else { '+' }, o.abs() / 60, o.abs() % 60),
         };
-        format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{ms:03}{offset}", s / 3600, s / 60 % 60, s % 60)
+        format!("{}T{:02}:{:02}:{:02}.{ms:03}{offset}", self.date(), s / 3600, s / 60 % 60, s % 60)
     }
 }
 
@@ -51,5 +69,7 @@ mod tests {
         assert_eq!(Moment { micros: 0, offset_minutes: 330 }.stamp(), "1970-01-01T05:30:00.000+05:30");
         assert_eq!(Moment { micros: -1, offset_minutes: 0 }.stamp(), "1969-12-31T23:59:59.999Z");
         assert_eq!(t0.millis(), 1_772_463_600_123);
+        assert_eq!(Moment { micros: -1, offset_minutes: 0 }.timestamp(), -0.000001);
+        assert_eq!(Moment { micros: -62_135_596_799_999_999, offset_minutes: 0 }.timestamp(), -62_135_596_799.999_999);
     }
 }

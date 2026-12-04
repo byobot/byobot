@@ -1,9 +1,7 @@
 //! The byobot logbook in SQLite: an append-only log of events and a record index over it, in the same file
-//! layout as the Python store.
-//!
-//! Projections aren't ported yet. A write here drops the stored shape, so the Python store rebuilds them from
-//! the logbook the next time it opens the file.
+//! layout as the Python store, and the tables derived from it.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,8 +11,11 @@ use serde_json::{Map, Value, json};
 use crate::canonical::jcs;
 use crate::contract::{Contract, SLUG_KINDS, later, truthy};
 use crate::hlc::Reading;
-use crate::ids::{mac, uuid7};
+use crate::ids::{mac, sha256_hex, uuid7};
 use crate::index::Index;
+use crate::library::Library;
+use crate::occurrences::{self, Key};
+use crate::reducers::{self, Fault};
 use crate::wall::Moment;
 
 pub const EXPORT_VERSION: i64 = 1;
@@ -91,6 +92,15 @@ impl std::error::Error for Error {}
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Error {
         Error::Sqlite(e)
+    }
+}
+
+impl From<Fault> for Error {
+    fn from(f: Fault) -> Error {
+        match f {
+            Fault::Sqlite(e) => Error::Sqlite(e),
+            Fault::Unreadable => Error::Invalid("payload can't be read".into()),
+        }
     }
 }
 
@@ -206,6 +216,7 @@ impl Store {
         }
         let retired = self.retired()?;
         if version != 0
+            && !self.reshaped()?
             && retired.is_empty()
             && device_id.is_none_or(|d| Some(d.to_string()) == self.get("device_id").ok().flatten())
         {
@@ -214,6 +225,10 @@ impl Store {
         self.transaction(|s| {
             // Another process may have created the store while this one waited for the write lock.
             let version = s.user_version()?;
+            let reshaped = version != 0 && s.reshaped()?;
+            if reshaped {
+                reducers::drop(&s.conn)?;
+            }
             for table in &retired {
                 s.conn.execute(&format!("DROP TABLE IF EXISTS {table}"), [])?;
             }
@@ -221,12 +236,19 @@ impl Store {
                 s.set("compact_pending", "1")?;
             }
             s.conn.execute_batch(DDL)?;
+            s.conn.execute_batch(reducers::ddl())?;
+            if reshaped {
+                // In the same transaction, so no reader sees the tables empty.
+                s.use_contract(s.contract.clone())?;
+            }
             if version == 0 {
                 s.set("store_id", &uuid7())?;
                 s.set("store_key", &hex(&random::<32>()))?;
                 let device = device_id.map_or_else(|| format!("device-{}", hex(&random::<4>())), String::from);
                 s.set("device_id", &device)?;
                 s.set("hlc", &Reading::new(0, 0).format().expect("zero is in range"))?;
+                s.set("shape", &shape(&s.contract))?;
+                reducers::seed_library(&s.conn, Library::shipped())?;
                 s.conn.pragma_update(None, "user_version", STORE_VERSION)?;
             } else if let Some(device) = device_id {
                 s.set("device_id", device)?;
@@ -234,6 +256,10 @@ impl Store {
             Ok(())
         })?;
         self.repair_clock()
+    }
+
+    fn reshaped(&self) -> Result<bool> {
+        Ok(self.get("shape")? != Some(shape(&self.contract)))
     }
 
     fn retired(&self) -> Result<Vec<String>> {
@@ -526,9 +552,121 @@ impl Store {
             ],
         )?;
         if self.contract.version(kind).is_some() {
-            self.conn.execute("DELETE FROM meta WHERE key = 'shape'", [])?;
+            let current = index.current.filter(|_| index.live);
+            let payload = events.iter().find(|e| current.as_deref() == e["id"].as_str()).map(|e| &e["payload"]);
+            self.project(kind, rid, payload)?;
         }
         Ok(())
+    }
+
+    /// Rewrite one record's rows, then what reads it: the source records it feeds and the merged workouts
+    /// around it.
+    fn project(&self, kind: &str, rid: &str, payload: Option<&Value>) -> Result<()> {
+        let conn = &self.conn;
+        let mut touched = occurrences::links(conn, kind, rid)?;
+        touched.insert((kind.into(), rid.into()));
+        let before = self.overlay_targets(kind, rid)?;
+        let mut spans = self.spans(touched.union(&before))?;
+        conn.execute_batch("SAVEPOINT project")?;
+        let projected = reducers::project(conn, &self.contract, Library::shipped(), kind, rid, payload);
+        if projected.is_err() {
+            conn.execute_batch("ROLLBACK TO project")?;
+        }
+        conn.execute_batch("RELEASE project")?;
+        match projected {
+            // a version its reducer can't read
+            Err(Fault::Unreadable) => reducers::project(conn, &self.contract, Library::shipped(), kind, rid, None)?,
+            other => other?,
+        }
+        let after = self.overlay_targets(kind, rid)?;
+        let this = (kind.to_string(), rid.to_string());
+        for (k, i) in before.union(&after) {
+            if k == "source_record" && (k, i) != (&this.0, &this.1) {
+                self.reproject(i)?;
+            }
+        }
+        if kind == "source_record" {
+            let mut stmt = conn.prepare("SELECT id FROM source_links WHERE related_id = ?")?;
+            let dependents: Vec<String> = stmt.query_map([rid], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            for dependent in dependents.iter().filter(|d| *d != rid) {
+                self.reproject(dependent)?;
+            }
+        }
+        touched.extend(before.into_iter().chain(after).chain(occurrences::links(conn, kind, rid)?));
+        spans.extend(self.spans(touched.iter())?);
+        if ["session", "source_record", "overlay"].contains(&kind) {
+            occurrences::resolve(conn, touched, spans)?;
+        } else if kind == "setting" && rid == "source_priority" {
+            occurrences::rebuild(conn)?;
+        }
+        Ok(())
+    }
+
+    fn spans<'a>(&self, keys: impl Iterator<Item = &'a Key>) -> Result<Vec<(i64, i64)>> {
+        let spans = keys.map(|(k, i)| occurrences::span(&self.conn, k, i));
+        Ok(spans.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
+    }
+
+    /// The records an overlay is about.
+    fn overlay_targets(&self, kind: &str, rid: &str) -> Result<BTreeSet<Key>> {
+        if kind != "overlay" {
+            return Ok(BTreeSet::new());
+        }
+        let sql = "SELECT target_kind, target_id, with_kind, with_id FROM overlays WHERE id = ?";
+        let row =
+            |r: &Row| -> rusqlite::Result<[Option<String>; 4]> { Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]) };
+        let Some([kind, id, with_kind, with_id]) = self.conn.query_row(sql, [rid], row).optional()? else {
+            return Ok(BTreeSet::new());
+        };
+        let with = with_id.filter(|i| !i.is_empty()).map(|i| (with_kind.unwrap_or_default(), i));
+        Ok([(kind.unwrap_or_default(), id.unwrap_or_default())].into_iter().chain(with).collect())
+    }
+
+    fn reproject(&self, rid: &str) -> Result<()> {
+        match self.record("source_record", rid)? {
+            Some(found) if found.live => {
+                let current = self.event(found.current.as_deref().unwrap_or_default())?;
+                self.project("source_record", rid, current.as_ref().map(|e| &e["payload"]))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Switch to another contract (an upgrade or a downgrade) and re-derive every record. The new shape is
+    /// recorded with the rebuild, so one cut short runs again on the next open.
+    pub fn use_contract(&mut self, contract: Arc<Contract>) -> Result<()> {
+        self.contract = contract;
+        self.transaction(|s| {
+            s.conn.execute("DELETE FROM unprojected", [])?;
+            let mut stmt = s.conn.prepare("SELECT header FROM events")?;
+            let headers: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            drop(stmt);
+            for header in headers {
+                let event: Value = serde_json::from_str(&header).map_err(|_| Error::Invalid("not JSON".into()))?;
+                if !s.contract.understands(&event) {
+                    let row = [&event["id"], &event["record"]["kind"], &event["record"]["id"]].map(|v| v.as_str());
+                    s.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)", row)?;
+                }
+            }
+            s.rebuild()?;
+            s.set("shape", &shape(&s.contract))
+        })
+    }
+
+    /// Re-derive every record from the logbook. A repair tool: accepting never needs it.
+    pub fn rebuild(&mut self) -> Result<()> {
+        self.transaction(|s| {
+            s.conn.execute("DELETE FROM records", [])?;
+            reducers::clear(&s.conn, Library::shipped())?;
+            let mut stmt = s.conn.prepare("SELECT DISTINCT kind, record_id FROM events")?;
+            let records: Vec<(String, String)> =
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            drop(stmt);
+            for (kind, rid) in records {
+                s.reindex(&kind, &rid)?;
+            }
+            Ok(occurrences::rebuild(&s.conn)?)
+        })
     }
 
     /// Become a replica of another store: take its id and key. Only an empty store can, since events made with
@@ -842,6 +980,13 @@ impl Store {
 }
 
 /// An event without what erase blanks.
+/// Everything derived tables are computed from besides the logbook: their DDL and rules, the contract and the
+/// library, plus the store's own DDL so a new table is made. Any change rebuilds them.
+fn shape(contract: &Contract) -> String {
+    let parts = json!([DDL, reducers::shape(), contract.fingerprint(), Library::shipped().fingerprint()]);
+    sha256_hex(&jcs(&parts).expect("text is finite"))
+}
+
 fn header(event: &Value) -> String {
     let mut out = event.as_object().cloned().unwrap_or_default();
     out.shift_remove("payload");

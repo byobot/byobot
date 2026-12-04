@@ -7,6 +7,8 @@ use std::fmt::{self, Write};
 
 use serde_json::{Number, Value};
 
+use crate::num::Num;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotFinite;
 
@@ -29,7 +31,7 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), NotFinite> {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::Number(n) => write_number(out, n)?,
-        Value::String(s) => write_string(out, s),
+        Value::String(s) => write_string(out, s, false),
         Value::Array(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
@@ -48,7 +50,7 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), NotFinite> {
                 if i > 0 {
                     out.push(',');
                 }
-                write_string(out, key);
+                write_string(out, key, false);
                 out.push(':');
                 write_value(out, &map[key])?;
             }
@@ -116,7 +118,49 @@ pub fn float_repr(x: f64) -> String {
     out
 }
 
-fn write_string(out: &mut String, s: &str) {
+/// What Python's `json.dumps(value, sort_keys=True)` writes, with `compact` its `separators=(",", ":")` and
+/// `ensure_ascii=False`.
+pub fn dumps(value: &Value, compact: bool) -> String {
+    let mut out = String::new();
+    write_python(&mut out, value, compact);
+    out
+}
+
+fn write_python(out: &mut String, value: &Value, compact: bool) {
+    let (item, key) = if compact { (",", ":") } else { (", ", ": ") };
+    match value {
+        Value::Number(n) => match Num::of(n) {
+            Num::Int(i) => write!(out, "{i}").unwrap(),
+            Num::Float(x) if x.is_infinite() => out.push_str(if x > 0.0 { "Infinity" } else { "-Infinity" }),
+            Num::Float(x) => out.push_str(&float_repr(x)),
+        },
+        Value::String(s) => write_string(out, s, !compact),
+        Value::Array(items) => {
+            out.push('[');
+            for (i, v) in items.iter().enumerate() {
+                out.push_str(if i > 0 { item } else { "" });
+                write_python(out, v, compact);
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (i, k) in keys.into_iter().enumerate() {
+                out.push_str(if i > 0 { item } else { "" });
+                write_string(out, k, !compact);
+                out.push_str(key);
+                write_python(out, &map[k], compact);
+            }
+            out.push('}');
+        }
+        _ => write_value(out, value).expect("null and booleans are finite"),
+    }
+}
+
+/// With `ascii`, every character past ASCII escaped too, as `ensure_ascii` does.
+fn write_string(out: &mut String, s: &str, ascii: bool) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -128,6 +172,11 @@ fn write_string(out: &mut String, s: &str) {
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
             c if (c as u32) < 0x20 => write!(out, "\\u{:04x}", c as u32).unwrap(),
+            c if ascii && !c.is_ascii() => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    write!(out, "\\u{unit:04x}").unwrap();
+                }
+            }
             c => out.push(c),
         }
     }
