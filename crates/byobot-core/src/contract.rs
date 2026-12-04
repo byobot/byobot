@@ -20,7 +20,8 @@ pub const SCHEMA_VERSION: u64 = 1;
 pub const SLUG_KINDS: [&str; 3] = ["activity", "location", "setting"];
 pub const PLACEHOLDER_ID: &str = "00000000-0000-7000-8000-000000000000";
 
-const SCHEMAS: [&str; 5] = [
+/// The shipped schemas: common, records, event, registry and sync.
+pub const SCHEMAS: [&str; 5] = [
     include_str!("../../../schema/v1/common.schema.json"),
     include_str!("../../../schema/v1/records.schema.json"),
     include_str!("../../../schema/v1/event.schema.json"),
@@ -28,7 +29,7 @@ const SCHEMAS: [&str; 5] = [
     include_str!("../../../schema/v1/sync.schema.json"),
 ];
 const BASE: &str = "https://raw.githubusercontent.com/byobot/byobot/v0.1.0/schema/v1/";
-const REGISTRY: &str = include_str!("../../../schema/v1/registry.json");
+pub const REGISTRY: &str = include_str!("../../../schema/v1/registry.json");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejected(pub String);

@@ -50,8 +50,8 @@ fn authored(kind: &str) -> Result<()> {
 }
 
 /// Your own activities are `x.` ids; a plain id is the library's, which yours may replace.
-pub fn check_activity_id(rid: &str) -> Result<()> {
-    if rid.starts_with("x.") || Library::shipped().by_id().contains_key(rid) {
+pub fn check_activity_id(library: &Library, rid: &str) -> Result<()> {
+    if rid.starts_with("x.") || library.by_id().contains_key(rid) {
         return Ok(());
     }
     Err(invalid(format!("{rid} isn't a library activity; your own activities' ids start with x., as in x.{rid}")))
@@ -150,7 +150,7 @@ pub fn log(store: &mut Store, actor: &Value, records: &[New]) -> Result<Vec<Valu
             None => store.new_record_id(&r.kind)?,
         };
         if r.kind == "activity" {
-            check_activity_id(&rid)?;
+            check_activity_id(&store.library, &rid)?;
         }
         let payload = match &r.payload {
             p @ Value::Object(_) if r.kind == "planned_session" => parts(&rid, p.clone(), &[]),
