@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value, json};
 
@@ -28,6 +29,20 @@ const BUSY_MS: u32 = 5000;
 /// Drive sync's tables, which held its keys; a store that had them drops them on open.
 const RETIRED: [&str; 4] = ["cloud_meta", "cloud_keys", "cloud_read", "cloud_refused"];
 const SELECT_EVENTS: &str = "SELECT header, payload, redacted_by FROM events";
+const COUNTED: [&str; 12] = [
+    "events",
+    "records",
+    "activities",
+    "locations",
+    "plans",
+    "planned_sessions",
+    "sessions",
+    "efforts",
+    "observations",
+    "source_records",
+    "overlays",
+    "occurrences",
+];
 const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revoked_at";
 
 /// Each event is kept once: `header` is the event as received less its payload; the other columns are read from it.
@@ -726,19 +741,30 @@ impl Store {
         }
     }
 
-    /// Records that also hold a version written by a newer byobot.
-    pub fn newer(&self) -> Result<Vec<(String, String)>> {
-        let mut stmt = self.conn.prepare("SELECT kind, id FROM records WHERE tips != heads ORDER BY kind, id")?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    /// Records of `kind` (every kind when empty) that also hold a version written by a newer byobot.
+    pub fn newer(&self, kind: &str) -> Result<Vec<(String, String)>> {
+        let sql = "SELECT kind, id FROM records WHERE tips != heads AND (?1 = '' OR kind = ?1) ORDER BY kind, id";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }
 
-    /// Records with more than one current version, each version as held.
-    pub fn conflicts(&self) -> Result<Vec<(Record, Vec<Value>)>> {
-        let sql = "SELECT kind, id, current, live, conflict, erased, heads, tips FROM records WHERE conflict = 1 \
-                   ORDER BY kind, id";
+    /// Every live record of `kind` (every kind when empty) with its current version, in kind then id order.
+    pub fn records(&self, kind: &str) -> Result<Vec<(Record, Value)>> {
+        let sql = "SELECT e.header, e.payload, e.redacted_by, r.kind, r.id, r.current, r.live, r.conflict, r.erased, \
+                   r.heads, r.tips FROM records r JOIN events e ON e.id = r.current \
+                   WHERE r.live = 1 AND (?1 = '' OR r.kind = ?1) ORDER BY r.kind, r.id";
         let mut stmt = self.conn.prepare(sql)?;
-        let found: Vec<Record> = stmt.query_map([], record)?.collect::<rusqlite::Result<_>>()?;
+        let rows = stmt.query_map([kind], |r| Ok((record_at(r, 3)?, envelope(r)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Records with more than one current version, each version as held; an empty `kind` or `rid` matches any.
+    pub fn conflicts(&self, kind: &str, rid: &str) -> Result<Vec<(Record, Vec<Value>)>> {
+        let sql = "SELECT kind, id, current, live, conflict, erased, heads, tips FROM records WHERE conflict = 1 \
+                   AND (?1 = '' OR kind = ?1) AND (?2 = '' OR id = ?2) ORDER BY kind, id";
+        let mut stmt = self.conn.prepare(sql)?;
+        let found: Vec<Record> = stmt.query_map([kind, rid], record)?.collect::<rusqlite::Result<_>>()?;
         found
             .into_iter()
             .map(|r| {
@@ -759,6 +785,33 @@ impl Store {
         let mut stmt = self.conn.prepare("SELECT device_id, hlc, seen_at FROM clocks ORDER BY device_id")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
+    }
+
+    /// How many rows each main table holds, then how many records are in conflict or hold a newer version.
+    pub fn counts(&self) -> Result<Vec<(&'static str, i64)>> {
+        let count = |sql: &str| -> Result<i64> { Ok(self.conn.query_row(sql, [], |r| r.get(0))?) };
+        let mut out = COUNTED
+            .iter()
+            .map(|t| Ok((*t, count(&format!("SELECT count(*) FROM {t}"))?)))
+            .collect::<Result<Vec<_>>>()?;
+        out.push(("conflicts", count("SELECT count(*) FROM records WHERE conflict")?));
+        out.push(("newer", count("SELECT count(*) FROM records WHERE tips != heads")?));
+        Ok(out)
+    }
+
+    /// The rows a statement on this store's connection gives, each as (column, value) in column order.
+    pub fn rows(&self, sql: &str, args: &[SqlValue]) -> Result<Vec<Vec<(String, SqlValue)>>> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let names: Vec<String> = stmt.column_names().map(String::from).collect();
+        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
+            names.iter().enumerate().map(|(i, n)| Ok((n.clone(), r.get(i)?))).collect()
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Stop statements on this store's connection that run past `seconds` from now.
+    pub fn limit_time(&mut self, seconds: f64) -> Result<()> {
+        Ok(crate::query::limit_time(&mut self.conn, seconds)?)
     }
 
     // -- backup ------------------------------------------------------------------------
@@ -1061,16 +1114,21 @@ fn envelope(row: &Row) -> rusqlite::Result<Value> {
 }
 
 fn record(row: &Row) -> rusqlite::Result<Record> {
+    record_at(row, 0)
+}
+
+/// A record's index row from the eight columns starting at `at`.
+fn record_at(row: &Row, at: usize) -> rusqlite::Result<Record> {
     let ids = |i: usize| -> rusqlite::Result<Vec<String>> {
-        Ok(serde_json::from_str(&row.get::<_, String>(i)?).unwrap_or_default())
+        Ok(serde_json::from_str(&row.get::<_, String>(at + i)?).unwrap_or_default())
     };
     Ok(Record {
-        kind: row.get(0)?,
-        id: row.get(1)?,
-        current: row.get(2)?,
-        live: row.get(3)?,
-        conflict: row.get(4)?,
-        erased: row.get(5)?,
+        kind: row.get(at)?,
+        id: row.get(at + 1)?,
+        current: row.get(at + 2)?,
+        live: row.get(at + 3)?,
+        conflict: row.get(at + 4)?,
+        erased: row.get(at + 5)?,
         heads: ids(6)?,
         tips: ids(7)?,
     })
