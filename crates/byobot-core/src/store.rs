@@ -76,6 +76,8 @@ pub enum Error {
     Conflict(String),
     NotFound(String),
     Invalid(String),
+    /// Invalid, with details for the caller, such as the names closest to one that doesn't exist.
+    Hinted(String, Value),
     /// Another connection held the write lock too long; what was settled before it stopped.
     Busy(Vec<Value>),
 }
@@ -92,7 +94,9 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Sqlite(e) => e.fmt(f),
-            Error::Store(m) | Error::Conflict(m) | Error::NotFound(m) | Error::Invalid(m) => f.write_str(m),
+            Error::Store(m) | Error::Conflict(m) | Error::NotFound(m) | Error::Invalid(m) | Error::Hinted(m, _) => {
+                f.write_str(m)
+            }
             Error::Busy(_) => f.write_str("the store is busy"),
         }
     }
