@@ -602,3 +602,16 @@ fn durations_read_as_people_say_them() {
     let shown: Vec<String> = [45.0, 90.0, 120.0, 2295.5, 3600.0, 4320.0].map(readable_seconds).into();
     assert_eq!(shown, ["45 s", "1 min 30 s", "2 min", "38 min", "1 h", "1 h 12 min"]);
 }
+
+#[test]
+fn every_failure_has_one_code() {
+    let mut s = scratch("codes");
+    let code = |r: Result<Value, Error>| r.unwrap_err().to_json();
+    let missing = code(s.try_run("versions", json!({"kind": "plan", "id": PLAN})));
+    assert_eq!(missing, json!({"error": "not_found", "message": format!("no plan {PLAN}")}));
+    let plan = json!({"scheduled_on": "2026-11-25", "blocks": [{"efforts": [{"activity_id": "back_squat"}]}]});
+    let hinted = code(s.try_run("log", json!({"kind": "planned_session", "payload": plan})));
+    assert_eq!(hinted["error"], "invalid");
+    assert!(hinted["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));
+    assert_eq!(code(s.try_run("status", json!({"x": 1})))["error"], "invalid");
+}

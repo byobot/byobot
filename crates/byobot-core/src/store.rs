@@ -101,6 +101,26 @@ impl Error {
         matches!(self, Error::Busy(_))
             || matches!(self, Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy))
     }
+
+    /// What every caller is told: `{error, message, details?}`, `error` being one code per kind of failure.
+    pub fn to_json(&self) -> Value {
+        let code = match self {
+            _ if self.busy() => "busy",
+            Error::Sqlite(_) => "internal",
+            Error::Store(_) => "store",
+            Error::Conflict(_) => "conflict",
+            Error::NotFound(_) => "not_found",
+            Error::Invalid(_) | Error::Hinted(..) => "invalid",
+            Error::Busy(_) => "busy",
+        };
+        let mut out = json!({"error": code, "message": self.to_string()});
+        match self {
+            Error::Hinted(_, d) => out["details"] = d.clone(),
+            Error::Busy(settled) if !settled.is_empty() => out["details"] = json!({"settled": settled}),
+            _ => {}
+        }
+        out
+    }
 }
 
 impl std::fmt::Display for Error {
