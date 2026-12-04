@@ -176,7 +176,7 @@ def test_a_health_apps_names_are_stored_as_one_short_line(store):
               "start": "2026-11-23T07:00:00Z", "end": "2026-11-23T07:00:00Z", "value": 80, "unit": "kg", "device": STEER,
               "origin_app": STEER}
     relay.accept_samples(store, {"samples": [sample]})
-    raw = json.loads(store.conn.execute("SELECT raw FROM source_records").fetchone()[0])
+    [raw] = [json.loads(r["raw"]) for r in store.rows("SELECT raw FROM source_records")]
     for name in (raw["device"], raw["origin_app"]):
         assert "\n" not in name and "\u200b" not in name and len(name) <= 100
 

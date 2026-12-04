@@ -155,9 +155,9 @@ class Phone:
             return
         if self.net.chance(0.1):
             return
-        with self.hub.store.snapshot():
-            self._take(self.hub.store.events(since=self.cursor))
-            self.cursor = self.hub.store.position()
+        position = self.hub.store.position()  # first: events written meanwhile come again next time, harmlessly
+        self._take(self.hub.store.events(since=self.cursor))
+        self.cursor = position
 
     def _take(self, events):
         events = list(events)

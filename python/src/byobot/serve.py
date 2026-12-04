@@ -37,10 +37,8 @@ import os
 import re
 import secrets
 import socket
-import sqlite3
 import ssl
 import sys
-from contextlib import closing
 from datetime import date, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -49,9 +47,9 @@ from urllib.parse import urlsplit
 
 from byobot import __version__, util, web
 from byobot.core.contract import SCHEMA_VERSION, Contract, sync_errors
-from byobot.core.query import busy, limit_time
+from byobot.core.query import busy
 from byobot.core.relay import EVENT_ID, Cut, accept_samples, plan_window, push_events
-from byobot.core.store import Store
+from byobot.core.store import SqliteError, Store
 from byobot.link import pairing_link
 from byobot.util import ByobotError, Conflict, NotFound, ValidationFailed, db_path, home, profile
 from byobot.web import PAIRING_TTL_S, HTTPError, Pairing, printable, timed_out
@@ -175,9 +173,8 @@ class Server(web.Server):
 
     def ids(self) -> tuple[str, str]:
         """This store's device and store ids, read now: a restore while serving takes on the backup's store id."""
-        with closing(sqlite3.connect(f"{self.db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as conn:
-            meta = dict(conn.execute("SELECT key, value FROM meta WHERE key IN ('device_id', 'store_id')"))
-        return meta["device_id"], meta["store_id"]
+        with Store(self.db, migrate=False) as store:
+            return store.device_id, store.store_id
 
 
 class Handler(web.Handler):
@@ -197,7 +194,7 @@ class Handler(web.Handler):
     def _guard_reads(self, store: Store) -> None:
         """Authenticate, then cap how long this connection's reads may run."""
         self._auth(store)
-        limit_time(store.conn, QUERY_TIMEOUT_S)
+        store.limit_time(QUERY_TIMEOUT_S)
 
     def _dispatch(self, routes: dict[str, Callable[[], Any]]) -> None:
         path = urlsplit(self.path).path.rstrip("/")
@@ -212,7 +209,7 @@ class Handler(web.Handler):
             self._send(HTTPStatus.NOT_FOUND, exc.to_dict())
         except (ValidationFailed, Conflict) as exc:
             self._send(HTTPStatus.BAD_REQUEST, exc.to_dict())
-        except sqlite3.OperationalError as exc:
+        except SqliteError as exc:
             if not busy(exc):
                 raise
             self._fail(BUSY)
@@ -230,7 +227,7 @@ class Handler(web.Handler):
             except HTTPError as exc:
                 self._fail(exc)
                 return
-            except sqlite3.OperationalError as exc:
+            except SqliteError as exc:
                 if not busy(exc):
                     raise
                 self._fail(BUSY)
@@ -289,7 +286,7 @@ class Handler(web.Handler):
             self._guard_reads(store)
             try:
                 counts = store.counts()
-            except sqlite3.OperationalError as exc:
+            except SqliteError as exc:
                 timed_out(exc)
             return {"server": self._server_info(), "device": self.peer, "counts": counts,
                     "today": date.today().isoformat()}
@@ -306,7 +303,7 @@ class Handler(web.Handler):
                     raise HTTPError(HTTPStatus.BAD_REQUEST, "invalid", f"{label} must be a YYYY-MM-DD date")
             try:
                 return plan_window(store, start, end, self.peer["device_id"])
-            except sqlite3.OperationalError as exc:
+            except SqliteError as exc:
                 timed_out(exc)
 
     def events(self) -> dict:

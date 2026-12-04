@@ -10,7 +10,6 @@ import hashlib
 import json
 import re
 import secrets
-import sqlite3
 import ssl
 import sys
 import threading
@@ -86,7 +85,7 @@ def last_values(fields: dict[str, list[str]]) -> dict[str, str]:
     return {k: v[-1] for k, v in fields.items()}
 
 
-def timed_out(exc: sqlite3.OperationalError) -> NoReturn:
+def timed_out(exc: Exception) -> NoReturn:
     """Answer a read that ``limit_time`` stopped; re-raise any other database error."""
     if interrupted(exc):
         raise HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "timeout", "the query took too long and was stopped") from None

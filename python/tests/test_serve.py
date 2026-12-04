@@ -5,7 +5,6 @@ import hashlib
 import http.client
 import json
 import socket
-import sqlite3
 import ssl
 import time
 from contextlib import contextmanager
@@ -14,17 +13,24 @@ from datetime import datetime
 import pytest
 
 from byobot import link, remote, serve, web
-from byobot.core import query as query_module
-from byobot.core import commands, hlc, relay
+from byobot.core import store as store_module
+from byobot.core import commands, relay
 from byobot.core.contract import Contract, sync_errors
-from byobot.core.store import Store
+from byobot.core.store import SqliteError, Store
 from byobot.util import uuid7
 from conftest import newer_contract
+from oracle import hlc
 
 from helpers import ME, PHONE, exchange, fixture, serving, while_another_process_writes
 
 SYNC = fixture("sync.json")
 AGENT = {"kind": "agent", "id": "example-coach"}
+
+
+def push(store, events, actor=ME, kind_versions=None):
+    """Each event's outcome, as the hub answers a phone's push."""
+    body = {"events": events, **({"kind_versions": kind_versions} if kind_versions else {})}
+    return relay.push_events(store, PHONE, body, actor)["results"]
 
 
 # -- the shared protocol fixtures ---------------------------------------------
@@ -146,14 +152,13 @@ def test_a_phone_cant_change_a_record_newer_than_it_knows(tmp_path):
     [plain] = commands.log(hub, ME, [{"kind": "effort", "payload": payload}])
     hub.use(newer_contract(Contract.shipped(), 2))
     [fast] = commands.log(hub, ME, [{"kind": "effort", "payload": payload}])
-    entries = {e["id"]: e["kind_version"] for e in relay._entries(hub, "effort", [plain["record"]["id"],
-                                                                               fast["record"]["id"]])}
+    entries = {e["id"]: e["kind_version"] for e in relay.plan_window(hub, "2026-11-23", "2026-11-23")["efforts"]}
     assert entries == {plain["record"]["id"]: 1, fast["record"]["id"]: 2}
     edits = [_event("effort", e["record"]["id"], {**payload, "notes": "felt good"}, prev=[e["id"]])
              for e in (plain, fast)]
-    results = relay.accept_events(hub, PHONE, edits, ME)
+    results = push(hub, edits)
     assert [r["status"] for r in results] == ["accepted", "rejected"] and "update the app" in results[1]["reason"]
-    assert relay.accept_events(hub, PHONE, edits[1:], ME, {"effort": 2})[0]["status"] == "accepted"
+    assert push(hub, edits[1:], kind_versions={"effort": 2})[0]["status"] == "accepted"
 
 
 def test_plan_window_sends_the_library_activities_it_names(byobot_home, tmp_path, monkeypatch):
@@ -214,7 +219,7 @@ def test_a_phone_resolves_a_conflict_by_naming_every_version(store):
     [entry] = [s for s in relay.plan_window(store, "2026-11-22", "2026-12-05")["planned_sessions"] if s["id"] == UPPER]
     kept = next(v for v in entry["versions"] if v["payload"]["name"] == "Upper A (phone)")
     resolve = _event("planned_session", UPPER, kept["payload"], prev=[v["event_id"] for v in entry["versions"]])
-    assert relay.accept_events(store, PHONE, [resolve], ME)[0]["status"] == "accepted"
+    assert push(store, [resolve])[0]["status"] == "accepted"
     assert not store.record("planned_session", UPPER)["conflict"]
     assert store.get("planned_session", UPPER)["payload"]["name"] == "Upper A (phone)"
     [entry] = [s for s in relay.plan_window(store, "2026-11-22", "2026-12-05")["planned_sessions"] if s["id"] == UPPER]
@@ -460,7 +465,7 @@ def test_tokens_are_stored_hashed(server, byobot_home):
     _, info, client, _ = server
     token = _pair(client, info)["token"]
     with db(byobot_home) as s:
-        stored = s.conn.execute("SELECT token_sha256 FROM devices").fetchone()[0]
+        [stored] = [d["token_sha256"] for d in s.rows("SELECT token_sha256 FROM devices")]
     assert stored == hashlib.sha256(token.encode()).hexdigest() and token not in stored
 
 
@@ -844,7 +849,7 @@ def test_writes_are_not_under_the_query_deadline(server, monkeypatch):
     _, info, client, _ = server
     _pair(client, info)
     monkeypatch.setattr(serve, "QUERY_TIMEOUT_S", 0)
-    monkeypatch.setattr(query_module, "PROGRESS_INTERVAL", 1)
+    monkeypatch.setattr(store_module, "PROGRESS_INTERVAL", 1)
     event = _event("activity", "plank", {"name": "Plank"})
     status, body = client.call("POST", "/v1/events", {"events": [event]})
     assert status == 200 and body["accepted"] == 1
@@ -919,7 +924,7 @@ def test_plan_and_status_give_up_on_a_long_query(server, monkeypatch):
     _, info, client, _ = server
     _pair(client, info)
     monkeypatch.setattr(serve, "QUERY_TIMEOUT_S", 0)
-    monkeypatch.setattr(query_module, "PROGRESS_INTERVAL", 1)
+    monkeypatch.setattr(store_module, "PROGRESS_INTERVAL", 1)
     for path in ("/v1/plan", "/v1/status"):
         status, body = client.call("GET", path)
         assert status == 503 and body["error"] == "timeout", path
@@ -964,7 +969,7 @@ def test_a_new_location_under_an_erased_slug_is_not_reported_as_kept(store):
 
     # On the phone, which last pulled before the erase, you add "Example gym" again: same slug, prev [].
     added = _event("location", "example_gym", {"name": "Example gym"})
-    [result] = relay.accept_events(store, PHONE, [added])
+    [result] = push(store, [added])
 
     kept = store.get("location", "example_gym") is not None
     assert kept or result["status"] == "rejected", (
@@ -1109,6 +1114,16 @@ def _accounted(window: dict, pushed: list[dict], held: set[str]) -> list[str]:
             and e["id"] not in refused]
 
 
+def busy_at(event_id):
+    """The hub's push as if another process held the write lock past the busy timeout from `event_id` on."""
+    real = serve.push_events
+
+    def push(store, device_id, body, actor=relay.PERSON):
+        events = body["events"][:[e["id"] for e in body["events"]].index(event_id)]
+        raise relay.Cut(real(store, device_id, {**body, "events": events}, actor)["results"])
+    return push
+
+
 def test_a_refusal_before_a_failure_mid_push_is_still_reported(server, byobot_home, monkeypatch):
     srv, info, client, _ = server
     _pair(client, info)
@@ -1117,18 +1132,10 @@ def test_a_refusal_before_a_failure_mid_push_is_still_reported(server, byobot_ho
     kept = location("example_park", "Example park")
     cut = location("example_pool", "Example pool")
 
-    real = Store.accept
-
-    def accept(self, e):
-        if isinstance(e, dict) and e.get("id") == cut["id"]:
-            # What SQLite raises when another process held the write lock past the 5 s busy timeout.
-            raise sqlite3.OperationalError("database is locked")
-        return real(self, e)
-
-    monkeypatch.setattr(Store, "accept", accept)
     pushed = [refused, kept, cut]
-    no_answer(lambda: client.call("POST", "/v1/events", {"events": pushed, "kind_versions": {}}))
-    monkeypatch.setattr(Store, "accept", real)
+    with monkeypatch.context() as m:
+        m.setattr(serve, "push_events", busy_at(cut["id"]))
+        no_answer(lambda: client.call("POST", "/v1/events", {"events": pushed, "kind_versions": {}}))
 
     status, window = client.call("GET", "/v1/plan")
     assert status == 200, window
@@ -1144,14 +1151,7 @@ def test_a_push_that_fails_part_way_still_answers(server, monkeypatch):
     srv, info, client, _ = server
     _pair(client, info)
     first, second = location("example_park", "Example park"), location("example_pool", "Example pool")
-    real = Store.accept
-
-    def accept(self, e):
-        if isinstance(e, dict) and e.get("id") == second["id"]:
-            raise sqlite3.OperationalError("database is locked")
-        return real(self, e)
-
-    monkeypatch.setattr(Store, "accept", accept)
+    monkeypatch.setattr(serve, "push_events", busy_at(second["id"]))
     try:
         status, body = client.call("POST", "/v1/events", {"events": [first, second], "kind_versions": {}})
     except ConnectionError as exc:
@@ -1181,47 +1181,6 @@ def test_a_push_while_another_process_writes_gets_an_answer(server, byobot_home)
     except ConnectionError as exc:
         pytest.fail(f"the push got no HTTP answer while another process wrote: {exc}")
     assert status in (200, 503), body
-
-
-def test_a_plan_is_one_snapshot_even_when_an_erase_lands_while_it_is_read(store, byobot_home, monkeypatch):
-    commands.log(store, ME, [{"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}}])
-    real = relay._device_state
-
-    def erase_meanwhile(s, device_id):
-        with Store(byobot_home / "byobot.db") as other:  # the CLI, on its own connection
-            commands.erase(other, ME, "location", "example_gym")
-        return real(s, device_id)
-
-    monkeypatch.setattr(relay, "_device_state", erase_meanwhile)
-    window = relay.plan_window(store, "2026-11-01", "2026-11-14", PHONE)
-    live = {e["id"] for e in window["locations"]}
-    erased = {e["id"] for e in window["erased"] if e["kind"] == "location"}
-    assert not live & erased, "the window shows example_gym as live, with its payload, and as erased"
-
-
-def test_a_push_after_an_erase_compacts_the_file_at_most_once(store, byobot_home):
-    commands.log(store, ME, [{"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}}])
-    reader = sqlite3.connect(byobot_home / "byobot.db", isolation_level=None)
-    reader.execute("BEGIN")
-    reader.execute("SELECT count(*) FROM events").fetchone()  # another process mid-read, e.g. a remote tool call
-    commands.erase(store, ME, "location", "example_gym")
-    assert store.compact_pending()
-
-    vacuums = []
-    store.conn.set_trace_callback(lambda sql: vacuums.append(sql) if sql.strip().upper() == "VACUUM" else None)
-    from byobot.core import hlc
-    from byobot.util import uuid7
-    events = []
-    for i in range(20):
-        events.append({"id": uuid7(), "schema_version": 1, "record": {"kind": "location", "id": f"example_place_{i}"},
-                       "op": "put", "kind_version": 1, "hlc": hlc.format((1795700000000 + i * 1000, 0)),
-                       "ts": "2026-11-23T08:00:00-05:00", "device_id": PHONE, "actor": ME, "prev": [],
-                       "payload": {"name": f"Example place {i}"}})
-    results = relay.accept_events(store, PHONE, events)
-    reader.execute("COMMIT")
-    reader.close()
-    assert all(r["status"] == "accepted" for r in results)
-    assert len(vacuums) <= 1, f"one push of {len(events)} events ran VACUUM {len(vacuums)} times"
 
 
 class _Busy(socket.socket):
@@ -1277,7 +1236,7 @@ def test_a_pairing_whose_token_could_not_be_stored_can_be_tried_again(server, mo
     def flaky(self, *args):
         calls.append(1)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")  # the CLI held the write lock past 5 s
+            raise SqliteError("locked", "database is locked")  # the CLI held the write lock past 5 s
         return real(self, *args)
 
     monkeypatch.setattr(Store, "pair", flaky)

@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, unquote_plus, urlencode, urlsplit
 from byobot import __version__, commands, mcp, oauth, util, web
 from byobot.lock import held
 from byobot.core.contract import stamp
-from byobot.core.query import interrupted, limit_time
+from byobot.core.query import interrupted
 from byobot.util import PROFILE_NAME, ByobotError, NotFound, ValidationFailed, db_path, home, profile
 from byobot.web import PAIRING_TTL_S, HTTPError, Pairing, printable, timed_out
 
@@ -656,7 +656,7 @@ class Handler(web.Handler):
                             protocol=version or mcp.LATEST, quiet_errors=True)
         try:
             if not _writes(message):
-                limit_time(server.ctx.store().conn, QUERY_TIMEOUT_S)
+                server.ctx.store().limit_time(QUERY_TIMEOUT_S)
             reply = server.handle(message)
         finally:
             server.close()
@@ -691,7 +691,7 @@ class Handler(web.Handler):
         ctx = commands.Context(actor={}, path=self.server.db)
         try:
             if cmd.read_only:
-                limit_time(ctx.store().conn, QUERY_TIMEOUT_S)
+                ctx.store().limit_time(QUERY_TIMEOUT_S)
             result = commands.call(ctx, cmd, args, actor_id(client), scope_of(client) == READ)
         except ByobotError as exc:
             self._send(STATUS.get(exc.code, HTTPStatus.BAD_REQUEST), exc.to_dict())
