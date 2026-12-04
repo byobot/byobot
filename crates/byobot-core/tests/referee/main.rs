@@ -4,5 +4,6 @@ mod scenarios;
 mod world;
 
 mod convergence;
+mod durability;
 mod machine;
 mod model;

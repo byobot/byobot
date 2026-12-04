@@ -123,7 +123,7 @@ fn a_second_erase_takes_an_overlay_the_first_had_not_seen() {
     assert!(!w.replicas["laptop"].shadow.gone().contains(&overlay));
     let again = w.author("laptop", Intent::EraseSource(s.clone()));
     let erased: Vec<String> = w.changes[again].writes.iter().map(|x| x.record()).collect();
-    assert_eq!(erased, [overlay.clone()]);
+    assert_eq!(erased, std::slice::from_ref(&overlay));
     w.sync("laptop", "phone");
     assert!(w.replicas["phone"].shadow.gone().contains(&overlay));
     w.check_all();
