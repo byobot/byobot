@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/byobot-core", "crates/byobot-model", "crates/byobot-py"]
+members = ["crates/byobot-core", "crates/byobot-model", "crates/byobot-py", "xtask"]
 resolver = "3"
 
 [workspace.package]

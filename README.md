@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/byobot_banner_dark.svg">
-  <img src="docs/assets/byobot_banner_light.svg" alt="byobot" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/byobot_banner_dark.svg">
+  <img src="brand/byobot_banner_light.svg" alt="byobot" width="100%">
 </picture>
 
 **The AI-native operating system for your health.**
