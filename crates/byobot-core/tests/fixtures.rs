@@ -1,4 +1,6 @@
-use byobot_core::contract::{Contract, sync_errors};
+use std::collections::BTreeSet;
+
+use byobot_core::contract::{Contract, Rejected, sync_errors};
 use byobot_core::ids::{derived, mac};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -46,6 +48,8 @@ fn every_contract_case_has_its_outcome_and_rule() {
         assert_eq!(case["outcome"], outcome, "{}", case["name"]);
         if let Some(rule) = case["rule"].as_str() {
             assert_eq!(contract.broken_rules(event), Ok([rule].into()), "{}", case["name"]);
+            let reason = Rejected(format!("broken rule: {rule}"));
+            assert_eq!(contract.check(event), Err(reason), "{}: a rule case keeps to the schemas", case["name"]);
         }
     }
 }
@@ -55,5 +59,77 @@ fn every_sync_case_is_valid_or_not_as_it_says() {
     for case in read("schema/fixtures/v1/sync.json")["cases"].as_array().unwrap() {
         let errors = sync_errors(case["def"].as_str().unwrap(), &case["data"]);
         assert_eq!(case["valid"], errors.is_empty(), "{}: {errors:?}", case["name"]);
+    }
+}
+
+const RULES: [&str; 7] =
+    ["code_value", "date_order", "derived_id", "part_ids", "range_order", "self_reference", "time_order"];
+
+fn text(v: &Value) -> &str {
+    v.as_str().unwrap()
+}
+
+fn keys(v: &Value) -> BTreeSet<&str> {
+    v.as_object().unwrap().keys().map(String::as_str).collect()
+}
+
+#[test]
+fn the_registry_matches_the_record_schemas() {
+    let (registry, records) = (read("schema/v1/registry.json"), read("schema/v1/records.schema.json"));
+    let defs = keys(&records["$defs"]);
+    assert!(keys(&registry["kinds"]).is_subset(&defs));
+    assert!(keys(&registry["settings"]).is_subset(&defs));
+    let codes = registry["codes"].as_object().unwrap().values();
+    let healthkit: Vec<_> = codes.clone().filter_map(|c| c["healthkit"].as_str()).collect();
+    assert_eq!(healthkit.len(), healthkit.iter().collect::<BTreeSet<_>>().len(), "a HealthKit type maps to one code");
+    for c in codes.filter(|c| c["value"] == "quantity") {
+        assert_eq!(c["units"][c["unit"].as_str().unwrap()], json!(1), "{c}: the canonical unit has factor 1");
+    }
+}
+
+#[test]
+fn the_cases_cover_every_kind_setting_op_outcome_and_rule() {
+    let (registry, cases) = (read("schema/v1/registry.json"), read("schema/fixtures/v1/cases.json"));
+    let cases = cases["cases"].as_array().unwrap();
+    let accepted: Vec<_> = cases.iter().filter(|c| c["outcome"] == "accepted").map(|c| &c["data"]).collect();
+    let kinds: BTreeSet<_> = accepted.iter().filter(|e| e["op"] == "put").map(|e| text(&e["record"]["kind"])).collect();
+    assert_eq!(kinds, keys(&registry["kinds"]));
+    let settings: BTreeSet<_> =
+        accepted.iter().filter(|e| e["record"]["kind"] == "setting").map(|e| text(&e["record"]["id"])).collect();
+    assert_eq!(settings, keys(&registry["settings"]));
+    assert_eq!(accepted.iter().map(|e| text(&e["op"])).collect::<BTreeSet<_>>(), ["erase", "put", "retract"].into());
+    let outcomes: BTreeSet<_> = cases.iter().map(|c| c["outcome"].as_str().unwrap()).collect();
+    assert_eq!(outcomes, BTreeSet::from(["accepted", "rejected", "stored_unprojected"]));
+    assert_eq!(cases.iter().filter_map(|c| c["rule"].as_str()).collect::<BTreeSet<_>>(), RULES.into());
+    let names: BTreeSet<_> = cases.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), cases.len(), "case names are unique");
+    assert!(cases.iter().all(|c| c["description"].as_str().is_some_and(|d| !d.is_empty())));
+}
+
+#[test]
+fn the_readme_names_every_rule() {
+    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../schema/v1/README.md")).unwrap();
+    let rules = readme.split("## Rules beyond the schemas").nth(1).unwrap();
+    let named: BTreeSet<_> =
+        rules.lines().filter_map(|l| l.strip_prefix("- `")?.split_once("`:").map(|(rule, _)| rule)).collect();
+    assert_eq!(named, RULES.into());
+}
+
+#[test]
+fn source_events_in_the_cases_use_the_derived_ids() {
+    let ids = read("schema/fixtures/v1/ids.json");
+    let records = ids["source_records"].as_array().unwrap();
+    for case in read("schema/fixtures/v1/cases.json")["cases"].as_array().unwrap() {
+        let e = &case["data"];
+        if case["outcome"] != "accepted" || e["record"]["kind"] != "source_record" || e["op"] == "erase" {
+            continue;
+        }
+        let s = records.iter().find(|s| s["record_id"] == e["record"]["id"]).unwrap();
+        let want = match (e["op"].as_str(), e["prev"].as_array().is_some_and(|p| !p.is_empty())) {
+            (Some("put"), _) => &s["put_event_id"],
+            (_, true) => &s["retract_event_id"],
+            (_, false) => &s["tombstone_event_id"],
+        };
+        assert_eq!(&e["id"], want, "{}", case["name"]);
     }
 }

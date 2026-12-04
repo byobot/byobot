@@ -1,6 +1,6 @@
 """The byobot mascot: a robot turtle drawn on one pixel grid.
 
-GRID is the only drawing; every image of the mascot comes from it (`python tools/gen_mascot.py`). The terminal
+GRID is the only drawing; brand/mascot.json carries it for `cargo xtask gen`. The terminal
 draws it with half blocks, two pixel rows per text row. Banners go to stderr, never stdout, so piping ``byobot``
 output stays clean. ``NO_COLOR`` gives a mono silhouette and ``BYOBOT_ASCII=1`` (or ``TERM=dumb``) plain ASCII.
 """

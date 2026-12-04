@@ -1,0 +1,389 @@
+//! The authoring commands' own rules: what each refuses and what it writes.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use byobot_core::commands::{self, New};
+use byobot_core::contract::{Contract, REGISTRY};
+use byobot_core::library::Library;
+use byobot_core::sources;
+use byobot_core::store::{Change, Error, Store};
+use byobot_core::wall::Moment;
+use serde_json::{Value, json};
+
+const P: &str = "01a2147e-0000-7000-8000-000000000001";
+const NOW: i64 = 1_772_463_600_000_000; // 2026-03-02T15:00:00Z
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!("byobot-commands-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    fn open(&self, name: &str) -> Store {
+        let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
+        let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
+        let path = self.0.join(format!("{name}.db"));
+        Store::open(&path, contract, Library::shipped(), Some(name), true, wall, None).unwrap()
+    }
+
+    /// A second install of `of`'s store.
+    fn peer(&self, of: &Store, name: &str) -> Store {
+        let mut store = self.open(name);
+        let key: String = of.store_key().iter().map(|b| format!("{b:02x}")).collect();
+        store.adopt(&of.store_id(), &key).unwrap();
+        store
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn me() -> Value {
+    json!({"kind": "human", "id": "me"})
+}
+
+fn new(kind: &str, id: Option<&str>, payload: Value) -> New {
+    New { kind: kind.into(), id: id.map(String::from), payload }
+}
+
+fn effort(reps: i64) -> Value {
+    json!({"activity_id": "back_squat", "time": {"start": "2026-03-02T10:00:00-05:00"},
+        "metrics": {"reps": {"value": reps}}})
+}
+
+fn log(s: &mut Store, kind: &str, id: Option<&str>, payload: Value) -> Value {
+    commands::log(s, &me(), &[new(kind, id, payload)]).unwrap().remove(0)
+}
+
+fn rid(event: &Value) -> String {
+    event["record"]["id"].as_str().unwrap().to_string()
+}
+
+fn invalid<T: std::fmt::Debug>(r: Result<T, Error>) -> String {
+    match r {
+        Err(Error::Invalid(m)) => m,
+        other => panic!("not refused as invalid: {other:?}"),
+    }
+}
+
+fn sync(a: &mut Store, b: &mut Store) {
+    let (from_a, from_b) = (a.events(0).unwrap(), b.events(0).unwrap());
+    a.accept_many(&from_b).unwrap();
+    b.accept_many(&from_a).unwrap();
+}
+
+/// A WHOOP workout; its source record's id.
+fn workout(s: &mut Store) -> String {
+    let w = json!({"id": "w1", "start": "2026-03-02T15:00:00Z", "end": "2026-03-02T16:00:00Z",
+        "timezone_offset": "-05:00", "sport_name": "weightlifting", "updated_at": "2026-03-02T17:00:00Z",
+        "score_state": "SCORED", "score": {"strain": 9.5}});
+    sources::ingest(s, "whoop", &[("workout".into(), "w1".into(), w)], &[]).unwrap();
+    let (record, _) = s.records("source_record").unwrap().remove(0);
+    record.id
+}
+
+#[test]
+fn only_authored_kinds_are_logged_by_hand() {
+    let d = Scratch::new("authored");
+    let mut s = d.open("a");
+    let m = invalid(commands::log(&mut s, &me(), &[new("source_record", None, json!({}))]));
+    assert!(m.contains("source_record records aren't written by hand"), "{m}");
+    let m = invalid(commands::edit(&mut s, &me(), "overlay", "x", &json!({})));
+    assert!(m.contains("aren't written by hand"), "{m}");
+}
+
+#[test]
+fn an_activity_is_the_librarys_or_your_own() {
+    let d = Scratch::new("activity");
+    let mut s = d.open("a");
+    let m = invalid(commands::log(&mut s, &me(), &[new("activity", Some("rowing_thing"), json!({"name": "Thing"}))]));
+    assert!(m.contains("x.rowing_thing"), "{m}");
+    log(&mut s, "activity", Some("x.rowing_thing"), json!({"name": "Thing"}));
+    log(&mut s, "activity", Some("ab_wheel"), json!({"name": "Ab wheel, mine"}));
+}
+
+#[test]
+fn one_log_writes_a_record_once() {
+    let d = Scratch::new("twice");
+    let mut s = d.open("a");
+    let twice = [new("location", Some("home"), json!({"name": "Home"})), new("location", Some("home"), json!({}))];
+    assert!(invalid(commands::log(&mut s, &me(), &twice)).contains("twice"));
+    assert!(s.is_empty().unwrap());
+}
+
+#[test]
+fn times_without_an_offset_take_the_home_zone() {
+    let d = Scratch::new("zone");
+    let mut s = d.open("a");
+    let time = json!({"start": "2026-03-02T10:00:00", "end": "2026-03-02T11:00:00"});
+    let before = log(&mut s, "session", None, json!({"name": "Before"}));
+    log(&mut s, "setting", Some("home_zone"), json!({"value": "America/New_York"}));
+    let after = log(&mut s, "session", None, json!({"name": "After", "time": time}));
+    assert_eq!(
+        after["payload"]["time"],
+        json!({"start": "2026-03-02T10:00:00.000-05:00", "end": "2026-03-02T11:00:00.000-05:00"})
+    );
+    let edited = commands::edit(&mut s, &me(), "session", &rid(&before), &json!({"time": time})).unwrap();
+    assert_eq!(edited["payload"]["time"], after["payload"]["time"]);
+}
+
+#[test]
+fn a_timed_record_without_a_time_is_now() {
+    let d = Scratch::new("now");
+    let mut s = d.open("a");
+    let e = log(&mut s, "effort", None, json!({"activity_id": "back_squat", "metrics": {"reps": {"value": 5}}}));
+    assert_eq!(e["payload"]["time"], json!({"start": "2026-03-02T10:00:00.000-05:00"}));
+    let o = log(&mut s, "observation", None, json!({"code": "body_mass", "value": 80, "unit": "kg"}));
+    assert_eq!(o["payload"]["modality"], "self_reported");
+    let l = log(&mut s, "location", Some("home"), json!({"name": "Home"}));
+    assert!(l["payload"].get("time").is_none(), "only sessions, efforts and observations are timed");
+}
+
+#[test]
+fn a_log_names_no_version_and_an_edit_names_the_one_it_read() {
+    let d = Scratch::new("prev");
+    let mut s = d.open("a");
+    let first = log(&mut s, "effort", None, effort(5));
+    assert_eq!(first["prev"], json!([]));
+    let second = commands::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
+    assert_eq!(second["prev"], json!([first["id"]]));
+    assert_eq!(second["payload"]["metrics"], first["payload"]["metrics"]);
+}
+
+#[test]
+fn an_edit_keeps_what_the_registry_refuses_but_adds_nothing_new() {
+    let d = Scratch::new("held");
+    let mut s = d.open("a");
+    let mut payload = effort(5);
+    payload["metrics"]["future_code"] = json!({"value": 1});
+    let change =
+        Change { kind: "effort".into(), id: P.into(), op: "put".into(), payload: Some(payload), ..Change::default() };
+    s.write(&me(), &[change]).unwrap();
+    commands::edit(&mut s, &me(), "effort", P, &json!({"notes": "easy"})).unwrap();
+    let patch = json!({"metrics": {"another_code": {"value": 1}}});
+    assert!(invalid(commands::edit(&mut s, &me(), "effort", P, &patch)).contains("unknown code another_code"));
+}
+
+#[test]
+fn a_planned_session_gets_ids_for_its_parts() {
+    let d = Scratch::new("parts");
+    let mut s = d.open("a");
+    let plan = json!({"scheduled_on": "2026-03-04", "name": "Legs",
+        "blocks": [{"efforts": [{"activity_id": "back_squat"}, {"activity_id": "ab_wheel"}]}]});
+    let e = log(&mut s, "planned_session", Some(P), plan);
+    assert_eq!(e["payload"]["blocks"][0]["id"], format!("{P}.0"));
+    let ids: Vec<_> =
+        e["payload"]["blocks"][0]["efforts"].as_array().unwrap().iter().map(|e| e["id"].clone()).collect();
+    assert_eq!(ids, [json!(format!("{P}.0.0")), json!(format!("{P}.0.1"))]);
+}
+
+#[test]
+fn a_correction_merges_and_is_refused_when_it_would_run_backwards() {
+    let d = Scratch::new("correct");
+    let mut s = d.open("a");
+    let target = workout(&mut s);
+    let fields = |v: Value| v.as_object().unwrap().clone();
+    let m = invalid(commands::correct(
+        &mut s,
+        &me(),
+        &target,
+        &fields(json!({"time": {"start": "2026-03-02T12:00:00-05:00"}})),
+    ));
+    assert!(m.contains("end before it starts"), "{m}");
+    let m = invalid(commands::correct(
+        &mut s,
+        &me(),
+        &target,
+        &fields(json!({"time": {"end": "2026-03-02T09:00:00-05:00"}})),
+    ));
+    assert!(m.contains("end before it starts"), "{m}");
+    let both = json!({"time": {"start": "2026-03-02T12:00:00-05:00", "end": "2026-03-02T13:00:00-05:00"}});
+    commands::correct(&mut s, &me(), &target, &fields(both.clone())).unwrap();
+    let later = commands::correct(&mut s, &me(), &target, &fields(json!({"notes": "felt good"}))).unwrap();
+    assert_eq!(later["payload"]["fields"], json!({"time": both["time"], "notes": "felt good"}));
+    let m = invalid(commands::correct(&mut s, &me(), &target, &fields(json!({"time": null, "notes": null}))));
+    assert!(m.contains("nothing left to correct"), "{m}");
+}
+
+#[test]
+fn an_exclusion_keeps_its_notes_only_when_there_are_some() {
+    let d = Scratch::new("exclude");
+    let mut s = d.open("a");
+    let target = workout(&mut s);
+    let e = commands::exclude(&mut s, &me(), &target, Some("")).unwrap();
+    assert!(e["payload"].get("notes").is_none());
+    let e = commands::exclude(&mut s, &me(), &target, Some("a duplicate")).unwrap();
+    assert_eq!(e["payload"]["notes"], "a duplicate");
+}
+
+#[test]
+fn only_authored_kinds_and_overlays_are_removed() {
+    let d = Scratch::new("remove");
+    let mut s = d.open("a");
+    let target = workout(&mut s);
+    let m = invalid(commands::remove(&mut s, &me(), "source_record", &target, None));
+    assert!(m.contains("aren't removed by hand"), "{m}");
+    let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
+    let gone = commands::remove(&mut s, &me(), "overlay", &rid(&overlay), Some("changed my mind")).unwrap();
+    assert_eq!((gone["op"].as_str(), &gone["payload"]), (Some("retract"), &json!({"reason": "changed my mind"})));
+}
+
+#[test]
+fn what_can_be_erased() {
+    let d = Scratch::new("erase");
+    let mut s = d.open("a");
+    log(&mut s, "setting", Some("home_zone"), json!({"value": "America/New_York"}));
+    log(&mut s, "activity", Some("ab_wheel"), json!({"name": "Mine"}));
+    assert!(
+        invalid(commands::erase(&mut s, &me(), "setting", "home_zone", false)).contains("a setting can't be erased")
+    );
+    assert!(invalid(commands::erase(&mut s, &me(), "activity", "ab_wheel", false)).contains("library activity"));
+    let target = workout(&mut s);
+    let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
+    assert!(invalid(commands::erase(&mut s, &me(), "overlay", &rid(&overlay), false)).contains("on their own"));
+    let e = log(&mut s, "effort", None, effort(5));
+    assert!(invalid(commands::erase(&mut s, &me(), "effort", &rid(&e), true)).contains("only a session"));
+    let erased = commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    let ops: Vec<_> =
+        erased.iter().map(|e| (e["record"]["kind"].as_str().unwrap(), e["op"].as_str().unwrap())).collect();
+    assert_eq!(ops, [("source_record", "erase"), ("overlay", "erase")]);
+}
+
+#[test]
+fn an_edit_of_a_conflicted_record_keeps_the_conflict() {
+    let d = Scratch::new("conflict");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let e = log(&mut a, "effort", None, effort(5));
+    sync(&mut a, &mut b);
+    commands::edit(&mut a, &me(), "effort", &rid(&e), &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    commands::edit(&mut b, &me(), "effort", &rid(&e), &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
+    sync(&mut a, &mut b);
+    commands::edit(&mut a, &me(), "effort", &rid(&e), &json!({"notes": "easy"})).unwrap();
+    let conflicts = a.conflicts("effort", &rid(&e)).unwrap();
+    let mut reps: Vec<_> = conflicts[0].1.iter().map(|v| v["payload"]["metrics"]["reps"]["value"].clone()).collect();
+    reps.sort_by_key(|r| r.as_i64());
+    assert_eq!(reps, [json!(6), json!(7)]);
+}
+
+#[test]
+fn a_removal_keeps_its_reason_only_when_there_is_one() {
+    let d = Scratch::new("reason");
+    let mut s = d.open("a");
+    let e = log(&mut s, "effort", None, effort(5));
+    let gone = commands::remove(&mut s, &me(), "effort", &rid(&e), Some("")).unwrap();
+    assert_eq!(gone["payload"], json!({}));
+    assert!(matches!(commands::remove(&mut s, &me(), "effort", &rid(&e), None), Err(Error::NotFound(_))));
+}
+
+#[test]
+fn a_new_planned_effort_takes_the_next_unused_id() {
+    let d = Scratch::new("unused");
+    let mut s = d.open("a");
+    let block = |ids: &[&str]| {
+        let efforts: Vec<Value> =
+            ids.iter().map(|i| json!({"id": format!("{P}.0.{i}"), "activity_id": "ab_wheel"})).collect();
+        json!({"scheduled_on": "2026-03-04", "name": "Core", "blocks": [{"efforts": efforts}]})
+    };
+    log(&mut s, "planned_session", Some(P), block(&["0", "0.2", "0.3"]));
+    let mut more = block(&["0", "0.2", "0.3"]);
+    more["blocks"][0]["efforts"].as_array_mut().unwrap().insert(0, json!({"activity_id": "back_squat"}));
+    let e = commands::replan(&mut s, &me(), P, more).unwrap();
+    assert_eq!(e["payload"]["blocks"][0]["efforts"][0]["id"], format!("{P}.0.0.4"));
+}
+
+#[test]
+fn undo_takes_back_only_the_current_version() {
+    let d = Scratch::new("undo");
+    let mut s = d.open("a");
+    let first = log(&mut s, "effort", None, effort(5));
+    let second = commands::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
+    assert!(matches!(commands::undo(&mut s, &me(), first["id"].as_str().unwrap()), Err(Error::Conflict(_))));
+    let undone = commands::undo(&mut s, &me(), second["id"].as_str().unwrap()).unwrap();
+    assert_eq!((&undone[0]["payload"], &undone[0]["reverts"]), (&first["payload"], &second["id"]));
+    assert_eq!(undone[0]["prev"], json!([second["id"]]));
+    let retracted = commands::undo(&mut s, &me(), undone[0]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(retracted[0]["payload"], second["payload"], "undoing an undo writes the version back");
+    let target = workout(&mut s);
+    let erased = commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    assert!(invalid(commands::undo(&mut s, &me(), erased[0]["id"].as_str().unwrap())).contains("can't undo a erase"));
+    let put = s.history("source_record", &target).unwrap().remove(0);
+    let m = invalid(commands::undo(&mut s, &me(), put["id"].as_str().unwrap()));
+    assert!(m.contains("can't undo a erase") || m.contains("aren't undone by hand"), "{m}");
+    assert!(matches!(commands::undo(&mut s, &me(), "no-such-event"), Err(Error::NotFound(_))));
+}
+
+#[test]
+fn undoing_a_log_retracts_the_record() {
+    let d = Scratch::new("undo-log");
+    let mut s = d.open("a");
+    let first = log(&mut s, "effort", None, effort(5));
+    let undone = commands::undo(&mut s, &me(), first["id"].as_str().unwrap()).unwrap();
+    assert_eq!((undone[0]["op"].as_str(), &undone[0]["payload"]), (Some("retract"), &json!({})));
+    assert!(s.current("effort", &rid(&first)).unwrap().is_none());
+}
+
+#[test]
+fn a_resolve_names_a_version_it_saw() {
+    let d = Scratch::new("resolve");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let e = log(&mut a, "effort", None, effort(5));
+    let r = rid(&e);
+    sync(&mut a, &mut b);
+    let six = commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    let seven = commands::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
+    sync(&mut a, &mut b);
+    assert!(matches!(
+        commands::resolve(&mut a, &me(), "effort", "other", &json!("remove"), None),
+        Err(Error::NotFound(_))
+    ));
+    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &e["id"], None)).contains("is not a version"));
+    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &json!(5), None)).contains("is not a version"));
+    let seen = json!([six["id"]]);
+    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &seven["id"], Some(&seen))).contains("you saw"));
+    assert!(
+        invalid(commands::resolve(&mut a, &me(), "effort", &r, &six["id"], Some(&json!([])))).contains("seen must")
+    );
+    assert!(
+        invalid(commands::resolve(&mut a, &me(), "effort", &r, &six["id"], Some(&json!(["nope"]))))
+            .contains("seen must")
+    );
+    let kept = commands::resolve(&mut a, &me(), "effort", &r, &seven["id"], None).unwrap();
+    assert_eq!(kept["payload"], seven["payload"]);
+    let mut prev: Vec<_> = kept["prev"].as_array().unwrap().clone();
+    prev.sort_by(|x, y| x.as_str().cmp(&y.as_str()));
+    let mut both = vec![six["id"].clone(), seven["id"].clone()];
+    both.sort_by(|x, y| x.as_str().cmp(&y.as_str()));
+    assert_eq!(prev, both);
+    assert!(a.conflicts("effort", &r).unwrap().is_empty());
+}
+
+#[test]
+fn a_resolve_can_remove_or_combine() {
+    let d = Scratch::new("resolve-other");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let e = log(&mut a, "effort", None, effort(5));
+    let r = rid(&e);
+    sync(&mut a, &mut b);
+    commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    commands::remove(&mut b, &me(), "effort", &r, None).unwrap();
+    sync(&mut a, &mut b);
+    let mut combined = effort(8);
+    combined["notes"] = "both".into();
+    let written = commands::resolve(&mut a, &me(), "effort", &r, &combined, None).unwrap();
+    assert_eq!(written["payload"]["notes"], "both");
+    let edit = commands::edit(&mut b, &me(), "effort", &r, &json!({"notes": "again"}));
+    assert!(matches!(edit, Err(Error::NotFound(_))), "a removed record isn't edited");
+    let removed = commands::resolve(&mut b, &me(), "effort", &r, &json!("remove"), None).unwrap();
+    assert_eq!(removed["op"], "retract");
+}
