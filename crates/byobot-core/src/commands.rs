@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
+use crate::canonical::same;
 use crate::contract::{instant, text, truthy};
 use crate::library::Library;
 use crate::mappers;
@@ -608,6 +609,46 @@ pub fn resolve(
         _ => return Err(invalid(format!("{} is not a version of {kind} {rid}", text(choice)))),
     };
     Ok(one(store.write(actor, &[Change { prev: Some(prev), ..change }])?))
+}
+
+/// Import your own activities, each with its id: added if new; one you already have is kept unless `replace`.
+pub fn import_activities(store: &mut Store, actor: &Value, items: &[Value], replace: bool) -> Result<Value> {
+    for (i, item) in items.iter().enumerate() {
+        let (rid, payload) = split_id(item);
+        let errors = match rid {
+            Some(rid) => store.contract.payload_errors("activity", &payload, Some(rid)),
+            None => vec!["it needs an id".into()],
+        };
+        if !errors.is_empty() {
+            return Err(Error::Hinted(format!("activity {i} is not valid"), errors.into()));
+        }
+        check_activity_id(&store.library, rid.unwrap_or_default())?;
+    }
+    let (mut added, mut replaced, mut kept, mut changes) = (vec![], vec![], vec![], vec![]);
+    for item in items {
+        let (rid, payload) = split_id(item);
+        let rid = rid.unwrap_or_default();
+        let found = store.current("activity", rid)?;
+        if found.as_ref().is_some_and(|f| !replace || same(&f["payload"], &payload)) {
+            kept.push(rid);
+            continue;
+        }
+        if found.is_some() {
+            replaced.push(rid)
+        } else {
+            added.push(rid)
+        }
+        changes.push(Change { create: found.is_none(), ..put("activity", rid, payload, found.as_ref()) });
+    }
+    if !changes.is_empty() {
+        store.write(actor, &changes)?;
+    }
+    Ok(json!({"added": added, "replaced": replaced, "kept": kept}))
+}
+
+fn split_id(item: &Value) -> (Option<&str>, Value) {
+    let payload = item.as_object().map(|o| o.iter().filter(|(k, _)| *k != "id").map(|(k, v)| (k.clone(), v.clone())));
+    (item["id"].as_str(), Value::Object(payload.into_iter().flatten().collect()))
 }
 
 #[cfg(test)]
