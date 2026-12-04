@@ -8,7 +8,7 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 #[pymodule]
 mod byobot_core {
     use super::*;
-    use ::byobot_core::{canonical, contract, hlc::Reading, ids};
+    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids};
     use serde_json::Value;
 
     fn parse(text: &str) -> PyResult<Value> {
@@ -118,6 +118,12 @@ mod byobot_core {
         fn fingerprint(&self) -> String {
             self.0.fingerprint()
         }
+    }
+
+    /// The target with the RFC 7386 patch applied, as JSON text.
+    #[pyfunction]
+    fn merge_patch(target: &str, patch: &str) -> PyResult<String> {
+        Ok(commands::merge_patch(&parse(target)?, &parse(patch)?).to_string())
     }
 
     #[pyfunction]
