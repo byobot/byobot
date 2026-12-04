@@ -42,6 +42,11 @@ pub fn parse(s: &str) -> Option<Written> {
     Some(Written { wall: days * DAY + time, offset })
 }
 
+/// A date as CPython 3.13's C `date.fromisoformat` reads it, in days since 1970-01-01.
+pub fn date_of(s: &str) -> Option<i64> {
+    matches!(s.len(), 7 | 8 | 10).then(|| date(Bytes(s.as_bytes()), s.len())).flatten()
+}
+
 /// The text with the NUL C reads past its end, and nothing beyond.
 #[derive(Clone, Copy)]
 struct Bytes<'a>(&'a [u8]);
