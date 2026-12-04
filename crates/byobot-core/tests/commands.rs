@@ -405,3 +405,20 @@ fn a_resolve_can_remove_or_combine() {
     let removed = commands::resolve(&mut b, &me(), "effort", &r, &json!("remove"), None).unwrap();
     assert_eq!(removed["op"], "retract");
 }
+
+#[test]
+fn a_session_erased_with_its_efforts_leaves_one_moved_away() {
+    let d = Scratch::new("with_efforts");
+    let mut s = d.open("a");
+    let (one, two) =
+        (log(&mut s, "session", None, json!({"name": "One"})), log(&mut s, "session", None, json!({"name": "Two"})));
+    let in_session = |e: &Value| {
+        let mut p = effort(5);
+        p["links"] = json!({"part_of": {"kind": "session", "id": rid(e)}});
+        p
+    };
+    let (kept, moved) = (log(&mut s, "effort", None, in_session(&one)), log(&mut s, "effort", None, in_session(&one)));
+    commands::edit(&mut s, &me(), "effort", &rid(&moved), &json!({"links": {"part_of": {"id": rid(&two)}}})).unwrap();
+    let erased: Vec<_> = commands::erase(&mut s, &me(), "session", &rid(&one), true).unwrap().iter().map(rid).collect();
+    assert_eq!(erased, [rid(&one), rid(&kept)]);
+}
