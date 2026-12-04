@@ -80,7 +80,7 @@ def limit_time(conn: sqlite3.Connection, seconds: float) -> None:
 
 
 def interrupted(exc: BaseException) -> bool:
-    return isinstance(exc, sqlite3.OperationalError) and "interrupt" in str(exc).lower()
+    return isinstance(exc, sqlite3.OperationalError) and str(exc) == "interrupted"
 
 
 COUNT_CAP = 100_000  # rows counted past a limit
@@ -88,6 +88,7 @@ COUNT_CAP = 100_000  # rows counted past a limit
 
 def _count(cur: sqlite3.Cursor, seen: int, cap: int) -> tuple[int, bool]:
     """How many rows the statement gives, counting on up to `cap` or the deadline; whether that is all of them."""
+    cur.connection.text_factory = bytes  # counting reads no text
     try:
         for _ in cur:
             seen += 1
@@ -108,6 +109,13 @@ def _reader(path: Path, seconds: float) -> sqlite3.Connection:
     return conn
 
 
+def _json(column: str, value: Any) -> Any:
+    """A value as JSON holds it: JSON has no Infinity, NaN or BLOB."""
+    if isinstance(value, bytes):
+        raise ValidationFailed(f"query refused: column {column!r} is a BLOB, which JSON can't hold; select hex() of it")
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
 def query(path: Path, sql: str, params: Iterable[Any] = (), limit: int = 1000, seconds: float = 10) -> dict:
     """Run one read-only SQL statement, stopped after `seconds`. Writes, ATTACH and PRAGMA are refused."""
     conn = _reader(path, seconds)
@@ -116,16 +124,15 @@ def query(path: Path, sql: str, params: Iterable[Any] = (), limit: int = 1000, s
             cur = conn.execute(sql, tuple(params))
             columns = [d[0] for d in cur.description or []]
             fetched = cur.fetchmany(limit + 1)
+            out = {"columns": columns, "rows": [dict(zip(columns, map(_json, columns, r))) for r in fetched[:limit]],
+                   "truncated": len(fetched) > limit}
+            if out["truncated"]:
+                out["total_rows"], out["total_rows_exact"] = _count(cur, len(fetched), limit + COUNT_CAP)
+            return out
         except (sqlite3.DatabaseError, sqlite3.Warning) as exc:
             if interrupted(exc):
                 raise ValidationFailed(f"query stopped after {seconds:g} s; narrow it or add a LIMIT") from None
             raise ValidationFailed(f"query refused: {exc}", hint(str(exc))) from None
-        rows = [{c: None if isinstance(v, float) and not math.isfinite(v) else v for c, v in zip(columns, r)}
-                for r in fetched[:limit]]  # JSON has no Infinity or NaN
-        out = {"columns": columns, "rows": rows, "truncated": len(fetched) > limit}
-        if out["truncated"]:
-            out["total_rows"], out["total_rows_exact"] = _count(cur, len(fetched), limit + COUNT_CAP)
-        return out
     finally:
         conn.close()
 

@@ -9,8 +9,8 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 mod byobot_core {
     use super::*;
     use ::byobot_core::{
-        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, relay, sources, store,
-        wall::Moment,
+        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, query as reads, relay, sources,
+        store, wall::Moment,
     };
     use serde_json::Value;
 
@@ -155,6 +155,9 @@ mod byobot_core {
             store::Error::NotFound(_) => "not_found",
             store::Error::Invalid(_) => "invalid",
             store::Error::Busy(settled) => return PyValueError::new_err(("busy", Value::from(settled).to_string())),
+            store::Error::Hinted(message, hint) => {
+                return PyValueError::new_err(("invalid", message, hint.to_string()));
+            }
         };
         PyValueError::new_err((kind, e.to_string()))
     }
@@ -432,6 +435,36 @@ mod byobot_core {
     #[pyfunction]
     fn fromisoformat(text: &str) -> Option<(i64, Option<i64>)> {
         iso::parse(text).map(|w| (w.wall, w.offset))
+    }
+
+    /// The store's SQL tables.
+    #[pyfunction]
+    fn query_ddl() -> &'static str {
+        reads::ddl()
+    }
+
+    /// Each documented table and view as JSON: its name, to whether it is a table or a view and its columns.
+    #[pyfunction]
+    fn query_objects() -> String {
+        let found = reads::objects().iter().map(|(t, o)| (t.clone(), serde_json::json!([o.kind, o.columns])));
+        Value::Object(found.collect()).to_string()
+    }
+
+    #[pyfunction]
+    fn query_hint(error: &str) -> Option<String> {
+        reads::hint(error).map(|h| h.to_string())
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (path, sql, limit=1000, seconds=10.0))]
+    fn query(path: std::path::PathBuf, sql: &str, limit: usize, seconds: f64) -> PyResult<String> {
+        reads::query(&path, sql, limit, seconds).map(|v| v.to_string()).map_err(failed)
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (path, table=None, values=10, seconds=10.0))]
+    fn describe(path: std::path::PathBuf, table: Option<&str>, values: i64, seconds: f64) -> PyResult<String> {
+        reads::describe(&path, table, values, seconds).map(|v| v.to_string()).map_err(failed)
     }
 
     /// Text another app wrote, on one line with no control or invisible characters, at most `limit` long.
