@@ -9,7 +9,8 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 mod byobot_core {
     use super::*;
     use ::byobot_core::{
-        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, sources, store, wall::Moment,
+        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, relay, sources, store,
+        wall::Moment,
     };
     use serde_json::Value;
 
@@ -153,6 +154,7 @@ mod byobot_core {
             store::Error::Conflict(_) => "conflict",
             store::Error::NotFound(_) => "not_found",
             store::Error::Invalid(_) => "invalid",
+            store::Error::Busy(settled) => return PyValueError::new_err(("busy", Value::from(settled).to_string())),
         };
         PyValueError::new_err((kind, e.to_string()))
     }
@@ -384,6 +386,23 @@ mod byobot_core {
 
         fn source_history(&self, rid: &str) -> PyResult<Vec<String>> {
             sources::history(&self.0, rid).map_err(failed)?.iter().map(text).collect()
+        }
+
+        /// A device's events request, answered: a JSON object in, JSON text out. A busy store fails with
+        /// ("busy", the results settled before it, as JSON text).
+        fn push_events(&mut self, device_id: &str, body: &str, actor: &str) -> PyResult<String> {
+            relay::push_events(&mut self.0, device_id, &parse(body)?, &parse(actor)?)
+                .map_err(failed)
+                .map(|v| v.to_string())
+        }
+
+        fn accept_samples(&mut self, body: &str) -> PyResult<String> {
+            relay::accept_samples(&mut self.0, &parse(body)?).map_err(failed).map(|v| v.to_string())
+        }
+
+        #[pyo3(signature = (start, end, device_id=None))]
+        fn plan_window(&self, start: &str, end: &str, device_id: Option<&str>) -> PyResult<String> {
+            relay::plan_window(&self.0, start, end, device_id).map_err(failed).map(|v| v.to_string())
         }
 
         #[getter]

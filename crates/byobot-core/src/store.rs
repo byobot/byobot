@@ -76,6 +76,16 @@ pub enum Error {
     Conflict(String),
     NotFound(String),
     Invalid(String),
+    /// Another connection held the write lock too long; what was settled before it stopped.
+    Busy(Vec<Value>),
+}
+
+impl Error {
+    /// Whether a call failed only because another connection held the write lock past the busy timeout.
+    pub fn busy(&self) -> bool {
+        matches!(self, Error::Busy(_))
+            || matches!(self, Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy))
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -83,6 +93,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Sqlite(e) => e.fmt(f),
             Error::Store(m) | Error::Conflict(m) | Error::NotFound(m) | Error::Invalid(m) => f.write_str(m),
+            Error::Busy(_) => f.write_str("the store is busy"),
         }
     }
 }
@@ -297,6 +308,19 @@ impl Store {
                 Err(e)
             }
         }
+    }
+
+    /// Reads inside see one version of the store, whatever commits meanwhile.
+    pub fn snapshot<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+        let own = self.conn.is_autocommit();
+        if own {
+            self.conn.execute_batch("BEGIN")?;
+        }
+        let out = f(self);
+        let done = if own { self.conn.execute_batch("COMMIT") } else { Ok(()) };
+        let out = out?;
+        done?;
+        Ok(out)
     }
 
     /// Statements inside fail at once, rather than wait, while another connection holds the lock.
