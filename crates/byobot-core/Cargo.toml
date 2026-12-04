@@ -23,3 +23,6 @@ uuid = { version = "1.26.1", features = ["v5"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+byobot-model = { path = "../byobot-model" }
