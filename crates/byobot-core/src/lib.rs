@@ -10,3 +10,4 @@ pub mod ids;
 pub mod index;
 pub mod mappers;
 pub mod num;
+pub mod wall;
