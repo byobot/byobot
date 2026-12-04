@@ -13,7 +13,7 @@ Pre-alpha: not yet on PyPI or the App Store.
 
 ## Quickstart
 
-Needs Python 3.10 or newer.
+Needs Python 3.10 or newer and [Rust](https://rustup.rs).
 
 ```bash
 git clone https://github.com/byobot/byobot.git
