@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 getrandom = "0.4.3"
 hmac = "0.13.0"
+jiff = { version = "1.1.0", features = ["tzdb-bundle-always"] }
 jsonschema = { version = "0.64.1", default-features = false, features = ["arbitrary-precision"] }
 num-bigint = "0.4.8"
 num-traits = "0.2.19"
