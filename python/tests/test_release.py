@@ -1,4 +1,4 @@
-"""One release number: byobot/__init__.py holds it, and the iPhone app ships the same release."""
+"""One release number: python/pyproject.toml holds it, and the iPhone app ships the same release."""
 
 import json
 import re

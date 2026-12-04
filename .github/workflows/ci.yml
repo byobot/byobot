@@ -26,11 +26,11 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, python: "3.13"}
-          - {os: ubuntu-latest, python: "3.10", drivers: v1}
-          - {os: ubuntu-latest, python: "3.11", drivers: v1}
-          - {os: ubuntu-latest, python: "3.12", drivers: v1}
-          - {os: macos-latest, python: "3.13", drivers: v1}
-          - {os: windows-latest, python: "3.13", drivers: v1}
+          - {os: ubuntu-latest, python: "3.10", drivers: rust}
+          - {os: ubuntu-latest, python: "3.11", drivers: rust}
+          - {os: ubuntu-latest, python: "3.12", drivers: rust}
+          - {os: macos-latest, python: "3.13", drivers: rust}
+          - {os: windows-latest, python: "3.13", drivers: rust}
     defaults:
       run:
         working-directory: python
@@ -45,7 +45,7 @@ jobs:
         run: uv run --locked python -m pytest -q
 
   rust:
-    name: Rust core, and the differential tests against Python
+    name: Rust core
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -58,14 +58,6 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - name: Differential tests against the Python core
-        working-directory: python
-        run: |
-          uv sync --locked --extra test --python 3.13
-          uv pip install ../crates/byobot-py
-          uv run --locked --no-sync python -m pytest -q tests/rust
-          BYOBOT_DRIVERS=rust uv run --locked --no-sync python -m pytest -q tests/core
 
   contract:
     name: Swift types match the contract

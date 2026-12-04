@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling>=1.21"]
-build-backend = "hatchling.build"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
 
 [project]
 name = "byobot"
-dynamic = ["version"]
+version = "0.1.0"
 description = "Bring your own bot: one local database for your health data, and a CLI and MCP server so the agent of your choice can coach you."
 readme = "README.md"
 license = "Apache-2.0"
@@ -33,20 +33,18 @@ Issues = "https://github.com/byobot/byobot/issues"
 [project.scripts]
 byobot = "byobot.cli:main"
 
-[tool.hatch.version]
-path = "src/byobot/__init__.py"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/byobot"]
-
-# The contract and the activity library live at the repo root so every implementation shares them.
-# The wheel carries copies (see hatch_build.py); a source checkout reads ../schema and ../library.
-[tool.hatch.build.targets.wheel.hooks.custom]
-
-[tool.hatch.build.targets.sdist.force-include]
-"../schema" = "schema"
-"../library" = "library"
+# The Rust core (crates/) is built into the package as byobot.byobot_core.
+[tool.maturin]
+manifest-path = "../crates/byobot-py/Cargo.toml"
+module-name = "byobot.byobot_core"
+python-source = "src"
+include = [{ path = "schema/v1/**/*", format = "sdist" }, { path = "library/**/*", format = "sdist" }]
+features = ["pyo3/extension-module"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+
+# Rebuild the Rust core when it changes.
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "../Cargo.toml" }, { file = "../Cargo.lock" }, { file = "../crates/**/*" }]
