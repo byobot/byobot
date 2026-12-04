@@ -1,5 +1,4 @@
 apps/ios/ByobotKit/Sources/ByobotKit/Generated/** linguist-generated
 apps/ios/Byobot/Generated/** linguist-generated
 brand/*.svg linguist-generated
-python/src/byobot/whoop.schema.json linguist-generated
-python/uv.lock linguist-generated
+crates/byobot/src/whoop.schema.json linguist-generated
