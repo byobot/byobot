@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "The release, such as 0.1.0 (must match python/src/byobot/__init__.py)"
+        description: "The release, such as 0.1.0 (must match python/pyproject.toml)"
         required: true
 
 permissions:
@@ -27,9 +27,8 @@ jobs:
       - name: The release number matches the package and the app
         run: |
           python - <<'EOF'
-          import os, re, sys
-          sys.path.insert(0, "python/src")
-          from byobot import __version__
+          import os, re, sys, tomllib
+          __version__ = tomllib.load(open("python/pyproject.toml", "rb"))["project"]["version"]
           want = os.environ["VERSION"]
           app = re.search(r'MARKETING_VERSION: "([^"]+)"', open("apps/ios/project.yml").read())[1]
           if __version__ != want or app != want:

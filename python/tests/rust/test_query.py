@@ -9,13 +9,14 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from byobot.core import commands, query, sources
+from oracle import commands, query, sources
+from oracle.store import Store
 from byobot.util import ByobotError
 
 from helpers import ME, open_store, whoop_workout
 from rust.test_relay import SEEDED
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
 TABLES = sorted(query.objects())
 
@@ -24,7 +25,7 @@ TABLES = sorted(query.objects())
 def seeded() -> Path:
     """A store with records of each kind a person and a source write, shared by every query."""
     path = Path(tempfile.mkdtemp()) / "byobot.db"
-    with open_store(path) as store:
+    with open_store(path, core=Store) as store:
         commands.log(store, ME, SEEDED + [
             {"kind": "effort", "payload": {"activity_id": "barbell_back_squat", "time": {"start": "2026-11-23T07:40:00Z"},
                                            "metrics": {"reps": {"value": 5}, "load": {"value": 100, "unit": "kg"}}}},

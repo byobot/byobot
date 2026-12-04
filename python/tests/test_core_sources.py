@@ -7,18 +7,25 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from byobot.core import commands, relay, sources
-from byobot.core.store import Store
 from byobot.util import ValidationFailed
 
+from oracle import commands, relay, sources
+from oracle.store import Store
 from helpers import ME, Wall, open_store, whoop_workout
+
+
+@pytest.fixture
+def store(byobot_home):
+    """A store kept by the Python core."""
+    with Store(byobot_home / "byobot.db") as s:
+        yield s
 
 NOON = datetime(2026, 3, 2, 12, tzinfo=timezone.utc)
 
 
 @pytest.fixture
 def store(tmp_path):
-    s = open_store(tmp_path / "s.db", "phone", Wall(NOON))
+    s = open_store(tmp_path / "s.db", "phone", Wall(NOON), core=Store)
     yield s
     s.close()
 
@@ -64,7 +71,7 @@ def test_the_same_revision_twice_writes_once(store):
 
 def test_an_event_id_not_derived_from_its_payload_is_refused(store, tmp_path):
     [e] = sources.ingest(store, "whoop", [("sleep", "s1", sleep())])
-    other = open_store(tmp_path / "o.db", wall=Wall(NOON))
+    other = open_store(tmp_path / "o.db", wall=Wall(NOON), core=Store)
     forged = {**e, "payload": {**e["payload"], "raw": sleep("2026-03-02T15:00:00Z")}}
     assert other.accept(forged)[0] == "rejected"
     other.close()
@@ -291,7 +298,7 @@ def test_a_sample_whose_value_is_not_a_number_does_not_crash_the_whole_samples_p
     raises sqlite3.ProgrammingError, which the reducer guard doesn't catch, so the push fails with a traceback every
     time the phone retries it; a number past 64 bits raises OverflowError, so the whole batch is refused. A source
     record keeps its raw as given and reads as nothing where its mapper can't read it, as one with no mapper does."""
-    with open_store(tmp_path / "a.db") as s:
+    with open_store(tmp_path / "a.db", core=Store) as s:
         relay.accept_samples(s, {"samples": [_weight("good-1", 80.0), _weight("odd-1", odd)], "deleted": []})
         rows = s.rows("SELECT value FROM observations WHERE code = 'body_mass'")
         held = s.rows("SELECT count(*) AS n FROM events")[0]["n"]
@@ -302,7 +309,7 @@ def test_correcting_only_the_start_of_an_imported_workout_keeps_its_end(tmp_path
     """`correct` says it merges into earlier corrections, but the reducer takes a corrected `time` whole: a start
     alone turns the workout into an instant, so it no longer overlaps (or merges with) the session it was moved
     to line up with."""
-    with open_store(tmp_path / "a.db") as s:
+    with open_store(tmp_path / "a.db", core=Store) as s:
         [ev] = sources.ingest(s, "whoop", [("workout", "2001", whoop_workout(
             "2001", "2026-03-02T14:00:00.000Z", "2026-03-02T15:00:00.000Z"))])
         rid = ev["record"]["id"]

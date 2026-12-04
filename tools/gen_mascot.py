@@ -18,9 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "apps" / "ios" / "Byobot"
-sys.path.insert(0, str(ROOT / "python" / "src"))
+sys.path.insert(0, str(ROOT / "python" / "src" / "byobot"))  # the mascot alone, without installing byobot
 
-from byobot import mascot
+import mascot
 
 WORDMARK = [
     "##......................##....................",

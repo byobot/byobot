@@ -10,14 +10,14 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from byobot.core import reducers, sources
-from byobot.core.store import Store
+from oracle import reducers, sources
+from oracle.store import Store
 from byobot.util import ByobotError
 
 from helpers import AGENT, ME, Wall, effort, open_store, peer
 from rust import test_contract, test_index
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
 IDS = "019bb000-0000-7000-8000-"
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -48,7 +48,7 @@ def rust_store(path, device_id="laptop", ids=IDS):
 
 def stores(path):
     """A Python and a Rust store of one logbook, with the same clock and ids."""
-    py = open_store(path / "py.db", new_id=counter())
+    py = open_store(path / "py.db", new_id=counter(), core=Store)
     rs = rust_store(path / "rs.db")
     rs.adopt(py.store_id, py.store_key.hex())
     return py, rs
@@ -171,7 +171,7 @@ def test_a_read_past_its_time_limit_is_interrupted(tmp_path):
     rs.limit_time(0.05)
     with pytest.raises(ValueError) as raised:
         rs.rows("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n")
-    assert raised.value.args == ("sqlite", "interrupted")
+    assert raised.value.args == ("interrupted", "interrupted")
 
 
 @settings(max_examples=150, deadline=None)
@@ -189,13 +189,14 @@ def test_source_imports_are_taken_in_the_same_way(tmp_path_factory, imported, ra
 
 
 def test_an_export_restores_the_same_way(tmp_path):
-    with open_store(tmp_path / "source.db", new_id=counter()) as source:
+    with open_store(tmp_path / "source.db", new_id=counter(), core=Store) as source:
         source.write(ME, [{"kind": "setting", "id": "home_zone", "op": "put", "payload": {"value": "Europe/Paris"}},
                           {"kind": "effort", "id": EFFORTS[0], "op": "put", "payload": effort()}])
         source.write(ME, [{"kind": "effort", "id": EFFORTS[0], "op": "erase"}])
         lines = list(source.export())
     for name, given in (("whole", lines), ("cut", lines[:-1]), ("junk", ["{}"]), ("none", [])):
-        py, rs = open_store(tmp_path / f"py-{name}.db", new_id=counter()), rust_store(tmp_path / f"rs-{name}.db")
+        py = open_store(tmp_path / f"py-{name}.db", new_id=counter(), core=Store)
+        rs = rust_store(tmp_path / f"rs-{name}.db")
         with py:
             for _ in range(2):  # the second into a store no longer empty, if the first took
                 expected, error = raised(lambda: py.restore(given))
@@ -233,13 +234,13 @@ def test_a_store_from_a_newer_byobot_is_refused(tmp_path):
 
 
 def test_each_core_opens_the_others_store(tmp_path):
-    with open_store(tmp_path / "byobot.db", new_id=counter()) as py:
+    with open_store(tmp_path / "byobot.db", new_id=counter(), core=Store) as py:
         py.write(ME, [{"kind": "effort", "id": EFFORTS[0], "op": "put", "payload": effort()}])
         py.conn.execute("CREATE TABLE cloud_meta (key TEXT)")
     rs = rust_store(tmp_path / "byobot.db", None, "019dd000-0000-7000-8000-")
     rs.write(json.dumps(ME), json.dumps([{"kind": "effort", "id": EFFORTS[0], "op": "put", "payload": effort(8)}]))
     del rs
-    with open_store(tmp_path / "byobot.db") as py:
+    with open_store(tmp_path / "byobot.db", core=Store) as py:
         assert py.get("effort", EFFORTS[0])["payload"] == effort(8)
         assert py.counts()["efforts"] == 1
         assert not py.rows("SELECT name FROM sqlite_schema WHERE name = 'cloud_meta'")

@@ -1,4 +1,4 @@
-from byobot.core import hlc
+from oracle import hlc
 
 
 def test_readings_compare_as_text_and_round_trip():

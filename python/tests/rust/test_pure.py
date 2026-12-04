@@ -1,4 +1,4 @@
-"""Differential tests: the Rust core against the Python one. Skipped unless the bindings are built."""
+"""Differential tests: the Rust core against the Python one."""
 
 import json
 import uuid
@@ -7,11 +7,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from byobot.core import hlc
-from byobot.core.commands import merge_patch
-from byobot.core.contract import Contract, NotFinite, jcs, mac
+from oracle import hlc
+from oracle.commands import merge_patch
+from oracle.contract import Contract, NotFinite, jcs, mac
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
 CONTRACT = Contract.shipped()
 

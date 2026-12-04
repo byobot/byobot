@@ -14,7 +14,6 @@ import json
 import os
 import shutil
 import signal
-import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -33,51 +32,41 @@ SESSION = "0193a0b0-0000-7000-a000-000000000100"
 # -- the child -------------------------------------------------------------------
 
 def arm(kill_at: int) -> list[int]:
-    """Count write steps from here on, and die just before step `kill_at` (never, if it is 0)."""
-    count = [0]
-
-    def step():
-        count[0] += 1
-        if count[0] == kill_at:
-            if hasattr(signal, "SIGKILL"):
-                os.kill(os.getpid(), signal.SIGKILL)
-            os._exit(KILLED)
-
-    connect = sqlite3.connect
-
-    def counted(*args, **kw):
-        conn = connect(*args, **kw)
-        conn.set_trace_callback(lambda sql: step() if sql.lstrip().upper().startswith(WRITES) else None)
-        return conn
-
-    sqlite3.connect = counted
-    _repeatable()
-    return count
-
-
-def _repeatable() -> None:
-    """Make a run write the ids and clock readings an uninterrupted run would: a new id names the store's arrival
-    position it's written at, and the clock stands still."""
+    """Count write steps from here on, and die just before step `kill_at` (never, if it is 0). Make a run write the
+    ids and clock readings an uninterrupted run would: a new id names the position the store had last committed and
+    how many ids came since, and the clock stands still."""
     import uuid
     from datetime import datetime, timezone
 
     from byobot.core.store import Store
 
-    opened, last = [], {"at": None, "n": 0}
-    init = Store.__init__
+    count, opened, last = [0], [], {"at": None, "n": 0}
 
-    def tracked(self, *args, **kw):
-        init(self, *args, **kw)
-        opened.append(self)
+    def step(sql):
+        if sql.lstrip().upper().startswith(WRITES):
+            count[0] += 1
+            if count[0] == kill_at:
+                if hasattr(signal, "SIGKILL"):
+                    os.kill(os.getpid(), signal.SIGKILL)
+                os._exit(KILLED)
 
     def new_id() -> str:
-        at = opened[-1].position() if opened else 0
+        with Store(opened[-1].path, migrate=False, trace=None) as reader:
+            at = reader.position()
         last["n"] = last["n"] + 1 if last["at"] == at else 0
         last["at"] = at
         return str(uuid.uuid5(uuid.NAMESPACE_URL, f"byobot-crash:{at}:{last['n']}"))
 
+    init = Store.__init__
+
+    def tracked(self, *args, **kw):
+        opened.append(self)
+        init(self, *args, **kw)
+
     Store.__init__ = tracked
-    init.__kwdefaults__.update(new_id=new_id, wall=lambda: datetime(2026, 11, 27, 9, 0, tzinfo=timezone.utc))
+    init.__kwdefaults__.update(new_id=new_id, wall=lambda: datetime(2026, 11, 27, 9, 0, tzinfo=timezone.utc),
+                               trace=step)
+    return count
 
 
 def workouts(n: int, revision: int = 0) -> list[tuple[str, str, dict]]:
@@ -145,7 +134,7 @@ def seed(root: Path, op: str) -> None:
                 "metrics": {"reps": {"value": 5}, "load": {"value": 100 + i, "unit": "kg"}}}} for i in range(4))])
         relay.push_events(store, PHONE, {"events": phone_events(5)})
         if op == "reshape":
-            store.conn.execute("UPDATE meta SET value = 'older' WHERE key = 'shape'")
+            store.rows("UPDATE meta SET value = 'older' WHERE key = 'shape'")
         if op == "restore":
             (root / "export.jsonl").write_text("\n".join(store.export()))
     if op == "restore":
@@ -163,10 +152,10 @@ def child(op: str, root: Path, kill_at: int) -> subprocess.CompletedProcess:
 
 def derived(store) -> dict:
     """Every table a store derives from its logbook, row by row."""
-    from byobot.core import reducers
+    from oracle import reducers
 
     tables = sorted(reducers.DERIVED | {"records", "unprojected"})
-    return {t: sorted(json.dumps([*row], default=str) for row in store.conn.execute(f"SELECT * FROM {t}"))
+    return {t: sorted(json.dumps(row, sort_keys=True, default=str) for row in store.rows(f"SELECT * FROM {t}"))
             for t in tables}
 
 

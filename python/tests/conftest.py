@@ -11,7 +11,7 @@ def newer_contract(contract: Contract, version: int, kinds: dict[str, dict] | No
     for spec in registry["kinds"].values():
         spec["version"] = max(spec["version"], version)
     registry["kinds"].update(kinds or {})
-    return Contract(registry, contract.schemas)
+    return type(contract)(registry, contract.schemas)
 
 
 @pytest.fixture(autouse=True)

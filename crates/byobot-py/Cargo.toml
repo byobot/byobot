@@ -1,6 +1,6 @@
 [package]
 name = "byobot-py"
-description = "Python bindings to the byobot core, for the test suite and the Python tools."
+description = "The byobot core as the Python module byobot.byobot_core."
 publish = false
 version.workspace = true
 edition.workspace = true

@@ -2,15 +2,15 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 fn invalid(e: impl std::fmt::Display) -> PyErr {
-    PyValueError::new_err(e.to_string())
+    PyValueError::new_err(("invalid", e.to_string()))
 }
 
 #[pymodule]
 mod byobot_core {
     use super::*;
     use ::byobot_core::{
-        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, query as reads, relay, sources,
-        store, wall::Moment,
+        canonical, commands, contract, hlc::Reading, ids, index::Index, iso, library::Library, mappers, query as reads,
+        relay, sources, store, wall::Moment,
     };
     use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyString};
     use rusqlite::types::Value as SqlValue;
@@ -67,6 +67,32 @@ mod byobot_core {
     fn hlc_out_of_range(seen: (u64, u32)) -> bool {
         Reading::new(seen.0, seen.1).out_of_range()
     }
+
+    /// The shipped activity library as JSON text: every activity with its id, and the vocabulary they use.
+    #[pyfunction(name = "library")]
+    fn shipped_library() -> (String, &'static str) {
+        let shipped = Library::shipped();
+        let activities = shipped.by_id().iter().map(|(id, payload)| {
+            let mut a = serde_json::Map::from_iter([("id".to_string(), Value::from(id.as_str()))]);
+            a.extend(payload.as_object().cloned().unwrap_or_default());
+            Value::Object(a)
+        });
+        (Value::from(activities.collect::<Vec<_>>()).to_string(), ::byobot_core::library::VOCABULARY)
+    }
+
+    /// The shipped schemas, in the order common, records, event, registry and sync, and the shipped registry, as
+    /// JSON text.
+    #[pyfunction]
+    fn documents() -> (Vec<&'static str>, &'static str) {
+        (contract::SCHEMAS.to_vec(), contract::REGISTRY)
+    }
+
+    #[pymodule_export]
+    const SCHEMA_VERSION: u64 = contract::SCHEMA_VERSION;
+
+    /// The kinds written by hand.
+    #[pymodule_export]
+    const AUTHORED: [&str; 8] = commands::AUTHORED;
 
     /// A contract for `registry` (shipped if None), checking events against `schemas` (a list) if given.
     fn contract_of(registry: Option<&str>, schemas: Option<&str>) -> PyResult<contract::Contract> {
@@ -145,13 +171,17 @@ mod byobot_core {
     }
 
     /// A logbook store whose clock is `wall()`, giving (microseconds since the epoch, UTC offset in minutes), and
-    /// whose new ids are `new_id()`; for the test suite.
+    /// whose new ids are `new_id()`, or fresh UUIDv7s without it. `trace(sql)`, if given, sees each statement start.
     #[pyclass(unsendable)]
     struct Store(store::Store);
 
     fn failed(e: store::Error) -> PyErr {
         let kind = match e {
-            store::Error::Sqlite(_) => "sqlite",
+            store::Error::Sqlite(ref e) => match e.sqlite_error_code() {
+                Some(rusqlite::ErrorCode::DatabaseBusy) => "locked",
+                Some(rusqlite::ErrorCode::OperationInterrupted) => "interrupted",
+                _ => "sqlite",
+            },
             store::Error::Store(_) => "store",
             store::Error::Conflict(_) => "conflict",
             store::Error::NotFound(_) => "not_found",
@@ -224,25 +254,48 @@ mod byobot_core {
     #[pymethods]
     impl Store {
         #[new]
-        #[pyo3(signature = (path, wall, new_id, device_id=None, registry=None, schemas=None))]
+        #[pyo3(signature = (path, wall, new_id=None, device_id=None, registry=None, schemas=None, library=None,
+                            migrate=true, trace=None))]
+        #[allow(clippy::too_many_arguments)]
         fn new(
             path: &str,
             wall: Py<PyAny>,
-            new_id: Py<PyAny>,
+            new_id: Option<Py<PyAny>>,
             device_id: Option<&str>,
             registry: Option<&str>,
             schemas: Option<&str>,
+            library: Option<&str>,
+            migrate: bool,
+            trace: Option<Py<PyAny>>,
         ) -> PyResult<Self> {
             let contract = std::sync::Arc::new(contract_of(registry, schemas)?);
+            let library = match library {
+                Some(text) => std::sync::Arc::new(Library::new(serde_json::from_str(text).map_err(invalid)?)),
+                None => Library::shipped(),
+            };
             let clock = Box::new(move || {
                 let (micros, offset_minutes) = Python::attach(|py| wall.bind(py).call0()?.extract::<(i64, i32)>())
                     .expect("wall() gives (microseconds, offset minutes)");
                 Moment { micros, offset_minutes }
             });
-            let new_id =
-                Box::new(move || Python::attach(|py| new_id.bind(py).call0()?.extract()).expect("new_id() gives text"));
-            let store = store::Store::open(std::path::Path::new(path), contract, device_id, clock).map_err(failed)?;
-            Ok(Store(store.with_ids(new_id)))
+            let trace = trace.map(|f| -> store::Trace {
+                Box::new(move |sql| {
+                    Python::attach(|py| {
+                        if let Err(e) = f.bind(py).call1((sql,)) {
+                            e.write_unraisable(py, None);
+                        }
+                    })
+                })
+            });
+            let store =
+                store::Store::open(std::path::Path::new(path), contract, library, device_id, migrate, clock, trace)
+                    .map_err(failed)?;
+            Ok(Store(match new_id {
+                Some(new_id) => store.with_ids(Box::new(move || {
+                    Python::attach(|py| new_id.bind(py).call0()?.extract()).expect("new_id() gives text")
+                })),
+                None => store,
+            }))
         }
 
         /// Switch to another contract and re-derive every record.
@@ -431,8 +484,9 @@ mod byobot_core {
                 .collect()
         }
 
-        fn limit_time(&mut self, seconds: f64) -> PyResult<()> {
-            self.0.limit_time(seconds).map_err(failed)
+        #[pyo3(signature = (seconds, steps=reads::PROGRESS_INTERVAL))]
+        fn limit_time(&mut self, seconds: f64, steps: i32) -> PyResult<()> {
+            self.0.limit_time(seconds, steps).map_err(failed)
         }
 
         #[getter]
@@ -512,6 +566,11 @@ mod byobot_core {
         #[pyo3(signature = (kind, rid, link=None))]
         fn linked(&self, kind: &str, rid: &str, link: Option<&str>) -> PyResult<Vec<(String, String)>> {
             commands::linked(&self.0, kind, rid, link).map_err(failed)
+        }
+
+        /// Refuse an activity id that is neither yours (`x.`) nor the library's.
+        fn check_activity_id(&self, rid: &str) -> PyResult<()> {
+            commands::check_activity_id(&self.0.library, rid).map_err(failed)
         }
 
         // The source lane.

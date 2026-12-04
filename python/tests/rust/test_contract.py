@@ -7,12 +7,12 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from byobot.core.contract import UNREADABLE, Contract, Rejected, later, sync_errors
+from oracle.contract import UNREADABLE, Contract, Rejected, later, sync_errors
 
 from conftest import newer_contract
 from helpers import fixture
 
-rust = pytest.importorskip("byobot_core")
+from byobot import byobot_core as rust
 
 CASES = fixture("cases.json")["cases"]
 SYNC = fixture("sync.json")["cases"]

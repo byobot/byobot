@@ -248,10 +248,10 @@ fn interrupted(e: &rusqlite::Error) -> bool {
     e.sqlite_error_code() == Some(ErrorCode::OperationInterrupted)
 }
 
-/// Stop statements on `conn` that run past `seconds` from now.
-pub fn limit_time(conn: &mut Connection, seconds: f64) -> rusqlite::Result<()> {
+/// Stop statements on `conn` that run past `seconds` from now, checking every `steps` SQLite steps.
+pub fn limit_time(conn: &mut Connection, seconds: f64, steps: i32) -> rusqlite::Result<()> {
     let deadline = Duration::try_from_secs_f64(seconds).ok().and_then(|d| Instant::now().checked_add(d));
-    conn.progress_handler(PROGRESS_INTERVAL, Some(move || deadline.is_some_and(|d| Instant::now() > d)))
+    conn.progress_handler(steps, Some(move || deadline.is_some_and(|d| Instant::now() > d)))
 }
 
 fn reader(path: &Path, seconds: f64) -> Result<Connection> {
@@ -259,7 +259,7 @@ fn reader(path: &Path, seconds: f64) -> Result<Connection> {
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     conn.pragma_update(None, "query_only", "ON")?;
     conn.authorizer(Some(authorize))?;
-    limit_time(&mut conn, seconds)?;
+    limit_time(&mut conn, seconds, PROGRESS_INTERVAL)?;
     Ok(conn)
 }
 

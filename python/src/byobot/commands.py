@@ -7,7 +7,6 @@ from __future__ import annotations
 import difflib
 import getpass
 import os
-import sqlite3
 import sys
 import webbrowser
 from dataclasses import dataclass, field
@@ -19,7 +18,7 @@ from byobot.core import commands as core
 from byobot.core import sources
 from byobot.core.contract import SCHEMA_NAMES, SCHEMA_VERSION, Contract, Rejected, documents
 from byobot.core.query import busy, ddl, describe, query
-from byobot.core.store import Store
+from byobot.core.store import SqliteError, Store
 from byobot.util import (ByobotError, Conflict, Forbidden, NotFound, ValidationFailed, db_path, home, plain_text,
                          profile, sync_folder_warning, tilde)
 
@@ -113,7 +112,7 @@ def run(name: str, ctx: Context, args: dict) -> Any:
             raise ValidationFailed(f"{p.name} must be true or false")
     try:
         return cmd.handler(ctx, **clean)
-    except sqlite3.OperationalError as exc:
+    except SqliteError as exc:
         if not busy(exc):
             raise
         raise ByobotError("the store is busy with a long write in another process; try again in a moment") from None
@@ -499,7 +498,7 @@ def _import_activities(ctx: Context, activities: Any, existing: str) -> dict:
         errors = store.contract.payload_errors("activity", payload, rid if isinstance(rid, str) else None)
         if not isinstance(rid, str) or errors:
             raise ValidationFailed(f"activity {i} is not valid", details=errors or ["it needs an id"])
-        core.check_activity_id(rid)
+        core.check_activity_id(store, rid)
     added, replaced, kept, changes = [], [], [], []
     for item in items:
         rid, payload = item["id"], {k: v for k, v in item.items() if k != "id"}

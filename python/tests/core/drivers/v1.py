@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from byobot import whoop
-from byobot.core import commands, sources
-from byobot.core.contract import SLUG_KINDS, Contract
-from byobot.core.store import Store
+from oracle import commands, sources
+from oracle.contract import SLUG_KINDS, Contract
+from oracle.store import Store
 from conftest import newer_contract
 
 from ..driver import Unsupported, parse

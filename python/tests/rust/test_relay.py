@@ -5,16 +5,14 @@ import json
 import subprocess
 import sys
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from byobot.core import commands, hlc, relay
+from oracle import commands, hlc, relay
 
 from helpers import ME, PHONE
 from rust.test_store import logbook, raised, reason, stores
 
-rust = pytest.importorskip("byobot_core")
 
 RECORDS = {
     "effort": [f"019dd000-0000-7000-8000-{i:012x}" for i in range(3)],

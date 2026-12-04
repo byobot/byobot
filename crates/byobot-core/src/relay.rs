@@ -9,7 +9,6 @@ use serde_json::{Map, Value, json};
 
 use crate::contract::{self, sync_errors};
 use crate::iso;
-use crate::library::Library;
 use crate::num::{Num, same};
 use crate::sources;
 use crate::store::{Error, MAX_REJECTIONS, Result, Store};
@@ -216,7 +215,7 @@ pub fn plan_window(store: &Store, start: &str, end: &str, device_id: Option<&str
             if source == "store" {
                 activities.extend(entries(store, "activity", &[id])?);
             } else {
-                let payload = Library::shipped().by_id().get(&id).cloned().unwrap_or_default();
+                let payload = store.library.by_id().get(&id).cloned().unwrap_or_default();
                 let version = store.contract.version("activity").map_or(Value::Null, Num::to_value);
                 activities.push(json!({"id": id, "payload": payload, "prev": [], "kind_version": version, "library": true}));
             }

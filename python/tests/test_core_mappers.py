@@ -1,7 +1,7 @@
 """Apple Health samples in the registry's vocabulary."""
 
-from byobot.core import mappers
-from byobot.core.contract import Contract
+from oracle import mappers
+from oracle.contract import Contract
 
 AT = {"start": "2026-03-02T07:00:00Z", "end": "2026-03-02T07:00:00Z"}
 

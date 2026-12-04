@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value, json};
@@ -184,22 +185,40 @@ pub struct Change {
     pub kind_version: Option<i64>,
 }
 
+/// What sees each statement's SQL as it starts.
+pub type Trace = Box<dyn FnMut(&str) + Send>;
+
 pub struct Store {
     conn: Connection,
     pub contract: Arc<Contract>,
+    pub library: Arc<Library>,
     wall: Box<dyn FnMut() -> Moment>,
     new_id: Box<dyn FnMut() -> String>,
 }
 
 impl Store {
+    /// Open the store at `path`, making it if there is none. With `migrate` false, a store already made opens as it
+    /// is, its derived tables left to whoever opens it with migration. `trace` gets each statement's SQL as it
+    /// starts, as the tests that stop byobot mid-write need.
     pub fn open(
         path: &Path,
         contract: Arc<Contract>,
+        library: Arc<Library>,
         device_id: Option<&str>,
+        migrate: bool,
         wall: Box<dyn FnMut() -> Moment>,
+        trace: Option<Trace>,
     ) -> Result<Store> {
         private(path).map_err(|e| Error::Store(format!("{}: {e}", path.display())))?;
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
+        if let Some(mut f) = trace {
+            let each = move |event: TraceEvent<'_>| {
+                if let TraceEvent::Stmt(_, sql) = event {
+                    f(sql)
+                }
+            };
+            conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(each))?;
+        }
         conn.pragma_update(None, "journal_mode", "WAL")?;
         // A write acknowledged to a phone must survive power loss, so every commit is flushed; on macOS only
         // fullfsync reaches the disk itself.
@@ -210,8 +229,8 @@ impl Store {
         conn.pragma_update(None, "busy_timeout", BUSY_MS)?;
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        let mut store = Store { conn, contract, wall, new_id: Box::new(uuid7) };
-        store.migrate(path, device_id)?;
+        let mut store = Store { conn, contract, library, wall, new_id: Box::new(uuid7) };
+        store.migrate(path, device_id, migrate)?;
         store.compact()?;
         Ok(store)
     }
@@ -226,7 +245,7 @@ impl Store {
         Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
     }
 
-    fn migrate(&mut self, path: &Path, device_id: Option<&str>) -> Result<()> {
+    fn migrate(&mut self, path: &Path, device_id: Option<&str>, migrate: bool) -> Result<()> {
         let mut version = self.user_version()?;
         let has_header =
             self.conn.prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = 'header'")?.exists([])?;
@@ -245,9 +264,9 @@ impl Store {
             }));
         }
         let retired = self.retired()?;
+        // A store already at this version and shape opens without the write lock, so a read never waits on a writer.
         if version != 0
-            && !self.reshaped()?
-            && retired.is_empty()
+            && (!migrate || (!self.reshaped()? && retired.is_empty()))
             && device_id.is_none_or(|d| Some(d.to_string()) == self.get("device_id").ok().flatten())
         {
             return self.repair_clock();
@@ -277,8 +296,8 @@ impl Store {
                 let device = device_id.map_or_else(|| format!("device-{}", hex(&random::<4>())), String::from);
                 s.set("device_id", &device)?;
                 s.set("hlc", &Reading::new(0, 0).format().expect("zero is in range"))?;
-                s.set("shape", &shape(&s.contract))?;
-                reducers::seed_library(&s.conn, Library::shipped())?;
+                s.set("shape", &shape(&s.contract, &s.library))?;
+                reducers::seed_library(&s.conn, &s.library)?;
                 s.conn.pragma_update(None, "user_version", STORE_VERSION)?;
             } else if let Some(device) = device_id {
                 s.set("device_id", device)?;
@@ -289,7 +308,7 @@ impl Store {
     }
 
     fn reshaped(&self) -> Result<bool> {
-        Ok(self.get("shape")? != Some(shape(&self.contract)))
+        Ok(self.get("shape")? != Some(shape(&self.contract, &self.library)))
     }
 
     fn retired(&self) -> Result<Vec<String>> {
@@ -611,14 +630,14 @@ impl Store {
         let before = self.overlay_targets(kind, rid)?;
         let mut spans = self.spans(touched.union(&before))?;
         conn.execute_batch("SAVEPOINT project")?;
-        let projected = reducers::project(conn, &self.contract, Library::shipped(), kind, rid, payload);
+        let projected = reducers::project(conn, &self.contract, &self.library, kind, rid, payload);
         if projected.is_err() {
             conn.execute_batch("ROLLBACK TO project")?;
         }
         conn.execute_batch("RELEASE project")?;
         match projected {
             // a version its reducer can't read
-            Err(Fault::Unreadable) => reducers::project(conn, &self.contract, Library::shipped(), kind, rid, None)?,
+            Err(Fault::Unreadable) => reducers::project(conn, &self.contract, &self.library, kind, rid, None)?,
             other => other?,
         }
         let after = self.overlay_targets(kind, rid)?;
@@ -692,7 +711,7 @@ impl Store {
                 }
             }
             s.rebuild()?;
-            s.set("shape", &shape(&s.contract))
+            s.set("shape", &shape(&s.contract, &s.library))
         })
     }
 
@@ -700,7 +719,7 @@ impl Store {
     pub fn rebuild(&mut self) -> Result<()> {
         self.transaction(|s| {
             s.conn.execute("DELETE FROM records", [])?;
-            reducers::clear(&s.conn, Library::shipped())?;
+            reducers::clear(&s.conn, &s.library)?;
             let mut stmt = s.conn.prepare("SELECT DISTINCT kind, record_id FROM events")?;
             let records: Vec<(String, String)> =
                 stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -809,9 +828,10 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Stop statements on this store's connection that run past `seconds` from now.
-    pub fn limit_time(&mut self, seconds: f64) -> Result<()> {
-        Ok(crate::query::limit_time(&mut self.conn, seconds)?)
+    /// Stop statements on this store's connection that run past `seconds` from now, checking every `steps` SQLite
+    /// steps.
+    pub fn limit_time(&mut self, seconds: f64, steps: i32) -> Result<()> {
+        Ok(crate::query::limit_time(&mut self.conn, seconds, steps)?)
     }
 
     // -- backup ------------------------------------------------------------------------
@@ -1080,8 +1100,8 @@ impl Store {
 /// An event without what erase blanks.
 /// Everything derived tables are computed from besides the logbook: their DDL and rules, the contract and the
 /// library, plus the store's own DDL so a new table is made. Any change rebuilds them.
-fn shape(contract: &Contract) -> String {
-    let parts = json!([DDL, reducers::shape(), contract.fingerprint(), Library::shipped().fingerprint()]);
+fn shape(contract: &Contract, library: &Library) -> String {
+    let parts = json!([DDL, reducers::shape(), contract.fingerprint(), library.fingerprint()]);
     sha256_hex(&jcs(&parts).expect("text is finite"))
 }
 
@@ -1200,8 +1220,11 @@ mod tests {
         Store::open(
             path,
             Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap()),
+            Library::shipped(),
             Some("example-laptop"),
+            true,
             wall,
+            None,
         )
         .unwrap()
     }

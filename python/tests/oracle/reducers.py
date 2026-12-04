@@ -8,7 +8,7 @@ import json
 import sqlite3
 from typing import Any, Callable
 
-from .. import library
+from byobot import library
 from . import hlc, mappers, occurrences, views
 from .contract import Contract, instant
 

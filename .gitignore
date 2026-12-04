@@ -4,3 +4,4 @@ __pycache__/
 dist/
 .hypothesis/
 target/
+/python/src/byobot/byobot_core.*

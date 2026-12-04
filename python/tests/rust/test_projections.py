@@ -7,7 +7,8 @@ import sqlite3
 
 import pytest
 
-from byobot.core import commands
+from oracle import commands
+from oracle.store import Store
 from byobot.util import ByobotError
 
 from core.drivers.v1 import V1
@@ -16,7 +17,6 @@ from core.synth import persona, play
 from helpers import ME, open_store
 from rust.test_store import counter, logbook, outcomes, rust_store
 
-rust = pytest.importorskip("byobot_core")
 
 
 def overlays(store, rng):
@@ -52,7 +52,7 @@ def test_a_synthetic_logbook_projects_as_python_projects_it(tmp_path, seed):
     overlays(source, random.Random(seed))
     events = source.events()
     random.Random(seed).shuffle(events)
-    with open_store(tmp_path / "py.db", new_id=counter()) as py:
+    with open_store(tmp_path / "py.db", new_id=counter(), core=Store) as py:
         py.adopt(source.store_id, source.store_key.hex())
         rs = rust_store(tmp_path / "rs.db")
         rs.adopt(source.store_id, source.store_key.hex())
