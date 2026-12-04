@@ -1,11 +1,11 @@
 version: 2
 updates:
-  - package-ecosystem: uv
-    directory: /python
+  - package-ecosystem: cargo
+    directory: /
     schedule:
       interval: weekly
     groups:
-      uv:
+      cargo:
         patterns:
           - "*"
         update-types:
