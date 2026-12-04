@@ -38,6 +38,7 @@ fn after(revised_at: &str, tombstone: &Write) -> bool {
 fn unstamped(sample: &Value) -> Value {
     let mut out = sample.clone();
     if let Value::Object(o) = &mut out {
+        o.remove("updated_at");
         o.remove("modified_at");
         if let Some(Value::Object(raw)) = o.get_mut("raw") {
             raw.remove("modified_at");
@@ -69,13 +70,12 @@ impl Replica {
             if self.gone.contains(&record) {
                 continue;
             }
+            let current = self.source_current(&record);
+            if current.is_some_and(|c| unstamped(c) == unstamped(raw)) {
+                continue;
+            }
             let mut revised_at = revised(source, raw);
-            if revised_at.is_empty()
-                && let Some(current) = self.source_current(&record)
-            {
-                if unstamped(current) == unstamped(raw) {
-                    continue;
-                }
+            if revised_at.is_empty() && current.is_some() {
                 let last = self
                     .revisions(&record)
                     .last()

@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 9d16de91da2730cb9608686d83718d7543a3225ee921b514674740b1ed6364b2 # shrinks to steps = [ImportWhoop { r: 2, w: 0, revision: 0, at: 0 }, Replay { r: 2, seed: 0 }, Replay { r: 0, seed: 165563910935 }]
+cc 96fd1794cf0294783733b50e6b61b9d216b2bf5ae2cc45e4f8075156f171aa95 # shrinks to steps = [ImportHealth { r: 0, h: 0, distance: 3, at: 2, delete: false, stamped: false }, ImportHealth { r: 0, h: 0, distance: 3, at: 2, delete: false, stamped: true }]
