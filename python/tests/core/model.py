@@ -336,6 +336,8 @@ class ModelReplica:
         writes = []
         for type_, source_id, payload, revised_at in _source_records(source, batch):
             record = key("source_record", f"{source}:{type_}:{source_id}")
+            if record in self.gone:  # an erased record takes no new revision, so none is synced on
+                continue
             current = self.source_current(record)
             if not revised_at and current is not None:  # a changed sample without a time is stamped after the current
                 if _unstamped(current) == _unstamped(payload):
