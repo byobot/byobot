@@ -343,6 +343,11 @@ impl Store {
         self.get(key).ok().flatten().unwrap_or_default()
     }
 
+    /// The file the store is kept in.
+    pub fn path(&self) -> &Path {
+        Path::new(self.conn.path().unwrap_or_default())
+    }
+
     pub fn store_id(&self) -> String {
         self.meta("store_id")
     }

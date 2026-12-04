@@ -18,5 +18,6 @@ pub mod review;
 pub mod sources;
 pub mod store;
 pub mod swaps;
+pub mod table;
 pub mod time;
 pub mod views;
