@@ -10,7 +10,6 @@ use std::sync::OnceLock;
 use serde_json::{Map, Value, json};
 
 use crate::contract::{Contract, Read, Unreadable, moment, text, truthy};
-use crate::num::Num;
 use crate::wall::Moment;
 
 /// What a revision reads as: observations, a session, and the (source_type, source_id) of records it reads.
@@ -370,17 +369,9 @@ fn seconds(start: &Value, end: &Value) -> Read<Value> {
     Ok(json!((moment(end)?.micros - moment(start)?.micros) as f64 / 1e6))
 }
 
-/// `v / 1000`, true division of an int or a float.
+/// `v / 1000`.
 fn thousandth(v: &Value) -> Read<Value> {
-    let x = match v {
-        Value::Bool(b) => f64::from(u8::from(*b)) / 1000.0,
-        Value::Number(n) => match Num::of(n) {
-            Num::Int(i) => format!("{i}e-3").parse::<f64>().map_err(|_| Unreadable)?,
-            Num::Float(x) => x / 1000.0,
-        },
-        _ => return Err(Unreadable),
-    };
-    if x.is_finite() { Ok(json!(x)) } else { Err(Unreadable) }
+    Ok(json!(v.as_f64().ok_or(Unreadable)? / 1000.0))
 }
 
 fn quantity(code: &str, value: Value, unit: Option<&str>, start: &str, end: Option<&str>) -> Value {

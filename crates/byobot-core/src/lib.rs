@@ -11,7 +11,6 @@ pub mod index;
 pub mod iso;
 pub mod library;
 pub mod mappers;
-pub mod num;
 pub mod occurrences;
 pub mod query;
 pub mod reducers;

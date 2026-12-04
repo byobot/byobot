@@ -12,7 +12,6 @@ use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
 use crate::ids::sha256_hex;
 use crate::library::Library;
 use crate::mappers::{self, dict, get, hashable, need};
-use crate::num::Num;
 use crate::wall::Moment;
 use crate::{occurrences, views};
 
@@ -237,22 +236,20 @@ fn insert<const N: usize>(conn: &Connection, table: &str, row: [Sql; N]) -> Out 
     Ok(())
 }
 
-/// A JSON value as Python's sqlite3 binds it, where a list, a dict or an integer past 64 bits can't be.
+/// A JSON scalar as SQLite holds it.
 fn sql(v: &Value) -> Read<Sql> {
     Ok(match v {
         Value::Null => Sql::Null,
         Value::Bool(b) => Sql::Integer(i64::from(*b)),
-        Value::Number(n) => number(Num::of(n))?,
+        Value::Number(n) => number(n.as_f64().ok_or(Unreadable)?),
         Value::String(s) => Sql::Text(s.clone()),
         Value::Array(_) | Value::Object(_) => return Err(Unreadable),
     })
 }
 
-fn number(n: Num) -> Read<Sql> {
-    match n {
-        Num::Int(i) => i64::try_from(&i).map(Sql::Integer).map_err(|_| Unreadable),
-        Num::Float(x) => Ok(Sql::Real(x)),
-    }
+/// A whole number as an integer, as canonical JSON writes it.
+fn number(x: f64) -> Sql {
+    if x.fract() == 0.0 && x.abs() <= 9_007_199_254_740_992.0 { Sql::Integer(x as i64) } else { Sql::Real(x) }
 }
 
 /// A value kept as JSON text.
@@ -323,8 +320,8 @@ fn std(c: &Contract, code: Option<&str>, m: &Value) -> Read<[Sql; 4]> {
     } else {
         Sql::Null
     };
-    let num = |n: Option<Num>| n.map_or(Ok(Sql::Null), number);
-    Ok([num(value)?, num(min)?, num(max)?, unit])
+    let num = |n: Option<f64>| n.map_or(Sql::Null, number);
+    Ok([num(value), num(min), num(max), unit])
 }
 
 /// A metrics map's rows, `corrected` naming the overlay that gave each corrected code.

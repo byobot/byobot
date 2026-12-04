@@ -94,8 +94,6 @@ dependencies = [
  "hmac",
  "jiff",
  "jsonschema",
- "num-bigint",
- "num-traits",
  "proptest",
  "regex",
  "rusqlite",

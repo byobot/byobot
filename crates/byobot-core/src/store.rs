@@ -179,7 +179,7 @@ pub struct Change {
     /// Refused if the record is live or erased by the time it is written.
     pub create: bool,
     pub event_id: Option<String>,
-    pub kind_version: Option<i64>,
+    pub kind_version: Option<u64>,
 }
 
 /// What sees each statement's SQL as it starts.
@@ -1024,7 +1024,7 @@ impl Store {
             "hlc": hlc, "ts": wall.stamp(), "device_id": self.device_id(), "actor": actor, "prev": prev,
             "payload": payload});
         if op == "put" {
-            let shipped = self.contract.version(kind).and_then(|v| v.to_value().as_i64());
+            let shipped = self.contract.version(kind);
             event["kind_version"] = change.kind_version.or(shipped).unwrap_or(1).into();
         }
         if let Some(reverts) = change.reverts.as_ref().filter(|r| truthy(r)) {

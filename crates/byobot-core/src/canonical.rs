@@ -64,7 +64,7 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), BadNumber> {
 }
 
 /// The number's double, refusing what a double can't hold.
-fn double(n: &Number) -> Result<f64, BadNumber> {
+pub fn double(n: &Number) -> Result<f64, BadNumber> {
     let text = n.to_string();
     let x: f64 = text.parse().map_err(|_| BadNumber)?;
     let whole = !text.contains(['.', 'e', 'E']);
@@ -72,6 +72,18 @@ fn double(n: &Number) -> Result<f64, BadNumber> {
         return Err(BadNumber);
     }
     Ok(x)
+}
+
+/// Whether two values are equal as JSON: numbers by value, everything else exactly.
+pub fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y)),
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, x)| b.get(k).is_some_and(|y| same(x, y)))
+        }
+        _ => a == b,
+    }
 }
 
 fn number(n: &Number) -> Result<String, BadNumber> {

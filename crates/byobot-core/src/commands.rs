@@ -507,7 +507,7 @@ pub fn undo(store: &mut Store, actor: &Value, event_id: &str) -> Result<Vec<Valu
             changes.push(if b["op"] == "retract" {
                 Change { op: "retract".into(), payload: Some(json!({})), ..base.clone() }
             } else {
-                let kind_version = b["kind_version"].as_i64();
+                let kind_version = b["kind_version"].as_u64();
                 Change { op: "put".into(), payload: Some(b["payload"].clone()), kind_version, ..base.clone() }
             });
         }
@@ -550,7 +550,7 @@ pub fn resolve(
             }
             if picked["op"] == "put" {
                 Change {
-                    kind_version: picked["kind_version"].as_i64(),
+                    kind_version: picked["kind_version"].as_u64(),
                     ..put(kind, rid, picked["payload"].clone(), None)
                 }
             } else {

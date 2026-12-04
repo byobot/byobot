@@ -248,7 +248,8 @@ fn micros(seconds: f64) -> i64 {
 /// The current revision sent again with only a newer revision time, as a day's running total is.
 fn restamped(store: &Store, rid: &str, raw: &Value) -> Result<bool> {
     let found = store.current("source_record", rid)?;
-    Ok(found.is_some_and(|f| crate::num::same(&mappers::unstamped(&f["payload"]["raw"]), &mappers::unstamped(raw))))
+    Ok(found
+        .is_some_and(|f| crate::canonical::same(&mappers::unstamped(&f["payload"]["raw"]), &mappers::unstamped(raw))))
 }
 
 /// Every revision of a source record, oldest first by the source's own account.
