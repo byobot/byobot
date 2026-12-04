@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::contract::{Contract, Read, Unreadable, moment, text, truthy};
 use crate::num::Num;
+use crate::wall::Moment;
 
 /// What a revision reads as: observations, a session, and the (source_type, source_id) of records it reads.
 #[derive(Debug, Default, PartialEq)]
@@ -128,7 +129,7 @@ pub struct RevisionOrder<'a> {
 
 impl<'a> RevisionOrder<'a> {
     pub fn of(event: &'a Value) -> RevisionOrder<'a> {
-        let seconds = moment(&Value::String(revised(&event["payload"]))).ok().map(|m| m.micros as f64 / 1e6);
+        let seconds = moment(&Value::String(revised(&event["payload"]))).ok().map(Moment::timestamp);
         RevisionOrder { seconds, id: event["id"].as_str().unwrap_or_default() }
     }
 }
