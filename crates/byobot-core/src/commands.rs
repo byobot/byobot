@@ -546,12 +546,12 @@ pub fn undo(store: &mut Store, actor: &Value, event_id: &str) -> Result<Vec<Valu
         let base =
             Change { kind: kind.clone(), id: rid.clone(), reverts, prev: Some(ids.clone()), ..Change::default() };
         if before.is_empty() {
-            changes.push(Change { op: "retract".into(), payload: Some(json!({})), ..base });
+            changes.push(Change { op: "retract".into(), ..base });
             continue;
         }
         for b in before {
             changes.push(if b["op"] == "retract" {
-                Change { op: "retract".into(), payload: Some(json!({})), ..base.clone() }
+                Change { op: "retract".into(), ..base.clone() }
             } else {
                 let kind_version = b["kind_version"].as_u64();
                 Change { op: "put".into(), payload: Some(b["payload"].clone()), kind_version, ..base.clone() }
