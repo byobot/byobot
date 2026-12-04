@@ -8,7 +8,7 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 #[pymodule]
 mod byobot_core {
     use super::*;
-    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids, index::Index, store, wall::Moment};
+    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids, index::Index, mappers, store, wall::Moment};
     use serde_json::Value;
 
     fn parse(text: &str) -> PyResult<Value> {
@@ -283,6 +283,32 @@ mod byobot_core {
     #[pyfunction]
     fn merge_patch(target: &str, patch: &str) -> PyResult<String> {
         Ok(commands::merge_patch(&parse(target)?, &parse(patch)?).to_string())
+    }
+
+    /// What a source record's payload reads as, as JSON text, or None when it can't be read; `related` lists the
+    /// (source_type, source_id, raw JSON) of the other records it may read.
+    #[pyfunction]
+    fn read(payload: &str, related: Vec<(String, String, String)>) -> PyResult<Option<String>> {
+        let related =
+            related.into_iter().map(|(t, i, raw)| Ok(((t, i), parse(&raw)?))).collect::<PyResult<Vec<_>>>()?;
+        let found =
+            |t: &str, i: &str| related.iter().find(|((rt, ri), _)| rt == t && ri == i).map(|(_, raw)| raw.clone());
+        let Ok(m) = mappers::read(&parse(payload)?, found) else { return Ok(None) };
+        let out = serde_json::json!({"observations": m.observations, "session": m.session, "related": m.related});
+        Ok(Some(out.to_string()))
+    }
+
+    #[pyfunction]
+    fn revised(payload: &str) -> PyResult<String> {
+        Ok(mappers::revised(&parse(payload)?))
+    }
+
+    /// (has a revision time, its seconds or 0, id)
+    #[pyfunction]
+    fn revision_order(event: &str) -> PyResult<(bool, f64, String)> {
+        let event = parse(event)?;
+        let order = mappers::RevisionOrder::of(&event);
+        Ok((order.seconds.is_some(), order.seconds.unwrap_or(0.0), order.id.to_string()))
     }
 
     #[pyfunction]
