@@ -654,6 +654,29 @@ fn split_id(item: &Value) -> (Option<&str>, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::Contract;
+    use crate::time::Moment;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_write_made_from_an_older_read_is_a_conflict() {
+        let path = std::env::temp_dir().join(crate::ids::uuid7()).join("byobot.db");
+        let open = || {
+            let wall = Box::new(|| Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 });
+            let contract = Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap());
+            Store::open(&path, contract, Library::shipped(), Some("example-laptop"), wall, None).unwrap()
+        };
+        let (mut cli, mut host) = (open(), open());
+        let me = json!({"kind": "human", "id": "me"});
+        let paris =
+            New { kind: "setting".into(), id: Some("home_zone".into()), payload: json!({"value": "Europe/Paris"}) };
+        log(&mut cli, &me, &[paris]).unwrap();
+        let read = cli.current("setting", "home_zone").unwrap();
+        edit(&mut host, &me, "setting", "home_zone", &json!({"value": "Europe/Rome"})).unwrap();
+        cli.write(&me, &[put("setting", "home_zone", json!({"value": "Europe/Oslo"}), read.as_ref())]).unwrap();
+        assert_eq!(cli.conflicts("setting", "home_zone").unwrap()[0].1.len(), 2);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
 
     #[test]
     fn the_rfc_7386_examples() {
