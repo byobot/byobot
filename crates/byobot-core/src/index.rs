@@ -1,5 +1,6 @@
 //! A record's index row, worked out from its events alone: its heads (the versions no other event has seen
-//! through `prev`), the one that shows, and whether it's live, conflicted or erased.
+//! through `prev`), the one that shows, and whether it's live, conflicted or erased. A source record has no
+//! heads of its own: its current revision is the latest by its source's account.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,6 +8,8 @@ use serde_json::{Value, json};
 
 use crate::canonical::{NotFinite, jcs};
 use crate::contract::later;
+use crate::hlc::Reading;
+use crate::mappers::RevisionOrder;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Index {
@@ -22,7 +25,7 @@ pub struct Index {
 
 impl Index {
     /// One record's events as held (redacted ones with `redacted_by`), and which of them this build understands.
-    pub fn of(events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, NotFinite> {
+    pub fn of(kind: &str, events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, NotFinite> {
         let held: BTreeMap<&str, &Value> = events.iter().map(|e| (id(e), e)).collect();
         let erased = events.iter().any(|e| e["op"] == "erase");
         // a redacted event whose erase isn't held yet takes no part, so a forged one can't blank a live record
@@ -34,6 +37,9 @@ impl Index {
             .copied()
             .collect();
         let understood: Vec<&Value> = versions.iter().copied().filter(|e| understands(e)).collect();
+        if kind == "source_record" {
+            return Ok(Index::of_source(&understood, erased));
+        }
         let tips = unseen(&versions, &held);
         let heads = unseen(&understood, &held);
         let current = heads.last();
@@ -47,6 +53,35 @@ impl Index {
             tips: tips.iter().map(|e| id(e).to_owned()).collect(),
         })
     }
+
+    /// A source record's revision: the latest by the source's own account, else the last written. A deletion hides
+    /// the record while the revision it names is current; one that names none, sent before the record was held,
+    /// hides every revision the source didn't make after it. Source records never conflict.
+    fn of_source(versions: &[&Value], erased: bool) -> Index {
+        let puts = versions.iter().filter(|e| e["op"] == "put");
+        let current = puts.max_by(|a, b| RevisionOrder::of(a).partial_cmp(&RevisionOrder::of(b)).expect("no NaN"));
+        let hidden = current.is_some_and(|c| {
+            versions.iter().any(|e| {
+                let names: Vec<&str> = prev(e).collect();
+                e["op"] == "retract" && (names == [id(c)] || names.is_empty() && !revised_after(c, e))
+            })
+        });
+        let shown: Vec<String> = current.map(|c| id(c).to_owned()).into_iter().collect();
+        Index {
+            current: shown.first().cloned(),
+            live: current.is_some() && !hidden,
+            conflict: false,
+            erased,
+            heads: shown.clone(),
+            tips: shown,
+        }
+    }
+}
+
+/// Whether the source made a revision after a deletion was written, by its own revision time.
+pub fn revised_after(revision: &Value, deletion: &Value) -> bool {
+    let written = deletion["hlc"].as_str().and_then(|h| Reading::parse(h).ok()).map_or(0, |r| r.ms);
+    RevisionOrder::of(revision).seconds.is_some_and(|s| s * 1000.0 > written as f64)
 }
 
 /// The events among `among` that none of them has seen, by clock reading then id.
@@ -94,7 +129,7 @@ mod tests {
     }
 
     fn index(events: &[Value]) -> Index {
-        Index::of(events, |e| e.get("kind_version") != Some(&json!(2))).unwrap()
+        Index::of("setting", events, |e| e.get("kind_version") != Some(&json!(2))).unwrap()
     }
 
     #[test]
