@@ -204,7 +204,7 @@ def _location(conn, c, rid, p):
 
 
 def _setting(conn, c, rid, p):
-    conn.execute("INSERT INTO settings VALUES (?, ?)", (rid, _json(p.get("value"))))
+    conn.execute("INSERT INTO settings VALUES (?, ?)", (rid, json.dumps(p["value"], sort_keys=True)))
 
 
 def _plan(conn, c, rid, p):
