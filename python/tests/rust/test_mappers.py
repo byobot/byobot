@@ -3,10 +3,11 @@
 import json
 
 import pytest
-from hypothesis import assume, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from byobot.core import mappers
+from byobot.core.contract import UNREADABLE
 
 from rust.test_contract import numbers
 
@@ -68,10 +69,8 @@ def python(payload, related):
     found = {(t, i): r for t, i, r in reversed(related)}
     try:
         out = mappers.read(payload, lambda t, i: found.get((t, i)))
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except UNREADABLE:
         return None
-    except OverflowError:  # Python's float overflow, an open question
-        assume(False)
     return json.loads(json.dumps(out))
 
 

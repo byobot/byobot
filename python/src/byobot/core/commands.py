@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .. import library
 from ..util import Conflict, NotFound, ValidationFailed
 from . import mappers
-from .contract import instant, stamp
+from .contract import UNREADABLE, instant, stamp
 from .store import Store
 
 AUTHORED = ("activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation")
@@ -162,7 +162,7 @@ def _time_order(store: Store, target: str, time: Any) -> None:
         session = mappers.read(source["payload"], lambda *_: None)["session"]
         merged = {**(session or {}).get("time", {}), **time}
         backwards = "end" in merged and instant(merged["end"]) < instant(merged["start"])
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except UNREADABLE:
         return
     if backwards:
         raise ValidationFailed("the corrected time would end before it starts; correct both start and end")

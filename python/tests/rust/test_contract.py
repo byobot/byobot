@@ -7,7 +7,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from byobot.core.contract import Contract, Rejected, later, sync_errors
+from byobot.core.contract import UNREADABLE, Contract, Rejected, later, sync_errors
 
 from conftest import newer_contract
 from helpers import fixture
@@ -81,8 +81,6 @@ def python(contract, event):
         contract.check(event)
     except Rejected as exc:
         return verdict(exc.reason)
-    except OverflowError:  # Python crashes on a number too large to be a float; Rust can't read the payload
-        assume(False)
     return None
 
 
@@ -93,10 +91,8 @@ def verdict(reason):
 def python_rules(contract, event):
     try:
         return sorted(contract.broken_rules(event))
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except UNREADABLE:
         return None
-    except OverflowError:
-        assume(False)
 
 
 def same(name, event):
@@ -129,10 +125,8 @@ def test_measures_keep_to_the_registry_the_same_way(code, measure):
     rs = CONTRACTS["shipped"][1]
     try:
         expected = SHIPPED.code_ok(code, measure)
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except UNREADABLE:
         expected = None
-    except OverflowError:
-        assume(False)
     assert rs.code_ok(json.dumps(code), json.dumps(measure)) == expected
     for key in ("value", "min", "max"):
         try:

@@ -39,6 +39,10 @@ def documents() -> tuple[dict[str, dict], dict]:
     return docs, json.loads((schema_dir() / "registry.json").read_text(encoding="utf-8"))
 
 
+# what reading a payload raises when it isn't in its kind's shape or holds a number too large for a float
+UNREADABLE = (KeyError, TypeError, ValueError, AttributeError, OverflowError)
+
+
 class NotFinite(ValidationFailed, ValueError):
     pass
 
@@ -168,7 +172,7 @@ class Contract:
             return
         try:
             broken = self.broken_rules(event)
-        except (KeyError, TypeError, ValueError, AttributeError):
+        except UNREADABLE:
             if self.understands(event):
                 raise Rejected("payload can't be read") from None
             broken = set()  # a newer payload: its own install checked it, and this one checks it on upgrade

@@ -7,11 +7,11 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from hypothesis import assume, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from byobot.core import reducers, sources
-from byobot.core.store import TOO_BIG, Store
+from byobot.core.store import Store
 from byobot.util import ByobotError
 
 from helpers import AGENT, ME, Wall, effort, open_store, peer
@@ -108,7 +108,6 @@ def step(py, rs, action):
     if action[0] == "accept":
         events = action[1]
         got = py.accept_many(copy.deepcopy(events))
-        assume(all(reason != TOO_BIG for _, reason in got))  # Python's float overflow, an open question
         assert outcomes(rs.accept_many([json.dumps(e) for e in events])) == outcomes(got)
     else:
         _, actor, written = action

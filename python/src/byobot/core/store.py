@@ -22,14 +22,13 @@ from typing import Any, Callable, Iterable, Iterator
 from .. import library
 from ..util import ByobotError, Conflict, NotFound, ValidationFailed, uuid7
 from . import hlc, mappers, occurrences, reducers
-from .contract import SLUG_KINDS, Contract, Rejected, jcs, later, mac, stamp
+from .contract import SLUG_KINDS, UNREADABLE, Contract, Rejected, jcs, later, mac, stamp
 
 EXPORT_VERSION = 1
 STORE_VERSION = 6  # above every v0 store, so v0 refuses to open a v1 file
 MAX_PREV = 64
 MAX_REJECTIONS = 1000  # per device, newest kept
 BUSY_MS = 5000
-TOO_BIG = "a number too large to store"
 # Drive sync's tables, which held its keys; a store that had them drops them on open.
 RETIRED = ("cloud_meta", "cloud_keys", "cloud_read", "cloud_refused")
 SELECT_EVENTS = "SELECT header, payload, redacted_by FROM events"
@@ -281,14 +280,8 @@ class Store:
         return self.accept_many([event])[0]
 
     def accept_many(self, events: Iterable[Any]) -> list[tuple[str, str]]:
-        out = []
         with self.transaction():
-            for event in events:
-                try:
-                    with self.transaction():
-                        out.append(self._accept(event))
-                except OverflowError:
-                    out.append(("rejected", TOO_BIG))
+            out = [self._accept(event) for event in events]
         self._compact()
         return out
 
@@ -426,7 +419,7 @@ class Store:
         try:
             with self.transaction():
                 reducers.project(conn, self.contract, kind, rid, payload)
-        except (KeyError, TypeError, ValueError, AttributeError):  # a version its reducer can't read
+        except UNREADABLE:  # a version its reducer can't read
             reducers.project(conn, self.contract, kind, rid, None)
         after = self._overlay_targets(kind, rid)
         for k, i in sorted((before | after) - {(kind, rid)}):
@@ -692,10 +685,7 @@ class Store:
         with self.transaction():
             for change in changes:
                 event = self._event(actor, change, batch)
-                try:
-                    outcome, reason = self._accept(event)
-                except OverflowError:
-                    outcome, reason = "rejected", TOO_BIG
+                outcome, reason = self._accept(event)
                 if outcome == "duplicate" and change["kind"] == "source_record" and change.get("event_id"):
                     continue  # another import wrote the same revision first
                 if outcome != "accepted":
