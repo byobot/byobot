@@ -187,7 +187,7 @@ pub fn plain_text(text: &str, limit: usize) -> String {
     shown.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
 }
 
-/// Unicode's Cc, Cf, Co, Zl and Zp characters, as Python 3.13's `unicodedata` (Unicode 15.1) has them.
+/// Unicode's control, format, private-use and line and paragraph separator characters (Cc, Cf, Co, Zl, Zp).
 fn hidden(c: char) -> bool {
     const FORMAT: [(u32, u32); 21] = [
         (0x00AD, 0x00AD),
