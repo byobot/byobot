@@ -132,7 +132,7 @@ impl Source {
         Source { source: source.into(), source_type: source_type.into(), source_id: source_id.into() }
     }
 
-    fn rid(&self) -> String {
+    pub fn rid(&self) -> String {
         format!("{}:{}:{}", self.source, self.source_type, self.source_id)
     }
 }

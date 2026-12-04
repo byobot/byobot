@@ -266,6 +266,12 @@ impl World {
         }
     }
 
+    /// Whether both the store and the model refuse the intent.
+    pub fn refuses(&mut self, name: &str, intent: Intent) -> bool {
+        let c = self.author(name, intent);
+        self.changes[c].refused
+    }
+
     /// A connector delivering (type, id, raw) records and the (type, id) it deleted.
     pub fn ingest(&mut self, name: &str, source: &str, records: &[(&str, &str, Value)], deleted: &[(&str, &str)]) -> usize {
         let at = self.at(name);
