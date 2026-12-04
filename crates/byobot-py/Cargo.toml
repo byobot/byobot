@@ -1,0 +1,23 @@
+[package]
+name = "byobot-py"
+description = "Python bindings to the byobot core, for the test suite and the Python tools."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "byobot_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+byobot-core.workspace = true
+pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
+serde_json.workspace = true
+uuid = "1.26.1"
+
+[lints]
+workspace = true

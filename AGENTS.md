@@ -9,6 +9,9 @@ uv run python -m pytest tests/test_core_store.py -k NAME
 python tools/gen_swift.py                # from the repo root, after any change to schema/v1 or library/; --check verifies
 python tools/gen_mascot.py               # from the repo root, after any change to the mascot; --check verifies
 cd apps/ios/ByobotKit && swift test      # macOS only
+cargo test                               # from the repo root: the Rust core in crates/
+uv pip install ../crates/byobot-py       # from python/: build the Rust core's bindings, then
+uv run --no-sync python -m pytest tests/rust  # check the Rust core against the Python one
 ```
 
 CI runs all of these. A change is done when they pass.

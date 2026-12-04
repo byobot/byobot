@@ -44,6 +44,28 @@ jobs:
       - name: Test
         run: uv run --locked python -m pytest -q
 
+  rust:
+    name: Rust core, and the differential tests against Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Toolchain
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt clippy
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Differential tests against the Python core
+        working-directory: python
+        run: |
+          uv sync --locked --extra test --python 3.13
+          uv pip install ../crates/byobot-py
+          uv run --locked --no-sync python -m pytest -q tests/rust
+
   contract:
     name: Swift types match the contract
     runs-on: ubuntu-latest
