@@ -206,10 +206,7 @@ pub fn log(store: &mut Store, actor: &Value, records: &[New]) -> Result<Vec<Valu
         if r.kind == "activity" {
             check_activity_id(&store.library, &rid)?;
         }
-        let payload = match &r.payload {
-            p @ Value::Object(_) if r.kind == "planned_session" => parts(&rid, p.clone(), &[]),
-            p => p.clone(),
-        };
+        let payload = if r.kind == "planned_session" { parts(&rid, r.payload.clone(), &[]) } else { r.payload.clone() };
         let payload = written(store, &r.kind, payload, None)?;
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
     }
