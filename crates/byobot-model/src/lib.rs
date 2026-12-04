@@ -382,6 +382,27 @@ impl Replica {
         }
     }
 
+    /// A planned session names only activities, a location and a plan that exist here or in `pending`.
+    fn references(&self, payload: &Value, pending: &BTreeSet<String>) -> Result<()> {
+        let efforts = payload["blocks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|b| b["efforts"].as_array().into_iter().flatten());
+        let named = efforts
+            .filter_map(|e| Some(("activity", e["activity_id"].as_str()?)))
+            .chain(payload["location_id"].as_str().map(|l| ("location", l)))
+            .chain(payload["links"]["part_of"]["id"].as_str().map(|p| ("plan", p)));
+        for (kind, rid) in named {
+            let record = key(kind, rid);
+            let library = kind == "activity" && library_activity(rid);
+            if !library && self.fields(&record).is_none() && !pending.contains(&record) {
+                return refused(format!("no {record}"));
+            }
+        }
+        Ok(())
+    }
+
     /// Create records, all or none; an id already live or erased is refused.
     pub fn log(&mut self, at: &str, actor: &str, records: &[(String, String, Value)]) -> Result<Vec<Write>> {
         let mut seen = BTreeSet::new();
@@ -401,12 +422,16 @@ impl Replica {
             }
             drafts.push(Draft::new(kind, rid, Op::Put, payload, Prior::Read));
         }
+        for d in drafts.iter().filter(|d| d.kind == "planned_session") {
+            self.references(&d.content, &seen)?;
+        }
         Ok(self.commit_all(at, actor, drafts))
     }
 
     /// A planned session's new version; blocks and planned efforts without ids keep the old ones (see `parts`).
     pub fn replan(&mut self, at: &str, actor: &str, rid: &str, payload: &Value) -> Result<Write> {
         let record = key("planned_session", rid);
+        self.references(payload, &BTreeSet::new())?;
         self.writable(&record)?;
         let old = self.fields(&record).and_then(|f| f["blocks"].as_array()).cloned().unwrap_or_default();
         let payload = parts(rid, payload.clone(), &old);
@@ -698,4 +723,10 @@ pub fn newer(w: &Write, variant: &str) -> Write {
         }
     }
     w
+}
+
+/// An activity byobot ships.
+fn library_activity(rid: &str) -> bool {
+    let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library/activities");
+    library.join(format!("{rid}.json")).is_file()
 }

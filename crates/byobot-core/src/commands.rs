@@ -17,13 +17,18 @@ pub const AUTHORED: [&str; 8] =
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
 
 /// What remove and undo work on.
+pub const TAKEN_BACK: [&str; 9] =
+    ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation", "overlay"];
+/// An erased id can't be written again, so a setting never is.
+pub const ERASABLE: [&str; 8] =
+    ["activity", "location", "plan", "planned_session", "session", "effort", "observation", "source_record"];
+
 fn taken_back(kind: &str) -> bool {
-    AUTHORED.contains(&kind) || kind == "overlay"
+    TAKEN_BACK.contains(&kind)
 }
 
-/// An erased id can't be written again, so a setting never is.
 fn erasable(kind: &str) -> bool {
-    (AUTHORED.contains(&kind) && kind != "setting") || kind == "source_record"
+    ERASABLE.contains(&kind)
 }
 
 fn invalid(m: impl Into<String>) -> Error {
@@ -140,8 +145,56 @@ fn one(mut written: Vec<Value>) -> Value {
     written.swap_remove(0)
 }
 
+/// A planned session must name activities, a location and a plan that exist, or written in the same log, or the app
+/// can't show it.
+fn check_references(store: &Store, records: &[(&str, Option<&str>, &Value)]) -> Result<()> {
+    let pending: BTreeSet<(&str, &str)> = records.iter().filter_map(|(kind, id, _)| Some((*kind, (*id)?))).collect();
+    let mut wanted: [(&str, &str, BTreeSet<&str>); 3] = [
+        ("activity", "activities", BTreeSet::new()),
+        ("location", "locations", BTreeSet::new()),
+        ("plan", "plans", BTreeSet::new()),
+    ];
+    for (_, _, p) in records.iter().filter(|(kind, _, _)| *kind == "planned_session") {
+        let blocks = p["blocks"].as_array().into_iter().flatten();
+        let efforts = blocks.flat_map(|b| b["efforts"].as_array().into_iter().flatten());
+        wanted[0].2.extend(efforts.filter_map(|e| e["activity_id"].as_str()));
+        wanted[1].2.extend(p["location_id"].as_str());
+        wanted[2].2.extend(p["links"]["part_of"]["id"].as_str());
+    }
+    let mut errors = vec![];
+    for (kind, table, ids) in wanted {
+        let ids: Vec<&str> = ids.into_iter().filter(|i| !pending.contains(&(kind, *i))).collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let known: Vec<String> = store
+            .rows(&format!("SELECT id FROM {table}"), &[])?
+            .into_iter()
+            .filter_map(|mut r| match r.pop() {
+                Some((_, rusqlite::types::Value::Text(id))) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let names: Vec<&str> = known.iter().map(String::as_str).collect();
+        for missing in ids.into_iter().filter(|i| !names.contains(i)) {
+            let mut error = json!({"kind": kind, "id": missing});
+            let close: Vec<&str> = crate::query::closest(missing, &names).into_iter().take(3).collect();
+            if !close.is_empty() {
+                error["did_you_mean"] = json!(close);
+            }
+            errors.push(error);
+        }
+    }
+    if errors.is_empty() {
+        return Ok(());
+    }
+    Err(Error::Hinted("the planned session names records that don't exist".into(), errors.into()))
+}
+
 /// Create records, all or none. An id already in use is refused, never overwritten.
 pub fn log(store: &mut Store, actor: &Value, records: &[New]) -> Result<Vec<Value>> {
+    let named: Vec<_> = records.iter().map(|r| (r.kind.as_str(), r.id.as_deref(), &r.payload)).collect();
+    check_references(store, &named)?;
     let mut changes = vec![];
     for r in records {
         authored(&r.kind)?;
@@ -269,6 +322,7 @@ pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Val
 /// Write a planned session's new version. Blocks and planned efforts given without ids keep their old ids (see
 /// `parts`), so efforts already logged against them stay linked.
 pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Result<Value> {
+    check_references(store, &[("planned_session", Some(rid), &payload)])?;
     let current = store.current("planned_session", rid)?;
     let old = current.as_ref().and_then(|e| e["payload"]["blocks"].as_array().cloned()).unwrap_or_default();
     let payload = parts(rid, payload, &old);

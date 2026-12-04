@@ -55,7 +55,7 @@ fn new(kind: &str, id: Option<&str>, payload: Value) -> New {
 }
 
 fn effort(reps: i64) -> Value {
-    json!({"activity_id": "back_squat", "time": {"start": "2026-03-02T10:00:00-05:00"},
+    json!({"activity_id": "barbell_back_squat", "time": {"start": "2026-03-02T10:00:00-05:00"},
         "metrics": {"reps": {"value": reps}}})
 }
 
@@ -139,7 +139,8 @@ fn times_without_an_offset_take_the_home_zone() {
 fn a_timed_record_without_a_time_is_now() {
     let d = Scratch::new("now");
     let mut s = d.open("a");
-    let e = log(&mut s, "effort", None, json!({"activity_id": "back_squat", "metrics": {"reps": {"value": 5}}}));
+    let e =
+        log(&mut s, "effort", None, json!({"activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 5}}}));
     assert_eq!(e["payload"]["time"], json!({"start": "2026-03-02T10:00:00.000-05:00"}));
     let o = log(&mut s, "observation", None, json!({"code": "body_mass", "value": 80, "unit": "kg"}));
     assert_eq!(o["payload"]["modality"], "self_reported");
@@ -177,7 +178,7 @@ fn a_planned_session_gets_ids_for_its_parts() {
     let d = Scratch::new("parts");
     let mut s = d.open("a");
     let plan = json!({"scheduled_on": "2026-03-04", "name": "Legs",
-        "blocks": [{"efforts": [{"activity_id": "back_squat"}, {"activity_id": "ab_wheel"}]}]});
+        "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}, {"activity_id": "ab_wheel"}]}]});
     let e = log(&mut s, "planned_session", Some(P), plan);
     assert_eq!(e["payload"]["blocks"][0]["id"], format!("{P}.0"));
     let ids: Vec<_> =
@@ -295,7 +296,7 @@ fn a_new_planned_effort_takes_the_next_unused_id() {
     };
     log(&mut s, "planned_session", Some(P), block(&["0", "0.2", "0.3"]));
     let mut more = block(&["0", "0.2", "0.3"]);
-    more["blocks"][0]["efforts"].as_array_mut().unwrap().insert(0, json!({"activity_id": "back_squat"}));
+    more["blocks"][0]["efforts"].as_array_mut().unwrap().insert(0, json!({"activity_id": "barbell_back_squat"}));
     let e = commands::replan(&mut s, &me(), P, more).unwrap();
     assert_eq!(e["payload"]["blocks"][0]["efforts"][0]["id"], format!("{P}.0.0.4"));
 }

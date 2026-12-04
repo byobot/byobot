@@ -157,7 +157,7 @@ pub fn hint(error: &str) -> Option<Value> {
 }
 
 /// Up to five of `names` that contain `word` or are a few edits from it, nearest first, ignoring case.
-fn closest<'a>(word: &str, names: &[&'a str]) -> Vec<&'a str> {
+pub(crate) fn closest<'a>(word: &str, names: &[&'a str]) -> Vec<&'a str> {
     let word = word.to_lowercase();
     let near = (word.chars().count() / 3).max(2);
     let mut found: Vec<(usize, &str)> = names
