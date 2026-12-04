@@ -647,8 +647,8 @@ def _query(ctx: Context, sql: str, limit: int) -> dict:
 
 @command(
     "describe",
-    "Show what data there is: every table and view with its rows, or for one of them each column's nulls, distinct "
-    "values, smallest and largest value, and commonest values.",
+    "Show what data there is: every table and view with its key and rows, or for one of them each column's nulls, "
+    "distinct values, smallest and largest value, and commonest values.",
     Param("table", "string", "The table or view. Leave out to list them all.", positional=True),
     Param("values", "integer", "At most this many commonest values per column.", default=10, bounds=(0, 100)),
     description="Run it before writing SQL, to see which columns are filled, which dates are covered and what "

@@ -1040,9 +1040,11 @@ def test_describe_shows_what_data_there_is(tmp_path):
         commands.log(s, ME, [{"kind": "effort", "payload": effort()}])
         s.pair("example-phone", "Example iPhone", "ab" * 32)
     listed = {o["name"]: o for o in describe(tmp_path / "s.db")["objects"]}
-    assert listed["efforts"] == {"name": "efforts", "kind": "table", "rows": 1}
+    assert listed["efforts"] == {"name": "efforts", "kind": "table", "key": ["id"], "rows": 1}
     assert listed["strength_sets"]["kind"] == "view" and "meta" not in listed
+    assert listed["daily"]["key"] == ["date", "code"]
     out = describe(tmp_path / "s.db", "metrics", values=2)
+    assert out["key"] == ["owner_kind", "owner_id", "part_id", "code"]
     code = next(c for c in out["columns"] if c["name"] == "code")
     assert out["rows"] >= 1 and code["nulls"] == 0 and 1 <= len(code["top"]) <= 2
     assert "token_sha256" not in {c["name"] for c in describe(tmp_path / "s.db", "devices")["columns"]}

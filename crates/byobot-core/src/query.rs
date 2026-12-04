@@ -37,11 +37,22 @@ pub fn ddl() -> &'static str {
     })
 }
 
-/// A documented table or view: whether it is a table or a view, and its (column, type) pairs.
+/// A documented table or view: whether it is a table or a view, its (column, type) pairs and the columns that pick
+/// out one row.
 pub struct Object {
     pub kind: String,
     pub columns: Vec<(String, String)>,
+    pub key: Vec<String>,
 }
+
+/// A view has no key of its own; these columns pick out one row.
+const VIEW_KEYS: [(&str, &[&str]); 5] = [
+    ("daily", &["date", "code"]),
+    ("exercise_progress", &["date", "activity_id", "location_id"]),
+    ("plan_vs_actual", &["effort_id"]),
+    ("strength_sets", &["id"]),
+    ("weekly_volume_by_muscle", &["week_start", "muscle"]),
+];
 
 /// The store's own key and the paired devices' token hashes stay out of queries.
 fn kept_out(table: &str, column: Option<&str>) -> bool {
@@ -69,7 +80,19 @@ fn documented() -> rusqlite::Result<BTreeMap<String, Object>> {
             .query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
             .filter(|c| c.as_ref().map_or(true, |(name, _)| !kept_out(&table, Some(name))))
             .collect::<rusqlite::Result<_>>()?;
-        out.insert(table, Object { kind, columns });
+        let key = match VIEW_KEYS.iter().find(|(v, _)| *v == table) {
+            Some((_, key)) => key.iter().map(|c| c.to_string()).collect(),
+            None => {
+                let mut info = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+                let mut key = info
+                    .query_map([], |r| Ok((r.get::<_, i64>(5)?, r.get::<_, String>(1)?)))?
+                    .filter(|c| c.as_ref().map_or(true, |(at, _)| *at > 0))
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                key.sort();
+                key.into_iter().map(|(_, c)| c).collect()
+            }
+        };
+        out.insert(table, Object { kind, columns, key });
     }
     Ok(out)
 }
@@ -412,7 +435,7 @@ fn more(sql: &str) -> bool {
     }
 }
 
-/// What the tables and views hold: each one's rows, or for one of them each column's nulls, distinct values,
+/// What the tables and views hold: each one's key and rows, or for one of them each column's nulls, distinct values,
 /// range and commonest values. Long text shows no values.
 pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> Result<Value> {
     if let Some(t) = table.filter(|t| !objects().contains_key(*t)) {
@@ -434,7 +457,8 @@ pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> 
 fn tables(conn: &Connection, table: Option<&str>, values: i64) -> std::result::Result<Value, Stop> {
     let count = |t: &str| conn.query_row(&format!("SELECT count(*) FROM \"{t}\""), [], |r| r.get::<_, i64>(0));
     let Some(table) = table else {
-        let found = objects().iter().map(|(t, o)| Ok(json!({"name": t, "kind": o.kind, "rows": count(t)?})));
+        let found =
+            objects().iter().map(|(t, o)| Ok(json!({"name": t, "kind": o.kind, "key": o.key, "rows": count(t)?})));
         return Ok(json!({"objects": found.collect::<rusqlite::Result<Vec<_>>>()?}));
     };
     let object = &objects()[table];
@@ -467,7 +491,7 @@ fn tables(conn: &Connection, table: Option<&str>, values: i64) -> std::result::R
         }
         columns.push(info);
     }
-    Ok(json!({"name": table, "kind": object.kind, "rows": count(table)?, "columns": columns}))
+    Ok(json!({"name": table, "kind": object.kind, "key": object.key, "rows": count(table)?, "columns": columns}))
 }
 
 /// `x` as Python's `format(x, "g")` writes it.
