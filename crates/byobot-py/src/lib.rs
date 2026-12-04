@@ -8,7 +8,7 @@ fn invalid(e: impl std::fmt::Display) -> PyErr {
 #[pymodule]
 mod byobot_core {
     use super::*;
-    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids, index::Index};
+    use ::byobot_core::{canonical, commands, contract, hlc::Reading, ids, index::Index, store, wall::Moment};
     use serde_json::Value;
 
     fn parse(text: &str) -> PyResult<Value> {
@@ -126,6 +126,156 @@ mod byobot_core {
             let row = serde_json::json!({"current": i.current, "live": i.live, "conflict": i.conflict,
                 "erased": i.erased, "heads": i.heads, "tips": i.tips});
             Ok(row.to_string())
+        }
+    }
+
+    /// A logbook store whose clock moves one second each time it's read, from `wall` (microseconds since the
+    /// epoch, UTC offset in minutes), and whose new ids count up from `ids`; for the test suite.
+    #[pyclass(unsendable)]
+    struct Store(store::Store);
+
+    fn failed(e: store::Error) -> PyErr {
+        let kind = match e {
+            store::Error::Sqlite(_) => "sqlite",
+            store::Error::Store(_) => "store",
+            store::Error::Conflict(_) => "conflict",
+            store::Error::NotFound(_) => "not_found",
+            store::Error::Invalid(_) => "invalid",
+        };
+        PyValueError::new_err((kind, e.to_string()))
+    }
+
+    fn text(value: &Value) -> PyResult<String> {
+        canonical::jcs(value).map_err(invalid)
+    }
+
+    fn change(value: &Value) -> PyResult<store::Change> {
+        let string = |k: &str| value[k].as_str().map(String::from);
+        Ok(store::Change {
+            kind: string("kind").ok_or_else(|| invalid("a change has a kind"))?,
+            id: string("id").ok_or_else(|| invalid("a change has an id"))?,
+            op: string("op").ok_or_else(|| invalid("a change has an op"))?,
+            payload: value.get("payload").cloned(),
+            reverts: value.get("reverts").cloned(),
+            prev: value.get("prev").map(|p| serde_json::from_value(p.clone())).transpose().map_err(invalid)?,
+            create: value["create"].as_bool().unwrap_or(false),
+            event_id: string("event_id"),
+            kind_version: value["kind_version"].as_i64(),
+        })
+    }
+
+    #[pymethods]
+    impl Store {
+        #[new]
+        #[pyo3(signature = (path, wall, ids, device_id=None, registry=None))]
+        fn new(
+            path: &str,
+            wall: (i64, i32),
+            ids: &str,
+            device_id: Option<&str>,
+            registry: Option<&str>,
+        ) -> PyResult<Self> {
+            let registry = match registry {
+                Some(text) => parse(text)?,
+                None => contract::Contract::shipped().registry().clone(),
+            };
+            let contract = std::sync::Arc::new(contract::Contract::new(registry).map_err(invalid)?);
+            let mut at = Moment { micros: wall.0, offset_minutes: wall.1 };
+            let clock = Box::new(move || {
+                at.micros += 1_000_000;
+                at
+            });
+            let (prefix, mut n) = (ids.to_string(), 0);
+            let new_id = Box::new(move || {
+                n += 1;
+                format!("{prefix}{n:012x}")
+            });
+            let store = store::Store::open(std::path::Path::new(path), contract, device_id, clock).map_err(failed)?;
+            Ok(Store(store.with_ids(new_id)))
+        }
+
+        /// Each event as JSON text in, (outcome, reason) out.
+        fn accept_many(&mut self, events: Vec<String>) -> PyResult<Vec<(&'static str, String)>> {
+            let events: Vec<Value> = events.iter().map(|e| serde_json::from_str(e).unwrap_or(Value::Null)).collect();
+            let out = self.0.accept_many(&events).map_err(failed)?;
+            Ok(out.into_iter().map(|(o, r)| (o.as_str(), r)).collect())
+        }
+
+        /// The written events as JSON text, for an actor and a list of changes.
+        fn write(&mut self, actor: &str, changes: &str) -> PyResult<Vec<String>> {
+            let changes = parse(changes)?
+                .as_array()
+                .ok_or_else(|| invalid("changes are a list"))?
+                .iter()
+                .map(change)
+                .collect::<PyResult<Vec<_>>>()?;
+            self.0.write(&parse(actor)?, &changes).map_err(failed)?.iter().map(text).collect()
+        }
+
+        fn new_record_id(&mut self, kind: &str) -> PyResult<String> {
+            self.0.new_record_id(kind).map_err(failed)
+        }
+
+        fn adopt(&mut self, store_id: &str, store_key: &str) -> PyResult<()> {
+            self.0.adopt(store_id, store_key).map_err(failed)
+        }
+
+        #[pyo3(signature = (since=0))]
+        fn events(&self, since: i64) -> PyResult<Vec<String>> {
+            self.0.events(since).map_err(failed)?.iter().map(text).collect()
+        }
+
+        fn export(&mut self) -> PyResult<Vec<String>> {
+            self.0.export().map_err(failed)
+        }
+
+        /// What was restored, as JSON text.
+        fn restore(&mut self, lines: Vec<String>) -> PyResult<String> {
+            let out = self.0.restore(lines.iter().map(String::as_str)).map_err(failed)?;
+            text(&Value::Object(out))
+        }
+
+        fn pair(&mut self, device_id: &str, name: &str, token_sha256: &str) -> PyResult<Option<String>> {
+            self.0.pair(device_id, name, token_sha256).map_err(failed)?.as_ref().map(text).transpose()
+        }
+
+        fn peer_for_token(&mut self, token_sha256: &str) -> PyResult<Option<String>> {
+            self.0.peer_for_token(token_sha256).map_err(failed)?.as_ref().map(text).transpose()
+        }
+
+        fn peers(&self) -> PyResult<Vec<String>> {
+            self.0.peers().map_err(failed)?.iter().map(text).collect()
+        }
+
+        fn unpair(&mut self, device_id: &str) -> PyResult<Option<String>> {
+            self.0.unpair(device_id).map_err(failed)?.as_ref().map(text).transpose()
+        }
+
+        fn received(&self, device_id: &str) -> PyResult<Option<String>> {
+            self.0.received(device_id).map_err(failed)
+        }
+
+        fn note_rejections(&mut self, device_id: &str, results: Vec<(String, Option<String>)>) -> PyResult<()> {
+            self.0.note_rejections(device_id, &results).map_err(failed)
+        }
+
+        fn rejections(&self, device_id: &str, limit: i64) -> PyResult<Vec<(String, String)>> {
+            self.0.rejections(device_id, limit).map_err(failed)
+        }
+
+        #[getter]
+        fn store_id(&self) -> String {
+            self.0.store_id()
+        }
+
+        #[getter]
+        fn store_key(&self) -> Vec<u8> {
+            self.0.store_key()
+        }
+
+        #[getter]
+        fn hlc(&self) -> String {
+            self.0.hlc()
         }
     }
 
