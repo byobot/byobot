@@ -41,6 +41,25 @@ def objects() -> dict[str, tuple[str, tuple[tuple[str, str], ...]]]:
         conn.close()
 
 
+# A view has no key of its own; these columns pick out one row.
+_VIEW_KEYS = {"daily": ("date", "code"), "exercise_progress": ("date", "activity_id", "location_id"),
+              "plan_vs_actual": ("effort_id",), "strength_sets": ("id",),
+              "weekly_volume_by_muscle": ("week_start", "muscle")}
+
+
+@functools.cache
+def keys() -> dict[str, tuple[str, ...]]:
+    """The columns that pick out one row of each documented table and view."""
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.executescript(ddl())
+        return {t: _VIEW_KEYS[t] if kind == "view" else
+                tuple(c[1] for c in sorted(conn.execute(f"PRAGMA table_info({t})"), key=lambda c: c[5]) if c[5])
+                for t, (kind, _) in objects().items()}
+    finally:
+        conn.close()
+
+
 @functools.cache
 def _readable() -> dict[str, frozenset[str]]:
     """The tables, views and columns `ddl()` documents, less those kept out; anything else in the file stays out."""
@@ -138,7 +157,7 @@ def query(path: Path, sql: str, params: Iterable[Any] = (), limit: int = 1000, s
 
 
 def describe(path: Path, table: str | None = None, values: int = 10, seconds: float = 10) -> dict:
-    """What the tables and views hold: each one's rows, or for one of them each column's nulls, distinct values,
+    """What the tables and views hold: each one's key and rows, or for one of them each column's nulls, distinct values,
     range and commonest values. Long text shows no values."""
     if table is not None and table not in objects():
         raise ValidationFailed(f"no table or view named {table!r}", hint(f"no such table: {table}"))
@@ -149,7 +168,8 @@ def describe(path: Path, table: str | None = None, values: int = 10, seconds: fl
 
         try:
             if table is None:
-                return {"objects": [{"name": t, "kind": kind, "rows": count(t)} for t, (kind, _) in objects().items()]}
+                return {"objects": [{"name": t, "kind": kind, "key": list(keys()[t]), "rows": count(t)}
+                                    for t, (kind, _) in objects().items()]}
             kind, cols = objects()[table]
             columns = []
             for name, decl in cols:
@@ -165,7 +185,7 @@ def describe(path: Path, table: str | None = None, values: int = 10, seconds: fl
                             f'SELECT {c}, count(*) FROM "{table}" WHERE {c} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 '
                             "LIMIT ?", (values,))]
                 columns.append(info)
-            return {"name": table, "kind": kind, "rows": count(table), "columns": columns}
+            return {"name": table, "kind": kind, "key": list(keys()[table]), "rows": count(table), "columns": columns}
         except sqlite3.OperationalError as exc:
             if interrupted(exc):
                 raise ValidationFailed(f"describe stopped after {seconds:g} s; query the table instead") from None

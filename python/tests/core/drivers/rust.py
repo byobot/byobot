@@ -1,21 +1,14 @@
-"""Schema 1's core on the Rust store: the v1 driver, with every event written and accepted by the Rust core.
-
-The commands and source imports are the Rust core's too. Reads go through a
-second connection to the same file, so a difference in what the Rust core keeps shows up as a scenario failing
-for this driver.
-"""
+"""Schema 1's core on the Rust store: the v1 driver, with every event written, accepted and read by the Rust core."""
 
 from __future__ import annotations
 
 import json
-import sqlite3
 from pathlib import Path
 from typing import Any
 
 import byobot_core
 
 from byobot.core.contract import Contract
-from byobot.core.store import Store
 from byobot.util import Conflict, NotFound, ValidationFailed
 
 from rust.test_store import moment
@@ -25,21 +18,35 @@ from .v1 import V1
 ERRORS = {"conflict": Conflict, "not_found": NotFound, "invalid": ValidationFailed}
 
 
+def _json(method: str) -> Any:
+    def read(store: RustStore, *args: Any) -> Any:
+        out = store._call(method, *args)
+        return [json.loads(e) for e in out] if isinstance(out, list) else out and json.loads(out)
+    return read
+
+
 class RustStore:
     """What the commands and the v1 driver use of a store, kept by the Rust core."""
 
     def __init__(self, path: Path, device_id: str, new_id: Any, wall: Any):
         self.path, self.wall, self.contract = Path(path), wall, Contract.shipped()
         self.core = byobot_core.Store(str(path), lambda: moment(wall()), new_id, device_id)
-        self.conn = sqlite3.connect(path, isolation_level=None)
-        self.conn.row_factory = sqlite3.Row
 
-    _get, store_id, device_id, store_key = Store._get, Store.store_id, Store.device_id, Store.store_key
-    event, events, history, batch, rows = Store.event, Store.events, Store.history, Store.batch, Store.rows
-    record, get, records, conflicts, erased = Store.record, Store.get, Store.records, Store.conflicts, Store.erased
+    event, events, history, batch, record, get, records, conflicts, clock_warnings = map(_json, [
+        "event", "events", "history", "batch", "record", "get", "records", "conflicts", "clock_warnings"])
+
+    store_id = property(lambda self: self.core.store_id)
+    device_id = property(lambda self: self.core.device_id)
+    store_key = property(lambda self: self.core.store_key)
+    hlc = property(lambda self: self.core.hlc)
+
+    def erased(self) -> list[tuple[str, str]]:
+        return self._call("erased")
+
+    def rows(self, sql: str, params: Any = ()) -> list[dict]:
+        return self._call("rows", sql, list(params))
 
     def close(self) -> None:
-        self.conn.close()
         self.core = None
 
     def _call(self, method: str, *args: Any) -> Any:

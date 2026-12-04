@@ -12,6 +12,8 @@ mod byobot_core {
         canonical, commands, contract, hlc::Reading, ids, index::Index, iso, mappers, query as reads, relay, sources,
         store, wall::Moment,
     };
+    use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyString};
+    use rusqlite::types::Value as SqlValue;
     use serde_json::Value;
 
     fn parse(text: &str) -> PyResult<Value> {
@@ -162,6 +164,44 @@ mod byobot_core {
         PyValueError::new_err((kind, e.to_string()))
     }
 
+    fn record_json(r: &store::Record) -> Value {
+        serde_json::json!({"kind": r.kind, "id": r.id, "current": r.current, "live": r.live, "conflict": r.conflict,
+            "erased": r.erased, "heads": r.heads, "tips": r.tips})
+    }
+
+    /// A value bound to a statement, as Python's sqlite3 binds it.
+    struct Param(SqlValue);
+
+    impl<'a, 'py> FromPyObject<'a, 'py> for Param {
+        type Error = PyErr;
+
+        fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+            Ok(Param(if value.is_none() {
+                SqlValue::Null
+            } else if let Ok(v) = value.cast::<PyInt>() {
+                SqlValue::Integer(v.extract()?)
+            } else if let Ok(v) = value.cast::<PyFloat>() {
+                SqlValue::Real(v.value())
+            } else if let Ok(v) = value.cast::<PyString>() {
+                SqlValue::Text(v.to_str()?.to_owned())
+            } else if let Ok(v) = value.cast::<PyBytes>() {
+                SqlValue::Blob(v.as_bytes().to_vec())
+            } else {
+                return Err(invalid(format!("can't bind {}", value.get_type().name()?)));
+            }))
+        }
+    }
+
+    fn sql_value(py: Python<'_>, value: SqlValue) -> PyResult<Bound<'_, PyAny>> {
+        Ok(match value {
+            SqlValue::Null => py.None().into_bound(py),
+            SqlValue::Integer(v) => v.into_pyobject(py)?.into_any(),
+            SqlValue::Real(v) => v.into_pyobject(py)?.into_any(),
+            SqlValue::Text(v) => v.into_pyobject(py)?.into_any(),
+            SqlValue::Blob(v) => PyBytes::new(py, &v).into_any(),
+        })
+    }
+
     fn text(value: &Value) -> PyResult<String> {
         canonical::jcs(value).map_err(invalid)
     }
@@ -287,6 +327,117 @@ mod byobot_core {
         /// The live record's current version, as JSON text.
         fn current(&self, kind: &str, rid: &str) -> PyResult<Option<String>> {
             self.0.current(kind, rid).map_err(failed)?.as_ref().map(text).transpose()
+        }
+
+        // Reads, each as JSON text in the shape Python's store gives.
+
+        fn event(&self, event_id: &str) -> PyResult<Option<String>> {
+            self.0.event(event_id).map_err(failed)?.as_ref().map(text).transpose()
+        }
+
+        fn history(&self, kind: &str, rid: &str) -> PyResult<Vec<String>> {
+            self.0.history(kind, rid).map_err(failed)?.iter().map(text).collect()
+        }
+
+        fn batch(&self, batch_id: &str) -> PyResult<Vec<String>> {
+            self.0.batch(batch_id).map_err(failed)?.iter().map(text).collect()
+        }
+
+        fn position(&self) -> PyResult<i64> {
+            self.0.position().map_err(failed)
+        }
+
+        fn is_empty(&self) -> PyResult<bool> {
+            self.0.is_empty().map_err(failed)
+        }
+
+        fn compact_pending(&self) -> PyResult<bool> {
+            self.0.compact_pending().map_err(failed)
+        }
+
+        fn record(&self, kind: &str, rid: &str) -> PyResult<Option<String>> {
+            Ok(self.0.record(kind, rid).map_err(failed)?.map(|r| record_json(&r).to_string()))
+        }
+
+        /// The live record's content, its current event, and whether it is in conflict or holds a newer version.
+        fn get(&self, kind: &str, rid: &str) -> PyResult<Option<String>> {
+            let Some(found) = self.0.record(kind, rid).map_err(failed)? else { return Ok(None) };
+            let Some(current) = found.current.as_deref().filter(|_| found.live) else { return Ok(None) };
+            let Some(event) = self.0.event(current).map_err(failed)? else { return Ok(None) };
+            let newer = found.tips != found.heads;
+            text(&serde_json::json!({"kind": kind, "id": rid, "payload": event["payload"], "event": event,
+                "conflict": found.conflict, "newer": newer}))
+            .map(Some)
+        }
+
+        #[pyo3(signature = (kind=None))]
+        fn newer(&self, kind: Option<&str>) -> PyResult<Vec<(String, String)>> {
+            self.0.newer(kind.unwrap_or_default()).map_err(failed)
+        }
+
+        #[pyo3(signature = (kind=None))]
+        fn records(&self, kind: Option<&str>) -> PyResult<String> {
+            let found = self.0.records(kind.unwrap_or_default()).map_err(failed)?;
+            let out = found.into_iter().map(|(r, event)| {
+                serde_json::json!({"kind": r.kind, "id": r.id, "conflict": r.conflict, "newer": r.tips != r.heads,
+                    "payload": event["payload"], "event": event})
+            });
+            text(&Value::Array(out.collect()))
+        }
+
+        #[pyo3(signature = (kind=None, rid=None))]
+        fn conflicts(&self, kind: Option<&str>, rid: Option<&str>) -> PyResult<String> {
+            let found = self.0.conflicts(kind.unwrap_or_default(), rid.unwrap_or_default()).map_err(failed)?;
+            let out = found
+                .into_iter()
+                .map(|(r, versions)| serde_json::json!({"kind": r.kind, "id": r.id, "versions": versions}));
+            text(&Value::Array(out.collect()))
+        }
+
+        fn erased(&self) -> PyResult<Vec<(String, String)>> {
+            self.0.erased().map_err(failed)
+        }
+
+        fn clock_warnings(&self) -> PyResult<String> {
+            let found = self.0.clock_warnings().map_err(failed)?;
+            let out = found.into_iter().map(|(d, h, s)| serde_json::json!({"device_id": d, "hlc": h, "seen_at": s}));
+            text(&Value::Array(out.collect()))
+        }
+
+        fn counts(&self) -> PyResult<Vec<(&'static str, i64)>> {
+            self.0.counts().map_err(failed)
+        }
+
+        fn peer(&self, device_id: &str) -> PyResult<Option<String>> {
+            self.0.peer(device_id).map_err(failed)?.as_ref().map(text).transpose()
+        }
+
+        /// The rows a statement gives, each a dict of its columns.
+        #[pyo3(signature = (sql, params=Vec::new()))]
+        fn rows<'py>(&self, py: Python<'py>, sql: &str, params: Vec<Param>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+            let args: Vec<SqlValue> = params.into_iter().map(|p| p.0).collect();
+            let found = self.0.rows(sql, &args).map_err(failed)?;
+            found
+                .into_iter()
+                .map(|row| {
+                    let dict = PyDict::new(py);
+                    for (column, value) in row {
+                        if !dict.contains(&column)? {
+                            dict.set_item(column, sql_value(py, value)?)?; // the first of a repeated name, as sqlite3's
+                        }
+                    }
+                    Ok(dict)
+                })
+                .collect()
+        }
+
+        fn limit_time(&mut self, seconds: f64) -> PyResult<()> {
+            self.0.limit_time(seconds).map_err(failed)
+        }
+
+        #[getter]
+        fn device_id(&self) -> String {
+            self.0.device_id()
         }
 
         // The commands: JSON text in, the written events as JSON text out.

@@ -12,6 +12,7 @@ repository = "https://github.com/byobot/byobot"
 
 [workspace.dependencies]
 byobot-core = { path = "crates/byobot-core" }
+rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 
 [workspace.lints.clippy]

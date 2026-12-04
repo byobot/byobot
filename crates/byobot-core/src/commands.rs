@@ -525,9 +525,7 @@ pub fn resolve(
     choice: &Value,
     seen: Option<&Value>,
 ) -> Result<Value> {
-    let found = store.conflicts()?.into_iter().find(|(r, _)| {
-        (kind.is_empty() || r.kind == kind) && (rid.is_empty() || r.id == rid) // as Python's filters skip an empty one
-    });
+    let found = store.conflicts(kind, rid)?.into_iter().next();
     let Some((_, versions)) = found else { return Err(Error::NotFound(format!("{kind} {rid} has no conflict"))) };
     let prev: Vec<String> = match seen {
         Some(seen) => {
