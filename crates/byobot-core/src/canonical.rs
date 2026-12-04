@@ -88,7 +88,7 @@ pub fn float_repr(x: f64) -> String {
     let (mantissa, exponent) = sci.split_once('e').unwrap();
     let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
     let point = exponent.parse::<i32>().unwrap() + 1;
-    let mut out = String::from(if x < 0.0 { "-" } else { "" });
+    let mut out = String::from(if x.is_sign_negative() { "-" } else { "" });
     if point <= -4 || point > 16 {
         out.push_str(&digits[..1]);
         if digits.len() > 1 {
@@ -163,6 +163,14 @@ mod tests {
             "[0.1,1.5e-07,0.0001,1e-05,1234.5,1.5e+300,-2.5]"
         );
         assert_eq!(canon("[8796093022208.8125, 5.9604644775390625e-08]"), "[8796093022208.812,5.960464477539063e-08]");
+    }
+
+    #[test]
+    fn writes_a_float_as_python_reprs_it() {
+        assert_eq!(
+            (float_repr(0.0), float_repr(-0.0), float_repr(1e16)),
+            ("0.0".into(), "-0.0".into(), "1e+16".into())
+        );
     }
 
     #[test]

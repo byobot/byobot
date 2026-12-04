@@ -1,12 +1,99 @@
-//! What each source's records read as. So far: when a revision was made, by its source's own account.
+//! What each source's records say, read from their raw payloads. Mappers are pure: the same raw always reads the
+//! same, so changing one and rebuilding gives history the new answer.
+//!
+//! A raw payload the Python mappers can't read (a missing key, a value of the wrong type) can't be read here.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
-use crate::contract::{instant, text, truthy};
+use crate::contract::{Contract, Read, Unreadable, moment, text, truthy};
+use crate::num::Num;
 
-const UNIX_EPOCH_DAYS: i64 = 719_162;
+/// What a revision reads as: observations, a session, and the (source_type, source_id) of records it reads.
+#[derive(Debug, Default, PartialEq)]
+pub struct Mapped {
+    pub observations: Vec<Value>,
+    pub session: Option<Value>,
+    pub related: Vec<(String, String)>,
+}
+
+const STAGES: [(&str, &str); 4] = [
+    ("total_light_sleep_time_milli", "sleep_light_duration"),
+    ("total_slow_wave_sleep_time_milli", "sleep_deep_duration"),
+    ("total_rem_sleep_time_milli", "sleep_rem_duration"),
+    ("total_awake_time_milli", "sleep_awake_duration"),
+];
+const SLEEP_SCORES: [(&str, &str, &str); 2] = [
+    ("sleep_performance_percentage", "whoop_sleep_performance", "%"),
+    ("respiratory_rate", "respiratory_rate", "/min"),
+];
+const RECOVERY: [(&str, &str, &str); 5] = [
+    ("recovery_score", "whoop_recovery_score", "%"),
+    ("resting_heart_rate", "resting_heart_rate", "/min"),
+    ("hrv_rmssd_milli", "hrv_rmssd", "ms"),
+    ("spo2_percentage", "oxygen_saturation", "%"),
+    ("skin_temp_celsius", "skin_temperature", "Cel"),
+];
+const WORKOUT_SCORES: [(&str, &str, Option<&str>); 5] = [
+    ("average_heart_rate", "heart_rate", Some("/min")),
+    ("max_heart_rate", "heart_rate_max", Some("/min")),
+    ("distance_meter", "distance", Some("m")),
+    ("kilojoule", "active_energy", Some("kJ")),
+    ("strain", "whoop_strain", None),
+];
+const SPORTS: [(&str, &str); 7] = [
+    ("weightlifting_msk", "strength training"),
+    ("strength-trainer", "strength training"),
+    ("hiit", "HIIT"),
+    ("hiking-rucking", "hiking"),
+    ("track-field", "track and field"),
+    ("f45-training", "F45 training"),
+    ("barrys", "Barry's"),
+];
+/// HealthKit units as the registry spells them.
+const UNITS: [(&str, Option<&str>); 5] = [
+    ("count/min", Some("/min")),
+    ("degC", Some("Cel")),
+    ("ml/kg*min", Some("mL/(kg.min)")),
+    ("mmHg", Some("mm[Hg]")),
+    ("count", None),
+];
+/// HealthKit activity types whose words alone don't read well. Others become their words: crossTraining -> cross
+/// training.
+const HEALTH_ACTIVITIES: [(&str, &str); 6] = [
+    ("traditionalStrengthTraining", "strength training"),
+    ("functionalStrengthTraining", "functional strength training"),
+    ("highIntensityIntervalTraining", "HIIT"),
+    ("mixedCardio", "cardio"),
+    ("stairClimbing", "stairs"),
+    ("other", "workout"),
+];
+const HEALTH_TOTALS: [(&str, &str, &str); 4] = [
+    ("distance_m", "distance", "m"),
+    ("heart_rate_avg_bpm", "heart_rate", "/min"),
+    ("heart_rate_max_bpm", "heart_rate_max", "/min"),
+    ("energy_kcal", "active_energy", "kcal"),
+];
+
+/// What a revision reads as; empty for a source or type this build has no mapper for, whose raw is still kept.
+/// `related` gives the current raw of another record of the same source, by (source_type, source_id).
+pub fn read(payload: &Value, related: impl Fn(&str, &str) -> Option<Value>) -> Read<Mapped> {
+    let raw = &payload["raw"];
+    match (payload["source"].as_str(), payload["source_type"].as_str()) {
+        (Some("whoop"), Some("sleep")) => whoop_sleep(raw),
+        (Some("whoop"), Some("recovery")) => whoop_recovery(raw, &related),
+        (Some("whoop"), Some("cycle")) => whoop_cycle(raw),
+        (Some("whoop"), Some("workout")) => whoop_workout(raw),
+        (Some("apple_health"), Some("quantity_sample" | "category_sample")) => {
+            Ok(Mapped { observations: observation(raw)?.into_iter().collect(), ..Mapped::default() })
+        }
+        (Some("apple_health"), Some("workout")) => health_workout(raw),
+        _ => Ok(Mapped::default()),
+    }
+}
 
 /// When a revision was made, by its own source's account; "" when the source doesn't say.
 pub fn revised(payload: &Value) -> String {
@@ -41,9 +128,7 @@ pub struct RevisionOrder<'a> {
 
 impl<'a> RevisionOrder<'a> {
     pub fn of(event: &'a Value) -> RevisionOrder<'a> {
-        let seconds = instant(&Value::String(revised(&event["payload"])))
-            .ok()
-            .map(|micros| (micros - UNIX_EPOCH_DAYS * 86_400_000_000) as f64 / 1e6);
+        let seconds = moment(&Value::String(revised(&event["payload"]))).ok().map(|m| m.micros as f64 / 1e6);
         RevisionOrder { seconds, id: event["id"].as_str().unwrap_or_default() }
     }
 }
@@ -53,4 +138,277 @@ impl PartialOrd for RevisionOrder<'_> {
         let key = |o: &Self| (o.seconds.is_some(), o.seconds.unwrap_or(0.0));
         Some(key(self).partial_cmp(&key(other))?.then_with(|| self.id.cmp(other.id)))
     }
+}
+
+// -- WHOOP ----------------------------------------------------------------------
+
+fn whoop_sleep(raw: &Value) -> Read<Mapped> {
+    let offset = get(raw, "timezone_offset")?;
+    let (start, end) = (at(need(raw, "start")?, offset)?, at(need(raw, "end")?, offset)?);
+    let mut found = vec![quantity("sleep_stage", json!("in_bed"), None, &start, Some(&end))];
+    let score = scored(raw)?;
+    let stages = dict(entry(score, "stage_summary"))?;
+    for (key, code) in STAGES {
+        let v = entry(stages, key);
+        if !v.is_null() {
+            found.push(quantity(code, thousandth(v)?, Some("s"), &start, Some(&end)));
+        }
+    }
+    for (key, code, unit) in SLEEP_SCORES {
+        let v = entry(score, key);
+        if !v.is_null() {
+            found.push(quantity(code, v.clone(), Some(unit), &end, None));
+        }
+    }
+    Ok(Mapped { observations: found, ..Mapped::default() })
+}
+
+/// Dated when you woke, as in the WHOOP app: the end of its sleep.
+fn whoop_recovery(raw: &Value, related: &impl Fn(&str, &str) -> Option<Value>) -> Read<Mapped> {
+    let score = scored(raw)?;
+    let sleep_id = get(raw, "sleep_id")?;
+    let sleep = if sleep_id.is_null() { None } else { related("sleep", &text(sleep_id)).filter(truthy) };
+    let woke = match sleep {
+        Some(sleep) => at(need(&sleep, "end")?, get(&sleep, "timezone_offset")?)?,
+        None => at(need(raw, "created_at")?, &Value::Null)?,
+    };
+    let observations = RECOVERY
+        .iter()
+        .filter(|(key, ..)| !entry(score, key).is_null())
+        .map(|(key, code, unit)| quantity(code, entry(score, key).clone(), Some(unit), &woke, None))
+        .collect();
+    let related = if sleep_id.is_null() { vec![] } else { vec![("sleep".to_string(), text(sleep_id))] };
+    Ok(Mapped { observations, related, ..Mapped::default() })
+}
+
+fn whoop_cycle(raw: &Value) -> Read<Mapped> {
+    let strain = entry(scored(raw)?, "strain");
+    if strain.is_null() {
+        return Ok(Mapped::default());
+    }
+    let start = at(need(raw, "start")?, get(raw, "timezone_offset")?)?;
+    Ok(Mapped { observations: vec![quantity("whoop_strain", strain.clone(), None, &start, None)], ..Mapped::default() })
+}
+
+fn whoop_workout(raw: &Value) -> Read<Mapped> {
+    let offset = get(raw, "timezone_offset")?;
+    let (start, end) = (at(need(raw, "start")?, offset)?, at(need(raw, "end")?, offset)?);
+    let mut metrics = Map::new();
+    metrics.insert("duration".into(), json!({"value": seconds(&json!(start), &json!(end))?, "unit": "s"}));
+    let score = scored(raw)?;
+    for (key, code, unit) in WORKOUT_SCORES {
+        let v = entry(score, key);
+        if !v.is_null() {
+            metrics.insert(code.into(), measure(v, unit));
+        }
+    }
+    let sport = get(raw, "sport_name")?;
+    let sport = if truthy(sport) { sport.as_str().ok_or(Unreadable)? } else { "workout" };
+    let name = lookup(&SPORTS, sport).map_or_else(|| words(sport), String::from);
+    Ok(Mapped {
+        session: Some(json!({"name": name, "time": {"start": start, "end": end}, "metrics": metrics})),
+        ..Mapped::default()
+    })
+}
+
+/// "weightlifting_msk" -> "weightlifting msk": each run of `_` and `-` a space.
+fn words(sport: &str) -> String {
+    let mut out = String::new();
+    let mut gap = false;
+    for c in sport.chars() {
+        if c == '_' || c == '-' {
+            gap = true;
+            continue;
+        }
+        if std::mem::take(&mut gap) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    if gap {
+        out.push(' ');
+    }
+    out
+}
+
+// -- samples: Apple Health -------------------------------------------------------
+
+/// Each HealthKit sample type's registry code.
+fn codes() -> &'static HashMap<String, String> {
+    static CODES: OnceLock<HashMap<String, String>> = OnceLock::new();
+    CODES.get_or_init(|| {
+        let codes = Contract::shipped().registry()["codes"].as_object().into_iter().flatten();
+        codes.filter_map(|(code, spec)| Some((spec.get("healthkit")?.as_str()?.to_string(), code.clone()))).collect()
+    })
+}
+
+/// A sample's observation payload, or None for a type that isn't one.
+fn observation(sample: &Value) -> Read<Option<Value>> {
+    let Some(code) = hashable(need(sample, "type")?)?.and_then(|t| codes().get(t)) else { return Ok(None) };
+    let value = match need(sample, "value")? {
+        Value::String(s) => Value::String(snake(s)), // asleepREM -> asleep_rem
+        v => v.clone(),
+    };
+    let given = get(sample, "unit")?;
+    let unit = match hashable(given)? {
+        Some(u) => UNITS.iter().find(|(k, _)| *k == u).map_or(Some(given.clone()), |(_, v)| v.map(Value::from)),
+        None => Some(given.clone()),
+    };
+    let start = need(sample, "start")?;
+    let end = sample.as_object().and_then(|o| o.get("end")).unwrap_or(start);
+    let mut out = json!({"code": code, "value": value, "time": {"start": start, "end": end}});
+    if let Some(unit) = unit.filter(truthy) {
+        out["unit"] = unit;
+    }
+    Ok(Some(out))
+}
+
+fn health_workout(raw: &Value) -> Read<Mapped> {
+    let start = need(raw, "start")?;
+    let end = raw.as_object().and_then(|o| o.get("end")).unwrap_or(start);
+    let totals = dict(get(raw, "raw")?)?;
+    let given = entry(totals, "duration_s");
+    let duration = if given.is_number() { given.clone() } else { seconds(start, end)? };
+    let mut metrics = Map::new();
+    metrics.insert("duration".into(), json!({"value": duration, "unit": "s"}));
+    for (key, code, unit) in HEALTH_TOTALS {
+        let v = entry(totals, key);
+        if v.is_number() {
+            metrics.insert(code.into(), json!({"value": v, "unit": unit}));
+        }
+    }
+    let kind = get(raw, "value")?;
+    let kind = if truthy(kind) { text(kind) } else { "other".into() };
+    let name = lookup(&HEALTH_ACTIVITIES, &kind).map_or_else(|| spaced(&kind).to_lowercase(), String::from);
+    Ok(Mapped {
+        session: Some(json!({"name": name, "time": {"start": start, "end": end}, "metrics": metrics})),
+        ..Mapped::default()
+    })
+}
+
+/// Each run of capitals after the first character starts a new word: asleepREM -> asleep_rem.
+fn snake(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        let continues_a_run = i > 1 && chars[i - 1].is_ascii_uppercase();
+        if i > 0 && c.is_ascii_uppercase() && !continues_a_run {
+            out.push('_');
+        }
+        out.push(c);
+    }
+    out.to_lowercase()
+}
+
+/// A space between a lowercase letter or digit and a capital: crossTraining -> cross Training.
+fn spaced(s: &str) -> String {
+    let mut out = String::new();
+    let mut previous: Option<char> = None;
+    for c in s.chars() {
+        if c.is_ascii_uppercase() && previous.is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit()) {
+            out.push(' ');
+        }
+        out.push(c);
+        previous = Some(c);
+    }
+    out
+}
+
+// -- reading raw payloads as Python does ------------------------------------------
+
+/// `ts` as an instant written in `offset` (such as -05:00), so its local date is the source's.
+fn at(ts: &Value, offset: &Value) -> Read<String> {
+    let mut m = moment(ts)?;
+    if truthy(offset) {
+        if let Some(minutes) = offset_minutes(offset.as_str().ok_or(Unreadable)?) {
+            if minutes.abs() >= 24 * 60 {
+                return Err(Unreadable);
+            }
+            m.offset_minutes = minutes;
+        }
+    }
+    Ok(m.stamp())
+}
+
+/// `[+-]HH:MM`, in minutes; the minutes may run past 59.
+fn offset_minutes(s: &str) -> Option<i32> {
+    let b = s.as_bytes();
+    let shaped = b.len() == 6 && matches!(b[0], b'+' | b'-') && b[3] == b':';
+    if !shaped || ![1, 2, 4, 5].iter().all(|&i| b[i].is_ascii_digit()) {
+        return None;
+    }
+    let minutes = s[1..3].parse::<i32>().ok()? * 60 + s[4..6].parse::<i32>().ok()?;
+    Some(if b[0] == b'-' { -minutes } else { minutes })
+}
+
+fn seconds(start: &Value, end: &Value) -> Read<Value> {
+    Ok(json!((moment(end)?.micros - moment(start)?.micros) as f64 / 1e6))
+}
+
+/// `v / 1000`, true division of an int or a float.
+fn thousandth(v: &Value) -> Read<Value> {
+    let x = match v {
+        Value::Bool(b) => f64::from(u8::from(*b)) / 1000.0,
+        Value::Number(n) => match Num::of(n) {
+            Num::Int(i) => format!("{i}e-3").parse::<f64>().map_err(|_| Unreadable)?,
+            Num::Float(x) => x / 1000.0,
+        },
+        _ => return Err(Unreadable),
+    };
+    if x.is_finite() { Ok(json!(x)) } else { Err(Unreadable) }
+}
+
+fn quantity(code: &str, value: Value, unit: Option<&str>, start: &str, end: Option<&str>) -> Value {
+    let mut time = json!({"start": start});
+    if let Some(end) = end.filter(|e| !e.is_empty() && *e != start) {
+        time["end"] = end.into();
+    }
+    let mut out = json!({"code": code, "value": value, "time": time});
+    if let Some(unit) = unit {
+        out["unit"] = unit.into();
+    }
+    out
+}
+
+fn measure(value: &Value, unit: Option<&str>) -> Value {
+    match unit {
+        Some(unit) => json!({"value": value, "unit": unit}),
+        None => json!({"value": value}),
+    }
+}
+
+/// The score of a scored WHOOP record.
+fn scored(raw: &Value) -> Read<Option<&Map<String, Value>>> {
+    if get(raw, "score_state")? == "SCORED" { dict(get(raw, "score")?) } else { Ok(None) }
+}
+
+/// `v or {}`, read as a dict.
+fn dict(v: &Value) -> Read<Option<&Map<String, Value>>> {
+    if truthy(v) { v.as_object().map(Some).ok_or(Unreadable) } else { Ok(None) }
+}
+
+fn entry<'a>(map: Option<&'a Map<String, Value>>, key: &str) -> &'a Value {
+    map.and_then(|m| m.get(key)).unwrap_or(&Value::Null)
+}
+
+/// `raw.get(key)`.
+fn get<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
+    Ok(raw.as_object().ok_or(Unreadable)?.get(key).unwrap_or(&Value::Null))
+}
+
+/// `raw[key]`.
+fn need<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
+    raw.as_object().ok_or(Unreadable)?.get(key).ok_or(Unreadable)
+}
+
+/// A value as a dict key: its text if a string, None for another value Python can hash.
+fn hashable(v: &Value) -> Read<Option<&str>> {
+    match v {
+        Value::Array(_) | Value::Object(_) => Err(Unreadable),
+        _ => Ok(v.as_str()),
+    }
+}
+
+fn lookup<'a>(table: &[(&str, &'a str)], key: &str) -> Option<&'a str> {
+    table.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
 }
