@@ -1048,3 +1048,9 @@ def test_describe_shows_what_data_there_is(tmp_path):
     for hidden in ("meta", "metric"):
         with pytest.raises(ValidationFailed):
             describe(tmp_path / "s.db", hidden)
+
+
+def test_a_setting_set_to_null_is_kept(store):
+    store.write(ME, [{"kind": "setting", "id": "equipment", "op": "put", "payload": {"value": None}}])
+    assert store.get("setting", "equipment")["payload"] == {"value": None}
+    assert store.rows("SELECT value FROM settings") == [{"value": "null"}]

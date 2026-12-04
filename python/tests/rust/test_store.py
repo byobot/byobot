@@ -1,0 +1,199 @@
+"""Differential tests: the Rust logbook store against the Python one, fed and written the same way."""
+
+import contextlib
+import copy
+import json
+import sqlite3
+
+import pytest
+from hypothesis import assume, given, settings
+from hypothesis import strategies as st
+
+from byobot.core import sources
+from byobot.core.store import TOO_BIG, Store
+from byobot.util import ByobotError
+
+from helpers import AGENT, ME, T0, effort, open_store, peer
+from rust import test_contract, test_index
+
+rust = pytest.importorskip("byobot_core")
+
+IDS = "019bb000-0000-7000-8000-"
+WALL = (int(T0.timestamp()) * 10**6, int(T0.utcoffset().total_seconds()) // 60)
+EFFORTS = [f"019cc000-0000-7000-8000-{i:012x}" for i in range(3)]
+KINDS = {"Conflict": "conflict", "ValidationFailed": "invalid", "NotFound": "not_found"}
+
+
+def counter():
+    n = 0
+
+    def new_id():
+        nonlocal n
+        n += 1
+        return f"{IDS}{n:012x}"
+    return new_id
+
+
+def stores(path):
+    """A Python and a Rust store of one logbook, with the same clock and ids."""
+    py = open_store(path / "py.db", new_id=counter())
+    rs = rust.Store(str(path / "rs.db"), WALL, IDS, "laptop")
+    rs.adopt(py.store_id, py.store_key.hex())
+    return py, rs
+
+
+def logbook(path):
+    """Every table the logbook keeps, and its meta less the projections' shape."""
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        tables = {t: c.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall()
+                  for t in ("events", "records", "unprojected", "clocks", "devices", "rejections")}
+        return {**tables, "meta": c.execute("SELECT * FROM meta WHERE key != 'shape' ORDER BY key").fetchall(),
+                "version": c.execute("PRAGMA user_version").fetchone()}
+
+
+def reason(text):
+    """The reason, less the wording of a schema error, which the two cores phrase differently."""
+    plain = text in ("", "not an event", "not JSON", "id reused with other content", "clock reading past 2200")
+    return text if plain or text.startswith("broken rule") or text == "payload can't be read" else "schema"
+
+
+def raised(call):
+    try:
+        return call(), None
+    except ByobotError as exc:
+        kind, message = KINDS[type(exc).__name__], str(exc)
+    except ValueError as exc:
+        kind, message = exc.args
+    if kind == "invalid" and ": " in message:
+        what, why = message.split(": ", 1)
+        message = f"{what}: {reason(why)}"
+    return None, (kind, message)
+
+
+def outcomes(got):
+    return [(outcome, reason(why)) for outcome, why in got]
+
+
+changes = st.fixed_dictionaries({
+    "kind": st.just("setting"), "id": st.just("home_zone"), "op": st.sampled_from(["put", "put", "retract", "erase"]),
+}, optional={"payload": st.builds(lambda z: {"value": z}, st.sampled_from(test_index.ZONES)),
+             "create": st.booleans(), "prev": st.lists(st.sampled_from([test_index.UNKNOWN, f"{IDS}{1:012x}"]),
+                                                       max_size=2)}) | st.builds(
+    lambda i, reps, op: {"kind": "effort", "id": i, "op": op, "payload": effort(reps)},
+    st.sampled_from(EFFORTS), st.integers(1, 20), st.sampled_from(["put", "put", "retract"]))
+
+steps = st.one_of(
+    st.tuples(st.just("accept"), test_index.histories()),
+    st.tuples(st.just("accept"), st.lists(test_contract.events(), max_size=3)),
+    st.tuples(st.just("accept"), st.lists(st.sampled_from([c["data"] for c in test_contract.CASES]), max_size=3)),
+    st.tuples(st.just("accept"), st.lists(st.sampled_from([None, 5, "x", {"id": 5}, {"id": f"{IDS}{1:012x}"}]),
+                                          max_size=2)),
+    st.tuples(st.just("write"), st.sampled_from([ME, AGENT]), st.lists(changes, min_size=1, max_size=3)),
+)
+
+
+def step(py, rs, action):
+    if action[0] == "accept":
+        events = action[1]
+        assume(all(not isinstance(e, dict) or "payload" not in e or test_contract.schema_times(e) for e in events))
+        got = py.accept_many(copy.deepcopy(events))
+        assume(all(reason != TOO_BIG for _, reason in got))  # Python's float overflow, an open question
+        assert outcomes(rs.accept_many([json.dumps(e) for e in events])) == outcomes(got)
+    else:
+        _, actor, written = action
+        expected, error = raised(lambda: py.write(actor, copy.deepcopy(written)))
+        got, rs_error = raised(lambda: [json.loads(e) for e in rs.write(json.dumps(actor), json.dumps(written))])
+        assert (got, rs_error) == (expected, error)
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.lists(steps, min_size=1, max_size=6))
+def test_the_logbook_is_what_the_python_store_keeps(tmp_path_factory, actions):
+    path = tmp_path_factory.mktemp("s")
+    py, rs = stores(path)
+    with py:
+        for action in actions:
+            step(py, rs, action)
+        assert [json.loads(e) for e in rs.events()] == py.events()
+        assert rs.hlc == py.hlc
+        assert rs.export() == list(py.export())
+        assert logbook(path / "rs.db") == logbook(path / "py.db")
+        del rs
+        with open_store(path / "rs.db", new_id=counter()) as opened:  # rebuilds what the Rust store didn't project
+            assert opened.records() == py.records()
+            assert opened.counts() == py.counts()
+            assert opened.rows("SELECT * FROM occurrences ORDER BY 1, 2") == py.rows(
+                "SELECT * FROM occurrences ORDER BY 1, 2")
+
+
+@settings(max_examples=150, deadline=None)
+@given(test_index.imports(), st.randoms())
+def test_source_imports_are_taken_in_the_same_way(tmp_path_factory, imported, random):
+    path = tmp_path_factory.mktemp("s")
+    py, rs = stores(path)
+    with py, peer(py, path / "a.db") as a, peer(py, path / "b.db", "phone") as b:
+        for at, source, records, deleted in imported:
+            sources.ingest((a, b)[at], source, records, deleted)
+        events = a.events() + b.events()
+        random.shuffle(events)
+        assert outcomes(rs.accept_many([json.dumps(e) for e in events])) == outcomes(py.accept_many(events))
+        assert logbook(path / "rs.db") == logbook(path / "py.db")
+
+
+def test_an_export_restores_the_same_way(tmp_path):
+    with open_store(tmp_path / "source.db", new_id=counter()) as source:
+        source.write(ME, [{"kind": "setting", "id": "home_zone", "op": "put", "payload": {"value": "Europe/Paris"}},
+                          {"kind": "effort", "id": EFFORTS[0], "op": "put", "payload": effort()}])
+        source.write(ME, [{"kind": "effort", "id": EFFORTS[0], "op": "erase"}])
+        lines = list(source.export())
+    for name, given in (("whole", lines), ("cut", lines[:-1]), ("junk", ["{}"]), ("none", [])):
+        py, rs = open_store(tmp_path / f"py-{name}.db", new_id=counter()), rust.Store(
+            str(tmp_path / f"rs-{name}.db"), WALL, IDS, "laptop")
+        with py:
+            for _ in range(2):  # the second into a store no longer empty, if the first took
+                expected, error = raised(lambda: py.restore(given))
+                got, rs_error = raised(lambda: json.loads(rs.restore(given)))
+                assert (got, rs_error) == (expected, error)
+        del rs
+        assert logbook(tmp_path / f"rs-{name}.db")["events"] == logbook(tmp_path / f"py-{name}.db")["events"]
+
+
+def test_paired_devices_are_kept_the_same_way(tmp_path):
+    py, rs = stores(tmp_path)
+    with py:
+        for call in (("pair", "phone", "Example iPhone", "a" * 64), ("pair", "tablet", "Example iPad", "b" * 64),
+                     ("peer_for_token", "a" * 64), ("peer_for_token", "c" * 64),
+                     ("note_rejections", "phone", [("e1", "broken rule: x"), ("e2", "schema"), ("e1", None)]),
+                     ("unpair", "tablet"), ("unpair", "nobody"), ("peer_for_token", "b" * 64),
+                     ("pair", "tablet", "Example iPad", "d" * 64)):
+            name, *args = call
+            expected, error = raised(lambda: getattr(py, name)(*args))
+            got, rs_error = raised(lambda: getattr(rs, name)(*args))
+            assert (json.loads(got) if isinstance(got, str) else got, rs_error) == (expected, error)
+        assert [json.loads(p) for p in rs.peers()] == py.peers()
+        assert rs.rejections("phone", 10) == [(r["id"], r["reason"]) for r in py.rejections("phone", 10)]
+        assert rs.received("laptop") == py.received("laptop")
+        assert logbook(tmp_path / "rs.db") == logbook(tmp_path / "py.db")
+
+
+def test_a_store_from_a_newer_byobot_is_refused(tmp_path):
+    with contextlib.closing(sqlite3.connect(tmp_path / "newer.db")) as c:
+        c.execute("PRAGMA user_version = 7")
+    with pytest.raises(ValueError, match="written by a newer byobot"):
+        rust.Store(str(tmp_path / "newer.db"), WALL, IDS)
+    with pytest.raises(ByobotError, match="written by a newer byobot"):
+        Store(tmp_path / "newer.db")
+
+
+def test_each_core_opens_the_others_store(tmp_path):
+    with open_store(tmp_path / "byobot.db", new_id=counter()) as py:
+        py.write(ME, [{"kind": "effort", "id": EFFORTS[0], "op": "put", "payload": effort()}])
+        py.conn.execute("CREATE TABLE cloud_meta (key TEXT)")
+    rs = rust.Store(str(tmp_path / "byobot.db"), WALL, "019dd000-0000-7000-8000-")
+    rs.write(json.dumps(ME), json.dumps([{"kind": "effort", "id": EFFORTS[0], "op": "put", "payload": effort(8)}]))
+    del rs
+    with open_store(tmp_path / "byobot.db") as py:
+        assert py.get("effort", EFFORTS[0])["payload"] == effort(8)
+        assert py.counts()["efforts"] == 1
+        assert not py.rows("SELECT name FROM sqlite_schema WHERE name = 'cloud_meta'")
+        assert not py.compact_pending()
