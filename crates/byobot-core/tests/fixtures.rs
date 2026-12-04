@@ -1,3 +1,4 @@
+use byobot_core::contract::{Contract, sync_errors};
 use byobot_core::ids::{derived, mac};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -29,5 +30,30 @@ fn derived_ids_and_macs_match_the_shared_fixture() {
     for o in ids["overlays"].as_array().unwrap() {
         let parts = json!([o["effect"], o["target"]["kind"], o["target"]["id"]]);
         assert_eq!(o["record_id"], derived(&ns("overlay"), &parts).unwrap());
+    }
+}
+
+#[test]
+fn every_contract_case_has_its_outcome_and_rule() {
+    let contract = Contract::shipped();
+    for case in read("schema/fixtures/v1/cases.json")["cases"].as_array().unwrap() {
+        let event = &case["data"];
+        let outcome = match contract.check(event) {
+            Err(_) => "rejected",
+            Ok(()) if contract.understands(event) => "accepted",
+            Ok(()) => "stored_unprojected",
+        };
+        assert_eq!(case["outcome"], outcome, "{}", case["name"]);
+        if let Some(rule) = case["rule"].as_str() {
+            assert_eq!(contract.broken_rules(event), Ok([rule].into()), "{}", case["name"]);
+        }
+    }
+}
+
+#[test]
+fn every_sync_case_is_valid_or_not_as_it_says() {
+    for case in read("schema/fixtures/v1/sync.json")["cases"].as_array().unwrap() {
+        let errors = sync_errors(case["def"].as_str().unwrap(), &case["data"]);
+        assert_eq!(case["valid"], errors.is_empty(), "{}: {errors:?}", case["name"]);
     }
 }
