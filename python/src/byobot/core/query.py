@@ -80,7 +80,7 @@ def limit_time(conn: sqlite3.Connection, seconds: float) -> None:
 
 
 def interrupted(exc: BaseException) -> bool:
-    return isinstance(exc, sqlite3.OperationalError) and "interrupt" in str(exc).lower()
+    return isinstance(exc, sqlite3.OperationalError) and str(exc) == "interrupted"
 
 
 COUNT_CAP = 100_000  # rows counted past a limit
