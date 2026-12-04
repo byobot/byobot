@@ -88,6 +88,7 @@ COUNT_CAP = 100_000  # rows counted past a limit
 
 def _count(cur: sqlite3.Cursor, seen: int, cap: int) -> tuple[int, bool]:
     """How many rows the statement gives, counting on up to `cap` or the deadline; whether that is all of them."""
+    cur.connection.text_factory = bytes  # counting reads no text
     try:
         for _ in cur:
             seen += 1
@@ -123,15 +124,15 @@ def query(path: Path, sql: str, params: Iterable[Any] = (), limit: int = 1000, s
             cur = conn.execute(sql, tuple(params))
             columns = [d[0] for d in cur.description or []]
             fetched = cur.fetchmany(limit + 1)
-            rows = [dict(zip(columns, map(_json, columns, r))) for r in fetched[:limit]]
+            out = {"columns": columns, "rows": [dict(zip(columns, map(_json, columns, r))) for r in fetched[:limit]],
+                   "truncated": len(fetched) > limit}
+            if out["truncated"]:
+                out["total_rows"], out["total_rows_exact"] = _count(cur, len(fetched), limit + COUNT_CAP)
+            return out
         except (sqlite3.DatabaseError, sqlite3.Warning) as exc:
             if interrupted(exc):
                 raise ValidationFailed(f"query stopped after {seconds:g} s; narrow it or add a LIMIT") from None
             raise ValidationFailed(f"query refused: {exc}", hint(str(exc))) from None
-        out = {"columns": columns, "rows": rows, "truncated": len(fetched) > limit}
-        if out["truncated"]:
-            out["total_rows"], out["total_rows_exact"] = _count(cur, len(fetched), limit + COUNT_CAP)
-        return out
     finally:
         conn.close()
 
