@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ByobotKit
 
-/// The shared fixtures at the repository root: the same files the Python core tests against.
+/// The shared fixtures at the repository root: the same files the Rust core tests against.
 enum Fixtures {
     static let root: URL = {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
