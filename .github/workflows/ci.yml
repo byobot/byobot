@@ -65,6 +65,7 @@ jobs:
           uv sync --locked --extra test --python 3.13
           uv pip install ../crates/byobot-py
           uv run --locked --no-sync python -m pytest -q tests/rust
+          BYOBOT_DRIVERS=rust uv run --locked --no-sync python -m pytest -q tests/core
 
   contract:
     name: Swift types match the contract
