@@ -5,3 +5,4 @@ dist/
 .hypothesis/
 target/
 /python/src/byobot/byobot_core.*
+_apalache-out/
