@@ -15,7 +15,6 @@ pub mod num;
 pub mod occurrences;
 pub mod query;
 pub mod reducers;
-pub mod relay;
 pub mod sources;
 pub mod store;
 pub mod views;
