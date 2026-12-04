@@ -1,0 +1,289 @@
+// Protocol 2: the phone and the hub as replicas of one store, sending each other the events the other lacks.
+// A phone keeps the hub's log head as of its last answer, how far into that log it has pulled, and how much of its
+// own log the hub has confirmed. The head stands for the hub's log length and a running hash of it, so any rewind
+// of the hub, such as a restore from backup, is noticed and both sides start over by event id.
+module sync {
+  // "none" is the protocol; any other value puts back one bug, to show the rules catch it.
+  const BUG: str
+  // How many events a run may write, and how many answers may be lost, repeated or cut short.
+  const EVENTS: int
+  const FAULTS: int
+
+  pure val HUB = "hub"
+  pure val PHONES = Set("p1", "p2")
+  pure val ORDER = List("p1", "p2")
+  pure val BATCH = 2
+  pure val MAX_INFLIGHT = 2
+
+  type Answer = {
+    to: str,
+    kind: str,
+    base: List[int],
+    basePulled: int,
+    basePushed: int,
+    head: List[int],
+    pulled: int,
+    pushed: int,
+    events: List[(int, bool)],
+    refused: Set[int],
+    store: str,
+  }
+
+  type Hub = { store: str, held: Set[int], blank: Set[int], log: List[int] }
+
+  type State = {
+    held: str -> Set[int],
+    blank: str -> Set[int],
+    log: str -> List[int],
+    store: str -> str,
+    head: str -> List[int],
+    pulled: str -> int,
+    pushed: str -> int,
+    refused: str -> Set[int],
+    kind: int -> str,
+    bad: Set[int],
+    author: int -> str,
+    storeOf: int -> str,
+    inflight: Set[Answer],
+    backup: Hub,
+    backedUp: bool,
+    restored: bool,
+    moved: bool,
+    lost: Set[int],
+    faults: int,
+    settled: bool,
+  }
+
+  var s: State
+
+  pure def written(st: State): Set[int] = st.kind.keys()
+
+  pure def writes(st: State, ids: Set[int]): Set[int] = ids.filter(e => st.kind.get(e) == "write")
+
+  pure def min(a: int, b: int): int = if (a < b) a else b
+
+  // A replica takes one event. An erase blanks every payload it holds, now and later; a blank is never undone.
+  pure def take(st: State, r: str, e: int, blank: bool): State =
+    val held = st.held.get(r).union(Set(e))
+    val log = if (st.held.get(r).contains(e)) st.log.get(r) else st.log.get(r).append(e)
+    val erased = held.exists(x => st.kind.get(x) == "erase")
+    val b = st.blank.get(r)
+    val replaced = BUG == "unblank" and not(blank) and st.held.get(r).contains(e)
+    val nb = if (replaced) b.exclude(Set(e)) else if (erased) b.union(writes(st, held)) else if (blank) b.union(Set(e)) else b
+    { ...st, held: st.held.set(r, held), log: st.log.set(r, log), blank: st.blank.set(r, nb) }
+
+  pure def takeAll(st: State, r: str, events: List[(int, bool)]): State =
+    events.foldl(st, (acc, ev) => take(acc, r, ev._1, ev._2))
+
+  pure def sent(st: State, r: str, e: int): (int, bool) = (e, st.blank.get(r).contains(e))
+
+  // Whether the hub's log still starts with the head the phone last saw.
+  pure def known(st: State, c: List[int]): bool =
+    val log = st.log.get(HUB)
+    val n = c.length()
+    if (BUG == "seq") true
+    else log.length() >= n and log.slice(0, n) == c
+
+  // The hub serves one exchange: check the store and the head, take up to a batch, refuse what fails its checks,
+  // then send back what comes after what the phone has pulled. `taken` below the batch size is a busy store cutting the push short.
+  pure def serve(st: State, p: str, taken: int): (State, Answer) =
+    val c = st.head.get(p)
+    val pulled = st.pulled.get(p)
+    val pushed = st.pushed.get(p)
+    val none = { to: p, kind: "", base: c, basePulled: pulled, basePushed: pushed, head: c, pulled: pulled, pushed: pushed,
+                 events: List(), refused: Set(), store: st.store.get(HUB) }
+    val other = st.store.get(p) != "" and st.store.get(p) != st.store.get(HUB)
+    if (other and BUG != "mix") (st, { ...none, kind: "other store" })
+    else if (not(known(st, c))) (st, { ...none, kind: "reset" })
+    else
+      val mine = st.log.get(p)
+      val batch = mine.slice(pushed, min(pushed + BATCH, mine.length()))
+      val offered = batch.slice(0, min(taken, batch.length()))
+      val refused = offered.foldl(Set(), (acc, e) => if (st.bad.contains(e)) acc.union(Set(e)) else acc)
+      val after = offered.foldl(st, (acc, e) => if (st.bad.contains(e)) acc else take(acc, HUB, e, st.blank.get(p).contains(e)))
+      val log = after.log.get(HUB)
+      val out = log.slice(pulled, min(pulled + BATCH, log.length()))
+      val confirmed = if (BUG == "cut") pushed + batch.length() else pushed + offered.length()
+      (after, { ...none, kind: "ok", head: log, pulled: pulled + out.length(), pushed: confirmed,
+                events: out.foldl(List(), (acc, e) => acc.append(sent(after, HUB, e))),
+                refused: if (BUG == "forget") Set() else refused })
+
+  // The phone applies an answer only if it is from its own store and was asked from the state the phone is still in.
+  pure def apply(st: State, a: Answer): State =
+    val p = a.to
+    val mine = st.store.get(p) == "" or st.store.get(p) == a.store or BUG == "mix"
+    val current = mine and a.base == st.head.get(p) and a.basePulled == st.pulled.get(p) and a.basePushed == st.pushed.get(p)
+    if (not(current) and BUG != "stale") st
+    else if (a.kind == "reset") { ...st, head: st.head.set(p, List()), pulled: st.pulled.set(p, 0), pushed: st.pushed.set(p, 0) }
+    else if (a.kind != "ok") st
+    else
+      val got = takeAll(st, p, a.events)
+      { ...got, head: got.head.set(p, a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, a.pushed),
+        refused: got.refused.set(p, got.refused.get(p).union(a.refused)),
+        store: if (got.store.get(p) == "" or BUG == "mix") got.store.set(p, a.store) else got.store }
+
+  pure def exchange(st: State, p: str): State =
+    val r = serve(st, p, BATCH)
+    apply(r._1, r._2)
+
+  // Once faults stop: every phone syncs, round after round.
+  pure def settle(st: State): State =
+    range(0, 4).foldl(st, (acc, i) => ORDER.foldl(acc, (a, p) => exchange(a, p)))
+
+  pure def gone(st: State): Set[int] =
+    written(st).filter(e => PHONES.union(Set(HUB)).forall(r => not(st.held.get(r).contains(e))))
+
+  // ---- actions
+
+  action init = s' = {
+    held: Map(HUB -> Set(), "p1" -> Set(), "p2" -> Set()),
+    blank: Map(HUB -> Set(), "p1" -> Set(), "p2" -> Set()),
+    log: Map(HUB -> List(), "p1" -> List(), "p2" -> List()),
+    store: Map(HUB -> "A", "p1" -> "A", "p2" -> ""),
+    head: Map("p1" -> List(), "p2" -> List()),
+    pulled: Map("p1" -> 0, "p2" -> 0),
+    pushed: Map("p1" -> 0, "p2" -> 0),
+    refused: Map("p1" -> Set(), "p2" -> Set()),
+    kind: Map(),
+    bad: Set(),
+    author: Map(),
+    storeOf: Map(),
+    inflight: Set(),
+    backup: { store: "", held: Set(), blank: Set(), log: List() },
+    backedUp: false,
+    restored: false,
+    moved: false,
+    lost: Set(),
+    faults: 0,
+    settled: false,
+  }
+
+  action write(r: str, k: str, isBad: bool): bool = all {
+    not(s.settled),
+    written(s).size() < EVENTS,
+    s.store.get(r) != "",
+    k == "write" or written(s).forall(e => s.kind.get(e) != "erase"),
+    not(isBad) or (r != HUB and s.bad.size() == 0),
+    val e = written(s).size() + 1
+    val st = { ...s, kind: s.kind.put(e, k), author: s.author.put(e, r), storeOf: s.storeOf.put(e, s.store.get(r)),
+               bad: if (isBad) s.bad.union(Set(e)) else s.bad }
+    s' = take(st, r, e, false),
+  }
+
+  action ask(p: str, taken: int): bool = all {
+    not(s.settled),
+    s.inflight.size() < MAX_INFLIGHT,
+    taken == BATCH or s.faults < FAULTS,
+    val r = serve(s, p, taken)
+    s' = { ...r._1, inflight: r._1.inflight.union(Set(r._2)), faults: if (taken == BATCH) r._1.faults else r._1.faults + 1 },
+  }
+
+  action answer(a: Answer, keep: bool): bool = all {
+    not(s.settled),
+    not(keep) or s.faults < FAULTS,
+    val st = apply(s, a)
+    s' = { ...st, inflight: if (keep) st.inflight else st.inflight.exclude(Set(a)), faults: if (keep) st.faults + 1 else st.faults },
+  }
+
+  action lose(a: Answer): bool = all {
+    not(s.settled),
+    s.faults < FAULTS,
+    s' = { ...s, inflight: s.inflight.exclude(Set(a)), faults: s.faults + 1 },
+  }
+
+  action backUp: bool = all {
+    not(s.settled),
+    not(s.backedUp),
+    s' = { ...s, backup: { store: s.store.get(HUB), held: s.held.get(HUB), blank: s.blank.get(HUB), log: s.log.get(HUB) }, backedUp: true },
+  }
+
+  // The hub's files are put back from the backup, pairings and all.
+  action restore: bool = all {
+    not(s.settled),
+    s.backedUp,
+    not(s.restored),
+    val b = s.backup
+    val st = { ...s, store: s.store.set(HUB, b.store), held: s.held.set(HUB, b.held), blank: s.blank.set(HUB, b.blank), log: s.log.set(HUB, b.log), restored: true }
+    s' = { ...st, lost: st.lost.union(gone(st)) },
+  }
+
+  // A new Mac starts a new, empty store.
+  action move: bool = all {
+    not(s.settled),
+    not(s.moved),
+    val st = { ...s, store: s.store.set(HUB, "B"), held: s.held.set(HUB, Set()), blank: s.blank.set(HUB, Set()), log: s.log.set(HUB, List()), moved: true }
+    s' = { ...st, lost: st.lost.union(gone(st)) },
+  }
+
+  action calm: bool = all {
+    not(s.settled),
+    s' = { ...settle(s), inflight: Set(), settled: true },
+  }
+
+  action step = any {
+    nondet r = PHONES.union(Set(HUB)).oneOf()
+    nondet k = Set("write", "erase").oneOf()
+    nondet isBad = Set(false, true).oneOf()
+    write(r, k, isBad),
+    nondet p = PHONES.oneOf()
+    nondet taken = 0.to(BATCH).oneOf()
+    ask(p, taken),
+    nondet a = s.inflight.oneOf()
+    nondet keep = Set(false, true).oneOf()
+    all { s.inflight.size() > 0, answer(a, keep) },
+    nondet a = s.inflight.oneOf()
+    all { s.inflight.size() > 0, lose(a) },
+    backUp,
+    restore,
+    move,
+    calm,
+    all { s.settled, s' = s },
+  }
+
+  // ---- rules
+
+  pure def replicas(st: State): Set[str] = PHONES.union(Set(HUB))
+
+  // Nothing you logged disappears: every event is held somewhere, unless a restore or a new store dropped
+  //  the only copy, which was on the hub alone.
+  val nothingLost = written(s).forall(e => replicas(s).exists(r => s.held.get(r).contains(e)) or s.lost.contains(e))
+
+  // A refused event never leaves the phone that wrote it, and once things calm down it shows there as refused.
+  val refusalKept =
+    s.bad.forall(e => replicas(s).forall(r => s.held.get(r).contains(e) implies r == s.author.get(e)))
+    and (s.settled implies s.bad.forall(e =>
+      s.store.get(s.author.get(e)) == s.store.get(HUB) implies s.refused.get(s.author.get(e)).contains(e)))
+
+  // Stores don't mix: a replica only holds events of its own store.
+  val storesApart = replicas(s).forall(r => s.held.get(r).forall(e => s.storeOf.get(e) == s.store.get(r)))
+
+  // Erase stays erased: a replica holding an erase holds no payload.
+  val eraseStays = replicas(s).forall(r =>
+    s.held.get(r).exists(e => s.kind.get(e) == "erase") implies writes(s, s.held.get(r)).subseteq(s.blank.get(r)))
+
+  // Cursors never skip: while the hub's log still starts with the head a phone last saw, the phone holds all it
+  //  counts as pulled, and the hub holds every event the phone counts as confirmed, or the phone shows it as refused.
+  val cursorsTrue = PHONES.forall(p =>
+    (s.store.get(p) == s.store.get(HUB) and known(s, s.head.get(p))) implies and {
+      s.head.get(p).slice(0, min(s.pulled.get(p), s.head.get(p).length())).foldl(true, (ok, e) => ok and s.held.get(p).contains(e)),
+      s.log.get(p).slice(0, min(s.pushed.get(p), s.log.get(p).length()))
+        .foldl(true, (ok, e) => ok and (s.held.get(HUB).contains(e) or s.refused.get(p).contains(e))),
+    })
+
+  // A restore heals, and everything arrives: once faults stop and the phones sync, the hub and every
+  //  phone on its store hold the same events, apart from a phone's own refused ones.
+  val everythingArrives = s.settled implies (
+    val here = PHONES.filter(p => s.store.get(p) == s.store.get(HUB))
+    val mine = written(s).filter(e => s.storeOf.get(e) == s.store.get(HUB) and not(s.lost.contains(e)) and not(s.bad.contains(e)))
+    mine.subseteq(s.held.get(HUB)) and here.forall(p => s.held.get(p).exclude(s.bad) == s.held.get(HUB)))
+
+  val rules = nothingLost and refusalKept and storesApart and eraseStays and cursorsTrue and everythingArrives
+}
+
+module protocol {
+  import sync(BUG = "none", EVENTS = 3, FAULTS = 2).*
+}
+
+module small {
+  import sync(BUG = "none", EVENTS = 2, FAULTS = 1).*
+}

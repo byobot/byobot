@@ -10,6 +10,7 @@ python tools/gen_swift.py                # from the repo root, after any change 
 python tools/gen_mascot.py               # from the repo root, after any change to the mascot; --check verifies
 cd apps/ios/ByobotKit && swift test      # macOS only
 cargo test                               # from the repo root: the Rust core in crates/
+cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; npm i -g @informalsystems/quint
 ```
 
 CI runs all of these. A change is done when they pass.
@@ -22,6 +23,7 @@ CI runs all of these. A change is done when they pass.
 - The `events` table, the byobot logbook, is append-only; erase only blanks payloads.
 - Never bump `STORE_VERSION` for a derivation change; raise `RULES`.
 - Library activities follow `library/README.md`.
+- `spec/sync.qnt` models protocol 2, where the phone and hub sync as replicas. Its code follows the model: change the model first, and its rules must hold and still catch every bug planted in `spec/bugs.qnt`.
 - Ask first before changing `SCHEMA_VERSION`, `STORE_VERSION` or the sync protocol.
 - One logical change per commit, messages as Conventional Commits (see `CONTRIBUTING.md`). Minimal comments.
 - A pull request body stays short, in three parts. **Before:** what was wrong or missing. **After:** what changes. **How:** the approach, and how you tested.
