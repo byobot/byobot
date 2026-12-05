@@ -470,3 +470,20 @@ fn a_planned_session_can_be_removed_and_erased() {
     let erased = log(&mut s, "planned_session", None, plan());
     commands::erase(&mut s, &me(), "planned_session", &rid(&erased), false).unwrap();
 }
+
+#[test]
+fn a_new_registry_rebuilds_what_is_read_from_the_logbook() {
+    let d = Scratch::new("reshaped");
+    let mut s = d.open("a");
+    let zone = new("setting", Some("home_zone"), json!({"value": "Europe/Paris"}));
+    commands::log(&mut s, &me(), &[zone]).unwrap();
+    drop(s);
+    let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
+    registry["settings"].as_object_mut().unwrap().remove("home_zone");
+    let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
+    let contract = Arc::new(Contract::new(registry).unwrap());
+    let s = Store::open(&d.0.join("a.db"), contract, Library::shipped(), Some("a"), wall, None).unwrap();
+    assert_eq!(s.current("setting", "home_zone").unwrap(), None);
+    drop(s);
+    assert!(d.open("a").current("setting", "home_zone").unwrap().is_some());
+}
