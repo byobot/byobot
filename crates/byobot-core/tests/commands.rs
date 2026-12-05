@@ -602,3 +602,15 @@ fn an_import_skips_what_was_erased_deleted_or_already_taken() {
     commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
     assert_eq!(taken(&mut s, &sent("w1", "2026-03-03T17:00:00Z"), &[]), 0);
 }
+
+#[test]
+fn an_import_may_send_a_record_and_delete_it() {
+    let d = Scratch::new("sent_and_gone");
+    let mut s = d.open("a");
+    let w = json!({"id": "w1", "start": "2026-03-02T15:00:00Z", "end": "2026-03-02T16:00:00Z",
+        "timezone_offset": "-05:00", "sport_name": "weightlifting", "updated_at": "2026-03-01T17:00:00Z",
+        "score_state": "SCORED", "score": {"strain": 9.5}});
+    let sent = [("workout".to_string(), "w1".to_string(), w)];
+    assert_eq!(sources::ingest(&mut s, "whoop", &sent, &[("workout".into(), "w1".into())]).unwrap().len(), 2);
+    assert!(s.records("source_record").unwrap().is_empty());
+}
