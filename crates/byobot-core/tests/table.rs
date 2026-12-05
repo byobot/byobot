@@ -1,16 +1,13 @@
 //! The command table: what each command takes, refuses and answers.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::error::Error;
-use byobot_core::library::Library;
 use byobot_core::query;
 use byobot_core::reads;
 use byobot_core::review::readable_seconds;
 use byobot_core::sources;
-use byobot_core::store::Store;
+use byobot_core::store::{Options, Store};
 use byobot_core::table::{command_named, commands};
 use byobot_core::time::Moment;
 use serde_json::{Value, json};
@@ -30,8 +27,8 @@ fn scratch(name: &str) -> Scratch {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
-    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-    let store = Store::open(&dir.join("s.db"), contract, Library::shipped(), Some("a"), wall, None).unwrap();
+    let store =
+        Store::open(&dir.join("s.db"), Options { device_id: Some("a".into()), wall, ..Options::default() }).unwrap();
     Scratch(dir, store)
 }
 

@@ -8,9 +8,7 @@
 
 use std::path::Path;
 
-use byobot_core::contract::Contract;
-use byobot_core::library::Library;
-use byobot_core::store::Store;
+use byobot_core::store::{Options, Store};
 use byobot_core::time::Moment;
 use byobot_core::writes::{self, New};
 use byobot_core::{query, sources};
@@ -66,9 +64,7 @@ fn sample(
 fn build(path: &Path) {
     let me = json!({"kind": "human", "id": "me"});
     let wall = Box::new(|| Moment { micros: 1_795_500_000_000_000, offset_minutes: 0 });
-    let contract =
-        std::sync::Arc::new(Contract::new(serde_json::from_str(byobot_core::contract::REGISTRY).unwrap()).unwrap());
-    let mut s = Store::open(path, contract, Library::shipped(), None, wall, None).unwrap();
+    let mut s = Store::open(path, Options { wall, ..Options::default() }).unwrap();
     let plan = uid(1);
     let mut records = vec![
         new("activity", Some("x.squat".into()), json!({"name": "Squat", "targets": {"main": ["quads", "glutes"]}})),

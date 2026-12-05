@@ -16,6 +16,12 @@ pub struct Moment {
 }
 
 impl Moment {
+    /// This machine's clock, in its own offset.
+    pub fn now() -> Moment {
+        let now = Timestamp::now();
+        Moment { micros: now.as_microsecond(), offset_minutes: minutes(TimeZone::system().to_offset(now).seconds()) }
+    }
+
     pub fn millis(self) -> i64 {
         self.micros.div_euclid(1000)
     }

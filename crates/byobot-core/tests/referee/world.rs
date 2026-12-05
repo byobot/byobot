@@ -12,9 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::error::Error;
-use byobot_core::library::Library;
 use byobot_core::sources;
-use byobot_core::store::{Outcome, Store};
+use byobot_core::store::{Options, Outcome, Store};
 use byobot_core::time::Moment;
 use byobot_core::writes::{self, New};
 use byobot_model::{AUTHORED, Choice, Replica, Source, Write, canonical, instant_key, num, time};
@@ -124,10 +123,6 @@ pub fn rid(kind: &str, name: &str) -> String {
     Uuid::new_v5(&ns, format!("{kind}:{name}").as_bytes()).to_string()
 }
 
-pub fn shipped() -> Arc<Contract> {
-    Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap())
-}
-
 /// The contract of an install that knows `version` of efforts, meals and the field a newer effort has.
 pub fn upgraded(version: u32) -> Arc<Contract> {
     let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
@@ -190,7 +185,7 @@ impl World {
             replicas: BTreeMap::new(),
             changes: vec![],
             identity: None,
-            contract: shipped(),
+            contract: Contract::shipped(),
             opened: 0,
         }
     }
@@ -216,9 +211,9 @@ impl World {
             let at = at.clone();
             Box::new(move || at.get())
         };
-        let store = Store::open(&path, contract, Library::shipped(), Some(name), wall, None)
-            .unwrap()
-            .with_ids(device_ids(name, counter.clone()));
+        let new_id = device_ids(name, counter.clone());
+        let options = Options { contract, device_id: Some(name.into()), wall, new_id, ..Options::default() };
+        let store = Store::open(&path, options).unwrap();
         let mut rep = Rep {
             store,
             shadow: Replica::new(name),
@@ -366,10 +361,14 @@ impl World {
     pub fn upgrade(&mut self, name: &str, version: u32) {
         let rep = self.rep(name);
         let at = rep.at.clone();
-        rep.store =
-            Store::open(&rep.path, upgraded(version), Library::shipped(), Some(name), Box::new(move || at.get()), None)
-                .unwrap()
-                .with_ids(device_ids(name, rep.counter.clone()));
+        let options = Options {
+            contract: upgraded(version),
+            device_id: Some(name.into()),
+            wall: Box::new(move || at.get()),
+            new_id: device_ids(name, rep.counter.clone()),
+            ..Options::default()
+        };
+        rep.store = Store::open(&rep.path, options).unwrap();
         rep.shadow.upgrade(version);
     }
 

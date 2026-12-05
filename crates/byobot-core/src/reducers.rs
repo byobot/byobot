@@ -618,7 +618,7 @@ mod tests {
         conn.execute_batch(ddl()).unwrap();
         let project = |rid: &str, source: &str, source_type: &str, raw: Value| {
             let p = json!({"source": source, "source_type": source_type, "source_id": rid, "raw": raw});
-            super::project(&conn, Contract::shipped(), &Library::shipped(), "source_record", rid, Some(&p)).unwrap();
+            super::project(&conn, &Contract::shipped(), &Library::shipped(), "source_record", rid, Some(&p)).unwrap();
         };
         let score = json!({"average_heart_rate": 140, "strain": 30});
         project(

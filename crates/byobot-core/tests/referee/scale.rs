@@ -5,13 +5,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use byobot_core::library::Library;
-use byobot_core::store::Store;
+use byobot_core::store::{Options, Store};
 use byobot_core::time::Moment;
 use byobot_core::writes::{self, New};
 use serde_json::{Value, json};
 
-use crate::world::{Scratch, ms, shipped};
+use crate::world::{Scratch, ms};
 
 const BASE: usize = 50;
 const N: usize = 1000;
@@ -37,7 +36,8 @@ impl Install {
         let clock = now.clone();
         let wall = Box::new(move || Moment { micros: (clock.get() + skew_ms) * 1000, offset_minutes: 0 });
         let path = dir.0.join(format!("{name}.db"));
-        let mut store = Store::open(&path, shipped(), Library::shipped(), Some(name), wall, None).unwrap();
+        let mut store =
+            Store::open(&path, Options { device_id: Some(name.into()), wall, ..Options::default() }).unwrap();
         if let Some(of) = of {
             let key: String = of.store_key().iter().map(|b| format!("{b:02x}")).collect();
             store.adopt(&of.store_id(), &key).unwrap();

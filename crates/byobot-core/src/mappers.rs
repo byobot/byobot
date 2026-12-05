@@ -253,7 +253,8 @@ fn words(sport: &str) -> String {
 fn codes() -> &'static HashMap<String, String> {
     static CODES: OnceLock<HashMap<String, String>> = OnceLock::new();
     CODES.get_or_init(|| {
-        let codes = Contract::shipped().registry()["codes"].as_object().into_iter().flatten();
+        let contract = Contract::shipped();
+        let codes = contract.registry()["codes"].as_object().into_iter().flatten();
         codes.filter_map(|(code, spec)| Some((spec.get("healthkit")?.as_str()?.to_string(), code.clone()))).collect()
     })
 }

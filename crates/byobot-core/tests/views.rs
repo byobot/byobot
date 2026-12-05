@@ -1,11 +1,8 @@
 //! The analysis views, read as an agent reads them: through `query`.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use byobot_core::contract::{Contract, REGISTRY};
-use byobot_core::library::Library;
-use byobot_core::store::Store;
+use byobot_core::store::{Options, Store};
 use byobot_core::time::Moment;
 use byobot_core::writes::{self, New};
 use byobot_core::{query, sources};
@@ -13,8 +10,7 @@ use serde_json::{Value, json};
 
 fn open(path: &Path) -> Store {
     let wall = Box::new(|| Moment { micros: 1_772_000_000_000_000, offset_minutes: 0 });
-    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-    Store::open(path, contract, Library::shipped(), None, wall, None).unwrap()
+    Store::open(path, Options { wall, ..Options::default() }).unwrap()
 }
 
 fn me() -> Value {

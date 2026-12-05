@@ -6,7 +6,7 @@ use std::sync::Arc;
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::error::Error;
 use byobot_core::library::Library;
-use byobot_core::store::{Change, MAX_PREV, Outcome, Store};
+use byobot_core::store::{Change, MAX_PREV, Options, Outcome, Store};
 use byobot_core::table::command_named;
 use byobot_core::time::Moment;
 use byobot_core::writes::{self, New};
@@ -27,19 +27,21 @@ impl Scratch {
     }
 
     fn open(&self, name: &str) -> Store {
+        self.open_with(name, Options::default())
+    }
+
+    /// `name`'s store with `options`, at this file's time.
+    fn open_with(&self, name: &str, options: Options) -> Store {
         let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
-        let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-        let path = self.0.join(format!("{name}.db"));
-        Store::open(&path, contract, Library::shipped(), Some(name), wall, None).unwrap()
+        let options = Options { device_id: Some(name.into()), wall, ..options };
+        Store::open(&self.0.join(format!("{name}.db")), options).unwrap()
     }
 
     /// `name`'s store, opened by a byobot that ships effort at version 2.
     fn reopen_with_effort_v2(&self, name: &str) -> Store {
         let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
         registry["kinds"]["effort"]["version"] = json!(2);
-        let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
-        let contract = Arc::new(Contract::new(registry).unwrap());
-        Store::open(&self.0.join(format!("{name}.db")), contract, Library::shipped(), Some(name), wall, None).unwrap()
+        self.open_with(name, Options { contract: Arc::new(Contract::new(registry).unwrap()), ..Options::default() })
     }
 
     /// A second install of `of`'s store.
@@ -617,9 +619,7 @@ fn a_new_registry_rebuilds_what_is_read_from_the_logbook() {
     drop(s);
     let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
     registry["settings"].as_object_mut().unwrap().remove("home_zone");
-    let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
-    let contract = Arc::new(Contract::new(registry).unwrap());
-    let s = Store::open(&d.0.join("a.db"), contract, Library::shipped(), Some("a"), wall, None).unwrap();
+    let s = d.open_with("a", Options { contract: Arc::new(Contract::new(registry).unwrap()), ..Options::default() });
     assert_eq!(s.current("setting", "home_zone").unwrap(), None);
     drop(s);
     assert!(d.open("a").current("setting", "home_zone").unwrap().is_some());
@@ -639,10 +639,7 @@ fn a_new_library_rebuilds_its_activities() {
             a
         })
         .collect();
-    let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
-    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-    let library = Arc::new(Library::new(activities));
-    let s = Store::open(&d.0.join("a.db"), contract, library, Some("a"), wall, None).unwrap();
+    let s = d.open_with("a", Options { library: Arc::new(Library::new(activities)), ..Options::default() });
     assert!(reads::swap_list(&s, "ab_wheel", None, 5).is_err());
     drop(s);
     assert!(reads::swap_list(&d.open("a"), "ab_wheel", None, 5).is_ok());
@@ -912,8 +909,8 @@ fn a_device_whose_clock_runs_days_ahead_is_named() {
     let d = Scratch::new("runaway");
     let mut a = d.open("a");
     let ahead = Box::new(|| Moment { micros: NOW + 2 * 86_400_000_000, offset_minutes: 0 });
-    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-    let mut b = Store::open(&d.0.join("b.db"), contract, Library::shipped(), Some("b"), ahead, None).unwrap();
+    let options = Options { device_id: Some("b".into()), wall: ahead, ..Options::default() };
+    let mut b = Store::open(&d.0.join("b.db"), options).unwrap();
     let key: String = a.store_key().iter().map(|x| format!("{x:02x}")).collect();
     b.adopt(&a.store_id(), &key).unwrap();
     let written = log(&mut b, "effort", None, effort(5));
@@ -1009,27 +1006,21 @@ fn a_store_is_readable_by_its_owner_alone() {
     let d = Scratch::new("private");
     let folder = d.0.join("nested");
     let path = folder.join("a.db");
-    let contract = || Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-    let wall = || Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
-    let mut first = Store::open(&path, contract(), Library::shipped(), Some("a"), wall(), None).unwrap();
+    let mut first = Store::open(&path, Options::default()).unwrap();
     assert_eq!((mode(&folder), mode(&path)), (0o700, 0o600));
     log(&mut first, "effort", None, effort(5));
     let wal = folder.join("a.db-wal");
     for f in [&path, &wal] {
         std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o644)).unwrap();
     }
-    let _second = Store::open(&path, contract(), Library::shipped(), Some("a"), wall(), None).unwrap();
+    let _second = Store::open(&path, Options::default()).unwrap();
     assert_eq!((mode(&path), mode(&wal)), (0o600, 0o600));
 }
 
 #[test]
 fn each_new_store_gets_its_own_key_and_device_name() {
     let d = Scratch::new("fresh");
-    let open = |name: &str| {
-        let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-        let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
-        Store::open(&d.0.join(name), contract, Library::shipped(), None, wall, None).unwrap()
-    };
+    let open = |name: &str| Store::open(&d.0.join(name), Options::default()).unwrap();
     let (a, b) = (open("a.db"), open("b.db"));
     assert_ne!(a.store_key(), b.store_key());
     assert_eq!(a.store_key().len(), 32);

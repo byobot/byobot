@@ -4,7 +4,7 @@
 //! can't read is `Unreadable` rather than a panic.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use jsonschema::{Registry, Validator};
 use regex::Regex;
@@ -79,9 +79,9 @@ pub struct Contract {
 }
 
 impl Contract {
-    pub fn shipped() -> &'static Contract {
-        static SHIPPED: OnceLock<Contract> = OnceLock::new();
-        SHIPPED.get_or_init(|| Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap())
+    pub fn shipped() -> Arc<Contract> {
+        static SHIPPED: OnceLock<Arc<Contract>> = OnceLock::new();
+        SHIPPED.get_or_init(|| Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap())).clone()
     }
 
     /// A contract for `registry`, which must be a valid registry.json.

@@ -139,6 +139,32 @@ pub struct Change {
 /// What sees each statement's SQL as it starts.
 pub type Trace = Box<dyn FnMut(&str) + Send>;
 
+/// How a store is opened. The default is what byobot ships: its contract and library, this machine's clock and
+/// UUIDv7 ids; tests change the rest.
+pub struct Options {
+    pub contract: Arc<Contract>,
+    pub library: Arc<Library>,
+    /// This install's id, set on open; a new store makes one up if None.
+    pub device_id: Option<String>,
+    pub wall: Box<dyn FnMut() -> Moment>,
+    pub new_id: Box<dyn FnMut() -> String>,
+    /// Gets each statement's SQL as it starts, as the tests that stop byobot mid-write need.
+    pub trace: Option<Trace>,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            contract: Contract::shipped(),
+            library: Library::shipped(),
+            device_id: None,
+            wall: Box::new(Moment::now),
+            new_id: Box::new(uuid7),
+            trace: None,
+        }
+    }
+}
+
 pub struct Store {
     conn: Connection,
     pub contract: Arc<Contract>,
@@ -149,15 +175,8 @@ pub struct Store {
 
 impl Store {
     /// Open the store at `path`, making it if there is none, and rebuild its derived tables if their shape changed.
-    /// `trace` gets each statement's SQL as it starts, as the tests that stop byobot mid-write need.
-    pub fn open(
-        path: &Path,
-        contract: Arc<Contract>,
-        library: Arc<Library>,
-        device_id: Option<&str>,
-        wall: Box<dyn FnMut() -> Moment>,
-        trace: Option<Trace>,
-    ) -> Result<Store> {
+    pub fn open(path: &Path, options: Options) -> Result<Store> {
+        let Options { contract, library, device_id, wall, new_id, trace } = options;
         let unusable = |e: std::io::Error| Error::Store(format!("{}: {e}", path.display()));
         create(path).map_err(unusable)?;
         let mut conn = Connection::open(path)?;
@@ -191,16 +210,10 @@ impl Store {
         }
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        let mut store = Store { conn, contract, library, wall, new_id: Box::new(uuid7) };
-        store.prepare(device_id)?;
+        let mut store = Store { conn, contract, library, wall, new_id };
+        store.prepare(device_id.as_deref())?;
         store.compact()?;
         Ok(store)
-    }
-
-    /// Make new ids with `new_id` instead of UUIDv7, as tests do.
-    pub fn with_ids(mut self, new_id: Box<dyn FnMut() -> String>) -> Store {
-        self.new_id = new_id;
-        self
     }
 
     fn prepare(&mut self, device_id: Option<&str>) -> Result<()> {
@@ -1164,15 +1177,7 @@ mod tests {
             at.micros += 1_000_000;
             at
         });
-        Store::open(
-            path,
-            Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap()),
-            Library::shipped(),
-            Some("example-laptop"),
-            wall,
-            None,
-        )
-        .unwrap()
+        Store::open(path, Options { device_id: Some("example-laptop".into()), wall, ..Options::default() }).unwrap()
     }
 
     #[test]
@@ -1249,9 +1254,7 @@ mod tests {
             other.execute_batch("CREATE TABLE notes (text TEXT)").unwrap();
             other.pragma_update(None, "user_version", version).unwrap();
             drop(other);
-            let contract = Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap());
-            let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
-            let open = Store::open(&path, contract, Library::shipped(), None, wall, None);
+            let open = Store::open(&path, Options::default());
             assert!(matches!(open, Err(Error::Store(_))), "{name}");
             let other = Connection::open(&path).unwrap();
             let mode: String = other.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();

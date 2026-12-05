@@ -1,13 +1,11 @@
 //! S12 and the version mechanisms: a newer store is refused, a newer kind version is kept and relayed but not
 //! applied until the install upgrades, and derived tables rebuild when the rules change.
 
-use byobot_core::library::Library;
-use byobot_core::store::{STORE_VERSION, Store};
-use byobot_core::time::Moment;
+use byobot_core::store::{Options, STORE_VERSION, Store};
 use serde_json::json;
 
 use crate::scenarios::{at, edit, effort};
-use crate::world::{Scratch, VARIANTS, World, shipped, tables};
+use crate::world::{Scratch, VARIANTS, World, tables};
 
 #[test]
 fn an_older_install_keeps_relays_and_later_applies_newer_data() {
@@ -58,8 +56,7 @@ fn an_older_install_sees_no_conflict_through_a_newer_edit() {
 }
 
 fn open(scratch: &Scratch) -> byobot_core::error::Result<Store> {
-    let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
-    Store::open(&scratch.0.join("byobot.db"), shipped(), Library::shipped(), Some("laptop"), wall, None)
+    Store::open(&scratch.0.join("byobot.db"), Options::default())
 }
 
 #[test]
@@ -84,7 +81,6 @@ fn derived_tables_rebuild_when_the_rules_change() {
     conn.execute("UPDATE meta SET value = 'older' WHERE key = 'shape'", []).unwrap();
     conn.execute("DELETE FROM efforts", []).unwrap();
     drop(conn);
-    let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
-    let store = Store::open(&path, shipped(), Library::shipped(), Some("laptop"), wall, None).unwrap();
+    let store = Store::open(&path, Options { device_id: Some("laptop".into()), ..Options::default() }).unwrap();
     assert_eq!(tables(&store), want);
 }

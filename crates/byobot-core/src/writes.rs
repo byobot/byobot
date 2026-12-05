@@ -691,17 +691,16 @@ fn split_id(item: &Value) -> (Option<&str>, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contract::Contract;
+    use crate::store::Options;
     use crate::time::Moment;
-    use std::sync::Arc;
 
     #[test]
     fn a_write_made_from_an_older_read_is_a_conflict() {
         let path = std::env::temp_dir().join(crate::ids::uuid7()).join("byobot.db");
         let open = || {
             let wall = Box::new(|| Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 });
-            let contract = Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap());
-            Store::open(&path, contract, Library::shipped(), Some("example-laptop"), wall, None).unwrap()
+            Store::open(&path, Options { device_id: Some("example-laptop".into()), wall, ..Options::default() })
+                .unwrap()
         };
         let (mut cli, mut host) = (open(), open());
         let me = json!({"kind": "human", "id": "me"});
