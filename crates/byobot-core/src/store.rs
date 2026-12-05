@@ -1078,14 +1078,14 @@ impl Store {
     }
 }
 
-/// An event without what erase blanks.
 /// Everything derived tables are computed from besides the logbook: their DDL and rules, the contract and the
 /// library, plus the store's own DDL so a new table is made. Any change rebuilds them.
 fn shape(contract: &Contract, library: &Library) -> String {
-    let parts = json!([DDL, reducers::shape(), contract.fingerprint(), library.fingerprint()]);
+    let parts = json!([DDL, reducers::ddl(), reducers::RULES, contract.fingerprint(), library.fingerprint()]);
     sha256_hex(&jcs(&parts).expect("text is finite"))
 }
 
+/// An event without what erase blanks.
 fn header(event: &Value) -> String {
     let mut out = event.as_object().cloned().unwrap_or_default();
     out.shift_remove("payload");

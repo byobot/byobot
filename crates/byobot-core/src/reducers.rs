@@ -9,7 +9,6 @@ use serde_json::{Map, Value};
 
 use crate::canonical::jcs;
 use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
-use crate::ids::sha256_hex;
 use crate::library::Library;
 use crate::mappers::{self, dict, get, hashable, need};
 use crate::{occurrences, views};
@@ -101,7 +100,7 @@ LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.plann
   AND l.part_id = e.planned_effort_id AND l.code = 'load'
 WHERE e.planned_effort_id IS NOT NULL;"#;
 /// Raise when records are derived differently, so stores rebuild on open.
-const RULES: u32 = 1;
+pub const RULES: u32 = 1;
 /// The tables each kind writes; its rows are those whose owner column (`id` unless named here) is the record's id.
 const TABLES: [(&str, &[&str]); 10] = [
     ("activity", &["activities"]),
@@ -149,11 +148,6 @@ pub fn ddl() -> &'static str {
         let views: String = all_views().map(|(_, view)| view).collect();
         format!("{TABLES_DDL}{}{views}\n", occurrences::DDL)
     })
-}
-
-/// What the derived tables are computed by besides the contract and the library: their DDL and rules.
-pub fn shape() -> String {
-    sha256_hex(&format!("{}{RULES}", ddl()))[..16].to_string()
 }
 
 fn all_views() -> impl Iterator<Item = (&'static str, &'static str)> {
