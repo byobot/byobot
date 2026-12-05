@@ -2,6 +2,7 @@
 //! from it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -262,13 +263,19 @@ impl Store {
     pub(crate) fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let owner = self.conn.is_autocommit();
         self.conn.execute_batch(if owner { "BEGIN IMMEDIATE" } else { "SAVEPOINT tx" })?;
-        let out = f(self).and_then(|out| {
+        let rollback = if owner { "ROLLBACK" } else { "ROLLBACK TO tx; RELEASE tx" };
+        // a panic rolls back too, so a caller that catches it finds the store as it was
+        let out = panic::catch_unwind(AssertUnwindSafe(|| f(self))).unwrap_or_else(|p| {
+            let _ = self.conn.execute_batch(rollback);
+            panic::resume_unwind(p)
+        });
+        let out = out.and_then(|out| {
             self.conn.execute_batch(if owner { "COMMIT" } else { "RELEASE tx" })?;
             Ok(out)
         });
         // SQLite may have rolled back already (a full disk); the first error is the one to report
         if out.is_err() {
-            let _ = self.conn.execute_batch(if owner { "ROLLBACK" } else { "ROLLBACK TO tx; RELEASE tx" });
+            let _ = self.conn.execute_batch(rollback);
         }
         out
     }
@@ -279,7 +286,12 @@ impl Store {
         if own {
             self.conn.execute_batch("BEGIN")?;
         }
-        let out = f(self);
+        let out = panic::catch_unwind(AssertUnwindSafe(|| f(self))).unwrap_or_else(|p| {
+            if own {
+                let _ = self.conn.execute_batch("ROLLBACK");
+            }
+            panic::resume_unwind(p)
+        });
         let done = if own { self.conn.execute_batch("COMMIT") } else { Ok(()) };
         let out = out?;
         done?;
@@ -1165,6 +1177,33 @@ mod tests {
         let nested = store.transaction(|s| s.transaction(rolled_back));
         assert_eq!(nested.unwrap_err().to_string(), full().to_string());
         assert!(store.conn.is_autocommit());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_panic_leaves_no_transaction_open() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let mut store = open(&path);
+        let mut caught = |f: &mut dyn FnMut(&mut Store)| {
+            assert!(panic::catch_unwind(AssertUnwindSafe(|| f(&mut store))).is_err());
+            assert!(store.conn.is_autocommit());
+            assert_eq!(store.get("x").unwrap(), None);
+        };
+        caught(&mut |s| drop(s.snapshot(|_| -> Result<()> { panic!() })));
+        caught(&mut |s| {
+            drop(s.transaction(|s| -> Result<()> {
+                s.set("x", "1")?;
+                panic!()
+            }))
+        });
+        caught(&mut |s| {
+            drop(s.transaction(|s| {
+                s.transaction(|s| -> Result<()> {
+                    s.set("x", "1")?;
+                    panic!()
+                })
+            }))
+        });
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

@@ -352,7 +352,8 @@ fn effort_history_compares_loads_only_at_one_location() {
         (&json!(sid), &json!("example_gym"), &json!("2026-11-18"))
     );
     let loads: Vec<&Value> = time["sets"].as_array().unwrap().iter().map(|s| &s["metrics"]["load"]["value"]).collect();
-    assert_eq!(loads, [&json!(100.0), &json!(105.0)]);
+    assert_eq!(loads, [&json!(100), &json!(105)], "whole numbers read back whole");
+    assert_eq!(time["sets"][0]["metrics"]["reps"], json!({"value": 5}));
 
     let anywhere = history(&mut s, json!({"activity": "barbell_back_squat"}));
     let at: Vec<&Value> = anywhere["times"].as_array().unwrap().iter().map(|t| &t["location_id"]).collect();
@@ -566,7 +567,7 @@ fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
     let from = json!({"kind": "source_record", "id": id});
     assert_eq!(
         s.run("list", json!({"kind": "workout", "source": "whoop"}))["items"][0]["metrics"],
-        json!({"duration": {"value": 2700.0, "unit": "s", "from": from}, "whoop_strain": {"value": 8.1, "from": from}})
+        json!({"duration": {"value": 2700, "unit": "s", "from": from}, "whoop_strain": {"value": 8.1, "from": from}})
     );
     s.run("undo", json!({"event_id": said["events"][0]["id"]}));
     assert_eq!(joined(&mut s), both_in(&overlapping));
@@ -774,7 +775,7 @@ fn review_summarizes_recent_training() {
         json!({"planned": 2, "done": 1,
         "missed": [{"id": WED, "scheduled_on": "2026-11-18", "name": "Pull again"}]})
     );
-    let sets = json!([{"load": "60 kg", "reps": 8.0, "rpe": 7.5}, {"reps": "8-10", "side": "left"}]);
+    let sets = json!([{"load": "60 kg", "reps": 8, "rpe": 7.5}, {"reps": "8-10", "side": "left"}]);
     assert_eq!(
         out["exercises"],
         json!([{"activity_id": "x.barbell_row", "location_id": "example_gym",
