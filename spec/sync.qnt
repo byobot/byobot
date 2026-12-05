@@ -2,8 +2,9 @@
 // A phone keeps the server's log head as of its last answer, how far into that log it has pulled, and how much of its
 // own log the server has confirmed. The head stands for the server's log length and a running hash of its event ids in
 // arrival order (not their content, which an erase blanks in place), so any rewind of the server, such as a restore
-// from backup, is noticed and both sides start over by event id. An empty phone joins its server's store; a phone
-// that has never synced brings its own, which an empty server takes up.
+// from backup, is noticed and both sides start over by event id. A phone of another store, with events or without,
+// joins its server's: it takes that store's id and key, signs its own events again with that key and starts over, so
+// they reach the server like any others and nothing it holds is lost.
 module sync {
   // "none" is the protocol; any other value puts back one bug, to show the rules catch it.
   const BUG: str
@@ -36,7 +37,6 @@ module sync {
     blank: str -> Set[int],
     log: str -> List[int],
     store: str -> str,
-    joined: str -> bool,
     head: str -> List[int],
     pulled: str -> int,
     pushed: str -> int,
@@ -44,7 +44,8 @@ module sync {
     kind: int -> str,
     bad: Set[int],
     author: int -> str,
-    storeOf: int -> str,
+    // Events went between replicas of different stores.
+    crossed: bool,
     inflight: Set[Answer],
     backup: Server,
     backedUp: bool,
@@ -99,19 +100,18 @@ module sync {
     if (BUG == "seq") true
     else log.length() >= n and log.slice(0, n) == c
 
-  // The server answers one exchange: check the store and the head, take up to a batch, refuse what fails its checks,
-  // then send back what comes after what the phone has pulled. `taken` below the batch size is a busy store cutting the push short.
+  // The server answers one exchange: a phone of another store joins this one; otherwise check the head, take up to a
+  // batch, refuse what fails its checks, then send back what comes after what the phone has pulled. `taken` below the
+  // batch size is a busy store cutting the push short.
   pure def serve(st0: State, p: str, taken: int): (State, Answer) =
-    val joining = st0.log.get(p).length() == 0
-    val c = if (joining) List() else st0.head.get(p)
-    val pulled = if (joining) 0 else st0.pulled.get(p)
-    val pushed = if (joining) 0 else st0.pushed.get(p)
-    val apart = not(joining) and st0.store.get(p) != st0.store.get(SERVER)
-    val takeUp = apart and not(st0.joined.get(p)) and (st0.log.get(SERVER).length() == 0 or BUG == "takeover")
-    val st = if (takeUp) { ...st0, store: st0.store.set(SERVER, st0.store.get(p)) } else st0
+    val c = st0.head.get(p)
+    val pulled = st0.pulled.get(p)
+    val pushed = st0.pushed.get(p)
+    val apart = st0.store.get(p) != st0.store.get(SERVER)
+    val st = { ...st0, crossed: st0.crossed or apart }
     val none = { to: p, kind: "", head: c, pulled: pulled, pushed: pushed,
-                 events: List(), refused: Set(), store: st.store.get(SERVER) }
-    if (apart and not(takeUp) and BUG != "mix") (st, { ...none, kind: "other store" })
+                 events: List(), refused: Set(), store: st0.store.get(SERVER) }
+    if (apart and BUG != "mix") (st0, { ...none, kind: "join" })
     else if (not(known(st, c))) (st, { ...none, kind: "reset" })
     else
       val mine = st.log.get(p)
@@ -126,13 +126,20 @@ module sync {
                 events: outgoing(after, SERVER, out),
                 refused: if (BUG == "forget") Set() else refused })
 
-  // The phone applies an answer only if it is from its own store. A late or repeated one is safe to apply.
+  // The phone joins the store a `join` names, keeping every event it holds, and otherwise applies an answer only if
+  // it is from its own store. A late or repeated one is safe to apply.
   pure def apply(st: State, a: Answer): State =
     val p = a.to
-    val empty = st.log.get(p).length() == 0
-    val mine = empty or st.store.get(p) == a.store or BUG == "mix"
-    if (not(mine)) st
-    else if (a.kind == "reset") { ...st, head: st.head.set(p, List()), pulled: st.pulled.set(p, 0), pushed: st.pushed.set(p, 0), joined: st.joined.set(p, true) }
+    val other = st.store.get(p) != a.store
+    if (a.kind == "join")
+      if (not(other)) st
+      else
+        val kept = { ...st, store: st.store.set(p, a.store), head: st.head.set(p, List()), pulled: st.pulled.set(p, 0),
+                     pushed: st.pushed.set(p, 0), refused: st.refused.set(p, Set()) }
+        if (BUG == "drop") { ...kept, held: kept.held.set(p, Set()), log: kept.log.set(p, List()), blank: kept.blank.set(p, Set()) }
+        else kept
+    else if (other and BUG != "mix") st
+    else if (a.kind == "reset") { ...st, head: st.head.set(p, List()), pulled: st.pulled.set(p, 0), pushed: st.pushed.set(p, 0) }
     else if (a.kind != "ok") st
     else
       val got = takeAll(st, p, a.events)
@@ -140,8 +147,7 @@ module sync {
       val caughtUp = a.pushed == st.log.get(p).length() or BUG == "skip"
       val pushed = if (caughtUp) got.log.get(p).length() else a.pushed
       { ...got, head: got.head.set(p, if (BUG == "head") a.head.slice(0, a.pulled) else a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, pushed),
-        refused: got.refused.set(p, got.refused.get(p).union(a.refused)),
-        store: if (empty or BUG == "mix") got.store.set(p, a.store) else got.store, joined: got.joined.set(p, true) }
+        refused: got.refused.set(p, got.refused.get(p).union(a.refused)), crossed: got.crossed or other }
 
   pure def exchange(st: State, p: str): State =
     val r = serve(st, p, BATCH)
@@ -161,7 +167,6 @@ module sync {
     blank: Map(SERVER -> Set(), "p1" -> Set(), "p2" -> Set()),
     log: Map(SERVER -> List(), "p1" -> List(), "p2" -> List()),
     store: Map(SERVER -> "A", "p1" -> "A", "p2" -> "P"),
-    joined: Map("p1" -> true, "p2" -> false),
     head: Map("p1" -> List(), "p2" -> List()),
     pulled: Map("p1" -> 0, "p2" -> 0),
     pushed: Map("p1" -> 0, "p2" -> 0),
@@ -169,7 +174,7 @@ module sync {
     kind: Map(),
     bad: Set(),
     author: Map(),
-    storeOf: Map(),
+    crossed: false,
     inflight: Set(),
     backup: { store: "", held: Set(), blank: Set(), log: List() },
     backedUp: false,
@@ -187,8 +192,7 @@ module sync {
     // The server refuses only writes: it takes every well-formed erase from its own store.
     not(isBad) or (r != SERVER and s.bad.size() == 0 and (k == "write" or BUG == "refuse")),
     val e = written(s).size() + 1
-    val st = { ...s, kind: s.kind.put(e, k), author: s.author.put(e, r), storeOf: s.storeOf.put(e, s.store.get(r)),
-               bad: if (isBad) s.bad.union(Set(e)) else s.bad }
+    val st = { ...s, kind: s.kind.put(e, k), author: s.author.put(e, r), bad: if (isBad) s.bad.union(Set(e)) else s.bad }
     s' = take(st, r, e, false),
   }
 
@@ -274,11 +278,13 @@ module sync {
   // A refused event never leaves the phone that wrote it, and once things calm down it shows there as refused.
   val refusalKept =
     s.bad.forall(e => replicas(s).forall(r => s.held.get(r).contains(e) implies r == s.author.get(e)))
-    and (s.settled implies s.bad.forall(e =>
-      s.store.get(s.author.get(e)) == s.store.get(SERVER) implies s.refused.get(s.author.get(e)).contains(e)))
+    and (s.settled implies s.bad.forall(e => s.refused.get(s.author.get(e)).contains(e)))
 
-  // Stores don't mix: a replica only holds events of its own store.
-  val storesApart = replicas(s).forall(r => s.held.get(r).forall(e => s.storeOf.get(e) == s.store.get(r)))
+  // Stores don't mix: events only go between replicas of one store.
+  val storesApart = not(s.crossed)
+
+  // Nothing is lost: every event is held somewhere, unless the only server holding it was replaced.
+  val nothingLost = written(s).forall(e => s.lost.contains(e) or replicas(s).exists(r => s.held.get(r).contains(e)))
 
   // Erase stays erased: a replica holding an erase holds no payload.
   val eraseStays = replicas(s).forall(r =>
@@ -293,19 +299,19 @@ module sync {
         .foldl(true, (ok, e) => ok and (s.held.get(SERVER).contains(e) or s.refused.get(p).contains(e))),
     })
 
-  // A restore heals, and everything arrives: once faults stop and the phones sync, the server and every
-  //  phone on its store hold the same events, apart from a phone's own refused ones.
-  val everythingArrives = s.settled implies (
-    val here = PHONES.filter(p => s.store.get(p) == s.store.get(SERVER))
-    val mine = written(s).filter(e => s.storeOf.get(e) == s.store.get(SERVER) and not(s.lost.contains(e)) and not(s.bad.contains(e)))
-    mine.subseteq(s.held.get(SERVER)) and here.forall(p => s.held.get(p).exclude(s.bad) == s.held.get(SERVER)))
+  // Everything arrives: once faults stop and the phones sync, every phone is on the server's store, and the server and
+  //  every phone hold the same events, apart from a phone's own refused ones.
+  val everythingArrives = s.settled implies and {
+    PHONES.forall(p => s.store.get(p) == s.store.get(SERVER)),
+    written(s).exclude(s.lost).exclude(s.bad).subseteq(s.held.get(SERVER)),
+    PHONES.forall(p => s.held.get(p).exclude(s.bad) == s.held.get(SERVER)),
+  }
 
-  // Replicas agree on what they blank: once things calm down, the server and every phone on its store have
-  //  blanked the same events, apart from a phone's own refused ones.
-  val blanksAgree = s.settled implies PHONES.forall(p =>
-    s.store.get(p) == s.store.get(SERVER) implies s.blank.get(p).exclude(s.bad) == s.blank.get(SERVER))
+  // Replicas agree on what they blank: once things calm down, the server and every phone have blanked the same
+  //  events, apart from a phone's own refused ones.
+  val blanksAgree = s.settled implies PHONES.forall(p => s.blank.get(p).exclude(s.bad) == s.blank.get(SERVER))
 
-  val rules = refusalKept and storesApart and eraseStays and cursorsTrue and everythingArrives and blanksAgree
+  val rules = refusalKept and storesApart and nothingLost and eraseStays and cursorsTrue and everythingArrives and blanksAgree
 }
 
 module protocol {
