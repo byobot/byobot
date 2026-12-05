@@ -1,0 +1,379 @@
+//! The command line, built from the core's command table and the program's own commands. Answers are JSON on
+//! stdout; a mistake is a JSON error on stderr with exit status 1.
+
+use std::io::{IsTerminal, Read, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use byobot_core::error::Error;
+use byobot_core::table::{self, Param, Type};
+use clap::error::{ContextKind, ErrorKind};
+use clap::{Arg, ArgAction, ArgMatches};
+use serde_json::{Map, Value, json};
+
+use crate::home::{Home, tilde};
+use crate::{backup, mascot};
+
+const ABOUT: &str = "byobot: an open source personal health operating system. You own your data; bring any agent.";
+
+/// `byobot --help` lists the commands in the order someone needs them.
+const SECTIONS: [(&str, &[&str]); 4] = [
+    ("start", &["init", "status", "import"]),
+    ("training data", &["log", "list", "review", "describe", "query", "effort", "swap"]),
+    (
+        "fixing",
+        &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],
+    ),
+    ("setup", &["export", "restore", "rebuild", "schema", "validate"]),
+];
+
+const GROUPS: [(&str, &str); 3] = [
+    ("effort", "What you did of one activity"),
+    ("import", "Bring in records from elsewhere"),
+    ("swap", "Activities that can stand in for one another"),
+];
+
+/// The program's own commands, which only people at a terminal run.
+fn own() -> Vec<clap::Command> {
+    let path = |help: &'static str| Arg::new("path").value_name("PATH").required(true).help(help);
+    vec![
+        clap::Command::new("init").about("Create this profile's store. Safe to run again."),
+        clap::Command::new("export")
+            .about("Write the whole logbook to a file, to back it up or move it.")
+            .long_about(
+                "Write the whole logbook to a file, to back it up or move it. The file holds the store's key; keep \
+                 it private. Erasing a record later doesn't reach copies already exported.",
+            )
+            .arg(path("Where to write it, such as byobot-export.jsonl.")),
+        clap::Command::new("restore")
+            .about("Restore the logbook from an export into a store with nothing in it.")
+            .arg(path("The export file.")),
+        clap::Command::new("rebuild").about("Rebuild every derived table from the logbook."),
+    ]
+}
+
+/// The whole command line.
+fn parser() -> clap::Command {
+    let mut root =
+        clap::Command::new("byobot")
+            .version(env!("CARGO_PKG_VERSION"))
+            .about(ABOUT)
+            .disable_help_subcommand(true)
+            .subcommand_value_name("command")
+            .arg(
+                Arg::new("home")
+                    .long("home")
+                    .global(true)
+                    .value_name("DIR")
+                    .help("Use this byobot home instead of $BYOBOT_HOME or ~/.byobot."),
+            )
+            .arg(Arg::new("profile").long("profile").global(true).value_name("NAME").help(
+                "Use this person's profile, with its own store. Default: $BYOBOT_PROFILE, else the default profile.",
+            ))
+            .arg(
+                Arg::new("actor")
+                    .long("actor")
+                    .global(true)
+                    .value_name("KIND:ID[:MODEL]")
+                    .help("Who is acting: human:ID or agent:ID[:MODEL]. Default: $BYOBOT_ACTOR, else human:me."),
+            );
+    let mut groups: Vec<(&str, clap::Command)> = vec![];
+    for c in table::commands() {
+        match c.name.split_once(' ') {
+            Some((group, leaf)) => {
+                let at = match groups.iter().position(|(g, _)| *g == group) {
+                    Some(at) => at,
+                    None => {
+                        groups.push((group, clap::Command::new(group).about(group_about(group))));
+                        groups.len() - 1
+                    }
+                };
+                let g = std::mem::replace(&mut groups[at].1, clap::Command::new(group));
+                groups[at].1 = g.subcommand(leaf_command(c, leaf));
+            }
+            None => root = root.subcommand(leaf_command(c, c.name)),
+        }
+    }
+    for (_, g) in groups {
+        root = root.subcommand(g);
+    }
+    root = root.subcommands(own());
+    let overview = overview(&root);
+    root.help_template(format!("{{about}}\n\nusage: {{usage}}\n\n{overview}\n\noptions:\n{{options}}"))
+}
+
+fn group_about(group: &str) -> &'static str {
+    GROUPS.iter().find(|(g, _)| *g == group).map_or("", |(_, about)| about)
+}
+
+fn leaf_command(c: &'static table::Command, leaf: &'static str) -> clap::Command {
+    let long =
+        if c.description.is_empty() { c.summary.to_string() } else { format!("{} {}", c.summary, c.description) };
+    let mut cmd = clap::Command::new(leaf).about(c.summary).long_about(long);
+    for p in &c.params {
+        cmd = cmd.args(args(p));
+    }
+    cmd
+}
+
+/// A parameter's arguments. Only the core checks values, so every surface refuses a bad one the same way.
+fn args(p: &Param) -> Vec<Arg> {
+    let mut help = p.help.to_string();
+    if !p.choices.is_empty() {
+        help += &format!(" One of: {}.", p.choices.join(", "));
+    }
+    if p.kind == Type::Json {
+        help += " JSON, @path to read a file, or - to read stdin.";
+    }
+    if let Some(d) = &p.default {
+        help += &format!(" Default: {d}.");
+    }
+    let flag = p.name.replace('_', "-");
+    let arg = Arg::new(p.name).help(help);
+    match (p.positional, p.kind) {
+        (true, _) => vec![arg.value_name(p.name.to_uppercase())],
+        (false, Type::Boolean) => {
+            let no = format!("no_{}", p.name);
+            vec![
+                arg.long(flag.clone()).action(ArgAction::SetTrue).overrides_with(no.clone()),
+                Arg::new(no).long(format!("no-{flag}")).action(ArgAction::SetTrue).hide(true).overrides_with(p.name),
+            ]
+        }
+        (false, _) => vec![arg.long(flag).value_name(p.name.to_uppercase())],
+    }
+}
+
+/// The commands by section, each with the first clause of its summary.
+fn overview(root: &clap::Command) -> String {
+    let mut out = String::from("commands:");
+    for (section, names) in SECTIONS {
+        out += &format!("\n\n{section}:");
+        for name in names {
+            let about =
+                root.find_subcommand(name).and_then(|c| c.get_about()).map(|a| a.to_string()).unwrap_or_default();
+            let first = about.split(['.', ':', ',', ';']).next().unwrap_or_default();
+            out += &format!("\n  {name:<12}{first}");
+        }
+    }
+    out
+}
+
+/// `KIND:ID[:MODEL]`, such as `human:me` or `agent:claude_code:some-model`.
+pub fn parse_actor(text: &str) -> Result<Value, Error> {
+    let bad = || Error::Invalid(format!("actor must look like human:ID or agent:ID[:MODEL], not {text:?}"));
+    let mut parts = text.splitn(3, ':');
+    let (kind, id, model) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default(), parts.next());
+    if !["human", "agent"].contains(&kind) || id.is_empty() || (kind == "human" && model.is_some()) {
+        return Err(bad());
+    }
+    let mut actor = json!({"kind": kind, "id": id});
+    if let Some(m) = model.filter(|m| !m.is_empty()) {
+        actor["model"] = m.into();
+    }
+    Ok(actor)
+}
+
+/// A JSON argument: literal JSON, `@path` for a file or `-` for stdin. A file may be JSON lines. With `text_ok`, an
+/// argument that isn't JSON is taken as text.
+fn read_json(text: &str, text_ok: bool) -> Result<Value, Error> {
+    let (raw, from) = match text.strip_prefix('@') {
+        _ if text == "-" => {
+            let mut raw = String::new();
+            std::io::stdin()
+                .read_to_string(&mut raw)
+                .map_err(|e| Error::Invalid(format!("could not read stdin: {e}")))?;
+            (raw, "stdin".to_string())
+        }
+        Some(path) => {
+            let raw = std::fs::read_to_string(path).map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Error::NotFound(format!("no file {path}")),
+                _ => Error::Invalid(format!("could not read {path}: {e}")),
+            })?;
+            (raw, path.to_string())
+        }
+        None => (text.to_string(), String::new()),
+    };
+    match serde_json::from_str(&raw) {
+        Ok(v) => Ok(v),
+        Err(_) if from.is_empty() && text_ok => Ok(Value::String(raw)),
+        Err(first) => {
+            if !from.is_empty()
+                && let Ok(lines) = raw
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(serde_json::from_str)
+                    .collect::<Result<Vec<_>, _>>()
+            {
+                return Ok(Value::Array(lines));
+            }
+            let from = if from.is_empty() { "the argument".to_string() } else { from };
+            Err(Error::Invalid(format!("could not read JSON from {from}: {first}")))
+        }
+    }
+}
+
+/// The arguments given for `c`, as the table takes them.
+fn values(c: &table::Command, m: &ArgMatches) -> Result<Map<String, Value>, Error> {
+    let mut out = Map::new();
+    for p in &c.params {
+        let v = match p.kind {
+            Type::Boolean if !p.positional => {
+                if m.get_flag(p.name) {
+                    Some(Value::Bool(true))
+                } else if m.get_flag(&format!("no_{}", p.name)) {
+                    Some(Value::Bool(false))
+                } else {
+                    None
+                }
+            }
+            kind => match m.get_one::<String>(p.name) {
+                None => None,
+                Some(s) => Some(match kind {
+                    Type::Json => read_json(s, p.types.contains(&"string"))?,
+                    Type::Integer | Type::Boolean => serde_json::from_str(s).unwrap_or_else(|_| s.clone().into()),
+                    Type::Text => s.clone().into(),
+                }),
+            },
+        };
+        if let Some(v) = v {
+            out.insert(p.name.into(), v);
+        }
+    }
+    Ok(out)
+}
+
+pub fn main() -> ExitCode {
+    let mut root = parser();
+    let matches = match root.try_get_matches_from_mut(std::env::args_os()) {
+        Ok(m) => m,
+        Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
+            let _ = e.print();
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return fail(&usage_error(&e)),
+    };
+    let Some((name, sub)) = matches.subcommand() else {
+        if std::io::stderr().is_terminal() {
+            eprintln!("{}\n", mascot::banner(std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty())));
+        }
+        return help(&mut root);
+    };
+    let (name, sub) = match sub.subcommand() {
+        Some((leaf, m)) => (format!("{name} {leaf}"), m),
+        None if GROUPS.iter().any(|(g, _)| *g == name) => {
+            return help(root.find_subcommand_mut(name).expect("a group"));
+        }
+        None => (name.to_string(), sub),
+    };
+    match run(&name, sub) {
+        Ok(Some(out)) => print(&out),
+        Ok(None) => ExitCode::SUCCESS,
+        Err(e) => fail(&e.to_json()),
+    }
+}
+
+fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
+    let text = |id: &str| m.get_one::<String>(id).cloned();
+    let home = Home::find(text("home"), text("profile"))?;
+    let actor = match text("actor").or_else(|| std::env::var("BYOBOT_ACTOR").ok().filter(|a| !a.is_empty())) {
+        Some(a) => Some(parse_actor(&a)?),
+        None => None,
+    };
+    let out = match name {
+        "init" => {
+            let existed = home.store_path().exists();
+            let store = home.open(true)?;
+            json!({"home": tilde(&home.dir), "profile": home.profile, "device_id": store.device_id(),
+                "created": !existed})
+        }
+        "export" => backup::export(&mut home.open(false)?, Path::new(&text("path").unwrap_or_default()))?,
+        "restore" => backup::restore(&mut home.open(true)?, Path::new(&text("path").unwrap_or_default()))?,
+        "rebuild" => {
+            let mut store = home.open(false)?;
+            store.rebuild()?;
+            let counts: Map<String, Value> = store.counts()?.into_iter().map(|(t, n)| (t.into(), n.into())).collect();
+            json!({"counts": counts})
+        }
+        name => {
+            let c = table::command_named(name).expect("the parser knows only these");
+            let args = values(c, m)?;
+            let actor = actor.unwrap_or_else(|| json!({"kind": "human", "id": "me"}));
+            c.run(&mut home.open(false)?, &actor, args)?
+        }
+    };
+    Ok(Some(out))
+}
+
+/// A command line clap refused. An unknown `--flag` of a table command gets the core's answer, as over MCP.
+fn usage_error(e: &clap::Error) -> Value {
+    let text = e.render().to_string();
+    let usage = text.lines().find_map(|l| l.strip_prefix("Usage: ")).unwrap_or_default();
+    let name: Vec<&str> = usage.split(' ').skip(1).take_while(|w| w.chars().all(|c| c.is_ascii_lowercase())).collect();
+    let flag = e.get(ContextKind::InvalidArg).map(|a| a.to_string()).unwrap_or_default();
+    if let (ErrorKind::UnknownArgument, Some(c), Some(arg)) =
+        (e.kind(), table::command_named(&name.join(" ")), flag.strip_prefix("--"))
+    {
+        let arg = arg.split('=').next().unwrap_or_default().replace('-', "_");
+        if let Err(core) = c.check(Map::from_iter([(arg, Value::Bool(true))])) {
+            return core.to_json();
+        }
+    }
+    let message = text.lines().next().unwrap_or_default().trim_start_matches("error: ").to_string();
+    json!({"error": "invalid", "message": message, "details": {"usage": usage}})
+}
+
+fn help(cmd: &mut clap::Command) -> ExitCode {
+    print_text(cmd.render_help().to_string().trim_end())
+}
+
+fn print(out: &Value) -> ExitCode {
+    print_text(&serde_json::to_string_pretty(out).expect("JSON"))
+}
+
+/// A reader that went away, as with `byobot list effort | head`, ends it quietly.
+fn print_text(text: &str) -> ExitCode {
+    let mut stdout = std::io::stdout().lock();
+    match writeln!(stdout, "{text}").and_then(|()| stdout.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+        Err(e) => fail(&Error::Store(e.to_string()).to_json()),
+    }
+}
+
+fn fail(error: &Value) -> ExitCode {
+    let _ = writeln!(std::io::stderr(), "{}", serde_json::to_string_pretty(error).expect("JSON"));
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_and_group_is_in_one_section() {
+        let root = parser();
+        let listed: Vec<&str> = SECTIONS.iter().flat_map(|(_, names)| names.iter().copied()).collect();
+        let mut names: Vec<&str> = root.get_subcommands().map(|c| c.get_name()).collect();
+        names.sort_unstable();
+        let mut sorted = listed.clone();
+        sorted.sort_unstable();
+        assert_eq!(names, sorted);
+    }
+
+    #[test]
+    fn the_parser_is_well_formed() {
+        parser().debug_assert();
+    }
+
+    #[test]
+    fn actors() {
+        assert_eq!(
+            parse_actor("agent:coach:some-model").unwrap(),
+            json!({"kind": "agent", "id": "coach", "model": "some-model"})
+        );
+        assert_eq!(parse_actor("human:me").unwrap(), json!({"kind": "human", "id": "me"}));
+        for bad in ["me", "human:", "robot:x", "human:me:model", ""] {
+            assert!(parse_actor(bad).is_err(), "{bad}");
+        }
+    }
+}

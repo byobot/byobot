@@ -1,0 +1,90 @@
+//! Where a profile keeps its store: `$BYOBOT_HOME` or `~/.byobot`, and `profiles/<name>` inside it for a named one.
+
+use std::path::{Path, PathBuf};
+
+use byobot_core::error::Error;
+use byobot_core::store::{Options, Store};
+
+pub struct Home {
+    pub dir: PathBuf,
+    pub profile: Option<String>,
+}
+
+impl Home {
+    /// The home that `home` (else `$BYOBOT_HOME`) and `profile` (else `$BYOBOT_PROFILE`) name.
+    pub fn find(home: Option<String>, profile: Option<String>) -> Result<Home, Error> {
+        let base = match home.or_else(|| env("BYOBOT_HOME")) {
+            Some(dir) => expand(&dir),
+            None => user_home()?.join(".byobot"),
+        };
+        let profile = profile.or_else(|| env("BYOBOT_PROFILE"));
+        if let Some(name) = &profile
+            && !valid_profile(name)
+        {
+            return Err(Error::Invalid(format!(
+                "a profile name is 1 to 40 lowercase letters, digits and _, not {name:?}"
+            )));
+        }
+        let dir = match &profile {
+            Some(name) => base.join("profiles").join(name),
+            None => base,
+        };
+        Ok(Home { dir, profile })
+    }
+
+    pub fn store_path(&self) -> PathBuf {
+        self.dir.join("byobot.db")
+    }
+
+    /// Open the store, making it in the default profile; a named profile is made only by `init` or `restore`.
+    pub fn open(&self, make: bool) -> Result<Store, Error> {
+        if let Some(name) = &self.profile
+            && !make
+            && !self.dir.is_dir()
+        {
+            return Err(Error::NotFound(format!("no profile {name}; run `byobot --profile {name} init` to make it")));
+        }
+        Store::open(&self.store_path(), Options::default())
+    }
+}
+
+fn valid_profile(name: &str) -> bool {
+    (1..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+fn user_home() -> Result<PathBuf, Error> {
+    env("HOME").map(PathBuf::from).ok_or_else(|| Error::Store("HOME isn't set; set BYOBOT_HOME".into()))
+}
+
+fn expand(dir: &str) -> PathBuf {
+    match (dir.strip_prefix("~/"), user_home()) {
+        (Some(rest), Ok(home)) => home.join(rest),
+        _ => PathBuf::from(dir),
+    }
+}
+
+/// `path` with the user's home folder as ~, so an answer doesn't carry the account name.
+pub fn tilde(path: &Path) -> String {
+    match user_home().ok().and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_profile;
+
+    #[test]
+    fn profile_names_are_lowercase_letters_digits_and_underscores() {
+        assert!(valid_profile("guest_2"));
+        for bad in ["", "Guest", "a-b", "../x", "a b", &"a".repeat(41)] {
+            assert!(!valid_profile(bad), "{bad:?}");
+        }
+    }
+}
