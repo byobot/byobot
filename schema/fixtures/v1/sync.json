@@ -25,7 +25,7 @@
       }
     },
     {
-      "name": "sync/hello-kind-version-zero",
+      "name": "sync/hello_kind_version_zero",
       "def": "hello",
       "valid": false,
       "data": {
@@ -45,7 +45,7 @@
       }
     },
     {
-      "name": "sync/hello-old-protocol",
+      "name": "sync/hello_old_protocol",
       "def": "hello",
       "valid": false,
       "description": "An app on protocol 1 can't sync with a v0 server.",
@@ -63,7 +63,7 @@
       }
     },
     {
-      "name": "sync/hello-without-store-id",
+      "name": "sync/hello_without_store_id",
       "def": "hello",
       "valid": false,
       "data": {
@@ -79,7 +79,7 @@
       }
     },
     {
-      "name": "sync/pair-request",
+      "name": "sync/pair_request",
       "def": "pair_request",
       "valid": true,
       "data": {
@@ -89,7 +89,7 @@
       }
     },
     {
-      "name": "sync/pair-request-short-code",
+      "name": "sync/pair_request_short_code",
       "def": "pair_request",
       "valid": false,
       "description": "Codes are six digits.",
@@ -100,7 +100,7 @@
       }
     },
     {
-      "name": "sync/pair-request-extra-field",
+      "name": "sync/pair_request_extra_field",
       "def": "pair_request",
       "valid": false,
       "description": "Requests are strict.",
@@ -112,7 +112,7 @@
       }
     },
     {
-      "name": "sync/pair-request-capabilities",
+      "name": "sync/pair_request_capabilities",
       "def": "pair_request",
       "valid": true,
       "data": {
@@ -125,7 +125,7 @@
       }
     },
     {
-      "name": "sync/pair-request-bad-capability",
+      "name": "sync/pair_request_bad_capability",
       "def": "pair_request",
       "valid": false,
       "data": {
@@ -138,7 +138,7 @@
       }
     },
     {
-      "name": "sync/pair-response",
+      "name": "sync/pair_response",
       "def": "pair_response",
       "valid": true,
       "data": {
@@ -181,7 +181,7 @@
       }
     },
     {
-      "name": "sync/plan-window",
+      "name": "sync/plan_window",
       "def": "plan_window",
       "valid": true,
       "data": {
@@ -246,7 +246,7 @@
       }
     },
     {
-      "name": "sync/plan-window-conflict",
+      "name": "sync/plan_window_conflict",
       "def": "plan_window",
       "valid": true,
       "data": {
@@ -345,7 +345,7 @@
       "description": "Each current version of a record in conflict; one removed it."
     },
     {
-      "name": "sync/plan-window-conflict-one-version",
+      "name": "sync/plan_window_conflict_one_version",
       "def": "plan_window",
       "valid": false,
       "data": {
@@ -436,7 +436,7 @@
       "description": "A conflict has at least two versions."
     },
     {
-      "name": "sync/plan-window-device-state",
+      "name": "sync/plan_window_device_state",
       "def": "plan_window",
       "valid": true,
       "description": "The first day of history, the store's id, the hub's clock, what was removed and what was erased, its kind versions, and the asking phone's latest event held and refused events.",
@@ -522,7 +522,7 @@
       }
     },
     {
-      "name": "sync/plan-window-hlc-not-a-reading",
+      "name": "sync/plan_window_hlc_not_a_reading",
       "def": "plan_window",
       "valid": false,
       "data": {
@@ -599,7 +599,7 @@
       }
     },
     {
-      "name": "sync/plan-window-rejection-without-reason",
+      "name": "sync/plan_window_rejection_without_reason",
       "def": "plan_window",
       "valid": false,
       "data": {
@@ -675,7 +675,7 @@
       }
     },
     {
-      "name": "sync/plan-window-erased-without-kind",
+      "name": "sync/plan_window_erased_without_kind",
       "def": "plan_window",
       "valid": false,
       "data": {
@@ -751,7 +751,7 @@
       }
     },
     {
-      "name": "sync/plan-window-without-sessions",
+      "name": "sync/plan_window_without_sessions",
       "def": "plan_window",
       "valid": false,
       "data": {
@@ -814,7 +814,7 @@
       }
     },
     {
-      "name": "sync/plan-window-entry-without-prev",
+      "name": "sync/plan_window_entry_without_prev",
       "def": "plan_window",
       "valid": false,
       "description": "A change names what it saw, so every entry carries its prev.",
@@ -876,7 +876,7 @@
       }
     },
     {
-      "name": "sync/plan-window-without-device-state",
+      "name": "sync/plan_window_without_device_state",
       "def": "plan_window",
       "valid": false,
       "data": {
@@ -929,7 +929,7 @@
       }
     },
     {
-      "name": "sync/events-request",
+      "name": "sync/events_request",
       "def": "events_request",
       "valid": true,
       "data": {
@@ -995,7 +995,7 @@
       }
     },
     {
-      "name": "sync/events-request-bad-event",
+      "name": "sync/events_request_bad_event",
       "def": "events_request",
       "valid": false,
       "data": {
@@ -1056,7 +1056,7 @@
       }
     },
     {
-      "name": "sync/events-response",
+      "name": "sync/events_response",
       "def": "events_response",
       "valid": true,
       "data": {
@@ -1080,7 +1080,7 @@
       }
     },
     {
-      "name": "sync/events-response-unknown-status",
+      "name": "sync/events_response_unknown_status",
       "def": "events_response",
       "valid": false,
       "data": {
@@ -1098,7 +1098,7 @@
       }
     },
     {
-      "name": "sync/samples-request",
+      "name": "sync/samples_request",
       "def": "samples_request",
       "valid": true,
       "data": {
@@ -1125,7 +1125,7 @@
       }
     },
     {
-      "name": "sync/samples-request-workout",
+      "name": "sync/samples_request_workout",
       "def": "samples_request",
       "valid": true,
       "data": {
@@ -1147,7 +1147,7 @@
       }
     },
     {
-      "name": "sync/samples-request-sample-without-id",
+      "name": "sync/samples_request_sample_without_id",
       "def": "samples_request",
       "valid": false,
       "data": {
@@ -1165,7 +1165,7 @@
       }
     },
     {
-      "name": "sync/samples-request-unknown-field",
+      "name": "sync/samples_request_unknown_field",
       "def": "samples_request",
       "valid": false,
       "data": {
@@ -1185,7 +1185,7 @@
       }
     },
     {
-      "name": "sync/samples-request-another-source",
+      "name": "sync/samples_request_another_source",
       "def": "samples_request",
       "valid": false,
       "data": {
@@ -1201,7 +1201,7 @@
       }
     },
     {
-      "name": "sync/samples-request-deletion-from-another-source",
+      "name": "sync/samples_request_deletion_from_another_source",
       "def": "samples_request",
       "valid": false,
       "data": {
@@ -1215,7 +1215,7 @@
       }
     },
     {
-      "name": "sync/samples-request-deletion-without-type",
+      "name": "sync/samples_request_deletion_without_type",
       "def": "samples_request",
       "valid": false,
       "data": {
@@ -1228,7 +1228,7 @@
       }
     },
     {
-      "name": "sync/samples-response",
+      "name": "sync/samples_response",
       "def": "samples_response",
       "valid": true,
       "data": {
@@ -1241,7 +1241,7 @@
   ],
   "links": [
     {
-      "name": "link/two-hosts",
+      "name": "link/two_hosts",
       "valid": true,
       "link": "byobot://pair?v=1&host=example-laptop.local&host=192.0.2.23&port=8765&code=042817&pin=a4MDGEnKSYddbOMtbD1ji6JSVQTXMWHWmFMjDKjrx_k",
       "expect": {
@@ -1255,7 +1255,7 @@
       }
     },
     {
-      "name": "link/ipv4-only",
+      "name": "link/ipv4_only",
       "valid": true,
       "link": "byobot://pair?v=1&host=192.0.2.5&port=9000&code=000001&pin=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
       "expect": {
@@ -1268,23 +1268,23 @@
       }
     },
     {
-      "name": "link/old-protocol",
+      "name": "link/old_protocol",
       "valid": false,
       "description": "A link from a newer or older byobot: the app asks to update.",
       "link": "byobot://pair?v=0&host=192.0.2.5&port=9000&code=000001&pin=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
     },
     {
-      "name": "link/no-pin",
+      "name": "link/no_pin",
       "valid": false,
       "link": "byobot://pair?v=1&host=192.0.2.5&port=9000&code=000001"
     },
     {
-      "name": "link/other-scheme",
+      "name": "link/other_scheme",
       "valid": false,
       "link": "https://pair?v=1&host=192.0.2.5&port=9000&code=000001&pin=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
     },
     {
-      "name": "link/no-hub",
+      "name": "link/no_hub",
       "valid": false,
       "link": "byobot://pair?v=1"
     }
