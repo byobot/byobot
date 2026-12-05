@@ -175,7 +175,7 @@ fn offset_at_wall(zone: &TimeZone, wall: i64) -> Option<i32> {
         (t / 3600 / SECOND) as i8,
         (t / MINUTE % 60) as i8,
         (t / SECOND % 60) as i8,
-        (t % SECOND * 1000) as i32,
+        0, // zones change on whole seconds
     )
     .ok()?;
     let offset = match zone.to_ambiguous_timestamp(at).offset() {
