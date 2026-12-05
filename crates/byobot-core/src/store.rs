@@ -1227,6 +1227,24 @@ mod tests {
     }
 
     #[test]
+    fn every_commit_is_flushed_and_deleted_content_zeroed() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let store = open(&path);
+        let pragma = |name: &str| store.conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, SqlValue>(0));
+        let expected = [
+            ("journal_mode", SqlValue::Text("wal".into())),
+            ("synchronous", SqlValue::Integer(2)),
+            ("secure_delete", SqlValue::Integer(1)),
+            ("fullfsync", SqlValue::Integer(cfg!(target_vendor = "apple").into())),
+        ];
+        for (name, value) in expected {
+            assert_eq!(pragma(name).unwrap(), value, "{name}");
+        }
+        drop(store);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn a_file_it_cant_use_is_refused_unchanged() {
         let dir = std::env::temp_dir().join(uuid7());
         std::fs::create_dir(&dir).unwrap();
