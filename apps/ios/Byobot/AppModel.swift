@@ -274,6 +274,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// This phone's logbook in a folder of its own, to share; remove the folder when done. Never the demo's.
+    func exportLogbook() async -> URL? {
+        guard let store else { return nil }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let file = folder.appendingPathComponent("byobot-logbook-\(LocalDate.today()).jsonl")
+            try await store.export(to: file)
+            return file
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            message = error.localizedDescription
+            return nil
+        }
+    }
+
     /// Ask iOS to wake byobot to sync while it's in the background.
     func scheduleBackgroundSync() {
         guard server != nil else { return }

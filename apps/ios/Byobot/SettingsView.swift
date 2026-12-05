@@ -5,6 +5,7 @@
 import AuthenticationServices
 import ByobotKit
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
@@ -74,6 +75,7 @@ private struct ServerSection: View {
     @Environment(\.webAuthenticationSession) private var browser
     @AppStorage("serverAddress") private var address = ""
     @State private var signingIn = false
+    @State private var export: URL?
 
     var body: some View {
         Section {
@@ -97,11 +99,21 @@ private struct ServerSection: View {
             if let problem = model.syncProblem {
                 Text(problem).foregroundStyle(Style.danger)
             }
+            Button("Export logbook") { Task { export = await model.exportLogbook() } }
         } header: {
             Text("Server")
         } footer: {
-            Text("Your own byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added.")
+            Text("Your own byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the key that reads it, so keep it private.")
         }
+        .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { done() } })) {
+            if let export { ShareSheet(file: export, finished: done) }
+        }
+    }
+
+    /// The export leaves the phone only through the share sheet.
+    private func done() {
+        if let folder = export?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
+        export = nil
     }
 
     private func signIn() {
@@ -114,6 +126,19 @@ private struct ServerSection: View {
             signingIn = false
         }
     }
+}
+
+private struct ShareSheet: UIViewControllerRepresentable {
+    let file: URL
+    let finished: @MainActor () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in finished() }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 /// The equipment you have where you are, or by default, so swaps you can do come first.

@@ -212,6 +212,26 @@ fn export_writes_a_private_file_once_and_restore_needs_an_empty_store() {
 }
 
 #[test]
+fn a_phones_export_imports_once() {
+    let dir = Home::new();
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let phone = byobot_ffi::Store::open(dir.0.join("phone.db").to_string_lossy().into()).unwrap();
+    phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+    let weight = json!([{"source": "apple_health", "source_id": "a1", "type": "HKQuantityTypeIdentifierBodyMass",
+        "start": "2026-03-01T07:00:00Z", "end": "2026-03-01T07:00:00Z", "value": 80.5, "unit": "kg"}]);
+    phone.ingest(weight.to_string(), "[]".into()).unwrap();
+    let path = dir.0.join("phone.jsonl");
+    std::fs::write(&path, phone.export().unwrap()).unwrap();
+
+    let home = Home::new();
+    log_gym(&home);
+    let import = ["import", "logbook", path.to_str().unwrap()];
+    assert_eq!(home.ok(&import)["events"], json!({"accepted": 2}));
+    assert_eq!(home.ok(&import)["events"], json!({"duplicate": 2}));
+    assert_eq!(home.ok(&["list", "location"])["items"].as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn importing_another_logbook_twice_brings_it_in_once() {
     let home = Home::new();
     log_gym(&home);
