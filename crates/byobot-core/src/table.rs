@@ -237,12 +237,17 @@ impl Command {
         json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false})
     }
 
-    /// Check `args`, then run the command as `actor`. A null argument is one left out; an agent can't run a command
-    /// for people only.
+    /// Check `args`, then run the command as `actor`. An agent can't run a command for people only.
     pub fn run(&self, store: &mut Store, actor: &Value, args: Map<String, Value>) -> Result<Value> {
         if !self.agents && actor["kind"] == "agent" {
             return Err(Error::Forbidden(format!("{} is for people only, not agents", self.name)));
         }
+        let args = self.check(args)?;
+        (self.handler)(store, actor, &Args(args))
+    }
+
+    /// `args` checked against the params, with defaults filled in. A null argument is one left out.
+    pub fn check(&self, args: Map<String, Value>) -> Result<Map<String, Value>> {
         let known: Vec<&str> = self.params.iter().map(|p| p.name).collect();
         let unknown: Vec<&str> = args.keys().map(String::as_str).filter(|k| !known.contains(k)).collect();
         if !unknown.is_empty() {
@@ -259,7 +264,7 @@ impl Command {
             };
             given.insert(p.name.into(), v);
         }
-        (self.handler)(store, actor, &Args(given))
+        Ok(given)
     }
 }
 
