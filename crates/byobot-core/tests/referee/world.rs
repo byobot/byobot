@@ -598,7 +598,9 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
                     json!(ids[i % ids.len()])
                 }
             };
-            commands::resolve(store, actor, kind, rid, &choice, None).map(|e| vec![e])
+            let found = store.conflicts(kind, rid)?;
+            let seen: Value = found.iter().flat_map(|(_, versions)| versions.iter().map(|v| v["id"].clone())).collect();
+            commands::resolve(store, actor, kind, rid, &choice, &seen).map(|e| vec![e])
         }
         Intent::Erase(kind, rid) => commands::erase(store, actor, kind, rid, false),
         Intent::EraseSource(s) => {

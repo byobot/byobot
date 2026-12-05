@@ -129,7 +129,8 @@ fn each_argument_says_its_type_and_limits_to_agents() {
     assert_eq!(props("resolve")["choice"]["type"], json!(["string", "object"]));
     assert!(props("validate")["document"].get("type").is_none(), "any JSON");
     assert!(props("log")["kind"]["enum"].as_array().unwrap().contains(&json!("effort")));
-    assert_eq!(command_named("resolve").unwrap().input_schema()["required"], json!(["kind", "id", "choice"]));
+    assert_eq!(props("resolve")["seen"]["items"], json!({"type": "string"}));
+    assert_eq!(command_named("resolve").unwrap().input_schema()["required"], json!(["kind", "id", "choice", "seen"]));
 }
 
 #[test]
@@ -148,8 +149,12 @@ fn arguments_are_checked_before_a_command_runs() {
     );
     assert_eq!(s.refused("log", json!({"kind": "plan", "payload": "x"})), "payload must be an object or a list");
     assert_eq!(
-        s.refused("resolve", json!({"kind": "effort", "id": "x", "choice": 5})),
+        s.refused("resolve", json!({"kind": "effort", "id": "x", "choice": 5, "seen": []})),
         "choice must be text or an object"
+    );
+    assert_eq!(
+        s.refused("resolve", json!({"kind": "effort", "id": "x", "choice": "remove", "seen": [1]})),
+        "seen must be a list of text"
     );
     assert_eq!(
         s.refused("log", json!({"kind": "plan", "payload": []})),

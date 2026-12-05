@@ -38,6 +38,8 @@ pub struct Param {
     pub bounds: Option<(i64, i64)>,
     /// The JSON types a JSON argument may be.
     pub types: Vec<&'static str>,
+    /// The JSON type of each item of a list.
+    pub items: Option<&'static str>,
 }
 
 fn param(name: &'static str, kind: Type, help: &'static str) -> Param {
@@ -51,6 +53,7 @@ fn param(name: &'static str, kind: Type, help: &'static str) -> Param {
         default: None,
         bounds: None,
         types: vec![],
+        items: None,
     }
 }
 
@@ -79,6 +82,10 @@ impl Param {
         Param { types: types.to_vec(), ..self }
     }
 
+    fn list_of(self, items: &'static str) -> Param {
+        Param { types: vec!["array"], items: Some(items), ..self }
+    }
+
     /// The argument's JSON Schema, for agents.
     fn schema(&self) -> Value {
         let mut s = match self.kind {
@@ -88,6 +95,9 @@ impl Param {
             Type::Json if self.types.is_empty() => json!({}),
             Type::Json => json!({"type": self.types}),
         };
+        if let Some(items) = self.items {
+            s["items"] = json!({"type": items});
+        }
         s["description"] = self.help.into();
         if !self.choices.is_empty() {
             s["enum"] = json!(self.choices);
@@ -108,14 +118,20 @@ impl Param {
             Type::Text => v.is_string(),
             Type::Boolean => v.is_boolean(),
             Type::Integer => v.is_i64(),
-            Type::Json => self.types.is_empty() || self.types.contains(&json_type(v)),
+            Type::Json => {
+                (self.types.is_empty() || self.types.contains(&json_type(v)))
+                    && self.items.is_none_or(|t| v.as_array().is_some_and(|a| a.iter().all(|i| json_type(i) == t)))
+            }
         };
         if !ok {
             let what = match self.kind {
                 Type::Text => "text".to_string(),
                 Type::Boolean => "true or false".to_string(),
                 Type::Integer => "a whole number".to_string(),
-                Type::Json => self.types.iter().map(|t| a(t)).collect::<Vec<_>>().join(" or "),
+                Type::Json => match self.items {
+                    Some(items) => format!("a list of {}", a(items)),
+                    None => self.types.iter().map(|t| a(t)).collect::<Vec<_>>().join(" or "),
+                },
             };
             return Err(invalid(format!("{name} must be {what}")));
         }
@@ -483,15 +499,15 @@ fn table() -> Vec<Command> {
                     "seen",
                     Json,
                     "The event ids of the versions you were shown (from `conflicts`). A version \
-                       that arrived since stays a conflict. Leave it out to end every current version.",
+                       that arrived since stays a conflict.",
                 )
-                .types(&["array"]),
+                .required()
+                .list_of("string"),
             ],
             |store, actor, args| {
-                let seen = args.0.get("seen");
-                let resolved =
-                    commands::resolve(store, actor, args.need("kind"), args.need("id"), args.json("choice"), seen)?;
-                Ok(events(vec![resolved]))
+                let (kind, id, choice, seen) =
+                    (args.need("kind"), args.need("id"), args.json("choice"), args.json("seen"));
+                Ok(events(vec![commands::resolve(store, actor, kind, id, choice, seen)?]))
             },
         )
         .destructive(),

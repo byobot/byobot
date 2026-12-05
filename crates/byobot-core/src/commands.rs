@@ -584,27 +584,15 @@ pub fn undo(store: &mut Store, actor: &Value, event_id: &str) -> Result<Vec<Valu
 
 /// End a conflict: keep one version (its event id), "remove" the record, or write a combined payload. `seen` is
 /// the versions the person was shown; a version that arrived since keeps the conflict open.
-pub fn resolve(
-    store: &mut Store,
-    actor: &Value,
-    kind: &str,
-    rid: &str,
-    choice: &Value,
-    seen: Option<&Value>,
-) -> Result<Value> {
+pub fn resolve(store: &mut Store, actor: &Value, kind: &str, rid: &str, choice: &Value, seen: &Value) -> Result<Value> {
     let found = store.conflicts(kind, rid)?.into_iter().next();
     let Some((_, versions)) = found else { return Err(Error::NotFound(format!("{kind} {rid} has no conflict"))) };
-    let prev: Vec<String> = match seen {
-        Some(seen) => {
-            let held: Vec<String> = store.history(kind, rid)?.iter().map(|e| text(&e["id"])).collect();
-            let listed = seen.as_array().filter(|s| !s.is_empty());
-            let ids: Option<BTreeSet<String>> = listed.and_then(|s| {
-                s.iter().map(|i| i.as_str().filter(|i| held.iter().any(|h| h == i)).map(String::from)).collect()
-            });
-            ids.ok_or_else(|| invalid(format!("seen must list versions of {kind} {rid}")))?.into_iter().collect()
-        }
-        None => versions.iter().map(|v| text(&v["id"])).collect(),
-    };
+    let held: Vec<String> = store.history(kind, rid)?.iter().map(|e| text(&e["id"])).collect();
+    let listed = seen.as_array().filter(|s| !s.is_empty());
+    let ids: Option<BTreeSet<String>> = listed
+        .and_then(|s| s.iter().map(|i| i.as_str().filter(|i| held.iter().any(|h| h == i)).map(String::from)).collect());
+    let prev: Vec<String> =
+        ids.ok_or_else(|| invalid(format!("seen must list versions of {kind} {rid}")))?.into_iter().collect();
     let change = match choice {
         Value::Object(_) => put(kind, rid, written(store, kind, rid, choice.clone(), None)?, None),
         Value::String(c) if c == "remove" => Change { op: "retract".into(), ..put(kind, rid, json!({}), None) },

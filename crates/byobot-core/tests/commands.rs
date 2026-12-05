@@ -405,11 +405,12 @@ fn a_resolve_keeps_the_kind_version_of_the_version_it_picks() {
     let r = rid(&log(&mut a, "effort", None, effort(5)));
     sync(&mut a, &mut b);
     let six = commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
-    commands::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
+    let seven = commands::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
     sync(&mut a, &mut b);
     drop(a);
     let mut a = d.reopen_with_effort_v2("a");
-    let kept = commands::resolve(&mut a, &me(), "effort", &r, &six["id"], None).unwrap();
+    let seen = json!([six["id"], seven["id"]]);
+    let kept = commands::resolve(&mut a, &me(), "effort", &r, &six["id"], &seen).unwrap();
     assert_eq!(kept["kind_version"], 1);
 }
 
@@ -426,21 +427,18 @@ fn a_resolve_names_a_version_it_saw() {
     sync(&mut a, &mut b);
     assert!(a.counts().unwrap().contains(&("conflicts", 1)));
     assert!(matches!(
-        commands::resolve(&mut a, &me(), "effort", "other", &json!("remove"), None),
+        commands::resolve(&mut a, &me(), "effort", "other", &json!("remove"), &json!([e["id"]])),
         Err(Error::NotFound(_))
     ));
-    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &e["id"], None)).contains("is not a version"));
-    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &json!(5), None)).contains("is not a version"));
+    let both = json!([six["id"], seven["id"]]);
+    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &e["id"], &both)).contains("is not a version"));
+    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &json!(5), &both)).contains("is not a version"));
     let seen = json!([six["id"]]);
-    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &seven["id"], Some(&seen))).contains("you saw"));
-    assert!(
-        invalid(commands::resolve(&mut a, &me(), "effort", &r, &six["id"], Some(&json!([])))).contains("seen must")
-    );
-    assert!(
-        invalid(commands::resolve(&mut a, &me(), "effort", &r, &six["id"], Some(&json!(["nope"]))))
-            .contains("seen must")
-    );
-    let kept = commands::resolve(&mut a, &me(), "effort", &r, &seven["id"], None).unwrap();
+    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &seven["id"], &seen)).contains("you saw"));
+    for seen in [json!([]), json!(["nope"]), json!(null)] {
+        assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &six["id"], &seen)).contains("seen must"));
+    }
+    let kept = commands::resolve(&mut a, &me(), "effort", &r, &seven["id"], &both).unwrap();
     assert_eq!(kept["payload"], seven["payload"]);
     let mut prev: Vec<_> = kept["prev"].as_array().unwrap().clone();
     prev.sort_by(|x, y| x.as_str().cmp(&y.as_str()));
@@ -458,16 +456,17 @@ fn a_resolve_can_remove_or_combine() {
     let e = log(&mut a, "effort", None, effort(5));
     let r = rid(&e);
     sync(&mut a, &mut b);
-    commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
-    commands::remove(&mut b, &me(), "effort", &r, None).unwrap();
+    let six = commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    let removed = commands::remove(&mut b, &me(), "effort", &r, None).unwrap();
     sync(&mut a, &mut b);
+    let seen = json!([six["id"], removed["id"]]);
     let mut combined = effort(8);
     combined["notes"] = "both".into();
-    let written = commands::resolve(&mut a, &me(), "effort", &r, &combined, None).unwrap();
+    let written = commands::resolve(&mut a, &me(), "effort", &r, &combined, &seen).unwrap();
     assert_eq!(written["payload"]["notes"], "both");
     let edit = commands::edit(&mut b, &me(), "effort", &r, &json!({"notes": "again"}));
     assert!(matches!(edit, Err(Error::NotFound(_))), "a removed record isn't edited");
-    let removed = commands::resolve(&mut b, &me(), "effort", &r, &json!("remove"), None).unwrap();
+    let removed = commands::resolve(&mut b, &me(), "effort", &r, &json!("remove"), &seen).unwrap();
     assert_eq!(removed["op"], "retract");
 }
 
