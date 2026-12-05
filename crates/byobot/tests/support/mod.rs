@@ -28,7 +28,7 @@ impl Home {
 
     pub fn command(&self) -> Command {
         let mut c = Command::new(BIN);
-        c.env("BYOBOT_HOME", &self.0);
+        c.env("BYOBOT_HOME", &self.0).env("BYOBOT_CREDENTIALS", "file");
         for var in ["BYOBOT_PROFILE", "BYOBOT_ACTOR", "BYOBOT_LOG"] {
             c.env_remove(var);
         }

@@ -16,6 +16,8 @@ pub enum Error {
     Invalid(String),
     /// Invalid, with details for the caller, such as the names closest to one that doesn't exist.
     Hinted(String, Value),
+    /// A service byobot reads from failed or answered with something it can't read, such as WHOOP.
+    Upstream(String),
 }
 
 impl Error {
@@ -29,6 +31,7 @@ impl Error {
             Error::NotFound(_) => "not_found",
             Error::Forbidden(_) => "forbidden",
             Error::Invalid(_) | Error::Hinted(..) => "invalid",
+            Error::Upstream(_) => "upstream",
         };
         let mut out = json!({"error": code, "message": self.to_string()});
         if let Error::Hinted(_, d) = self {
@@ -47,7 +50,8 @@ impl std::fmt::Display for Error {
             | Error::NotFound(m)
             | Error::Forbidden(m)
             | Error::Invalid(m)
-            | Error::Hinted(m, _) => f.write_str(m),
+            | Error::Hinted(m, _)
+            | Error::Upstream(m) => f.write_str(m),
         }
     }
 }

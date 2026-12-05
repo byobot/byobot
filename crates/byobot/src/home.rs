@@ -67,6 +67,15 @@ fn expand(dir: &str) -> PathBuf {
     }
 }
 
+/// A new file at `path` only the user can read, refused if one is there.
+pub fn new_private(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 /// `path` with the user's home folder as ~, so an answer doesn't carry the account name.
 pub fn tilde(path: &Path) -> String {
     match user_home().ok().and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
