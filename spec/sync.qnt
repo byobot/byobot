@@ -57,7 +57,8 @@ module sync {
 
   pure def written(st: State): Set[int] = st.kind.keys()
 
-  pure def writes(st: State, ids: Set[int]): Set[int] = ids.filter(e => st.kind.get(e) == "write")
+  // What an erase blanks. A write the server refuses is to another record, so an erase never blanks it.
+  pure def writes(st: State, ids: Set[int]): Set[int] = ids.filter(e => st.kind.get(e) == "write" and not(st.bad.contains(e)))
 
   pure def min(a: int, b: int): int = if (a < b) a else b
 
