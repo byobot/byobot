@@ -491,4 +491,82 @@ mod tests {
         assert_eq!(snaked, ["asleep_rem", "in_bed", "a_bc", "a_bcd", "élan"]);
         assert_eq!(["crossTraining", "x9Yz", "ABc"].map(spaced), ["cross Training", "x9 Yz", "ABc"]);
     }
+
+    fn reads(source: &str, source_type: &str, raw: Value) -> Mapped {
+        read(&json!({"source": source, "source_type": source_type, "raw": raw}), |_, _| None).unwrap()
+    }
+
+    #[test]
+    fn a_whoop_workout_is_a_session_named_for_its_sport() {
+        let raw = |sport: Value| {
+            let score = json!({"average_heart_rate": 140, "kilojoule": null, "strain": 8.2});
+            json!({"start": "2026-03-02T12:00:00Z", "end": "2026-03-02T13:30:00Z", "timezone_offset": "-05:00",
+                   "sport_name": sport, "score_state": "SCORED", "score": score})
+        };
+        let session = reads("whoop", "workout", raw(json!("barrys"))).session.unwrap();
+        assert_eq!(
+            session,
+            json!({"name": "Barry's",
+                   "time": {"start": "2026-03-02T07:00:00.000-05:00", "end": "2026-03-02T08:30:00.000-05:00"},
+                   "metrics": {"duration": {"value": 5400.0, "unit": "s"}, "heart_rate": {"value": 140, "unit": "/min"},
+                               "whoop_strain": {"value": 8.2}}})
+        );
+        let names = [json!("rowing_machine"), json!(""), Value::Null]
+            .map(|s| reads("whoop", "workout", raw(s)).session.unwrap()["name"].clone());
+        assert_eq!(names, [json!("rowing machine"), json!("workout"), json!("workout")]);
+    }
+
+    #[test]
+    fn a_whoop_cycle_reads_its_strain_once_scored() {
+        let raw = |state: &str| {
+            json!({"start": "2026-03-02T09:00:00Z", "timezone_offset": "+01:00", "score_state": state,
+                   "score": {"strain": 11.5}})
+        };
+        let strain = json!({"code": "whoop_strain", "value": 11.5, "time": {"start": "2026-03-02T10:00:00.000+01:00"}});
+        assert_eq!(reads("whoop", "cycle", raw("SCORED")).observations, [strain]);
+        assert_eq!(reads("whoop", "cycle", raw("PENDING_SCORE")), Mapped::default());
+    }
+
+    #[test]
+    fn a_time_takes_its_sources_offset_when_it_has_a_sane_one() {
+        let ts = json!("2026-03-02T12:00:00Z");
+        let offsets = ["-05:90", "+00:00", "bad", ""].map(|o| at(&ts, &json!(o)).unwrap());
+        let utc = "2026-03-02T12:00:00.000Z";
+        assert_eq!(offsets, ["2026-03-02T05:30:00.000-06:30", utc, utc, utc]);
+        assert!(at(&ts, &json!("+24:00")).is_err());
+        assert!(at(&ts, &json!(5)).is_err());
+    }
+
+    #[test]
+    fn a_health_sample_reads_as_an_observation_in_registry_units() {
+        let sample = |t: &str, value: Value, unit: &str| json!({"type": t, "value": value, "unit": unit, "start": "2026-03-02T12:00:00Z"});
+        let read = |s: Value| reads("apple_health", "quantity_sample", s).observations;
+        let time = json!({"start": "2026-03-02T12:00:00Z", "end": "2026-03-02T12:00:00Z"});
+        let heart = read(sample("HKQuantityTypeIdentifierHeartRate", json!(60), "count/min"));
+        assert_eq!(heart, [json!({"code": "heart_rate", "value": 60, "unit": "/min", "time": time})]);
+        assert_eq!(read(sample("HKQuantityTypeIdentifierBodyMass", json!(80), "kg"))[0]["unit"], "kg");
+        assert_eq!(read(sample("HKQuantityTypeIdentifierStepCount", json!(9), "count"))[0].get("unit"), None);
+        let stage = sample("HKCategoryTypeIdentifierSleepAnalysis", json!("asleepREM"), "");
+        assert_eq!(reads("apple_health", "category_sample", stage).observations[0]["value"], "asleep_rem");
+        assert!(read(sample("HKQuantityTypeIdentifierNope", json!(9), "count")).is_empty());
+    }
+
+    #[test]
+    fn a_health_workout_is_a_session_with_its_totals() {
+        let raw = |value: Value, totals: Value| json!({"value": value, "start": "2026-03-02T12:00:00Z", "end": "2026-03-02T13:00:00Z", "raw": totals});
+        let session = |r: Value| reads("apple_health", "workout", r).session.unwrap();
+        let totals = json!({"duration_s": 3000, "distance_m": 5000, "energy_kcal": "lots"});
+        assert_eq!(
+            session(raw(json!("traditionalStrengthTraining"), totals)),
+            json!({"name": "strength training",
+                   "time": {"start": "2026-03-02T12:00:00Z", "end": "2026-03-02T13:00:00Z"},
+                   "metrics": {"duration": {"value": 3000, "unit": "s"}, "distance": {"value": 5000, "unit": "m"}}})
+        );
+        assert_eq!(
+            session(raw(json!("crossTraining"), json!({})))["metrics"],
+            json!({"duration": {"value": 3600.0, "unit": "s"}})
+        );
+        assert_eq!(session(raw(Value::Null, Value::Null))["name"], "workout");
+        assert_eq!(session(raw(json!("crossTraining"), Value::Null))["name"], "cross training");
+    }
 }
