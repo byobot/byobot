@@ -618,7 +618,7 @@ fn query_and_describe_read_the_store() {
     let refused = s.try_run("query", json!({"sql": "SELECT * FROM meta"})).unwrap_err().to_string();
     assert!(refused.contains("query refused"), "{refused}");
     let long =
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000000) SELECT count(*) FROM n";
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000000) SELECT count(*) FROM n";
     let stopped = query::query(&s.dir.0.join("a.db"), long, 10, 0.05).unwrap_err().to_string();
     assert!(stopped.starts_with("query stopped after 0.05 s"), "{stopped}");
     let all = s.run("describe", json!({}));
@@ -722,7 +722,7 @@ fn a_query_past_its_limit_counts_the_rest_up_to_a_cap() {
     );
     let many = query::query(&path, &numbers(query::COUNT_CAP + 10), 3, 5.0).unwrap();
     assert_eq!((&many["total_rows"], &many["total_rows_exact"]), (&json!(query::COUNT_CAP + 3), &json!(false)));
-    let slow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000000) SELECT i FROM n WHERE i % 100000 = 0";
+    let slow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000000) SELECT i FROM n WHERE i % 100000 = 0";
     let stopped = query::query(&path, slow, 1, 0.5).unwrap();
     assert_eq!((&stopped["truncated"], &stopped["total_rows_exact"]), (&json!(true), &json!(false)));
     let fails_later = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9) SELECT CASE WHEN i < 5 THEN i ELSE json('bad') END FROM n";
