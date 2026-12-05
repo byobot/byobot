@@ -158,7 +158,7 @@ async fn sync_with(request: Request) -> Response {
 /// A command from the table, as over MCP: `POST /api/<tool name>` with its arguments as a JSON object.
 async fn api(Path(name): Path<String>, request: Request) -> Response {
     let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
-    let Some(c) = commands::all().find(|c| c.agents && c.tool() == name) else {
+    let Some(c) = commands::all().find(|c| c.agents && c.remote && c.tool() == name) else {
         return refusal(&Error::NotFound(format!("no command {}", plain_text(&name, 60))));
     };
     let args = match body_json(request).await {
@@ -177,7 +177,7 @@ async fn api(Path(name): Path<String>, request: Request) -> Response {
 /// The HTTP API's commands as OpenAPI, for tools that read it.
 async fn openapi(State(host): State<Arc<Host>>) -> Json<Value> {
     let mut paths = Map::new();
-    for c in commands::all().filter(|c| c.agents) {
+    for c in commands::all().filter(|c| c.agents && c.remote) {
         let mut operation = json!({
             "operationId": c.tool(),
             "summary": c.summary,

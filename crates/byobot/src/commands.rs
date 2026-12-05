@@ -48,7 +48,8 @@ fn own() -> &'static [Command] {
                  changes nothing. To make a store with nothing in it the one an export came from, use `byobot \
                  restore`.",
             )
-            .writes(),
+            .writes()
+            .this_machine_only(),
         ]
     })
 }

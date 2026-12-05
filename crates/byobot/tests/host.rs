@@ -359,6 +359,29 @@ fn strangers_are_refused_before_their_body_is_read() {
 }
 
 #[test]
+fn commands_that_read_the_server_s_own_files_stay_off_the_server() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let writer = sign_in(&server, "guest", "read write");
+    let other = sign_in(&server, "guest_2", "read write");
+    let secret = json!({"kind": "location", "payload": {"name": "Another account's home"}, "id": "home"});
+    assert_eq!(server.post("/api/log", Some(token(&other)), &secret).0, 200);
+    let left = home.0.join("guest_2.jsonl");
+    home.ok(&["--profile", "guest_2", "export", left.to_str().unwrap()]);
+
+    let path = json!({"path": left.to_str().unwrap()});
+    assert_eq!(server.post("/api/import_logbook", Some(token(&writer)), &path).0, 404);
+    let called = server.mcp(token(&writer), "import_logbook", path);
+    assert!(called["error"].is_object(), "{called}");
+    let listed = server.post("/api/list", Some(token(&writer)), &json!({"kind": "location"})).1;
+    assert_eq!(listed["items"], json!([]), "{listed}");
+    let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
+    assert!(api["paths"]["/api/import_logbook"].is_null());
+}
+
+#[test]
 fn a_code_works_once_for_its_own_app_and_verifier() {
     let home = Home::new();
     let server = Server::start(&home);

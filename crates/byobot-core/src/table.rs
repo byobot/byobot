@@ -221,6 +221,8 @@ pub struct Command {
     pub destructive: bool,
     /// Agents may call it.
     pub agents: bool,
+    /// Apps signed in to a server may call it; false for one that acts on the machine byobot runs on.
+    pub remote: bool,
     handler: Handler,
 }
 
@@ -270,7 +272,17 @@ impl Command {
 
 /// A command; the program makes its own with this, such as importing from a service.
 pub fn command(name: &'static str, summary: &'static str, params: Vec<Param>, handler: Handler) -> Command {
-    Command { name, summary, description: "", params, writes: false, destructive: false, agents: true, handler }
+    Command {
+        name,
+        summary,
+        description: "",
+        params,
+        writes: false,
+        destructive: false,
+        agents: true,
+        remote: true,
+        handler,
+    }
 }
 
 impl Command {
@@ -288,6 +300,10 @@ impl Command {
 
     pub fn people_only(self) -> Command {
         Command { agents: false, ..self }
+    }
+
+    pub fn this_machine_only(self) -> Command {
+        Command { remote: false, ..self }
     }
 }
 
