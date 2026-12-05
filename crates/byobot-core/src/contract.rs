@@ -537,11 +537,11 @@ mod tests {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
                 "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
                 "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"},
-                "prev": [], "payload": {"time": {"start": 5}}})
+                "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": "2026-02-30T00:00:00Z"}}})
         };
         let contract = Contract::shipped();
         assert_eq!(contract.check(&event(2)), Ok(()));
-        assert!(contract.check(&event(1)).is_err());
+        assert_eq!(contract.check(&event(1)), Err(Rejected("payload can't be read".into())));
     }
 
     #[test]
