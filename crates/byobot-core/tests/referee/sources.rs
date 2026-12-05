@@ -228,7 +228,7 @@ fn two_of_your_own_overlapping_sessions_stay_two() {
 
 #[test]
 fn a_workout_between_two_of_your_sessions_joins_the_one_it_shares_most_time_with() {
-    for (start, end, home) in [("10:35", "11:25", "10:30"), ("10:30", "11:00", "10:00")] {
+    for (start, end, home) in [("10:35", "11:25", "10:30"), ("10:05", "10:55", "10:00"), ("10:30", "11:00", "10:00")] {
         let mut w = World::new();
         w.replica("laptop");
         w.author("laptop", session("a", &t("10:00"), &t("11:00")));
