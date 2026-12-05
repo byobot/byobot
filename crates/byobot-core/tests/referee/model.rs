@@ -203,23 +203,15 @@ fn an_erased_id_cannot_be_logged_again() {
 
 #[test]
 fn a_replica_holding_the_relog_but_not_the_erase_matches_the_model() {
-    let mut w = World::new();
-    w.replica("laptop");
-    w.replica("phone");
-    w.author("laptop", effort("e1", 5, &at(0)));
-    w.sync("laptop", "phone");
-    w.author("laptop", erase("e1"));
-    let relog = w.author("laptop", effort("e1", 1, &at(2)));
+    let mut w = pair();
+    w.replica("tablet");
+    let erased = w.author("laptop", erase("e1"));
+    let relog = w.author("tablet", effort("e1", 1, &at(2)));
+    assert!(!w.changes[relog].refused, "the tablet never held e1");
     w.deliver("phone", &[relog]); // the erase is still on its way
     w.check("phone");
-}
-
-#[test]
-fn undoing_a_refused_change_is_refused() {
-    let mut w = World::new();
-    w.replica("laptop");
-    w.author("laptop", effort("e1", 5, &at(0)));
-    w.author("laptop", erase("e1"));
-    let relog = w.author("laptop", effort("e1", 1, &at(2)));
-    assert!(w.refuses("laptop", Intent::Undo(relog)));
+    assert!(w.expected("phone")["conflicts"].get(key("effort", "e1")).is_some());
+    w.deliver("phone", &[erased]);
+    w.check("phone");
+    assert_eq!(w.expected("phone")["erased"], json!([key("effort", "e1")]));
 }

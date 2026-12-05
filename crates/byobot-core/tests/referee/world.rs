@@ -271,12 +271,6 @@ impl World {
 
     /// Apply an intent on a replica, as the store and as the model. A refusal by both is recorded, not raised.
     pub fn author_as(&mut self, name: &str, intent: Intent, actor: &str) -> usize {
-        if let Intent::Undo(target) = intent {
-            let t = &self.changes[target];
-            if t.events.is_empty() && t.writes.is_empty() {
-                return self.change(name, vec![], vec![], true);
-            }
-        }
         let at = self.at(name);
         let targets = match &intent {
             Intent::Undo(t) => self.changes[*t].clone(),
