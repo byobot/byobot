@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::limits::Limit;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row};
 use serde_json::{Map, Value, json};
@@ -15,7 +16,11 @@ use crate::reducers;
 use crate::store::{DDL, Error, Result};
 
 /// SQLite steps between deadline checks.
-pub const PROGRESS_INTERVAL: i32 = 10_000;
+pub const PROGRESS_INTERVAL: i32 = 1_000;
+/// The longest text a query may make, in bytes, so one call can't build a huge one.
+const LONGEST_TEXT: i32 = 1_000_000;
+/// The most cell bytes an answer holds; a number counts as 8.
+const ANSWER_BYTES: usize = 16 << 20;
 /// Rows counted past a limit.
 pub const COUNT_CAP: usize = 100_000;
 
@@ -202,6 +207,7 @@ fn reader(path: &Path, seconds: f64) -> Result<Connection> {
     let mut conn =
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     conn.pragma_update(None, "query_only", "ON")?;
+    conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, LONGEST_TEXT)?;
     conn.authorizer(Some(authorize))?;
     limit_time(&mut conn, seconds, PROGRESS_INTERVAL)?;
     Ok(conn)
@@ -270,10 +276,19 @@ fn run(conn: &Connection, sql: &str, limit: usize) -> std::result::Result<Value,
     }
     let columns: Vec<String> = stmt.column_names().map(String::from).collect();
     let mut found = stmt.query([])?;
-    let mut fetched: Vec<Vec<Option<Value>>> = Vec::new();
+    let (mut fetched, mut bytes): (Vec<Vec<Option<Value>>>, usize) = (Vec::new(), 0);
     while fetched.len() <= limit {
         let Some(row) = found.next()? else { break };
-        fetched.push((0..columns.len()).map(|i| cell(row, i, &columns[i])).collect::<std::result::Result<_, _>>()?);
+        let values =
+            (0..columns.len()).map(|i| cell(row, i, &columns[i])).collect::<std::result::Result<Vec<_>, _>>()?;
+        bytes += values.iter().map(|v| v.as_ref().and_then(Value::as_str).map_or(8, str::len)).sum::<usize>();
+        if bytes > ANSWER_BYTES {
+            let mib = ANSWER_BYTES >> 20;
+            return Err(Stop::Refused(format!(
+                "the answer is over {mib} MiB; select fewer rows, columns or characters"
+            )));
+        }
+        fetched.push(values);
     }
     let truncated = fetched.len() > limit;
     let mut rows = Vec::new();

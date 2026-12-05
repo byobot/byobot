@@ -639,6 +639,27 @@ fn describe_stops_at_its_time_and_says_what_failed() {
 }
 
 #[test]
+fn a_query_is_held_to_its_size_and_time() {
+    let s = scratch("query_bounds");
+    let path = s.0.join("s.db");
+    let refused = |sql: &str, seconds| match query::query(&path, sql, 1000, seconds) {
+        Err(Error::Invalid(m)) => m,
+        other => panic!("{sql}: {other:?}"),
+    };
+    assert_eq!(refused("SELECT hex(zeroblob(600000)) AS x", 10.0), "query refused: string or blob too big");
+    let n = |rows: i64| format!("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) ");
+    let big = format!("{}SELECT printf('%.*c', 900000, 'x') AS x FROM n", n(20));
+    assert_eq!(
+        refused(&big, 10.0),
+        "query refused: the answer is over 16 MiB; select fewer rows, columns or characters"
+    );
+    let slow = format!("{}SELECT count(*) FROM n WHERE length(printf('%.*c', 900000, 'x')) > 0", n(1_000_000));
+    let started = std::time::Instant::now();
+    assert_eq!(refused(&slow, 0.2), "query stopped after 0.2 s; narrow it or add a LIMIT");
+    assert!(started.elapsed().as_secs_f64() < 2.0, "{:?}", started.elapsed());
+}
+
+#[test]
 fn a_query_past_its_limit_counts_the_rest_up_to_a_cap() {
     let s = scratch("query_limit");
     let path = s.0.join("s.db");
