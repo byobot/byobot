@@ -100,11 +100,11 @@ mod tests {
     #[test]
     fn a_window_that_ended_starts_the_count_again() {
         let tries = Tries::default();
-        tries.0.lock().unwrap().insert("guest".into(), (TRIES, now() - WINDOW_SECONDS));
+        tries.0.lock().unwrap().insert("guest".into(), (TRIES, now() - 15 * 60));
         assert!(tries.open("guest"));
         tries.wrong("guest");
         assert_eq!(tries.0.lock().unwrap()["guest"].0, 1);
-        tries.0.lock().unwrap().insert("guest".into(), (TRIES, now() - WINDOW_SECONDS + 60));
+        tries.0.lock().unwrap().insert("guest".into(), (TRIES, now() - 15 * 60 + 60));
         assert!(!tries.open("guest"));
     }
 
