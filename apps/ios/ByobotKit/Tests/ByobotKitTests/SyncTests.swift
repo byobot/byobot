@@ -1,0 +1,130 @@
+import Foundation
+import XCTest
+@testable import ByobotKit
+
+/// The actor's sync loop against a server that answers from a script, and the HTTPS exchange.
+final class SyncTests: XCTestCase {
+    var dir: URL!
+
+    override func setUpWithError() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: dir)
+    }
+
+    static let storeId = "0193b2a0-0000-7000-8000-000000000001"
+    static let home: [String: JSONValue] = ["kind": "location", "id": "home", "payload": .object(["name": "Home"])]
+
+    static func ok(join: Bool = false, pushed: Int = 0) -> JSONValue {
+        var answer: [String: JSONValue] = ["sync": .number(1), "status": "ok", "store_id": .string(storeId), "pulled": .number(0),
+                                           "pushed": .number(Double(pushed)), "events": .array([]), "refused": .array([])]
+        if join { answer["store_key"] = .string(String(repeating: "ab", count: 32)) }
+        return .object(answer)
+    }
+
+    /// Answers in order, keeping each request it was sent.
+    final class Script: @unchecked Sendable {
+        private let lock = NSLock()
+        private var answers: [JSONValue]
+        private(set) var requests: [JSONValue] = []
+
+        init(_ answers: [JSONValue]) { self.answers = answers }
+
+        func exchange(_ body: Data) throws -> Data {
+            try lock.withLock {
+                requests.append(try JSONValue.parse(body))
+                return try JSONEncoder().encode(answers.removeFirst())
+            }
+        }
+    }
+
+    func testAPhoneJoinsThenSendsWhatItLogs() async throws {
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        let script = Script([Self.ok(join: true), Self.ok(pushed: 1)])
+        try await core.sync { try script.exchange($0) }
+        XCTAssertNil(script.requests[0]["store_id"], "joining")
+
+        try await core.run("log", Self.home)
+        let before = await core.generation
+        try await core.sync { try script.exchange($0) }
+        XCTAssertEqual(script.requests[1]["store_id"], .string(Self.storeId))
+        XCTAssertEqual(script.requests[1]["events"]?.array.count, 1)
+        XCTAssertEqual(script.requests.count, 2, "nothing more to send")
+        let after = await core.generation
+        XCTAssertEqual(after, before, "nothing came back")
+    }
+
+    func testAResetStartsOverOnceAndAnotherStoreStops() async throws {
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        let reset: JSONValue = .object(["sync": .number(1), "status": "reset", "store_id": .string(Self.storeId)])
+        let script = Script([reset, Self.ok(join: true)])
+        try await core.sync { try script.exchange($0) }
+        XCTAssertEqual(script.requests.count, 2)
+
+        let again = Script([reset, reset])
+        await XCTAssertThrows(SyncError.resetAgain) { try await core.sync { try again.exchange($0) } }
+        let other = Script([.object(["sync": .number(1), "status": "other_store", "store_id": .string(UUID().uuidString.lowercased())])])
+        await XCTAssertThrows(SyncError.otherStore) { try await core.sync { try other.exchange($0) } }
+    }
+
+    func testAPhoneWithItsOwnLogbookCannotJoin() async throws {
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        try await core.run("log", Self.home)
+        do {
+            try await core.sync { _ in XCTFail("sent a request"); return Data() }
+            XCTFail("joined")
+        } catch let refusal as Refusal {
+            XCTAssertEqual(refusal.code, "conflict")
+        }
+    }
+
+    func testTheExchangeIsAnAuthorizedPostToSync() async throws {
+        XCTAssertThrowsError(try Server(url: URL(string: "http://example.com")!) { "t" })
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Stub.self]
+        let server = try Server(url: URL(string: "https://example.com/me")!, session: URLSession(configuration: config)) { "t0k" }
+
+        Stub.status = 200
+        let answer = try await server.exchange(Data("{}".utf8))
+        XCTAssertEqual(String(decoding: answer, as: UTF8.self), "{\"ok\":true}")
+        let sent = try XCTUnwrap(Stub.last)
+        XCTAssertEqual(sent.httpMethod, "POST")
+        XCTAssertEqual(sent.url?.path, "/me/sync")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer t0k")
+
+        Stub.status = 401
+        await XCTAssertThrows(SyncError.signedOut) { _ = try await server.exchange(Data()) }
+        Stub.status = 503
+        await XCTAssertThrows(SyncError.server(status: 503)) { _ = try await server.exchange(Data()) }
+    }
+
+    final class Stub: URLProtocol {
+        static var status = 200
+        static var last: URLRequest?
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            Self.last = request
+            let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("{\"ok\":true}".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
+func XCTAssertThrows<E: Error & Equatable>(_ expected: E, file: StaticString = #filePath, line: UInt = #line,
+                                           _ body: () async throws -> Void) async {
+    do {
+        try await body()
+        XCTFail("didn't throw \(expected)", file: file, line: line)
+    } catch {
+        XCTAssertEqual(error as? E, expected, file: file, line: line)
+    }
+}

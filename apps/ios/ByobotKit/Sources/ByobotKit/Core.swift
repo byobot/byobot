@@ -37,6 +37,7 @@ public actor Core {
     private let origin: Origin
     public private(set) var prefs: Prefs
     private var prefsGeneration: UInt64 = 0
+    private var syncing = false
 
     /// The store in `directory`, made if there is none. Opening may rebuild it, so call this off the main thread.
     public init(directory: URL, origin: Origin) throws {
@@ -303,6 +304,32 @@ public actor Core {
         let encode = { (value: any Encodable) in String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
         _ = try refusing { try store.ingest(samples: encode(samples), deleted: encode(deleted)) }
         try setHealth(health)
+    }
+
+    // MARK: Sync
+
+    /// Exchange with the server until neither side has anything the other lacks. A sync already running
+    /// covers this one.
+    public func sync(with server: Server) async throws {
+        try await sync { try await server.exchange($0) }
+    }
+
+    func sync(through exchange: @Sendable (Data) async throws -> Data) async throws {
+        guard !syncing else { return }
+        syncing = true
+        defer { syncing = false }
+        var reset = false
+        while true {
+            let request = try refusing { try store.syncRequest() }
+            let answer = String(decoding: try await exchange(Data(request.utf8)), as: UTF8.self)
+            switch try refusing({ try store.syncApply(answer: answer) }) {
+            case .synced(let more) where !more: return
+            case .synced: continue
+            case .reset where reset: throw SyncError.resetAgain
+            case .reset: reset = true
+            case .otherStore: throw SyncError.otherStore
+            }
+        }
     }
 
     private func now() -> RecordTime {
