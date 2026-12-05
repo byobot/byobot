@@ -445,6 +445,8 @@ mod tests {
     fn a_long_name_gets_no_hint_and_is_cut_short() {
         let long = "session".repeat(100_000);
         assert!(closest(&long, &["session"]).is_empty());
+        let longest = "s".repeat(LONGEST_NAME);
+        assert_eq!(closest(&longest, &[&longest[1..]]), [&longest[1..]]);
         let hinted = hint(&format!("no such column: {long}")).unwrap();
         assert_eq!(hinted["column"], format!("{}...", &long[..64]));
         assert!(hinted.get("did_you_mean").is_none());
@@ -467,5 +469,8 @@ mod tests {
         assert!(refused("SELECT 1; x").contains("syntax error"));
         assert_eq!(run(&conn, " ;; SELECT 1 AS n; -- done", 10).ok().unwrap()["rows"], json!([{"n": 1}]));
         assert_eq!(run(&conn, "-- nothing", 10).ok().unwrap()["rows"], json!([]));
+        let text = |bytes: usize| format!("SELECT printf('%.*c', {bytes}, 'x') AS x");
+        assert!(run(&conn, &text(ANSWER_BYTES), 10).is_ok());
+        assert!(refused(&text(ANSWER_BYTES + 1)).starts_with("the answer is over 16 MiB"));
     }
 }
