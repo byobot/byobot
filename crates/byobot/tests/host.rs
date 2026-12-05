@@ -252,6 +252,7 @@ fn an_app_reaches_only_its_own_account_and_writes_only_if_allowed() {
     let apps = home.ok(&["--profile", "guest", "app", "list"]);
     assert_eq!(apps["apps"].as_array().unwrap().len(), 2);
     let id = apps["apps"].as_array().unwrap().iter().find(|a| a["access"] == "read").unwrap()["id"].clone();
+    assert!(id.as_str().unwrap().bytes().all(|b| b.is_ascii_hexdigit()), "{id}");
     home.ok(&["--profile", "guest", "app", "remove", id.as_str().unwrap()]);
     assert_eq!(server.post("/api/list", Some(token(&reader)), &json!({"kind": "location"})).0, 401);
     assert_eq!(home.err(&["--profile", "guest", "app", "remove", id.as_str().unwrap()])["error"], "not_found");
@@ -309,6 +310,7 @@ fn strangers_are_refused_before_their_body_is_read() {
         .header("Origin", "https://elsewhere.example.com")
         .send_json(json!({}))
         .unwrap();
+    assert_eq!(foreign.headers()["connection"], "close", "its unread body leaves the connection unusable");
     assert_eq!(foreign.status(), 403, "{}", foreign.body_mut().read_to_string().unwrap());
     let own = server
         .agent

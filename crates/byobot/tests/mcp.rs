@@ -100,11 +100,11 @@ fn the_tools_are_the_table_less_people_only_commands() {
     let tools = c.ask("tools/list", json!({}))["result"]["tools"].clone();
     let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     let mut wanted: Vec<String> = table::commands().iter().filter(|c| c.agents).map(|c| c.tool()).collect();
-    wanted.push("import_whoop".into());
+    wanted.extend(["import_whoop", "import_logbook"].map(String::from));
     assert_eq!(names, wanted);
     assert!(!names.contains(&"erase") && names.contains(&"swap_list"));
-    for t in tools.as_array().unwrap().iter().filter(|t| t["name"] != "import_whoop") {
-        let c = table::commands().iter().find(|c| c.tool() == t["name"]).unwrap();
+    for t in tools.as_array().unwrap() {
+        let Some(c) = table::commands().iter().find(|c| c.tool() == t["name"]) else { continue };
         assert_eq!(t["inputSchema"], c.input_schema(), "{}", c.name);
         assert_eq!(t["annotations"]["readOnlyHint"], !c.writes, "{}", c.name);
         assert_eq!(t["annotations"]["destructiveHint"], c.destructive, "{}", c.name);

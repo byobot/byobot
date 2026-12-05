@@ -73,11 +73,22 @@ fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
 
 /// Only a live access token gets past here, and no request from another site, so a page someone visits can't use
 /// a token their browser holds. The body isn't read until both pass.
-async fn sign_in(State(host): State<Arc<Host>>, mut request: Request, next: Next) -> Response {
+async fn sign_in(State(host): State<Arc<Host>>, request: Request, next: Next) -> Response {
+    match admit(&host, request) {
+        Ok(request) => next.run(request).await,
+        Err(mut refused) => {
+            // The unread body leaves the connection unusable, so the client mustn't reuse it.
+            refused.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
+            refused
+        }
+    }
+}
+
+fn admit(host: &Host, mut request: Request) -> Result<Request, Response> {
     if let Some(origin) = request.headers().get(header::ORIGIN)
         && origin.as_bytes() != host.origin().as_bytes()
     {
-        return refusal(&Error::Forbidden("requests from other sites are refused".into()));
+        return Err(refusal(&Error::Forbidden("requests from other sites are refused".into())));
     }
     let token = request
         .headers()
@@ -87,7 +98,7 @@ async fn sign_in(State(host): State<Arc<Host>>, mut request: Request, next: Next
         .map(|t| t.trim().to_string());
     let caller = match token.map(|t| host.accounts(|a| a.caller(&t))).transpose() {
         Ok(caller) => caller.flatten(),
-        Err(e) => return refusal(&e),
+        Err(e) => return Err(refusal(&e)),
     };
     let Some(caller) = caller else {
         let challenge = format!(
@@ -99,13 +110,13 @@ async fn sign_in(State(host): State<Arc<Host>>, mut request: Request, next: Next
         if let Ok(value) = HeaderValue::from_str(&challenge) {
             response.headers_mut().insert(header::WWW_AUTHENTICATE, value);
         }
-        return response;
+        return Err(response);
     };
     let length = request.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
     if length.is_some_and(|n| n > BODY) {
         let mut response = refusal(&Error::Invalid(format!("a request body is at most {} MiB", BODY >> 20)));
         *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
-        return response;
+        return Err(response);
     }
     let actor = json!({"kind": "agent", "id": plain_text(&caller.app, 100)});
     request.extensions_mut().insert(Reach {
@@ -116,7 +127,7 @@ async fn sign_in(State(host): State<Arc<Host>>, mut request: Request, next: Next
     request.extensions_mut().insert(caller.access);
     let body = std::mem::take(request.body_mut());
     *request.body_mut() = Body::new(Limited::new(body, BODY));
-    next.run(request).await
+    Ok(request)
 }
 
 async fn deadline(request: Request, next: Next) -> Response {
