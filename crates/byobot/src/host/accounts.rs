@@ -294,7 +294,8 @@ impl Accounts {
             })
             .optional()?;
         let Some((grant, caller)) = row else { return Ok(None) };
-        self.conn.execute("UPDATE grants SET used_at = ? WHERE id = ?", params![now(), grant])?;
+        // Only `app list` reads it, so a full disk mustn't turn every app away.
+        let _ = self.conn.execute("UPDATE grants SET used_at = ? WHERE id = ?", params![now(), grant]);
         Ok(Some(caller))
     }
 
@@ -427,5 +428,25 @@ mod tests {
         db.prune().unwrap();
         assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_app_gets_in_when_host_db_cant_be_written() {
+        let path = std::env::temp_dir().join(format!("byobot-host-{}.db", secret().unwrap()));
+        let mut accounts = Accounts::open(&path).unwrap();
+        accounts.set_password("guest", "a hash").unwrap();
+        let app = App { name: "Example agent".into(), redirect_uris: vec![], confidential: false };
+        let (app, _) = accounts.register(&app).unwrap();
+        let verifier = "v".repeat(43);
+        let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
+        let code = accounts.approve("guest", &app, Access::Read, &challenge, "http://127.0.0.1/cb").unwrap();
+        let tokens = accounts.exchange(&code, &app, &verifier, None).unwrap();
+        accounts.conn.pragma_update(None, "query_only", true).unwrap();
+        let caller = accounts.caller(tokens["access_token"].as_str().unwrap()).unwrap();
+        assert_eq!(caller.map(|c| c.account).as_deref(), Some("guest"));
+        drop(accounts);
+        for end in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{end}", path.display()));
+        }
     }
 }
