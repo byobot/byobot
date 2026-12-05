@@ -359,6 +359,47 @@ fn strangers_are_refused_before_their_body_is_read() {
 }
 
 #[test]
+fn a_code_works_once_for_its_own_app_and_verifier() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let (id, other) = (register(&server), register(&server));
+    let plain = format!(
+        "/oauth/authorize?client_id={id}&redirect_uri={RETURN}&response_type=code&code_challenge_method=plain\
+         &code_challenge={}",
+        challenge()
+    );
+    let refused = server.agent.get(format!("{}{plain}", server.url)).call().unwrap();
+    assert!(refused.headers()["location"].to_str().unwrap().contains("error=invalid_request"), "S256 only");
+    let code = || {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let back = request.content_type("application/x-www-form-urlencoded").send(approval(&id, "guest", PASSWORD));
+        let to = back.unwrap().headers()["location"].to_str().unwrap().to_string();
+        to.split(['?', '&']).find_map(|p| p.strip_prefix("code=")).unwrap().to_string()
+    };
+    let trade = |fields: &[(&str, &str)]| {
+        let mut r = server.form("/oauth/token", fields);
+        (r.status().as_u16(), serde_json::from_str::<Value>(&r.body_mut().read_to_string().unwrap()).unwrap())
+    };
+    let exchange = |code: &str, app: &str, verifier: &str| {
+        trade(&[("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier), ("client_id", app)])
+    };
+
+    let wrong = code();
+    assert_eq!(exchange(&wrong, &id, "another-verifier-of-at-least-forty-three-characters").0, 400);
+    assert_eq!(exchange(&wrong, &id, VERIFIER).0, 400, "a code goes with its first use");
+    assert_eq!(exchange(&code(), &other, VERIFIER).0, 400, "only its own app trades a code");
+    let right = code();
+    let (status, tokens) = exchange(&right, &id, VERIFIER);
+    assert_eq!(status, 200, "{tokens}");
+    assert_eq!(exchange(&right, &id, VERIFIER).0, 400, "a code works once");
+    let refresh = tokens["refresh_token"].as_str().unwrap();
+    let by = |app: &str| trade(&[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", app)]).0;
+    assert_eq!(by(&other), 400, "only its own app spends a refresh token");
+    assert_eq!(by(&id), 200);
+}
+
+#[test]
 fn ten_wrong_passwords_close_an_account_for_a_while() {
     let home = Home::new();
     let server = Server::start(&home);
