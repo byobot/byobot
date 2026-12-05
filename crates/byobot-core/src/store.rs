@@ -279,7 +279,7 @@ impl Store {
             s.conn.execute_batch(reducers::ddl())?;
             if reshaped {
                 // In the same transaction, so no reader sees the tables empty.
-                s.use_contract(s.contract.clone())?;
+                s.rederive()?;
             }
             if version == 0 {
                 s.set("store_id", &uuid7())?;
@@ -287,13 +287,13 @@ impl Store {
                 let device = device_id.map_or_else(|| format!("device-{}", hex(&random::<4>())), String::from);
                 s.set("device_id", &device)?;
                 s.set("hlc", &Reading::new(0, 0).format().expect("zero is in range"))?;
-                s.set("shape", &shape(&s.contract, &s.library))?;
                 reducers::seed_library(&s.conn, &s.library)?;
                 s.conn.pragma_update(None, "user_version", STORE_VERSION)?;
             } else if let Some(device) = device_id {
                 s.set("device_id", device)?;
             }
-            Ok(())
+            // recorded with the rebuild, so one cut short runs again on the next open
+            s.set("shape", &shape(&s.contract, &s.library))
         })
     }
 
@@ -656,25 +656,21 @@ impl Store {
         }
     }
 
-    /// Switch to another contract (an upgrade or a downgrade) and re-derive every record. The new shape is
-    /// recorded with the rebuild, so one cut short runs again on the next open.
-    pub fn use_contract(&mut self, contract: Arc<Contract>) -> Result<()> {
-        self.contract = contract;
-        self.transaction(|s| {
-            s.conn.execute("DELETE FROM unprojected", [])?;
-            let mut stmt = s.conn.prepare("SELECT header FROM events")?;
-            let headers: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            drop(stmt);
-            for header in headers {
-                let event: Value = serde_json::from_str(&header).map_err(|_| Error::Invalid("not JSON".into()))?;
-                if !s.contract.understands(&event) {
-                    let row = [&event["id"], &event["record"]["kind"], &event["record"]["id"]].map(|v| v.as_str());
-                    s.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)", row)?;
-                }
+    /// After the contract changed (an upgrade or a downgrade): note again which events it can't read, and
+    /// re-derive every record.
+    fn rederive(&mut self) -> Result<()> {
+        self.conn.execute("DELETE FROM unprojected", [])?;
+        let mut stmt = self.conn.prepare("SELECT header FROM events")?;
+        let headers: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        drop(stmt);
+        for header in headers {
+            let event: Value = serde_json::from_str(&header).map_err(|_| Error::Invalid("not JSON".into()))?;
+            if !self.contract.understands(&event) {
+                let row = [&event["id"], &event["record"]["kind"], &event["record"]["id"]].map(|v| v.as_str());
+                self.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)", row)?;
             }
-            s.rebuild()?;
-            s.set("shape", &shape(&s.contract, &s.library))
-        })
+        }
+        self.rebuild()
     }
 
     /// Re-derive every record from the logbook. A repair tool: accepting never needs it.

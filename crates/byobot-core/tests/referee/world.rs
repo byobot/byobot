@@ -203,7 +203,7 @@ impl World {
         &mut self.rep(name).store
     }
 
-    fn open(&mut self, name: &str) -> Rep {
+    fn open(&mut self, name: &str, contract: Arc<Contract>) -> Rep {
         self.opened += 1;
         let path = self.dir().join(format!("{name}-{}.db", self.opened));
         let at = Rc::new(Cell::new(Clock::default().read(self.now_ms)));
@@ -212,7 +212,7 @@ impl World {
             let at = at.clone();
             Box::new(move || at.get())
         };
-        let store = Store::open(&path, self.contract.clone(), Library::shipped(), Some(name), wall, None)
+        let store = Store::open(&path, contract, Library::shipped(), Some(name), wall, None)
             .unwrap()
             .with_ids(device_ids(name, counter.clone()));
         let mut rep = Rep {
@@ -233,7 +233,7 @@ impl World {
     }
 
     pub fn replica(&mut self, name: &str) -> &mut Rep {
-        let rep = self.open(name);
+        let rep = self.open(name, self.contract.clone());
         self.replicas.insert(name.into(), rep);
         self.rep(name)
     }
@@ -362,13 +362,22 @@ impl World {
     /// The replica as an install that knows `version` of efforts, meals and the field a newer effort has.
     pub fn upgrade(&mut self, name: &str, version: u32) {
         let rep = self.rep(name);
-        rep.store.use_contract(upgraded(version)).unwrap();
+        let at = rep.at.clone();
+        rep.store =
+            Store::open(&rep.path, upgraded(version), Library::shipped(), Some(name), Box::new(move || at.get()), None)
+                .unwrap()
+                .with_ids(device_ids(name, rep.counter.clone()));
         rep.shadow.upgrade(version);
     }
 
     /// A store opened beside the world's replicas, of the same logbook, held by no replica.
     pub fn fresh(&mut self, name: &str) -> Store {
-        self.open(name).store
+        self.open(name, self.contract.clone()).store
+    }
+
+    /// The same, opened by an install that knows `version` of efforts.
+    pub fn fresh_upgraded(&mut self, name: &str, version: u32) -> Store {
+        self.open(name, upgraded(version)).store
     }
 
     /// Every byte a replica keeps on disk, and its export.
@@ -433,7 +442,7 @@ impl World {
 
     /// A new install of `name` restored from a backup, on the same device.
     pub fn restore(&mut self, name: &str, backup: &Backup) {
-        let mut rep = self.open(name);
+        let mut rep = self.open(name, self.contract.clone());
         rep.store.restore(backup.lines.iter().map(String::as_str)).unwrap();
         let mut prefix = [0u8; 10];
         prefix[..name.len()].copy_from_slice(name.as_bytes());
