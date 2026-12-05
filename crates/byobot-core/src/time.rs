@@ -234,7 +234,8 @@ mod tests {
         for bad in ["2026x03-02", "2026-03x02", "2026-03-02x", "2026-00-02", "2026-03-00", "2026-04-31"] {
             assert_eq!(date(bad), None, "{bad}");
         }
-        for d in [-719_528, -1, 0, 19_782, 2_932_896] {
+        let whole_cycle = date("1600-01-01").unwrap()..=date("2001-01-01").unwrap();
+        for d in [-719_528, -1, 2_932_896].into_iter().chain(whole_cycle) {
             let (y, m, dd) = civil(d);
             assert_eq!(date(&format!("{y:04}-{m:02}-{dd:02}")), Some(d));
         }
