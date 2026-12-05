@@ -43,7 +43,7 @@ impl<T: Copy> Shared<T> {
 /// Each new copy `newer` makes of an event gets its own id, marked in the counter's top bits.
 pub const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 /// Tables that hold what one device received or noticed, not what the logbook says.
-const DEVICE_TABLES: [&str; 5] = ["events", "meta", "clocks", "devices", "rejections"];
+const DEVICE_TABLES: [&str; 4] = ["events", "meta", "clocks", "refused"];
 /// Workout metrics and their codes.
 const FIELDS: [(&str, &str); 3] =
     [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
@@ -123,9 +123,9 @@ impl Scratch {
         Scratch(dir)
     }
 
-    /// The store `name` in this directory, its device named `name` too.
+    /// The store `name` in this directory, on the device named `name` too.
     pub fn open(&self, name: &str, options: Options) -> Store {
-        Store::open(&self.0.join(format!("{name}.db")), Options { device_id: Some(name.into()), ..options }).unwrap()
+        Store::open(&self.0.join(format!("{name}.db")), Options { device_id: Some(device(name)), ..options }).unwrap()
     }
 }
 
@@ -138,6 +138,11 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// The device id a test's device name stands for.
+pub fn device(name: &str) -> String {
+    rid("device", name)
 }
 
 /// The id a test's short name stands for: itself for kinds named by slug, else a UUID made from it.
@@ -175,10 +180,9 @@ pub fn day(n: i64, hour: i64, minute: i64) -> String {
     time::format(((n * 24 + hour) * 60 + minute) * 60_000_000 + ms("2026-03-01T00:00:00Z") * 1000, 0)
 }
 
+/// Event ids that sort like the model's: by device id, then by count.
 fn device_ids(name: &str, counter: Shared<u64>) -> Box<dyn FnMut() -> String + Send> {
-    let mut prefix = [0u8; 10];
-    assert!(name.len() <= 10, "replica name too long for the id scheme: {name}");
-    prefix[..name.len()].copy_from_slice(name.as_bytes());
+    let prefix: [u8; 10] = Uuid::parse_str(&device(name)).unwrap().as_bytes()[..10].try_into().unwrap();
     Box::new(move || {
         counter.set(counter.get() + 1);
         id_of(prefix, counter.get())
@@ -238,11 +242,11 @@ impl World {
             Box::new(move || at.get())
         };
         let new_id = device_ids(name, counter.clone());
-        let options = Options { contract, device_id: Some(name.into()), wall, new_id, ..Options::default() };
+        let options = Options { contract, device_id: Some(device(name)), wall, new_id, ..Options::default() };
         let store = Store::open(&path, options).unwrap();
         let mut rep = Rep {
             store,
-            shadow: Replica::new(name),
+            shadow: Replica::new(&device(name)),
             held: BTreeSet::new(),
             clock: Clock::default(),
             path,
@@ -389,7 +393,7 @@ impl World {
         let at = rep.at.clone();
         let options = Options {
             contract: upgraded(version),
-            device_id: Some(name.into()),
+            device_id: Some(device(name)),
             wall: Box::new(move || at.get()),
             new_id: device_ids(name, rep.counter.clone()),
             ..Options::default()
@@ -480,7 +484,7 @@ impl World {
                 .then(|| u64::from_be_bytes([0, 0, b[10], b[11], b[12], b[13], b[14], b[15]]))
         });
         rep.counter.set(own.max().unwrap_or(0));
-        rep.shadow = Replica::restore(name, &backup.writes);
+        rep.shadow = Replica::restore(&device(name), &backup.writes);
         rep.held = backup.held.clone();
         self.replicas.insert(name.into(), rep);
     }

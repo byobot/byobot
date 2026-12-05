@@ -4,6 +4,7 @@
 
 ```bash
 cargo xtask gen                          # after any change to schema/v1, library/ or brand/mascot.json; --check verifies
+cargo xtask traces                       # after any change to spec/sync.qnt: walks the core's tests replay; --check verifies
 cargo xtask ios                          # macOS: builds the core for the app; before swift test or Xcode
 cd apps/ios/ByobotKit && swift test      # macOS only
 cargo test                               # from the repo root

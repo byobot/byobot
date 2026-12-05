@@ -84,8 +84,8 @@ impl Write {
         key(&self.kind, &self.rid)
     }
 
-    fn order(&self) -> (i64, u32, &str, &str) {
-        (self.hlc.0, self.hlc.1, &self.replica, &self.id)
+    fn order(&self) -> (i64, u32, &str) {
+        (self.hlc.0, self.hlc.1, &self.id)
     }
 
     fn body(&self) -> (&str, &str, Op, String, u32) {
