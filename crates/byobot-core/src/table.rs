@@ -758,7 +758,7 @@ fn table() -> Vec<Command> {
         ),
         command(
             "describe",
-            "Show what data there is: every table and view with its key and rows, or for one of them each column's \
+            "Show what data there is: every table and view with its key and row count, or for one of them each column's \
              nulls, distinct values, smallest and largest value, and commonest values.",
             vec![
                 param("table", Text, "The table or view. Leave out to list them all.").positional(),

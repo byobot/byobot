@@ -361,7 +361,7 @@ fn held(row: &Row<'_>, i: usize, column: &str) -> std::result::Result<Value, Sto
     cell(row, i, column)?.ok_or_else(|| Stop::Blob(column.into()))
 }
 
-/// What the tables and views hold: each one's key and rows, or for one of them each column's nulls, distinct values,
+/// What the tables and views hold: each one's key and row count, or for one of them each column's nulls, distinct values,
 /// range and commonest values. Long text shows no values.
 pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> Result<Value> {
     if let Some(t) = table.filter(|t| !objects().contains_key(*t)) {
@@ -384,7 +384,7 @@ fn tables(conn: &Connection, table: Option<&str>, values: i64) -> std::result::R
     let count = |t: &str| conn.query_row(&format!("SELECT count(*) FROM \"{t}\""), [], |r| r.get::<_, i64>(0));
     let Some(table) = table else {
         let found =
-            objects().iter().map(|(t, o)| Ok(json!({"name": t, "kind": o.kind, "key": o.key, "rows": count(t)?})));
+            objects().iter().map(|(t, o)| Ok(json!({"name": t, "kind": o.kind, "key": o.key, "count": count(t)?})));
         return Ok(json!({"objects": found.collect::<rusqlite::Result<Vec<_>>>()?}));
     };
     let object = &objects()[table];
@@ -410,14 +410,14 @@ fn tables(conn: &Connection, table: Option<&str>, values: i64) -> std::result::R
                 let mut rows = top.query([values])?;
                 let mut found = Vec::new();
                 while let Some(r) = rows.next()? {
-                    found.push(json!({"value": held(r, 0, name)?, "rows": r.get::<_, i64>(1)?}));
+                    found.push(json!({"value": held(r, 0, name)?, "count": r.get::<_, i64>(1)?}));
                 }
                 info["top"] = found.into();
             }
         }
         columns.push(info);
     }
-    Ok(json!({"name": table, "kind": object.kind, "key": object.key, "rows": count(table)?, "columns": columns}))
+    Ok(json!({"name": table, "kind": object.kind, "key": object.key, "count": count(table)?, "columns": columns}))
 }
 
 #[cfg(test)]

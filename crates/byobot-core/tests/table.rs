@@ -607,7 +607,7 @@ fn describe_shows_each_columns_nulls_range_and_commonest_values() {
     assert_eq!(
         name(&mut s, 1),
         json!({"name": "name", "type": "TEXT", "nulls": 0, "distinct": 2, "min": "Example gym", "max": "Home",
-               "top": [{"value": "Example gym", "rows": 1}]})
+               "top": [{"value": "Example gym", "count": 1}]})
     );
     assert!(name(&mut s, 0).get("top").is_none());
     assert!(s.run("describe", json!({"table": "devices", "values": 5}))["columns"][0].get("top").is_none());
