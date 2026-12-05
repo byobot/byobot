@@ -85,22 +85,37 @@ fn bound(at: &str) -> Result<SqlValue> {
     }
 }
 
+/// A metric row as reads show it: its value (or text), min, max and unit, where set.
+fn metric(row: &Map<String, Value>) -> Map<String, Value> {
+    let set = |k: &str| row.get(k).filter(|v| !v.is_null()).cloned();
+    let mut m: Map<String, Value> =
+        ["value", "min", "max", "unit"].into_iter().filter_map(|k| Some((k.to_string(), set(k)?))).collect();
+    if let Some(t) = set("text") {
+        m.insert("value".into(), t);
+    }
+    m
+}
+
+fn code(row: &Map<String, Value>) -> String {
+    row["code"].as_str().unwrap_or_default().to_string()
+}
+
 /// A record's metrics by code, for the record itself or one part of it.
 pub fn metrics(store: &Store, kind: &str, rid: &str, part: &str) -> Result<Map<String, Value>> {
     let sql = "SELECT code, value, min, max, unit, text FROM metrics \
                WHERE owner_kind = ? AND owner_id = ? AND part_id = ? ORDER BY code";
+    let rows = objects(store, sql, &[text(kind), text(rid), text(part)])?;
+    Ok(rows.iter().map(|r| (code(r), metric(r).into())).collect())
+}
+
+/// A workout's metrics by code, each with the record it came from.
+pub fn occurrence_metrics(store: &Store, occurrence: &str) -> Result<Map<String, Value>> {
+    let sql = "SELECT * FROM occurrence_metrics WHERE occurrence_id = ? ORDER BY code";
     let mut out = Map::new();
-    for mut r in objects(store, sql, &[text(kind), text(rid), text(part)])? {
-        let code = r.remove("code").unwrap_or_default().as_str().unwrap_or_default().to_string();
-        let mut m: Map<String, Value> = ["value", "min", "max", "unit"]
-            .iter()
-            .filter(|k| !r[**k].is_null())
-            .map(|k| (k.to_string(), r[*k].clone()))
-            .collect();
-        if !r["text"].is_null() {
-            m.insert("value".into(), r["text"].clone());
-        }
-        out.insert(code, m.into());
+    for r in objects(store, sql, &[text(occurrence)])? {
+        let mut m = metric(&r);
+        m.insert("from".into(), json!({"kind": r["from_kind"], "id": r["from_id"]}));
+        out.insert(code(&r), m.into());
     }
     Ok(out)
 }
@@ -257,21 +272,7 @@ fn shape(
     if kind == "workouts" {
         row.remove("id");
         row.insert("items".into(), occurrence_items(store, &id)?.into());
-        let mut found = Map::new();
-        for m in objects(store, "SELECT * FROM occurrence_metrics WHERE occurrence_id = ? ORDER BY code", &[text(&id)])?
-        {
-            let mut value: Map<String, Value> = ["value", "unit"]
-                .iter()
-                .filter(|k| !m[**k].is_null())
-                .map(|k| (k.to_string(), m[*k].clone()))
-                .collect();
-            if !m["text"].is_null() {
-                value.insert("value".into(), m["text"].clone());
-            }
-            value.insert("from".into(), json!({"kind": m["from_kind"], "id": m["from_id"]}));
-            found.insert(m["code"].as_str().unwrap_or_default().into(), value.into());
-        }
-        row.insert("metrics".into(), found.into());
+        row.insert("metrics".into(), occurrence_metrics(store, &id)?.into());
     }
     Ok(row.into())
 }
