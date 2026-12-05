@@ -3,7 +3,7 @@
 //! Three replicas author every command the core has, import source revisions and deletions, write as a newer
 //! install, upgrade, and sync random subsets in shuffled order with duplicates. After each step every replica matches
 //! the model; a rebuild, a shuffled replay of its log into a fresh store and an erase are checked as they happen; at
-//! the end everything is delivered everywhere, every conflict is resolved, and all replicas agree.
+//! the end everything is delivered everywhere, every conflict is resolved, overlays' too, and all replicas agree.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -367,11 +367,15 @@ impl Machine {
         })
     }
 
-    /// The conflicts on records this machine names; a newer install's copies are left alone.
+    /// The conflicts on records this machine names, overlays included; a newer install's copies are left alone.
     fn resolvable(&self, name: &str) -> Vec<(String, usize)> {
-        let shown = self.w.expected(name)["conflicts"].as_object().cloned().unwrap_or_default();
-        let named: BTreeSet<String> = EDITABLE.iter().map(|(k, i)| key(k, i)).collect();
-        shown.into_iter().filter(|(r, _)| named.contains(r)).map(|(r, v)| (r, v.as_array().unwrap().len())).collect()
+        let shadow = &self.w.replicas[name].shadow;
+        let overlays = WORKOUTS.iter().flat_map(|w| {
+            let target = Source::new("whoop", "workout", w).rid();
+            ["correct", "exclude", "same_as"].map(|effect| format!("overlay/{effect}:{target}"))
+        });
+        let named = EDITABLE.iter().map(|(k, i)| key(k, i)).chain(overlays);
+        named.map(|r| (shadow.versions(&r).len(), r)).filter(|(n, _)| *n > 1).map(|(n, r)| (r, n)).collect()
     }
 
     /// Log the setting, or edit it if the replica has it.
@@ -865,4 +869,19 @@ fn a_planned_session_keeps_what_it_names_and_a_combined_one_is_planned_alike() {
     assert_eq!(m.w.expected(REPLICAS[0])["records"][&ps]["fields"]["blocks"][0]["id"], "b0");
     m.check();
     m.finish();
+}
+
+#[test]
+fn an_overlay_conflict_is_resolved_by_a_version_never_a_combined_one() {
+    for choice in [0, 1, 3] {
+        let mut m = Machine::new();
+        m.run(&OverlayOnTwo { w: 0, sides: [Some(1), Some(2)] });
+        assert_eq!(m.w.expected(REPLICAS[0])["overlay_conflicts"], 1);
+        m.run(&Resolve { r: 0, pick: 0, choice: 4 });
+        assert!(m.w.changes.last().unwrap().refused);
+        m.run(&Resolve { r: 0, pick: 0, choice });
+        assert_eq!(m.w.expected(REPLICAS[0])["overlay_conflicts"], 0);
+        m.check();
+        m.finish();
+    }
 }
