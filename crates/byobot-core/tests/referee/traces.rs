@@ -200,7 +200,7 @@ impl Replay {
             return;
         }
         match action {
-            "write" => {
+            "writeAny" => {
                 let (r, k) = (pick("r").as_str().unwrap(), pick("k").as_str().unwrap());
                 let mut event =
                     self.templates[if pick("isBad") == true { 2 } else { usize::from(k == "erase") }].clone();
@@ -209,7 +209,7 @@ impl Replay {
                 let (outcome, why) = self.store(r).accept(&event).unwrap();
                 assert_eq!(outcome, Outcome::Accepted, "{why}");
             }
-            "ask" => {
+            "askAny" => {
                 let p = pick("p").as_str().unwrap();
                 let request = sync::request(&self.stores[p], pick("taken").as_u64().unwrap() as usize).unwrap();
                 let answer = sync::serve(self.store("server"), &request, BATCH).unwrap();
@@ -220,12 +220,12 @@ impl Replay {
                 );
                 self.inflight.push((model, answer));
             }
-            "answer" => {
+            "answerAny" => {
                 let a = pick("a");
                 let (_, answer) = self.inflight.iter().find(|(m, _)| m == a).expect("an answer in flight").clone();
                 sync::apply(self.store(a["to"].as_str().unwrap()), &answer).unwrap();
             }
-            "lose" => {}
+            "loseAny" => {}
             "backUp" => self.backup = self.store("server").export().unwrap(),
             "restore" => {
                 let backup = std::mem::take(&mut self.backup);

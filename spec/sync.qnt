@@ -236,26 +236,30 @@ module sync {
     s' = { ...settle(s), inflight: Set(), settled: true },
   }
 
-  // Anything but calming down.
-  action act = any {
+  action writeAny = {
     nondet r = PHONES.union(Set(SERVER)).oneOf()
     nondet k = Set("write", "erase").oneOf()
     nondet isBad = Set(false, true).oneOf()
-    write(r, k, isBad),
+    write(r, k, isBad)
+  }
+  action askAny = {
     nondet p = PHONES.oneOf()
     nondet taken = 0.to(BATCH).oneOf()
-    ask(p, taken),
+    ask(p, taken)
+  }
+  action answerAny = {
     nondet a = s.inflight.oneOf()
     nondet keep = Set(false, true).oneOf()
-    all { s.inflight.size() > 0, answer(a, keep) },
+    all { s.inflight.size() > 0, answer(a, keep) }
+  }
+  action loseAny = {
     nondet a = s.inflight.oneOf()
-    all { s.inflight.size() > 0, lose(a) },
-    backUp,
-    restore,
-    move,
+    all { s.inflight.size() > 0, lose(a) }
   }
 
-  action step = any { act, calm, all { s.settled, s' = s } }
+  // Anything but calming down.
+  action act = any { writeAny, askAny, answerAny, loseAny, backUp, restore, move }
+  action step = any { writeAny, askAny, answerAny, loseAny, backUp, restore, move, calm, all { s.settled, s' = s } }
 
   // ---- rules
 
