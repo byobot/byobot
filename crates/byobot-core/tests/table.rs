@@ -438,6 +438,31 @@ fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
 }
 
 #[test]
+fn source_priority_picks_which_source_gives_each_value() {
+    let mut s = scratch("priority");
+    let band = json!({"id": "w1", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+        "timezone_offset": "-05:00", "sport_name": "running", "score_state": "SCORED",
+        "updated_at": "2026-11-20T18:00:00Z", "score": {"average_heart_rate": 140}});
+    sources::ingest(&mut s.1, "whoop", &[("workout".into(), "w1".into(), band)], &[]).unwrap();
+    let watch = json!({"value": "running", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+        "raw": {"heart_rate_avg_bpm": 150}});
+    sources::ingest(&mut s.1, "apple_health", &[("workout".into(), "h1".into(), watch)], &[]).unwrap();
+    let heart_rate = |s: &mut Scratch| {
+        let sql = "SELECT value FROM occurrence_metrics WHERE code = 'heart_rate'";
+        s.run("query", json!({"sql": sql}))["rows"][0]["value"].clone()
+    };
+    s.log("setting", Some("source_priority"), json!({"value": {"default": []}}));
+    assert_eq!(heart_rate(&mut s), 140);
+    let codes = |s: &mut Scratch, order: Value| {
+        let patch = json!({"value": {"codes": {"heart_rate": order}}});
+        s.run("edit", json!({"kind": "setting", "id": "source_priority", "patch": patch}));
+        heart_rate(s)
+    };
+    assert_eq!(codes(&mut s, json!(["apple_health"])), 150);
+    assert_eq!(codes(&mut s, json!([])), 140);
+}
+
+#[test]
 fn query_and_describe_read_the_store() {
     let mut s = scratch("query");
     s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
