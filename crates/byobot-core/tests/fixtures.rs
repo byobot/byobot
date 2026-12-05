@@ -78,8 +78,8 @@ fn every_sync_case_is_valid_or_not_as_it_says() {
     }
 }
 
-const RULES: [&str; 7] =
-    ["code_value", "date_order", "derived_id", "part_ids", "range_order", "self_reference", "time_order"];
+const RULES: [&str; 8] =
+    ["code_value", "date_order", "derived_id", "part_ids", "range_order", "real_date", "self_reference", "time_order"];
 
 fn text(v: &Value) -> &str {
     v.as_str().unwrap()

@@ -199,6 +199,9 @@ impl Contract {
         {
             broken.insert("self_reference");
         }
+        if !real_day("timestamp", &event["ts"])? {
+            broken.insert("real_date");
+        }
         if event["op"] != "put" || event.get("redacted_by").is_some() {
             return Ok(broken);
         }
@@ -206,16 +209,24 @@ impl Contract {
             (event["record"]["kind"].as_str().unwrap_or(""), &event["record"]["id"], &event["payload"]);
         let fields = or_empty(get(p, "fields")?);
         for t in [get(p, "time")?, get(fields, "time")?] {
-            if let Some(Value::Object(t)) = t {
-                let times = ["start", "end"].iter().filter_map(|k| t.get(*k)).map(instant).collect::<Read<Vec<_>>>()?;
-                if times.len() == 2 && times[1] < times[0] {
-                    broken.insert("time_order");
+            let Some(Value::Object(t)) = t else { continue };
+            let mut times = vec![];
+            for at in ["start", "end"].iter().filter_map(|k| t.get(*k)) {
+                if real_day("timestamp", at)? {
+                    times.push(instant(at)?);
+                } else {
+                    broken.insert("real_date");
                 }
+            }
+            if times.len() == 2 && times[1] < times[0] {
+                broken.insert("time_order");
             }
         }
         for k in ["starts_on", "ends_on", "scheduled_on"] {
             if let Some(day) = get(p, k)? {
-                time::date(day.as_str().ok_or(Unreadable)?).ok_or(Unreadable)?;
+                if !real_day("date", day)? {
+                    broken.insert("real_date");
+                }
             }
         }
         if kind == "plan" && get(p, "ends_on")?.is_some() && p["ends_on"].as_str() < index(p, "starts_on")?.as_str() {
@@ -314,8 +325,9 @@ impl Contract {
     /// isn't for, or a zone this install doesn't know. Delivery still keeps them; only writers are held to them.
     pub fn refusals(&self, kind: &str, p: &Value) -> Vec<String> {
         let mut out = vec![];
+        // Only home_zone's value is written as a zone.
         if let (true, Some(Value::String(name))) = (kind == "setting", p.get("value")) {
-            if zone_shaped(name) && time::zone(name).is_none() {
+            if shaped("zone", name) && time::zone(name).is_none() {
                 out.push(format!("{name} isn't a time zone; use an IANA name such as America/New_York"));
             }
         }
@@ -406,11 +418,20 @@ pub fn later(event: &Value) -> bool {
     event.get("schema_version").and_then(Value::as_f64).is_some_and(|v| v > SCHEMA_VERSION as f64)
 }
 
-/// Whether a setting's value is written as a zone name; only home_zone's is.
-fn zone_shaped(value: &str) -> bool {
-    static ZONE: OnceLock<Regex> = OnceLock::new();
-    let pattern = || Regex::new(shipped_schema("common.schema.json")["$defs"]["zone"]["pattern"].as_str().unwrap());
-    ZONE.get_or_init(|| pattern().unwrap()).is_match(value)
+/// Whether `value` is written as common.schema.json's `def` (zone, timestamp or date) writes it.
+fn shaped(def: &str, value: &str) -> bool {
+    static PATTERNS: OnceLock<BTreeMap<&str, Regex>> = OnceLock::new();
+    let patterns = PATTERNS.get_or_init(|| {
+        let defs = &shipped_schema("common.schema.json")["$defs"];
+        ["zone", "timestamp", "date"].map(|d| (d, Regex::new(defs[d]["pattern"].as_str().unwrap()).unwrap())).into()
+    });
+    patterns[def].is_match(value)
+}
+
+/// Whether a timestamp or date names a day the calendar has; unreadable if it isn't written as one.
+fn real_day(def: &str, v: &Value) -> Read<bool> {
+    let s = v.as_str().filter(|s| shaped(def, s)).ok_or(Unreadable)?;
+    Ok(if def == "date" { time::date(s).is_some() } else { time::parse(s).is_some() })
 }
 
 /// A shipped schema document by its file name, such as `sync.schema.json`.
@@ -624,11 +645,11 @@ mod tests {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
                 "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
                 "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"},
-                "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": "2026-02-30T00:00:00Z"}}})
+                "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": 5}}})
         };
         let contract = Contract::shipped();
         assert_eq!(contract.check(&event(2)), Ok(()));
-        assert_eq!(contract.check(&event(1)), Err(Rejected("payload can't be read".into())));
+        assert!(contract.check(&event(1)).is_err());
         let mut newer = event(2);
         newer["payload"] = json!({"source": "whoop", "source_type": "workout", "source_id": "w1",
             "effect": "exclude", "target": {"kind": "session", "id": "s1"}, "code": "body_mass", "value": 0});

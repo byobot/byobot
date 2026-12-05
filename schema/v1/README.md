@@ -64,6 +64,7 @@ Fixture cases that break one of these name it in `rule`, and must be rejected:
 
 - `time_order`: `time.start <= time.end`, as instants.
 - `date_order`: a plan's `starts_on <= ends_on`.
+- `real_date`: every timestamp and date in the event, `ts` included, names a day the calendar has.
 - `range_order`: in a measure, `min <= max`, and an estimate's `value` lies within its bounds.
 - `code_value`: a known code's value has its type (a quantity carries a unit, others don't), matches its `pattern`, and lies within its bounds once converted to its unit.
 - `part_ids`: block and planned effort ids are unique within a planned session.
