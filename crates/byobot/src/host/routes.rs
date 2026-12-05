@@ -305,7 +305,9 @@ mod tests {
     fn a_live_token_from_this_site_is_admitted_with_its_reach() {
         let (test, token) = signed_in(Access::Read);
         let host = &test.0;
-        let admitted = admit(host, request(&[(header::AUTHORIZATION, &format!("bearer  {token} "))])).unwrap();
+        let (admitted, account) =
+            admit(host, request(&[(header::AUTHORIZATION, &format!("bearer  {token} "))])).unwrap();
+        assert_eq!(account, "guest");
         assert_eq!(admitted.extensions().get::<Access>(), Some(&Access::Read));
         let reach = admitted.extensions().get::<Reach>().unwrap();
         assert!(!reach.write);
@@ -332,7 +334,8 @@ mod tests {
     fn write_and_sync_approvals_reach_writes() {
         for access in [Access::Write, Access::Sync] {
             let (test, token) = signed_in(access);
-            let admitted = admit(&test.0, request(&[(header::AUTHORIZATION, &format!("Bearer {token}"))])).unwrap();
+            let (admitted, _) =
+                admit(&test.0, request(&[(header::AUTHORIZATION, &format!("Bearer {token}"))])).unwrap();
             assert!(admitted.extensions().get::<Reach>().unwrap().write, "{access:?}");
         }
     }
