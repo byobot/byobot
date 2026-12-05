@@ -19,12 +19,23 @@ struct ByobotApp: App {
                 .byobotStyle()
         }
         .onChange(of: phase) { _, now in
-            // Coming to the front: a new day may show another plan, and Apple Health may have more.
-            guard now == .active else { return }
-            Task {
-                await model.refresh()
-                await model.readHealth()
+            switch now {
+            case .active:
+                // Coming to the front: a new day may show another plan, and Apple Health and your server may have more.
+                Task {
+                    await model.refresh()
+                    await model.readHealth()
+                    await model.sync()
+                }
+            case .background:
+                model.scheduleBackgroundSync()
+            default:
+                break
             }
+        }
+        .backgroundTask(.appRefresh(AppModel.backgroundSync)) { [model] in
+            await model.scheduleBackgroundSync()
+            await model.sync()
         }
     }
 }
