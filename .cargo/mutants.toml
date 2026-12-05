@@ -12,4 +12,6 @@ exclude_re = [
     'replace > with >= in Store::insert$',
     # Only rebuilds a source_priority projection that comes out the same.
     'replace && with \|\| in Store::project$',
+    # Starting the window at a workout itself pairs it with itself, which joins nothing.
+    'replace \+ with \* in clusters$',
 ]

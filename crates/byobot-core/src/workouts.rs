@@ -215,7 +215,7 @@ fn clusters(conn: &Connection, live: &[Item]) -> Result<Vec<Vec<usize>>> {
     let mut tied_to = vec![BTreeSet::new(); live.len()];
     let mut overlaps = vec![BTreeSet::new(); live.len()];
     for (i, a) in live.iter().enumerate() {
-        let later = (i + 1..live.len()).take_while(|&j| live[j].start < a.end || live[j].start == a.start);
+        let later = (i + 1..live.len()).take_while(|&j| live[j].start <= a.end);
         let near = later.filter(|&j| overlap(a, &live[j]));
         let tied = links(conn, &a.kind, &a.id)?.into_iter().filter_map(|k| index.get(&k).copied());
         for (j, by_link) in near.map(|j| (j, false)).chain(tied.map(|j| (j, true))) {
@@ -337,5 +337,14 @@ mod tests {
                 && !joins((1000, 1100), (1051, 1300))
                 && !joins((1000, 1100), (1100, 1200))
         );
+    }
+
+    #[test]
+    fn a_point_joins_a_workout_that_starts_with_it() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE overlays (effect, with_kind, with_id, target_kind, target_id)").unwrap();
+        let point = Item { id: "a".into(), ..at(100, 100) };
+        let session = Item { id: "b".into(), you: true, ..at(100, 200) };
+        assert_eq!(clusters(&conn, &[point, session]).unwrap(), [vec![1, 0]]);
     }
 }
