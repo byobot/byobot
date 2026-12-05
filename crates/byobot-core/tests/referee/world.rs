@@ -46,6 +46,7 @@ pub enum Intent {
     Erase(String, String),
     EraseSource(Source),
     Correct(Source, Value),
+    Exclude(Source),
     SameAs(Source, String),
 }
 
@@ -566,6 +567,7 @@ fn model_author(
             m.erase(at, actor, "source_record", &format!("{}:{}:{}", s.source, s.source_type, s.source_id))
         }
         Intent::Correct(s, patch) => m.correct(at, actor, s, patch).map(|w| vec![w]),
+        Intent::Exclude(s) => m.exclude(at, actor, s).map(|w| vec![w]),
         Intent::SameAs(s, session) => m.same_as(at, actor, s, session).map(|w| vec![w]),
     };
     r.map_err(|e| e.0)
@@ -619,6 +621,10 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
             let rid = source(store, s)?;
             commands::correct(store, actor, &rid, patch.as_object().unwrap()).map(|e| vec![e])
         }
+        Intent::Exclude(s) => {
+            let rid = source(store, s)?;
+            commands::exclude(store, actor, &rid, None).map(|e| vec![e])
+        }
         Intent::SameAs(s, session) => {
             let rid = source(store, s)?;
             commands::same_as(store, actor, &rid, "session", session).map(|e| vec![e])
@@ -659,8 +665,9 @@ pub fn snapshot(store: &Store) -> Value {
             );
         }
     }
-    let mut conflicts = Map::new();
+    let (mut conflicts, mut overlay_conflicts) = (Map::new(), 0);
     for (r, versions) in store.conflicts("", "").unwrap() {
+        overlay_conflicts += usize::from(r.kind == "overlay");
         if shown_kind(&r.kind) {
             let unique: BTreeMap<String, Value> = versions.iter().map(|v| (canonical(&shown(v)), shown(v))).collect();
             conflicts.insert(format!("{}/{}", r.kind, r.id), Value::Array(unique.into_values().collect()));
@@ -693,7 +700,8 @@ pub fn snapshot(store: &Store) -> Value {
         let entry = derived.entry(k).or_insert_with(|| json!({"metrics": {}}));
         entry["metrics"][text(&row[2])] = num(row[3].as_f64().unwrap()).into();
     }
-    json!({"records": records, "conflicts": conflicts, "erased": erased, "derived": derived, "workouts": workouts(store)})
+    json!({"records": records, "conflicts": conflicts, "overlay_conflicts": overlay_conflicts, "erased": erased,
+        "derived": derived, "workouts": workouts(store)})
 }
 
 /// Occurrences with the provenance of each metric: you, or the source it came from.
@@ -739,7 +747,7 @@ pub fn tables(store: &Store) -> BTreeMap<String, Vec<String>> {
 #[track_caller]
 pub fn assert_same(got: &Value, want: &Value, what: &str) {
     let mut out = vec![];
-    for section in ["records", "conflicts", "erased", "derived", "workouts"] {
+    for section in ["records", "conflicts", "overlay_conflicts", "erased", "derived", "workouts"] {
         let (x, y) = (&got[section], &want[section]);
         match (x.as_object(), y.as_object()) {
             (Some(x), Some(y)) => {

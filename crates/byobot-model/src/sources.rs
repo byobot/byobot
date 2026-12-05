@@ -179,6 +179,7 @@ impl Replica {
                     items.push(session_item(rid, f));
                 }
             } else if kind == "source_record"
+                && self.fields(&key("overlay", &format!("exclude:{rid}"))).is_none()
                 && let Some(p) = self.source_current(record)
                 && let Some((source, "workout")) = rid.split(':').next().zip(rid.split(':').nth(1))
             {

@@ -366,8 +366,10 @@ impl Replica {
                 (r, json!({"local_date": day, "metrics": standard(Some(&measured))}))
             })
             .collect();
-        json!({"records": records, "conflicts": conflicts, "erased": erased, "derived": derived,
-               "workouts": self.occurrences()})
+        let overlay_conflicts =
+            self.by_record.keys().filter(|r| r.starts_with("overlay/") && self.versions(r).len() > 1).count();
+        json!({"records": records, "conflicts": conflicts, "overlay_conflicts": overlay_conflicts, "erased": erased,
+               "derived": derived, "workouts": self.occurrences()})
     }
 
     /// Each timed record's local date, in the offset its time was written in.
@@ -613,6 +615,12 @@ impl Replica {
         }
         let content = json!({"effect": "correct", "target": target.rid(), "fields": fields});
         self.overlay(at, actor, target, &rid, content)
+    }
+
+    /// Leave the source record out of every read.
+    pub fn exclude(&mut self, at: &str, actor: &str, target: &Source) -> Result<Write> {
+        let content = json!({"effect": "exclude", "target": target.rid()});
+        self.overlay(at, actor, target, &format!("exclude:{}", target.rid()), content)
     }
 
     /// The source record is the same workout as the session.

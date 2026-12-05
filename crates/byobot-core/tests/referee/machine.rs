@@ -145,6 +145,15 @@ pub enum Step {
         w: usize,
         distance: Option<i64>,
     },
+    ExcludeImport {
+        r: usize,
+        w: usize,
+    },
+    /// Two replicas holding one workout correct (by a distance) or exclude it before they hear of each other.
+    OverlayOnTwo {
+        w: usize,
+        sides: [Option<i64>; 2],
+    },
     SameAs {
         r: usize,
         w: usize,
@@ -223,6 +232,9 @@ fn step() -> impl Strategy<Value = Step> {
         (r(), 0..2usize, 1..10i64, 0..7i64, any::<bool>(), any::<bool>())
             .prop_map(|(r, h, distance, at, delete, stamped)| ImportHealth { r, h, distance, at, delete, stamped }),
         (r(), 0..2usize, prop::option::of(1..21i64)).prop_map(|(r, w, distance)| CorrectImport { r, w, distance }),
+        (r(), 0..2usize).prop_map(|(r, w)| ExcludeImport { r, w }),
+        (0..2usize, [prop::option::weighted(0.8, 1..4i64), prop::option::weighted(0.8, 1..4i64)])
+            .prop_map(|(w, sides)| OverlayOnTwo { w, sides }),
         (r(), 0..2usize, 0..2usize).prop_map(|(r, w, s)| SameAs { r, w, s }),
         (r(), 0..2usize).prop_map(|(r, w)| EraseSource { r, w }),
         (r(), 0..3usize, 0..51usize).prop_map(|(r, variant, pick)| WriteAsNewer { r, variant, pick }),
@@ -627,6 +639,24 @@ impl Machine {
                 let distance = distance.map_or(Value::Null, |d| json!({"value": d * 1000, "unit": "m"}));
                 let s = Source::new("whoop", "workout", WORKOUTS[w]);
                 self.author(r, Intent::Correct(s, json!({"metrics": {"distance": distance}})));
+            }
+            ExcludeImport { r, w } => {
+                self.author(r, Intent::Exclude(Source::new("whoop", "workout", WORKOUTS[w])));
+            }
+            OverlayOnTwo { w, sides } => {
+                let s = Source::new("whoop", "workout", WORKOUTS[w]);
+                if self.w.replicas[REPLICAS[0]].shadow.held(&format!("source_record/{}", s.rid())).next().is_none() {
+                    self.run(&ImportWhoop { r: 0, w, revision: 0, at: 0 });
+                }
+                let names = &REPLICAS[..2];
+                self.exchange(&names[..1], names);
+                for (r, side) in sides.into_iter().enumerate() {
+                    self.run(&match side {
+                        Some(distance) => CorrectImport { r, w, distance: Some(distance) },
+                        None => ExcludeImport { r, w },
+                    });
+                }
+                self.exchange(names, names);
             }
             SameAs { r, w, s } => {
                 let source = Source::new("whoop", "workout", WORKOUTS[w]);

@@ -204,6 +204,29 @@ fn a_correction_survives_a_rescore() {
 }
 
 #[test]
+fn corrections_made_apart_conflict_and_an_exclusion_leaves_the_workout_out() {
+    let mut w = World::new();
+    w.replica("phone");
+    w.replica("laptop");
+    let s = Source::new("whoop", "workout", "w1");
+    let workout = whoop_workout("w1", &at(0), &at(50), &at(59), 12.0, Some(5000.0));
+    w.ingest("phone", "whoop", &[("workout", "w1", workout)], &[]);
+    w.sync("phone", "laptop");
+    let distance = |m: i64| json!({"metrics": {"distance": {"value": m, "unit": "m"}}});
+    w.author("phone", Intent::Correct(s.clone(), distance(6000)));
+    w.author("laptop", Intent::Correct(s.clone(), distance(7000)));
+    w.both_ways(&["phone", "laptop"]);
+    w.author("phone", Intent::Correct(s.clone(), distance(8000)));
+    w.both_ways(&["phone", "laptop"]);
+    w.check_all();
+    assert_eq!(w.expected("laptop")["overlay_conflicts"], 1, "a correction names only the version it read");
+    w.author("laptop", Intent::Exclude(s));
+    w.both_ways(&["phone", "laptop"]);
+    w.check_all();
+    assert_eq!(w.expected("phone")["workouts"], json!([]));
+}
+
+#[test]
 fn local_dates_come_from_the_written_offset() {
     let mut w = World::new();
     w.replica("phone");
