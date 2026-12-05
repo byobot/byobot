@@ -13,7 +13,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, Row};
 use serde_json::{Map, Value, json};
 
 use crate::reducers;
-use crate::store::{DDL, Error, Result};
+use crate::store::{DDL, Error, Result, invalid};
 
 /// SQLite steps between deadline checks.
 pub const PROGRESS_INTERVAL: i32 = 1_000;
@@ -258,7 +258,7 @@ fn said(e: &rusqlite::Error) -> String {
 fn refused(message: String, hint: Option<Value>) -> Error {
     match hint {
         Some(h) => Error::Hinted(message, h),
-        None => Error::Invalid(message),
+        None => invalid(message),
     }
 }
 
@@ -276,11 +276,11 @@ pub fn query(path: &Path, sql: &str, limit: usize, seconds: f64) -> Result<Value
     let conn = reader(path, seconds)?;
     run(&conn, sql, limit).map_err(|stop| match stop {
         Stop::Sqlite(e) if interrupted(&e) => {
-            Error::Invalid(format!("query stopped after {seconds} s; narrow it or add a LIMIT"))
+            invalid(format!("query stopped after {seconds} s; narrow it or add a LIMIT"))
         }
         Stop::Sqlite(e) => query_refused(&said(&e)),
         Stop::Refused(message) => query_refused(&message),
-        Stop::Blob(column) => Error::Invalid(format!(
+        Stop::Blob(column) => invalid(format!(
             "query refused: column {} is a BLOB, which JSON can't hold; select hex() of it",
             Value::from(column)
         )),
@@ -373,10 +373,10 @@ pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> 
     let conn = reader(path, seconds)?;
     tables(&conn, table, values).map_err(|stop| match stop {
         Stop::Sqlite(e) if interrupted(&e) => {
-            Error::Invalid(format!("describe stopped after {seconds} s; query the table instead"))
+            invalid(format!("describe stopped after {seconds} s; query the table instead"))
         }
         Stop::Sqlite(e) => Error::Sqlite(e),
-        Stop::Refused(m) | Stop::Blob(m) => Error::Invalid(m),
+        Stop::Refused(m) | Stop::Blob(m) => invalid(m),
     })
 }
 

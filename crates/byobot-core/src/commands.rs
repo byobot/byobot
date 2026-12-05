@@ -11,7 +11,7 @@ use crate::contract::{instant, text, truthy};
 use crate::library::Library;
 use crate::mappers;
 use crate::query;
-use crate::store::{Change, Error, Result, Store};
+use crate::store::{Change, Error, Result, Store, invalid};
 use crate::time;
 
 pub const AUTHORED: [&str; 8] =
@@ -31,10 +31,6 @@ fn taken_back(kind: &str) -> bool {
 
 fn erasable(kind: &str) -> bool {
     ERASABLE.contains(&kind)
-}
-
-pub(crate) fn invalid(m: impl Into<String>) -> Error {
-    Error::Invalid(m.into())
 }
 
 /// RFC 7386: objects merge key by key, null removes a key, anything else replaces.

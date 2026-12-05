@@ -2,11 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::types::Value as SqlValue;
 use serde_json::{Map, Value, json};
 
 use crate::reads::{metrics, objects, occurrence_items, occurrence_metrics};
-use crate::store::{Error, Result, Store};
+use crate::store::{Result, Store, invalid, text};
 use crate::time;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
@@ -109,10 +108,6 @@ const VITALS: [Shown; 4] = [
 ];
 /// Time asleep in a night, from its stages, shown in hours.
 const ASLEEP: Shown = ("asleep", Some("h"), 1.0 / 3600.0);
-
-fn text(s: &str) -> SqlValue {
-    SqlValue::Text(s.into())
-}
 
 fn groups() -> impl Iterator<Item = &'static Shown> {
     RECOVERY.iter().chain(&BODY).chain(&ACTIVITY).chain(&MOBILITY).chain(&VITALS).chain([&ASLEEP])
@@ -265,9 +260,9 @@ fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<S
 /// The `weeks` up to `until` (a date; today if None).
 pub fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
     let last = match until {
-        Some(day) => time::date(day).map(|_| day.to_string()).ok_or_else(|| {
-            Error::Invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day)))
-        })?,
+        Some(day) => time::date(day)
+            .map(|_| day.to_string())
+            .ok_or_else(|| invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day))))?,
         None => store.now().date(),
     };
     let first = time::day(time::date(&last).unwrap_or_default() - 7 * i64::from(weeks));

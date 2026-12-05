@@ -11,6 +11,7 @@ use crate::canonical::jcs;
 use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
 use crate::library::Library;
 use crate::mappers::{self, dict, get, hashable, need};
+use crate::store::text;
 use crate::{occurrences, views};
 
 const TABLES_DDL: &str = r#"
@@ -227,10 +228,6 @@ fn split(v: &Value) -> Read<[Sql; 2]> {
         Value::String(s) => [Sql::Null, Sql::Text(s.clone())],
         _ => [sql(v)?, Sql::Null],
     })
-}
-
-fn text(s: &str) -> Sql {
-    Sql::Text(s.into())
 }
 
 fn opt(s: Option<&str>) -> Sql {

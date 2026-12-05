@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Map, Value, json};
 
-use crate::store::{Error, Result, Store};
+use crate::store::{Error, Result, Store, invalid, text};
 use crate::swaps;
 use crate::time;
 
@@ -70,10 +70,6 @@ pub(crate) fn objects(store: &Store, sql: &str, args: &[SqlValue]) -> Result<Vec
     Ok(store.rows(sql, args)?.into_iter().map(|r| r.into_iter().map(|(k, v)| (k, json(v))).collect()).collect())
 }
 
-fn text(s: &str) -> SqlValue {
-    SqlValue::Text(s.into())
-}
-
 /// A date bounds a local date; a timestamp bounds an instant, in Unix milliseconds.
 fn bound(at: &str) -> Result<SqlValue> {
     if time::date(at).is_some() {
@@ -81,7 +77,7 @@ fn bound(at: &str) -> Result<SqlValue> {
     }
     match time::parse(at).and_then(time::Written::moment) {
         Some(m) => Ok(SqlValue::Integer(m.millis())),
-        None => Err(Error::Invalid(format!("{} is not a date (YYYY-MM-DD) or a timestamp", Value::from(at)))),
+        None => Err(invalid(format!("{} is not a date (YYYY-MM-DD) or a timestamp", Value::from(at)))),
     }
 }
 
@@ -211,7 +207,7 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool
 }
 
 fn unknown(kind: &str) -> Error {
-    Error::Invalid(format!("can't list {}", Value::from(kind)))
+    invalid(format!("can't list {}", Value::from(kind)))
 }
 
 fn parsed(v: &Value) -> Value {

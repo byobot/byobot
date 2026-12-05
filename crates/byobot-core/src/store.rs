@@ -147,12 +147,16 @@ impl From<Fault> for Error {
     fn from(f: Fault) -> Error {
         match f {
             Fault::Sqlite(e) => Error::Sqlite(e),
-            Fault::Unreadable => Error::Invalid("payload can't be read".into()),
+            Fault::Unreadable => invalid("payload can't be read"),
         }
     }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+pub(crate) fn invalid(m: impl Into<String>) -> Error {
+    Error::Invalid(m.into())
+}
 
 /// What became of an event offered to the store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -544,7 +548,7 @@ impl Store {
 
     fn insert(&mut self, e: &Value) -> Result<()> {
         let redacted_by = e["redacted_by"].as_str();
-        let payload = jcs(&e["payload"]).map_err(|_| Error::Invalid("not JSON".into()))?;
+        let payload = jcs(&e["payload"]).map_err(|_| invalid("not JSON"))?;
         self.conn.execute(
             "INSERT INTO events (id, redacted_by, payload, header) VALUES (?, ?, ?, ?)",
             params![e["id"].as_str(), redacted_by, payload, header(e)],
@@ -569,8 +573,7 @@ impl Store {
 
     fn reindex(&self, kind: &str, rid: &str) -> Result<()> {
         let events = self.select(&format!("{SELECT_EVENTS} WHERE kind = ? AND record_id = ?"), [kind, rid])?;
-        let index = Index::of(kind, &events, |e| self.contract.understands(e))
-            .map_err(|_| Error::Invalid("not JSON".into()))?;
+        let index = Index::of(kind, &events, |e| self.contract.understands(e)).map_err(|_| invalid("not JSON"))?;
         let ids = |v: &[String]| Value::from(v.to_vec()).to_string();
         self.conn.execute(
             "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET \
@@ -672,7 +675,7 @@ impl Store {
         let headers: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         drop(stmt);
         for header in headers {
-            let event: Value = serde_json::from_str(&header).map_err(|_| Error::Invalid("not JSON".into()))?;
+            let event: Value = serde_json::from_str(&header).map_err(|_| invalid("not JSON"))?;
             if !self.contract.understands(&event) {
                 let row = [&event["id"], &event["record"]["kind"], &event["record"]["id"]].map(|v| v.as_str());
                 self.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)", row)?;
@@ -703,7 +706,7 @@ impl Store {
         let id = Uuid::try_parse(store_id).is_ok_and(|u| u.hyphenated().to_string() == store_id);
         let key = store_key.len() == 64 && store_key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
         if !id || !key {
-            return Err(Error::Invalid("a store id is a UUID and its key 64 lowercase hex digits".into()));
+            return Err(invalid("a store id is a UUID and its key 64 lowercase hex digits"));
         }
         self.transaction(|s| {
             if !s.is_empty()? {
@@ -810,12 +813,11 @@ impl Store {
         let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": SCHEMA_VERSION,
             "store_id": self.store_id(), "store_key": key, "exported_at": at, "events": events.len()});
         let lines = std::iter::once(head).chain(events).map(|v| jcs(&v).map(|t| t + "\n"));
-        lines.collect::<std::result::Result<_, _>>().map_err(|_| Error::Invalid("not JSON".into()))
+        lines.collect::<std::result::Result<_, _>>().map_err(|_| invalid("not JSON"))
     }
 
     /// Become the store an export came from: its id, its key and every event. Only an empty store can.
     pub fn restore<'a>(&mut self, mut lines: impl Iterator<Item = &'a str>) -> Result<Map<String, Value>> {
-        let invalid = |m: &str| Error::Invalid(m.into());
         let head: Value =
             lines.next().and_then(|l| serde_json::from_str(l).ok()).ok_or_else(|| invalid("not a byobot export"))?;
         if head.get("byobot_export") != Some(&json!(EXPORT_VERSION)) {
@@ -841,11 +843,11 @@ impl Store {
                         continue;
                     }
                 };
-                return Err(invalid(&format!("line {n} of the export was refused ({why}); nothing restored")));
+                return Err(invalid(format!("line {n} of the export was refused ({why}); nothing restored")));
             }
             let total: u64 = outcomes.values().filter_map(Value::as_u64).sum();
             if total != expected {
-                return Err(invalid(&format!("the export is cut short: {total} of {expected} events")));
+                return Err(invalid(format!("the export is cut short: {total} of {expected} events")));
             }
             Ok(outcomes)
         })?;
@@ -983,7 +985,7 @@ impl Store {
                 }
                 if outcome != Outcome::Accepted {
                     let why = if reason.is_empty() { outcome.as_str().to_string() } else { reason };
-                    return Err(Error::Invalid(format!("{} {}: {why}", change.kind, change.id)));
+                    return Err(invalid(format!("{} {}: {why}", change.kind, change.id)));
                 }
                 written.push(event);
             }
@@ -1016,7 +1018,7 @@ impl Store {
         }
         let wall = (self.wall)();
         let reading = self.clock().tick(u64::try_from(wall.millis()).unwrap_or(0));
-        let hlc = reading.format().map_err(|e| Error::Invalid(e.to_string()))?;
+        let hlc = reading.format().map_err(|e| invalid(e.to_string()))?;
         let actor: Map<String, Value> = actor
             .as_object()
             .into_iter()
@@ -1062,7 +1064,7 @@ impl Store {
 
     pub fn new_record_id(&mut self, kind: &str) -> Result<String> {
         if SLUG_KINDS.contains(&kind) {
-            return Err(Error::Invalid(format!("every {kind} needs an id")));
+            return Err(invalid(format!("every {kind} needs an id")));
         }
         Ok((self.new_id)())
     }
@@ -1070,6 +1072,10 @@ impl Store {
 
 /// Everything derived tables are computed from besides the logbook: their DDL and rules, the contract and the
 /// library, plus the store's own DDL so a new table is made. Any change rebuilds them.
+pub(crate) fn text(s: &str) -> SqlValue {
+    SqlValue::Text(s.into())
+}
+
 fn shape(contract: &Contract, library: &Library) -> String {
     let parts = json!([DDL, reducers::ddl(), reducers::RULES, contract.fingerprint(), library.fingerprint()]);
     sha256_hex(&jcs(&parts).expect("text is finite"))

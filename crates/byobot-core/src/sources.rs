@@ -9,7 +9,7 @@ use crate::contract;
 use crate::ids::mac;
 use crate::index::revised_after;
 use crate::mappers::{self, RevisionOrder};
-use crate::store::{Change, Error, Result, Store};
+use crate::store::{Change, Error, Result, Store, invalid};
 use crate::time::Moment;
 
 pub const ACTOR_KIND: &str = "connector";
@@ -18,7 +18,7 @@ const HEALTH: &str = "apple_health";
 
 pub fn record_id(store: &Store, source: &str, source_type: &str, source_id: &str) -> Result<String> {
     let id = store.contract.source_record_id(&json!(source), &json!(source_type), &json!(source_id));
-    id.map_err(|_| Error::Invalid(format!("{source}: unreadable source id")))
+    id.map_err(|_| invalid(format!("{source}: unreadable source id")))
 }
 
 /// Write what a source gave, all or none: (source_type, source_id, raw) revisions, and the (source_type, source_id)
@@ -38,7 +38,7 @@ pub fn ingest(
         let payload = json!({"source": source, "source_type": source_type, "source_id": source_id, "raw": raw});
         let rid = record_id(store, source, source_type, source_id)?;
         let payload = stamped(store, &rid, payload)?;
-        let signed = mac(&key, &payload).map_err(|e| Error::Invalid(e.to_string()))?;
+        let signed = mac(&key, &payload).map_err(|e| invalid(e.to_string()))?;
         let event_id = derived(store, "source_revision", json!([rid, signed]))?;
         if store.event(&event_id)?.is_some()
             || store.record("source_record", &rid)?.is_some_and(|r| r.erased)
@@ -80,13 +80,13 @@ pub fn ingest(
         return Ok(vec![]);
     }
     store.write(&json!({"kind": ACTOR_KIND, "id": source}), &changes).map_err(|e| match e {
-        Error::Invalid(why) => Error::Invalid(format!("{source}: {why}")),
+        Error::Invalid(why) => invalid(format!("{source}: {why}")),
         e => e,
     })
 }
 
 fn derived(store: &Store, namespace: &str, parts: Value) -> Result<String> {
-    store.contract.derived(namespace, &parts).map_err(|_| Error::Invalid("unreadable id".into()))
+    store.contract.derived(namespace, &parts).map_err(|_| invalid("unreadable id"))
 }
 
 fn sample_fields() -> &'static BTreeSet<String> {
@@ -113,7 +113,7 @@ pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -
     for s in samples {
         let field = |k: &str| s.get(k).and_then(Value::as_str);
         let (Some(HEALTH), Some(source_id), Some(hk)) = (field("source"), field("source_id"), field("type")) else {
-            return Err(Error::Invalid("each sample needs source apple_health, a source_id and a type".into()));
+            return Err(invalid("each sample needs source apple_health, a source_id and a type"));
         };
         let mut kept: Map<String, Value> = s
             .as_object()
@@ -136,7 +136,7 @@ pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -
     for d in deleted {
         let field = |k: &str| d.get(k).and_then(Value::as_str);
         let (Some(HEALTH), Some(source_id), Some(hk)) = (field("source"), field("source_id"), field("type")) else {
-            return Err(Error::Invalid("each deletion needs source apple_health, a source_id and a type".into()));
+            return Err(invalid("each deletion needs source apple_health, a source_id and a type"));
         };
         gone.push((sample_type(hk).to_string(), source_id.to_string()));
     }

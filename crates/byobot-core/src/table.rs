@@ -5,13 +5,13 @@ use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK, invalid};
+use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::query;
 use crate::reads;
 use crate::review;
 use crate::sources;
-use crate::store::{Error, Result, Store};
+use crate::store::{Error, Result, Store, invalid};
 
 /// How long `query` and `describe` may run.
 const SECONDS: f64 = 10.0;
