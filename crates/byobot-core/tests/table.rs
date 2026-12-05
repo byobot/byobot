@@ -468,6 +468,8 @@ fn query_and_describe_read_the_store() {
     s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
     let rows = s.run("query", json!({"sql": "SELECT id FROM locations"}));
     assert_eq!(rows["rows"], json!([{"id": "example_gym"}]));
+    let rows = s.run("query", json!({"sql": " ;\n SELECT id FROM locations"}));
+    assert_eq!(rows["rows"], json!([{"id": "example_gym"}]));
     assert!(s.try_run("query", json!({"sql": "DELETE FROM locations"})).is_err());
     for kept in ["SELECT token_sha256 FROM devices", "SELECT * FROM meta"] {
         let refused = s.try_run("query", json!({"sql": kept})).unwrap_err().to_string();
