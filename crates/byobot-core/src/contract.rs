@@ -174,8 +174,7 @@ impl Contract {
                 let reason = reason.strip_prefix("payload: ").unwrap_or(&reason);
                 vec![reason.strip_prefix("payload/").unwrap_or(reason).to_string()]
             }
-            Ok(()) if payload.is_object() => self.refusals(kind, payload),
-            Ok(()) => vec![],
+            Ok(()) => self.refusals(kind, payload),
         }
     }
 
@@ -530,6 +529,19 @@ pub(crate) fn text(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn payload_errors_name_what_the_schema_and_the_registry_refuse() {
+        let contract = Contract::shipped();
+        let effort = |metrics: Value| json!({"activity_id": "ab_wheel", "time": {"start": "2026-03-02T10:00:00-05:00"}, "metrics": metrics});
+        assert_eq!(
+            contract.payload_errors("effort", &effort(json!({"reps": {"value": 5}})), None),
+            Vec::<String>::new()
+        );
+        let errors = contract.payload_errors("effort", &effort(json!({"nope": {"value": 5}})), None);
+        assert_eq!(errors, ["unknown code nope; use a registry code or your own x. one"]);
+        assert_eq!(contract.payload_errors("effort", &json!([]), None).len(), 1);
+    }
 
     #[test]
     fn a_newer_payload_is_taken_unread() {
