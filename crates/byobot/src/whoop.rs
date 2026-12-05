@@ -27,7 +27,6 @@ const PAGE: &str = "25";
 const TRIES: u32 = 5;
 /// WHOOP's limit is per minute; a longer Retry-After means try again later.
 const LONGEST_WAIT: Duration = Duration::from_secs(120);
-const SIGN_IN_WAIT: Duration = Duration::from_secs(300);
 const CONNECT: &str = "run `byobot connect whoop` in a terminal";
 const SNAPSHOT: &str = include_str!("whoop.schema.json");
 
@@ -49,8 +48,9 @@ pub struct Whoop {
     api: String,
     auth: String,
     token: String,
-    /// Where the sign-in's redirect is caught.
+    /// Where the sign-in's redirect is caught, and for how long.
     catch_at: Vec<SocketAddr>,
+    sign_in_wait: Duration,
     /// The least time between requests, to stay under WHOOP's 100 a minute.
     pace: Duration,
     /// The first wait before trying a busy WHOOP again, doubled each time.
@@ -119,6 +119,7 @@ impl Whoop {
             auth: "https://api.prod.whoop.com/oauth/oauth2/auth".into(),
             token: "https://api.prod.whoop.com/oauth/oauth2/token".into(),
             catch_at: loopback.into(),
+            sign_in_wait: Duration::from_secs(300),
             pace: Duration::from_millis(650),
             backoff: Duration::from_secs(1),
             last: None,
@@ -148,7 +149,7 @@ impl Whoop {
             ("code_challenge_method", "S256"),
         ];
         show(&format!("{}?{}", self.auth, form(&query)));
-        let code = catch(&listeners, &state, SIGN_IN_WAIT)?;
+        let code = catch(&listeners, &state, self.sign_in_wait)?;
         let answer = self.post_token(&[
             ("grant_type", "authorization_code"),
             ("code", &code),
@@ -601,6 +602,7 @@ mod tests {
             auth: format!("{}/auth", w.url),
             token: format!("{}/token", w.url),
             catch_at: vec![SocketAddr::from(([127, 0, 0, 1], 0))],
+            sign_in_wait: Duration::from_secs(10),
             pace: Duration::ZERO,
             backoff: Duration::ZERO,
             last: None,
