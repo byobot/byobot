@@ -170,22 +170,31 @@ fn whoop_sleep(raw: &Value) -> Read<Mapped> {
     Ok(Mapped { observations: found, ..Mapped::default() })
 }
 
-/// Dated when you woke, as in the WHOOP app: the end of its sleep.
+/// Dated when you woke, as in the WHOOP app: the end of its sleep, else when it was made, in its cycle's offset.
 fn whoop_recovery(raw: &Value, related: &impl Fn(&str, &str) -> Option<Value>) -> Read<Mapped> {
     let score = scored(raw)?;
-    let sleep_id = get(raw, "sleep_id")?;
-    let sleep = if sleep_id.is_null() { None } else { related("sleep", &text(sleep_id)).filter(truthy) };
-    let woke = match sleep {
-        Some(sleep) => at(need(&sleep, "end")?, get(&sleep, "timezone_offset")?)?,
-        None => at(need(raw, "created_at")?, &Value::Null)?,
+    let mut links = vec![];
+    for (source_type, key) in [("sleep", "sleep_id"), ("cycle", "cycle_id")] {
+        let id = get(raw, key)?;
+        if !id.is_null() {
+            links.push((source_type.to_string(), text(id)));
+        }
+    }
+    let held = |source_type: &str| {
+        let (_, id) = links.iter().find(|(t, _)| t == source_type)?;
+        related(source_type, id).filter(truthy)
+    };
+    let woke = match (held("sleep"), held("cycle")) {
+        (Some(sleep), _) => at(need(&sleep, "end")?, get(&sleep, "timezone_offset")?)?,
+        (None, Some(cycle)) => at(need(raw, "created_at")?, get(&cycle, "timezone_offset")?)?,
+        (None, None) => at(need(raw, "created_at")?, &Value::Null)?,
     };
     let observations = RECOVERY
         .iter()
         .filter(|(key, ..)| !entry(score, key).is_null())
         .map(|(key, code, unit)| quantity(code, entry(score, key).clone(), Some(unit), &woke, None))
         .collect();
-    let related = if sleep_id.is_null() { vec![] } else { vec![("sleep".to_string(), text(sleep_id))] };
-    Ok(Mapped { observations, related, ..Mapped::default() })
+    Ok(Mapped { observations, related: links, ..Mapped::default() })
 }
 
 fn whoop_cycle(raw: &Value) -> Read<Mapped> {
@@ -436,16 +445,20 @@ mod tests {
         let raw = |sleep_id: Value| {
             let score = json!({"recovery_score": 64, "hrv_rmssd_milli": null});
             json!({"source": "whoop", "source_type": "recovery", "raw": {
-                "sleep_id": sleep_id, "created_at": "2026-03-02T13:00:00Z", "score_state": "SCORED", "score": score,
+                "sleep_id": sleep_id, "cycle_id": 7, "created_at": "2026-03-02T13:00:00Z", "score_state": "SCORED",
+                "score": score,
             }})
         };
         let sleep = json!({"end": "2026-03-02T12:00:00Z", "timezone_offset": "-05:00"});
         let mapped = read(&raw(json!("s1")), |t, id| (t == "sleep" && id == "s1").then(|| sleep.clone())).unwrap();
-        assert_eq!(mapped.related, [("sleep".to_string(), "s1".to_string())]);
+        assert_eq!(mapped.related, [("sleep".to_string(), "s1".to_string()), ("cycle".to_string(), "7".to_string())]);
         assert_eq!(mapped.observations.len(), 1);
         assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T07:00:00.000-05:00");
+        let cycle = json!({"timezone_offset": "+09:00"});
+        let mapped = read(&raw(json!("s1")), |t, id| (t == "cycle" && id == "7").then(|| cycle.clone())).unwrap();
+        assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T22:00:00.000+09:00");
         let mapped = read(&raw(Value::Null), |_, _| None).unwrap();
-        assert!(mapped.related.is_empty());
+        assert_eq!(mapped.related, [("cycle".to_string(), "7".to_string())]);
         assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T13:00:00.000Z");
     }
 
