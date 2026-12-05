@@ -533,6 +533,9 @@ mod tests {
         let offsets = ["-05:90", "+00:00", "bad", ""].map(|o| at(&ts, &json!(o)).unwrap());
         let utc = "2026-03-02T12:00:00.000Z";
         assert_eq!(offsets, ["2026-03-02T05:30:00.000-06:30", utc, utc, utc]);
+        for odd in ["x05:00", "+-5:00", "+05:00x"] {
+            assert_eq!(at(&ts, &json!(odd)).unwrap(), utc, "{odd}");
+        }
         assert!(at(&ts, &json!("+24:00")).is_err());
         assert!(at(&ts, &json!(5)).is_err());
     }
@@ -549,6 +552,10 @@ mod tests {
         let stage = sample("HKCategoryTypeIdentifierSleepAnalysis", json!("asleepREM"), "");
         assert_eq!(reads("apple_health", "category_sample", stage).observations[0]["value"], "asleep_rem");
         assert!(read(sample("HKQuantityTypeIdentifierNope", json!(9), "count")).is_empty());
+        let listed =
+            json!({"type": ["HKQuantityTypeIdentifierHeartRate"], "value": 60, "start": "2026-03-02T12:00:00Z"});
+        let source = json!({"source": "apple_health", "source_type": "quantity_sample", "raw": listed});
+        assert!(super::read(&source, |_, _| None).is_err());
     }
 
     #[test]
@@ -568,5 +575,11 @@ mod tests {
         );
         assert_eq!(session(raw(Value::Null, Value::Null))["name"], "workout");
         assert_eq!(session(raw(json!("crossTraining"), Value::Null))["name"], "cross training");
+    }
+
+    #[test]
+    fn a_quantity_ending_as_it_starts_has_no_end() {
+        assert_eq!(quantity("x", json!(1), None, "a", Some("a"))["time"], json!({"start": "a"}));
+        assert_eq!(quantity("x", json!(1), None, "a", Some("b"))["time"], json!({"start": "a", "end": "b"}));
     }
 }
