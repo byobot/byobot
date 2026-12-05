@@ -82,11 +82,13 @@ module sync {
 
   pure def sent(st: State, r: str, e: int): (int, bool) = (e, st.blank.get(r).contains(e))
 
-  // What a replica sends of some of its events: each as it holds it, and its erases first when any is blank.
+  // What a replica sends of some of its events: each once, as it holds it, and its erases first when any is blank.
   pure def outgoing(st: State, r: str, events: List[int]): List[(int, bool)] =
     val copies = events.foldl(List(), (acc, e) => acc.append(sent(st, r, e)))
     val erases = st.log.get(r).select(x => st.kind.get(x) == "erase").foldl(List(), (acc, e) => acc.append((e, false)))
-    if (BUG != "orphan" and copies.foldl(false, (seen, c) => seen or c._2)) erases.concat(copies) else copies
+    if (BUG != "orphan" and copies.foldl(false, (seen, c) => seen or c._2))
+      erases.concat(copies.select(c => st.kind.get(c._1) != "erase"))
+    else copies
 
   // Whether the server's log still starts with the head the phone last saw.
   pure def known(st: State, c: List[int]): bool =
