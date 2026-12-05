@@ -24,6 +24,8 @@ jobs:
       BYOBOT_SOAK: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Soak
         run: cargo test --locked --release -p byobot-core --test referee -- --include-ignored
 
@@ -33,6 +35,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: scale alone, in release
         run: cargo test --locked --release -p byobot-core --test referee scale
 
@@ -46,6 +50,8 @@ jobs:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: cargo-mutants
         run: cargo install --locked cargo-mutants@27.1.0
       - name: The tests catch every mutant
@@ -61,6 +67,8 @@ jobs:
         working-directory: spec
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Quint
         run: npm install -g @informalsystems/quint@0.35.0
       - name: Check every state of the small model

@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Format
         run: cargo fmt --check
       - name: Lint
@@ -40,12 +42,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: cargo-mutants
         run: cargo install --locked cargo-mutants@27.1.0
       - name: The tests catch every mutant of a changed line
         # scale's timings are noise beside other builds; it runs alone in the nightly.
+        env:
+          BASE: ${{ github.base_ref }}
         run: |
-          git diff origin/${{ github.base_ref }}... > changed.diff
+          git diff "origin/$BASE..." > changed.diff
           cargo mutants --in-diff changed.diff -p byobot-core -j 2 --timeout 300 -- -- --skip scale
 
   model:
@@ -57,6 +62,8 @@ jobs:
         working-directory: spec
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Quint
         run: npm install -g @informalsystems/quint@0.35.0
       - name: The rules hold
@@ -74,6 +81,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check the Swift types, the library and the mascot's images
         run: cargo xtask gen --check
 
@@ -83,6 +92,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: cargo-deny
         run: cargo install --locked cargo-deny@0.22.3
       - name: Advisories, licences, bans and sources
@@ -96,6 +107,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Versions
         run: xcodebuild -version && swift --version
       - name: ByobotKit tests (against the shared fixtures)
