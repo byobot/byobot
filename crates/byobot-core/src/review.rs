@@ -192,7 +192,7 @@ fn exercises(store: &Store, first: &str, last: &str) -> Result<(Vec<Value>, Week
             }
         };
         let mut entry = compact(metric_rows(store, "effort", e["id"].as_str().unwrap_or_default())?);
-        if e["side"].as_str().is_some_and(|s| !s.is_empty()) {
+        if !e["side"].is_null() {
             entry.insert("side".into(), e["side"].clone());
         }
         occasions[at].1.entry(day.clone()).or_default().push(entry.into());
