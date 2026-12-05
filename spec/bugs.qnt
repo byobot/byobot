@@ -8,3 +8,14 @@ module head { import sync(BUG = "head", EVENTS = 3, FAULTS = 2, BATCH = 2).* fro
 module orphan { import sync(BUG = "orphan", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module refuse { import sync(BUG = "refuse", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module skip { import sync(BUG = "skip", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
+
+// The same for access: each bug undoes one check, and `rules` in access.qnt must catch it.
+module invite { import access(BUG = "invite", IDS = 9).* from "./access" }
+module password { import access(BUG = "password", IDS = 9).* from "./access" }
+module reuse { import access(BUG = "reuse", IDS = 9).* from "./access" }
+module app { import access(BUG = "app", IDS = 9).* from "./access" }
+module verifier { import access(BUG = "verifier", IDS = 9).* from "./access" }
+module replay { import access(BUG = "replay", IDS = 9).* from "./access" }
+module store { import access(BUG = "store", IDS = 9).* from "./access" }
+module write { import access(BUG = "write", IDS = 9).* from "./access" }
+module revoked { import access(BUG = "revoked", IDS = 9).* from "./access" }

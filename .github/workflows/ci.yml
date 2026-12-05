@@ -85,6 +85,28 @@ jobs:
       - name: The walks the core replays are up to date
         run: cargo xtask traces --check
 
+  access:
+    name: Access model
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: spec
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Quint
+        run: npm install -g @informalsystems/quint@0.35.0
+      - name: The rules hold
+        run: quint run access.qnt --main=server --invariant=rules --max-steps=12 --max-samples=50000 --seed=1 --backend=rust
+      - name: Each planted bug breaks a rule
+        run: |
+          for bug in invite password reuse app verifier replay store write revoked; do
+            out=$(quint run bugs.qnt --main=$bug --invariant=rules --max-steps=12 --max-samples=200000 --seed=1 --backend=rust 2>&1 || true)
+            grep -q "Found an issue" <<<"$out" || { echo "$out"; echo "no rule broke for the planted bug: $bug"; exit 1; }
+          done
+
   generated:
     name: Generated files are up to date
     runs-on: ubuntu-latest
