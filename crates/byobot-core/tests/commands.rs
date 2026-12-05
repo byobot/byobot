@@ -403,6 +403,7 @@ fn a_resolve_names_a_version_it_saw() {
     let six = commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
     let seven = commands::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
     sync(&mut a, &mut b);
+    assert!(a.counts().unwrap().contains(&("conflicts", 1)));
     assert!(matches!(
         commands::resolve(&mut a, &me(), "effort", "other", &json!("remove"), None),
         Err(Error::NotFound(_))
@@ -694,6 +695,8 @@ fn a_list_marks_a_record_a_newer_byobot_also_wrote() {
         listed["items"].as_array().unwrap().iter().map(|e| (e["id"].as_str().unwrap(), e["newer"] == true)).collect();
     assert_eq!(marked.len(), 2);
     assert!(marked.contains(&(edited.as_str(), true)) && marked.contains(&(kept.as_str(), false)));
+    let counts: std::collections::BTreeMap<_, _> = a.counts().unwrap().into_iter().collect();
+    assert_eq!((counts["events"], counts["records"], counts["conflicts"], counts["newer"]), (3, 2, 0, 1));
 }
 
 #[test]
