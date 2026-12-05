@@ -9,32 +9,16 @@ byobot brings together your workouts, sleep and body measurements from the devic
 
 The byobot iPhone app is an opinionated workout tracker built around your data. Workouts your AI plans appear in the app automatically, along with its coaching notes, and every set you log flows straight back.
 
-Pre-alpha: not yet on PyPI or the App Store.
+Pre-alpha. The `byobot` command is being rebuilt in Rust, so for now there is nothing to install; the app isn't on the App Store yet.
 
-## Quickstart
-
-Needs Python 3.10 or newer and [Rust](https://rustup.rs).
+## Build
 
 ```bash
 git clone https://github.com/byobot/byobot.git
-pip install ./byobot/python
-
-byobot init    # creates ~/.byobot/byobot.db
-byobot log effort '{"activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 5}, "load": {"value": 100, "unit": "kg"}}}'
-byobot query "SELECT activity_id, reps, load_kg FROM strength_sets"
+cd byobot && cargo test
 ```
 
-`byobot` lists every command as help text. Most commands then print JSON; `serve`, `mcp` and `remote serve` stay running.
-
-## Connect an agent
-
-```bash
-claude mcp add byobot -- byobot mcp
-```
-
-Other MCP clients: `{"mcpServers": {"byobot": {"command": "byobot", "args": ["mcp"]}}}`
-
-To have it plan your week, run its `weekly_plan` prompt (`/mcp__byobot__weekly_plan` in Claude Code).
+To build the app, see [`apps/ios`](apps/ios).
 
 ## More than one person on a computer
 

@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Pre-alpha. The Python package and the iOS app are `0.1.0`. Neither is on PyPI or the App Store.
+Pre-alpha. byobot and the iOS app are `0.1.0`, and neither is released yet.
 
 ### Added
 
-- Schema 1, store 6 and sync protocol 1.
+- Schema 1, store 1 and sync protocol 1.
 - A CLI and an MCP server for the local store.
 - Sync with the iPhone app over the local network.
 - WHOOP import.

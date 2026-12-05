@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Output;
 
-pub const PATH: &str = "python/src/byobot/whoop.schema.json";
+pub const PATH: &str = "crates/byobot/src/whoop.schema.json";
 const RESPONSES: [&str; 4] =
     ["RecoveryCollection", "PaginatedSleepResponse", "PaginatedCycleResponse", "WorkoutCollection"];
 const DROP: [&str; 7] = ["title", "description", "example", "examples", "default", "format", "externalDocs"];

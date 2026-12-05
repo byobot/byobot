@@ -1,5 +1,5 @@
-//! The byobot logbook in SQLite: an append-only log of events and a record index over it, in the same file
-//! layout as the Python store, and the tables derived from it.
+//! The byobot logbook in SQLite: an append-only log of events, a record index over it, and the tables derived
+//! from it.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -18,17 +18,14 @@ use crate::index::Index;
 use crate::library::Library;
 use crate::occurrences::{self, Key};
 use crate::reducers::{self, Fault};
-use crate::wall::Moment;
+use crate::time::Moment;
 
 pub const EXPORT_VERSION: i64 = 1;
-/// Above every v0 store, so v0 refuses to open a v1 file.
-pub const STORE_VERSION: i64 = 6;
+pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
 /// Per device, newest kept.
 pub const MAX_REJECTIONS: i64 = 1000;
 const BUSY_MS: u32 = 5000;
-/// Drive sync's tables, which held its keys; a store that had them drops them on open.
-const RETIRED: [&str; 4] = ["cloud_meta", "cloud_keys", "cloud_read", "cloud_refused"];
 const SELECT_EVENTS: &str = "SELECT header, payload, redacted_by FROM events";
 const COUNTED: [&str; 12] = [
     "events",
@@ -182,7 +179,7 @@ pub struct Change {
     /// Refused if the record is live or erased by the time it is written.
     pub create: bool,
     pub event_id: Option<String>,
-    pub kind_version: Option<i64>,
+    pub kind_version: Option<u64>,
 }
 
 /// What sees each statement's SQL as it starts.
@@ -197,15 +194,13 @@ pub struct Store {
 }
 
 impl Store {
-    /// Open the store at `path`, making it if there is none. With `migrate` false, a store already made opens as it
-    /// is, its derived tables left to whoever opens it with migration. `trace` gets each statement's SQL as it
-    /// starts, as the tests that stop byobot mid-write need.
+    /// Open the store at `path`, making it if there is none, and rebuild its derived tables if their shape changed.
+    /// `trace` gets each statement's SQL as it starts, as the tests that stop byobot mid-write need.
     pub fn open(
         path: &Path,
         contract: Arc<Contract>,
         library: Arc<Library>,
         device_id: Option<&str>,
-        migrate: bool,
         wall: Box<dyn FnMut() -> Moment>,
         trace: Option<Trace>,
     ) -> Result<Store> {
@@ -230,7 +225,7 @@ impl Store {
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
         let mut store = Store { conn, contract, library, wall, new_id: Box::new(uuid7) };
-        store.migrate(path, device_id, migrate)?;
+        store.prepare(path, device_id)?;
         store.compact()?;
         Ok(store)
     }
@@ -245,31 +240,20 @@ impl Store {
         Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
     }
 
-    fn migrate(&mut self, path: &Path, device_id: Option<&str>, migrate: bool) -> Result<()> {
-        let mut version = self.user_version()?;
-        let has_header =
-            self.conn.prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = 'header'")?.exists([])?;
-        if version == STORE_VERSION && !has_header {
-            version = STORE_VERSION - 1; // written at version 6 before events kept their header (#156)
+    fn prepare(&mut self, path: &Path, device_id: Option<&str>) -> Result<()> {
+        let version = self.user_version()?;
+        if version > STORE_VERSION {
+            return Err(Error::Store(format!(
+                "{} was written by a newer byobot (store version {version}); upgrade byobot",
+                path.display()
+            )));
         }
-        if version != 0 && version != STORE_VERSION {
-            return Err(Error::Store(if version < STORE_VERSION {
-                format!(
-                    "{} was written by an older byobot that this one can't read; move it aside to start a new \
-                         store, and import your sources again",
-                    path.display()
-                )
-            } else {
-                format!("{} was written by a newer byobot (store version {version}); upgrade byobot", path.display())
-            }));
-        }
-        let retired = self.retired()?;
-        // A store already at this version and shape opens without the write lock, so a read never waits on a writer.
+        // A store already in shape opens without the write lock, so a read never waits on a writer.
         if version != 0
-            && (!migrate || (!self.reshaped()? && retired.is_empty()))
+            && !self.reshaped()?
             && device_id.is_none_or(|d| Some(d.to_string()) == self.get("device_id").ok().flatten())
         {
-            return self.repair_clock();
+            return Ok(());
         }
         self.transaction(|s| {
             // Another process may have created the store while this one waited for the write lock.
@@ -277,12 +261,6 @@ impl Store {
             let reshaped = version != 0 && s.reshaped()?;
             if reshaped {
                 reducers::drop(&s.conn)?;
-            }
-            for table in &retired {
-                s.conn.execute(&format!("DROP TABLE IF EXISTS {table}"), [])?;
-            }
-            if !retired.is_empty() {
-                s.set("compact_pending", "1")?;
             }
             s.conn.execute_batch(DDL)?;
             s.conn.execute_batch(reducers::ddl())?;
@@ -303,33 +281,11 @@ impl Store {
                 s.set("device_id", device)?;
             }
             Ok(())
-        })?;
-        self.repair_clock()
+        })
     }
 
     fn reshaped(&self) -> Result<bool> {
         Ok(self.get("shape")? != Some(shape(&self.contract, &self.library)))
-    }
-
-    fn retired(&self) -> Result<Vec<String>> {
-        let mut stmt =
-            self.conn.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN (?, ?, ?, ?)")?;
-        let names = stmt.query_map(RETIRED, |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        Ok(names)
-    }
-
-    /// A store that took a clock reading past the ceiling before such events were refused writes after the
-    /// latest one that isn't.
-    fn repair_clock(&mut self) -> Result<()> {
-        if !self.clock().out_of_range() {
-            return Ok(());
-        }
-        let mut stmt = self.conn.prepare("SELECT hlc FROM events")?;
-        let held: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        drop(stmt);
-        let latest = held.iter().filter_map(|h| Reading::parse(h).ok()).filter(|r| !r.out_of_range()).max();
-        let latest = latest.unwrap_or(Reading::new(0, 0)).format().expect("below the ceiling");
-        self.transaction(|s| s.set("hlc", &latest))
     }
 
     /// Writes inside commit together; nested, they roll back on their own.
@@ -1068,7 +1024,7 @@ impl Store {
             "hlc": hlc, "ts": wall.stamp(), "device_id": self.device_id(), "actor": actor, "prev": prev,
             "payload": payload});
         if op == "put" {
-            let shipped = self.contract.version(kind).and_then(|v| v.to_value().as_i64());
+            let shipped = self.contract.version(kind);
             event["kind_version"] = change.kind_version.or(shipped).unwrap_or(1).into();
         }
         if let Some(reverts) = change.reverts.as_ref().filter(|r| truthy(r)) {
@@ -1222,7 +1178,6 @@ mod tests {
             Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap()),
             Library::shipped(),
             Some("example-laptop"),
-            true,
             wall,
             None,
         )

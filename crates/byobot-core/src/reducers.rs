@@ -7,13 +7,11 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Value};
 
-use crate::canonical::dumps;
+use crate::canonical::jcs;
 use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
 use crate::ids::sha256_hex;
 use crate::library::Library;
 use crate::mappers::{self, dict, get, hashable, need};
-use crate::num::Num;
-use crate::wall::Moment;
 use crate::{occurrences, views};
 
 const TABLES_DDL: &str = r#"
@@ -103,7 +101,7 @@ LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.plann
   AND l.part_id = e.planned_effort_id AND l.code = 'load'
 WHERE e.planned_effort_id IS NOT NULL;"#;
 /// Raise when records are derived differently, so stores rebuild on open.
-const RULES: u32 = 10;
+const RULES: u32 = 1;
 /// The tables each kind writes; its rows are those whose owner column (`id` unless named here) is the record's id.
 const TABLES: [(&str, &[&str]); 10] = [
     ("activity", &["activities"]),
@@ -185,7 +183,7 @@ pub fn project(
         Some(p) => match kind {
             "activity" => activity(conn, rid, p, "store"),
             "location" => insert(conn, "locations", [text(rid), sql(need(p, "name")?)?]),
-            "setting" => insert(conn, "settings", [text(rid), Sql::Text(dumps(need(p, "value")?, false))]),
+            "setting" => insert(conn, "settings", [text(rid), json(need(p, "value")?)?]),
             "plan" => plan(conn, rid, p),
             "planned_session" => planned_session(conn, c, rid, p),
             "session" => session(conn, c, rid, p),
@@ -237,27 +235,25 @@ fn insert<const N: usize>(conn: &Connection, table: &str, row: [Sql; N]) -> Out 
     Ok(())
 }
 
-/// A JSON value as Python's sqlite3 binds it, where a list, a dict or an integer past 64 bits can't be.
+/// A JSON scalar as SQLite holds it.
 fn sql(v: &Value) -> Read<Sql> {
     Ok(match v {
         Value::Null => Sql::Null,
         Value::Bool(b) => Sql::Integer(i64::from(*b)),
-        Value::Number(n) => number(Num::of(n))?,
+        Value::Number(n) => number(n.as_f64().ok_or(Unreadable)?),
         Value::String(s) => Sql::Text(s.clone()),
         Value::Array(_) | Value::Object(_) => return Err(Unreadable),
     })
 }
 
-fn number(n: Num) -> Read<Sql> {
-    match n {
-        Num::Int(i) => i64::try_from(&i).map(Sql::Integer).map_err(|_| Unreadable),
-        Num::Float(x) => Ok(Sql::Real(x)),
-    }
+/// A whole number as an integer, as canonical JSON writes it.
+fn number(x: f64) -> Sql {
+    if x.fract() == 0.0 && x.abs() <= 9_007_199_254_740_992.0 { Sql::Integer(x as i64) } else { Sql::Real(x) }
 }
 
 /// A value kept as JSON text.
-fn json(v: &Value) -> Sql {
-    if v.is_null() { Sql::Null } else { Sql::Text(dumps(v, false)) }
+fn json(v: &Value) -> Read<Sql> {
+    if v.is_null() { Ok(Sql::Null) } else { Ok(Sql::Text(jcs(v)?)) }
 }
 
 /// A value split into its number column and its text column.
@@ -276,7 +272,7 @@ fn opt(s: Option<&str>) -> Sql {
     s.map_or(Sql::Null, text)
 }
 
-/// `(v or {}).get(key)`.
+/// The value at `key` of an object, null if the value is empty.
 fn field<'a>(v: &'a Value, key: &str) -> Read<&'a Value> {
     if truthy(v) { get(v, key) } else { Ok(&Value::Null) }
 }
@@ -286,25 +282,20 @@ fn link<'a>(p: &'a Value, name: &str, key: &str) -> Read<&'a Value> {
     field(field(get(p, "links")?, name)?, key)
 }
 
-/// `v.get(key, [])`, read as a list.
+/// The list at `key` of an object, empty if it has none.
 fn each<'a>(v: &'a Value, key: &str) -> Read<&'a [Value]> {
     v.as_object().ok_or(Unreadable)?.get(key).map_or(Ok(&[]), items)
-}
-
-/// Milliseconds since the epoch, as Python's `int(at.timestamp() * 1000)` truncates them.
-fn millis(at: Moment) -> i64 {
-    (at.timestamp() * 1000.0) as i64
 }
 
 /// started_at, ended_at, start_ms, end_ms, offset_min, local_date, zone
 fn when(t: &Value) -> Read<[Sql; 7]> {
     let (start, end) = (need(t, "start")?, get(t, "end")?);
     let at = moment(start)?;
-    let end_ms = if end.is_null() { Sql::Null } else { Sql::Integer(millis(moment(end)?)) };
+    let end_ms = if end.is_null() { Sql::Null } else { Sql::Integer(moment(end)?.millis()) };
     Ok([
         sql(start)?,
         sql(end)?,
-        Sql::Integer(millis(at)),
+        Sql::Integer(at.millis()),
         end_ms,
         Sql::Integer(at.offset_minutes.into()),
         Sql::Text(at.date()),
@@ -323,8 +314,8 @@ fn std(c: &Contract, code: Option<&str>, m: &Value) -> Read<[Sql; 4]> {
     } else {
         Sql::Null
     };
-    let num = |n: Option<Num>| n.map_or(Ok(Sql::Null), number);
-    Ok([num(value)?, num(min)?, num(max)?, unit])
+    let num = |n: Option<f64>| n.map_or(Sql::Null, number);
+    Ok([num(value), num(min), num(max), unit])
 }
 
 /// A metrics map's rows, `corrected` naming the overlay that gave each corrected code.
@@ -368,7 +359,7 @@ fn none() -> BTreeMap<&'static str, &'static str> {
 }
 
 fn activity(conn: &Connection, rid: &str, p: &Value, source: &str) -> Out {
-    let as_json = |key| get(p, key).map(json);
+    let as_json = |key| json(get(p, key)?);
     insert(
         conn,
         "activities",
@@ -555,7 +546,7 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             sql(need(p, "source_id")?)?,
             Sql::Text(mappers::revised(p)),
             Sql::Integer(excluded.into()),
-            json(need(p, "raw")?),
+            json(need(p, "raw")?)?,
         ],
     )?;
     let bound = sql(source)?;
@@ -635,7 +626,7 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
     metrics(conn, c, ["source_record", rid], &Value::Object(all), text(""), &fixed)
 }
 
-/// Whether Python's sqlite3 can bind a measure: a text unit or none, and values it can store.
+/// Whether a measure can be stored: a text unit or none, and values SQLite can hold.
 fn storable(m: &Value) -> Read<bool> {
     let unit = matches!(get(m, "unit")?, Value::String(_) | Value::Null);
     Ok(unit && [get(m, "value")?, get(m, "min")?, get(m, "max")?].into_iter().all(|v| sql(v).is_ok()))
@@ -653,7 +644,7 @@ fn overlay(conn: &Connection, rid: &str, p: &Value) -> Out {
             sql(need(target, "id")?)?,
             sql(field(other, "kind")?)?,
             sql(field(other, "id")?)?,
-            json(get(p, "fields")?),
+            json(get(p, "fields")?)?,
         ],
     )
 }

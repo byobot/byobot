@@ -8,13 +8,13 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::canonical::{NotFinite, jcs};
+use crate::canonical::{BadNumber, jcs};
 
-pub fn derived(namespace: &Uuid, parts: &Value) -> Result<String, NotFinite> {
+pub fn derived(namespace: &Uuid, parts: &Value) -> Result<String, BadNumber> {
     Ok(Uuid::new_v5(namespace, jcs(parts)?.as_bytes()).to_string())
 }
 
-pub fn mac(key: &[u8], payload: &Value) -> Result<String, NotFinite> {
+pub fn mac(key: &[u8], payload: &Value) -> Result<String, BadNumber> {
     let mut m = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
     m.update(jcs(payload)?.as_bytes());
     Ok(hex(&m.finalize().into_bytes()))

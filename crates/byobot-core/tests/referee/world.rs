@@ -15,7 +15,7 @@ use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::library::Library;
 use byobot_core::sources;
 use byobot_core::store::{Error, Outcome, Store};
-use byobot_core::wall::Moment;
+use byobot_core::time::Moment;
 use byobot_model::{AUTHORED, Choice, Replica, Source, Write, canonical, instant_key, num, time};
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
@@ -212,7 +212,7 @@ impl World {
             let at = at.clone();
             Box::new(move || at.get())
         };
-        let store = Store::open(&path, self.contract.clone(), Library::shipped(), Some(name), true, wall, None)
+        let store = Store::open(&path, self.contract.clone(), Library::shipped(), Some(name), wall, None)
             .unwrap()
             .with_ids(device_ids(name, counter.clone()));
         let mut rep = Rep {

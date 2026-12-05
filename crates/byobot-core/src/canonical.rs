@@ -1,37 +1,40 @@
-//! Canonical JSON: sorted keys, no whitespace, whole numbers written as integers.
-//!
-//! Byte for byte what the Python core writes (`json.dumps` with `sort_keys`), since ids, MACs and
-//! fingerprints hash it.
+//! Canonical JSON as RFC 8785 writes it: keys sorted by UTF-16 code units, no whitespace, numbers
+//! as ECMAScript writes a double.
 
+use std::cmp::Ordering;
 use std::fmt::{self, Write};
 
 use serde_json::{Number, Value};
 
-use crate::num::Num;
-
+/// A number that isn't a finite double, or a whole number that a double would change.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NotFinite;
+pub struct BadNumber;
 
-impl fmt::Display for NotFinite {
+impl fmt::Display for BadNumber {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("numbers must be finite, not Infinity or NaN")
+        f.write_str("numbers must be finite, and whole numbers must read back the same from a double")
     }
 }
 
-impl std::error::Error for NotFinite {}
+impl std::error::Error for BadNumber {}
 
-pub fn jcs(value: &Value) -> Result<String, NotFinite> {
+pub fn jcs(value: &Value) -> Result<String, BadNumber> {
     let mut out = String::new();
     write_value(&mut out, value)?;
     Ok(out)
 }
 
-fn write_value(out: &mut String, value: &Value) -> Result<(), NotFinite> {
+/// Orders keys as RFC 8785 sorts them.
+fn key_order(a: &str, b: &str) -> Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+fn write_value(out: &mut String, value: &Value) -> Result<(), BadNumber> {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => write_number(out, n)?,
-        Value::String(s) => write_string(out, s, false),
+        Value::Number(n) => out.push_str(&number(n)?),
+        Value::String(s) => write_string(out, s),
         Value::Array(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
@@ -44,13 +47,13 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), NotFinite> {
         }
         Value::Object(map) => {
             let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
+            keys.sort_by(|a, b| key_order(a, b));
             out.push('{');
             for (i, key) in keys.into_iter().enumerate() {
                 if i > 0 {
                     out.push(',');
                 }
-                write_string(out, key, false);
+                write_string(out, key);
                 out.push(':');
                 write_value(out, &map[key])?;
             }
@@ -60,107 +63,65 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), NotFinite> {
     Ok(())
 }
 
-fn write_number(out: &mut String, n: &Number) -> Result<(), NotFinite> {
+/// The number's double, refusing what a double can't hold.
+pub fn double(n: &Number) -> Result<f64, BadNumber> {
     let text = n.to_string();
-    if !text.contains(['.', 'e', 'E']) {
-        out.push_str(if text == "-0" { "0" } else { &text });
-        return Ok(());
+    let x: f64 = text.parse().map_err(|_| BadNumber)?;
+    let whole = !text.contains(['.', 'e', 'E']);
+    if !x.is_finite() || whole && format!("{x:.0}") != text && es(x) != text {
+        return Err(BadNumber);
     }
-    let x: f64 = text.parse().map_err(|_| NotFinite)?;
-    if !x.is_finite() {
-        return Err(NotFinite);
+    Ok(x)
+}
+
+/// Whether two values are equal as JSON: numbers by value, everything else exactly.
+pub fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y)),
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, x)| b.get(k).is_some_and(|y| same(x, y)))
+        }
+        _ => a == b,
     }
+}
+
+fn number(n: &Number) -> Result<String, BadNumber> {
+    double(n).map(es)
+}
+
+/// A double as ECMAScript's `Number.prototype.toString` writes it.
+fn es(x: f64) -> String {
     if x == 0.0 {
-        out.push('0');
-    } else if x.fract() == 0.0 && x.abs() < 1e21 {
-        write!(out, "{x:.0}").unwrap();
-    } else {
-        out.push_str(&float_repr(x));
+        return "0".into();
     }
-    Ok(())
+    let (digits, n) = shortest(x.abs());
+    let k = digits.len() as i32;
+    let sign = if x < 0.0 { "-" } else { "" };
+    if k <= n && n <= 21 {
+        format!("{sign}{digits}{}", "0".repeat((n - k) as usize))
+    } else if 0 < n && n <= 21 {
+        format!("{sign}{}.{}", &digits[..n as usize], &digits[n as usize..])
+    } else if -6 < n && n <= 0 {
+        format!("{sign}0.{}{digits}", "0".repeat(-n as usize))
+    } else {
+        let rest = if k > 1 { format!(".{}", &digits[1..]) } else { String::new() };
+        format!("{sign}{}{rest}e{}{}", &digits[..1], if n > 0 { "+" } else { "-" }, (n - 1).abs())
+    }
 }
 
-/// A float as Python's `repr` writes it: the shortest digits that read back the same, in
-/// scientific notation below 1e-4 and from 1e16.
-pub fn float_repr(x: f64) -> String {
-    let shortest = format!("{:e}", x.abs());
-    let precision = shortest.split_once('e').unwrap().0.len().saturating_sub(2);
-    let nearest = format!("{:.precision$e}", x.abs());
-    let sci = if nearest.parse::<f64>() == Ok(x.abs()) { nearest } else { shortest };
+/// The fewest digits that read back as `x`, the nearest such when several do, and where the
+/// decimal point goes: `x` is `0.digits × 10^point`.
+fn shortest(x: f64) -> (String, i32) {
+    let short = format!("{x:e}");
+    let precision = short.split_once('e').unwrap().0.len().saturating_sub(2);
+    let nearest = format!("{x:.precision$e}");
+    let sci = if nearest.parse::<f64>() == Ok(x) { nearest } else { short };
     let (mantissa, exponent) = sci.split_once('e').unwrap();
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let point = exponent.parse::<i32>().unwrap() + 1;
-    let mut out = String::from(if x.is_sign_negative() { "-" } else { "" });
-    if point <= -4 || point > 16 {
-        out.push_str(&digits[..1]);
-        if digits.len() > 1 {
-            out.push('.');
-            out.push_str(&digits[1..]);
-        }
-        let e = point - 1;
-        write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs()).unwrap();
-    } else if point <= 0 {
-        out.push_str("0.");
-        out.push_str(&"0".repeat(point.unsigned_abs() as usize));
-        out.push_str(&digits);
-    } else {
-        let point = point as usize;
-        if point >= digits.len() {
-            out.push_str(&digits);
-            out.push_str(&"0".repeat(point - digits.len()));
-            out.push_str(".0");
-        } else {
-            out.push_str(&digits[..point]);
-            out.push('.');
-            out.push_str(&digits[point..]);
-        }
-    }
-    out
+    (mantissa.replace('.', ""), exponent.parse::<i32>().unwrap() + 1)
 }
 
-/// What Python's `json.dumps(value, sort_keys=True)` writes, with `compact` its `separators=(",", ":")` and
-/// `ensure_ascii=False`.
-pub fn dumps(value: &Value, compact: bool) -> String {
-    let mut out = String::new();
-    write_python(&mut out, value, compact);
-    out
-}
-
-fn write_python(out: &mut String, value: &Value, compact: bool) {
-    let (item, key) = if compact { (",", ":") } else { (", ", ": ") };
-    match value {
-        Value::Number(n) => match Num::of(n) {
-            Num::Int(i) => write!(out, "{i}").unwrap(),
-            Num::Float(x) if x.is_infinite() => out.push_str(if x > 0.0 { "Infinity" } else { "-Infinity" }),
-            Num::Float(x) => out.push_str(&float_repr(x)),
-        },
-        Value::String(s) => write_string(out, s, !compact),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, v) in items.iter().enumerate() {
-                out.push_str(if i > 0 { item } else { "" });
-                write_python(out, v, compact);
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
-            out.push('{');
-            for (i, k) in keys.into_iter().enumerate() {
-                out.push_str(if i > 0 { item } else { "" });
-                write_string(out, k, !compact);
-                out.push_str(key);
-                write_python(out, &map[k], compact);
-            }
-            out.push('}');
-        }
-        _ => write_value(out, value).expect("null and booleans are finite"),
-    }
-}
-
-/// With `ascii`, every character past ASCII escaped too, as `ensure_ascii` does.
-fn write_string(out: &mut String, s: &str, ascii: bool) {
+fn write_string(out: &mut String, s: &str) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -172,11 +133,6 @@ fn write_string(out: &mut String, s: &str, ascii: bool) {
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
             c if (c as u32) < 0x20 => write!(out, "\\u{:04x}", c as u32).unwrap(),
-            c if ascii && !c.is_ascii() => {
-                for unit in c.encode_utf16(&mut [0; 2]) {
-                    write!(out, "\\u{unit:04x}").unwrap();
-                }
-            }
             c => out.push(c),
         }
     }
@@ -188,47 +144,41 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn canon(text: &str) -> String {
-        jcs(&serde_json::from_str(text).unwrap()).unwrap()
+    fn canon(text: &str) -> Result<String, BadNumber> {
+        jcs(&serde_json::from_str(text).unwrap())
     }
 
     #[test]
-    fn sorts_keys_and_drops_whitespace() {
-        assert_eq!(canon(r#"{"b": 1, "a": [true, null]}"#), r#"{"a":[true,null],"b":1}"#);
+    fn sorts_keys_by_utf16_code_units() {
+        assert_eq!(canon(r#"{"b": 1, "a": [true, null]}"#).unwrap(), r#"{"a":[true,null],"b":1}"#);
+        assert_eq!(jcs(&json!({"\u{ff61}": 1, "\u{1f600}": 2})).unwrap(), "{\"\u{1f600}\":2,\"\u{ff61}\":1}");
     }
 
     #[test]
-    fn writes_whole_floats_as_integers() {
+    fn writes_numbers_as_ecmascript_does() {
         assert_eq!(
-            canon("[225.0, -0.0, 1e20, 1e21, 123456789012345678901234567890]"),
-            "[225,0,100000000000000000000,1e+21,123456789012345678901234567890]"
+            canon("[225.0, -0.0, 1e20, 1e21, 0.1, 1.5e-7, 0.000001, 0.0000001, 1234.5, 1.5e300, -2.5]").unwrap(),
+            "[225,0,100000000000000000000,1e+21,0.1,1.5e-7,0.000001,1e-7,1234.5,1.5e+300,-2.5]"
+        );
+        assert_eq!(
+            canon("[8796093022208.8125, 5.9604644775390625e-08]").unwrap(),
+            "[8796093022208.812,5.960464477539063e-8]"
         );
     }
 
     #[test]
-    fn writes_other_floats_as_python_does() {
+    fn refuses_numbers_a_double_cant_hold() {
+        for bad in ["1e400", "9007199254740993", "123456789012345678901234567890"] {
+            assert_eq!(canon(bad), Err(BadNumber), "{bad}");
+        }
         assert_eq!(
-            canon("[0.1, 1.5e-7, 0.0001, 0.00001, 1234.5, 1.5e300, -2.5]"),
-            "[0.1,1.5e-07,0.0001,1e-05,1234.5,1.5e+300,-2.5]"
-        );
-        assert_eq!(canon("[8796093022208.8125, 5.9604644775390625e-08]"), "[8796093022208.812,5.960464477539063e-08]");
-    }
-
-    #[test]
-    fn writes_a_float_as_python_reprs_it() {
-        assert_eq!(
-            (float_repr(0.0), float_repr(-0.0), float_repr(1e16)),
-            ("0.0".into(), "-0.0".into(), "1e+16".into())
+            canon("[9007199254740992, -0, 295147905179352830000]").unwrap(),
+            "[9007199254740992,0,295147905179352830000]"
         );
     }
 
     #[test]
-    fn escapes_only_what_python_escapes() {
+    fn escapes_only_quotes_backslashes_and_controls() {
         assert_eq!(jcs(&json!("a\"b\\c\n\u{1}é\u{7f}\u{2028}")).unwrap(), "\"a\\\"b\\\\c\\n\\u0001é\u{7f}\u{2028}\"");
-    }
-
-    #[test]
-    fn refuses_numbers_too_large_for_a_float() {
-        assert_eq!(jcs(&serde_json::from_str("1e400").unwrap()), Err(NotFinite));
     }
 }

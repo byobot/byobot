@@ -1,7 +1,7 @@
 //! The schema/v1 contract: validating events, the rules beyond the schemas, derived ids and outcomes.
 //!
-//! The rules read a payload the way the Python core does, so a payload the schemas didn't check (an
-//! unknown kind, a newer kind version) breaks the same rules, or can't be read, in both.
+//! The rules also read payloads the schemas didn't check (an unknown kind, a newer kind version), so what they
+//! can't read is `Unreadable` rather than a panic.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, OnceLock};
@@ -11,10 +11,9 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::canonical::{float_repr, jcs};
+use crate::canonical::{jcs, same};
 use crate::ids::{derived, sha256_hex};
-use crate::num::Num;
-use crate::wall::Moment;
+use crate::time::{self, Moment};
 
 pub const SCHEMA_VERSION: u64 = 1;
 pub const SLUG_KINDS: [&str; 3] = ["activity", "location", "setting"];
@@ -35,21 +34,14 @@ pub const REGISTRY: &str = include_str!("../../../schema/v1/registry.json");
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejected(pub String);
 
-/// The payload can't be read, where Python raises `KeyError`, `TypeError`, `ValueError`,
-/// `AttributeError` or `OverflowError`.
+/// The payload can't be read: a key is missing, or a value has the wrong type or is out of range.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unreadable;
 
 pub(crate) type Read<T> = Result<T, Unreadable>;
 
-impl From<crate::num::Overflow> for Unreadable {
-    fn from(_: crate::num::Overflow) -> Self {
-        Unreadable
-    }
-}
-
-impl From<crate::canonical::NotFinite> for Unreadable {
-    fn from(_: crate::canonical::NotFinite) -> Self {
+impl From<crate::canonical::BadNumber> for Unreadable {
+    fn from(_: crate::canonical::BadNumber) -> Self {
         Unreadable
     }
 }
@@ -66,12 +58,12 @@ enum ValueType {
 #[derive(Debug)]
 struct Code {
     value: ValueType,
-    units: Vec<(String, Option<Num>)>,
+    units: Vec<(String, Option<f64>)>,
     values: Vec<String>,
     pattern: Option<Regex>,
-    minimum: Option<Num>,
-    maximum: Option<Num>,
-    exclusive_minimum: Option<Num>,
+    minimum: Option<f64>,
+    maximum: Option<f64>,
+    exclusive_minimum: Option<f64>,
     on: Vec<String>,
 }
 
@@ -79,7 +71,7 @@ struct Code {
 /// schemas events are checked against.
 pub struct Contract {
     registry: Value,
-    kinds: BTreeMap<String, Num>,
+    kinds: BTreeMap<String, u64>,
     namespaces: BTreeMap<String, Uuid>,
     codes: BTreeMap<String, Code>,
     events: Option<[Validator; 2]>, // now and later, when not the shipped schemas
@@ -97,7 +89,7 @@ impl Contract {
             return Err(format!("{}: {error}", place(&error, "registry")));
         }
         let kinds = registry["kinds"].as_object().unwrap().iter();
-        let kinds = kinds.map(|(k, v)| (k.clone(), Num::from_value(&v["version"]).unwrap())).collect();
+        let kinds = kinds.map(|(k, v)| (k.clone(), v["version"].as_u64().unwrap())).collect();
         let namespaces = registry["namespaces"].as_object().unwrap().iter();
         let namespaces = namespaces.map(|(k, v)| (k.clone(), Uuid::parse_str(v.as_str().unwrap()).unwrap())).collect();
         let mut codes = BTreeMap::new();
@@ -119,11 +111,11 @@ impl Contract {
         &self.registry
     }
 
-    pub fn version(&self, kind: &str) -> Option<&Num> {
-        self.kinds.get(kind)
+    pub fn version(&self, kind: &str) -> Option<u64> {
+        self.kinds.get(kind).copied()
     }
 
-    pub fn kind_versions(&self) -> &BTreeMap<String, Num> {
+    pub fn kind_versions(&self) -> &BTreeMap<String, u64> {
         &self.kinds
     }
 
@@ -150,6 +142,9 @@ impl Contract {
         if let Some(error) = validator.iter_errors(event).next() {
             return Err(Rejected(format!("{}: {error}", place(&error, "event"))));
         }
+        if let Err(e) = jcs(event) {
+            return Err(Rejected(e.to_string()));
+        }
         if later {
             return Ok(());
         }
@@ -167,7 +162,7 @@ impl Contract {
     /// Why a payload can't be written as a `kind` record, checked as a put by a placeholder author.
     pub fn payload_errors(&self, kind: &str, payload: &Value, rid: Option<&str>) -> Vec<String> {
         let placeholder = if SLUG_KINDS.contains(&kind) { "placeholder" } else { PLACEHOLDER_ID };
-        let version = self.version(kind).map_or(json!(1), Num::to_value);
+        let version = self.version(kind).unwrap_or(1);
         let event = json!({
             "id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
             "record": {"kind": kind, "id": rid.filter(|r| !r.is_empty()).unwrap_or(placeholder)},
@@ -191,7 +186,7 @@ impl Contract {
         }
         let (kind, put) = (event["record"]["kind"].as_str().unwrap_or(""), event["op"] == "put");
         let Some(known) = self.version(kind) else { return false };
-        if put && Num::from_value(&event["kind_version"]).is_none_or(|v| &v > known) {
+        if put && event["kind_version"].as_f64().is_none_or(|v| v > known as f64) {
             return false;
         }
         let setting = event["record"]["id"].as_str().unwrap_or("");
@@ -221,7 +216,7 @@ impl Contract {
         }
         for k in ["starts_on", "ends_on", "scheduled_on"] {
             if let Some(day) = get(p, k)? {
-                date(day.as_str().ok_or(Unreadable)?).ok_or(Unreadable)?;
+                time::date(day.as_str().ok_or(Unreadable)?).ok_or(Unreadable)?;
             }
         }
         if kind == "plan" && get(p, "ends_on")?.is_some() && p["ends_on"].as_str() < index(p, "starts_on")?.as_str() {
@@ -230,10 +225,10 @@ impl Contract {
         for (code, m) in measures(kind, p)? {
             let m = m.as_object().ok_or(Unreadable)?;
             let ranged = m.contains_key("min") || m.contains_key("max");
-            let bounds: Vec<Num> = [m.get("min"), m.get("value").filter(|_| ranged), m.get("max")]
+            let bounds: Vec<f64> = [m.get("min"), m.get("value").filter(|_| ranged), m.get("max")]
                 .into_iter()
                 .flatten()
-                .filter_map(Num::from_value)
+                .filter_map(Value::as_f64)
                 .collect();
             if bounds.windows(2).any(|w| w[1] < w[0]) {
                 broken.insert("range_order");
@@ -252,8 +247,7 @@ impl Contract {
                     parts.push(index(effort, "id")?);
                 }
             }
-            let keys = parts.into_iter().map(Key::of).collect::<Read<Vec<_>>>()?;
-            if keys.iter().enumerate().any(|(i, k)| keys[..i].contains(k)) {
+            if parts.iter().enumerate().any(|(i, k)| parts[..i].iter().any(|p| same(p, k))) {
                 broken.insert("part_ids");
             }
         }
@@ -281,17 +275,13 @@ impl Contract {
             return Ok(false);
         }
         let given: Vec<&Value> = ["value", "min", "max"].iter().filter_map(|k| m.get(*k)).collect();
-        let numbers: Vec<Num> = given.iter().filter_map(|v| Num::from_value(v)).collect();
+        let numbers: Vec<f64> = given.iter().filter_map(|v| v.as_f64()).collect();
         if matches!(spec.value, ValueType::Quantity | ValueType::Integer | ValueType::Number) {
             if numbers.len() != given.len() {
                 return Ok(false);
             }
-            if spec.value == ValueType::Integer {
-                for n in &numbers {
-                    if !n.is_integral()? {
-                        return Ok(false);
-                    }
-                }
+            if spec.value == ValueType::Integer && numbers.iter().any(|n| n.fract() != 0.0) {
+                return Ok(false);
             }
         }
         if spec.value == ValueType::Text {
@@ -305,18 +295,15 @@ impl Contract {
         }
         let factor = match spec.value {
             ValueType::Text | ValueType::Category => return Ok(true),
-            ValueType::Quantity => match unit(&m["unit"])? {
-                Some(u) => spec.factor(u),
-                None => None,
-            },
-            ValueType::Integer | ValueType::Number => Some(Num::Int(1.into())),
+            ValueType::Quantity => m["unit"].as_str().and_then(|u| spec.factor(u)),
+            ValueType::Integer | ValueType::Number => Some(1.0),
         };
         let Some(factor) = factor else { return Ok(true) };
-        for n in &numbers {
-            let x = n.mul(&factor)?;
-            if spec.minimum.as_ref().is_some_and(|min| &x < min)
-                || spec.maximum.as_ref().is_some_and(|max| &x > max)
-                || spec.exclusive_minimum.as_ref().is_some_and(|min| &x <= min)
+        for n in numbers {
+            let x = n * factor;
+            if spec.minimum.is_some_and(|min| x < min)
+                || spec.maximum.is_some_and(|max| x > max)
+                || spec.exclusive_minimum.is_some_and(|min| x <= min)
             {
                 return Ok(false);
             }
@@ -340,7 +327,7 @@ impl Contract {
                 out.push(format!("{code} isn't used on {kind}"));
             }
             if let Some(u) = m.get("unit") {
-                if unit(u).ok().flatten().is_none_or(|u| !spec.units.iter().any(|(k, _)| k == u)) {
+                if u.as_str().is_none_or(|u| !spec.units.iter().any(|(k, _)| k == u)) {
                     let units = spec.units.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ");
                     let units = if units.is_empty() { "none".into() } else { units };
                     out.push(format!("{code} has no unit {}; use one of {units}", text(u)));
@@ -356,22 +343,15 @@ impl Contract {
     }
 
     /// `m[key]` in the code's own unit, or None when it can't be converted.
-    pub fn canonical(&self, code: &str, m: &Map<String, Value>, key: &str) -> Read<Option<Num>> {
-        let (Some(spec), Some(x)) = (self.codes.get(code), m.get(key).and_then(Num::from_value)) else {
+    pub fn canonical(&self, code: &str, m: &Map<String, Value>, key: &str) -> Read<Option<f64>> {
+        let (Some(spec), Some(x)) = (self.codes.get(code), m.get(key).and_then(Value::as_f64)) else {
             return Ok(None);
         };
         match spec.value {
             ValueType::Integer | ValueType::Number => Ok(Some(x)),
             ValueType::Text | ValueType::Category => Ok(None),
             ValueType::Quantity => {
-                let u = match m.get("unit") {
-                    Some(u) => unit(u)?,
-                    None => None,
-                };
-                match u.and_then(|u| spec.factor(u)) {
-                    Some(factor) => Ok(Some(x.mul(&factor)?)),
-                    None => Ok(None),
-                }
+                Ok(m.get("unit").and_then(Value::as_str).and_then(|u| spec.factor(u)).map(|factor| x * factor))
             }
         }
     }
@@ -399,10 +379,10 @@ impl Code {
         let strings = |key: &str| {
             spec.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(String::from)
         };
-        let number = |key: &str| spec.get(key).and_then(Num::from_value);
+        let number = |key: &str| spec.get(key).and_then(Value::as_f64);
         Ok(Code {
             value,
-            units: units.map(|(u, f)| (u.clone(), Num::from_value(f))).collect(),
+            units: units.map(|(u, f)| (u.clone(), f.as_f64())).collect(),
             values: strings("values").collect(),
             pattern,
             minimum: number("minimum"),
@@ -412,14 +392,14 @@ impl Code {
         })
     }
 
-    fn factor(&self, unit: &str) -> Option<Num> {
-        self.units.iter().find(|(u, _)| u == unit).and_then(|(_, f)| f.clone())
+    fn factor(&self, unit: &str) -> Option<f64> {
+        self.units.iter().find(|(u, _)| u == unit).and_then(|(_, f)| *f)
     }
 }
 
 /// Whether the event is of a later schema_version: kept and relayed, never applied (except an erase).
 pub fn later(event: &Value) -> bool {
-    matches!(event.get("schema_version").and_then(Num::from_value), Some(Num::Int(v)) if v > SCHEMA_VERSION.into())
+    event.get("schema_version").and_then(Value::as_f64).is_some_and(|v| v > SCHEMA_VERSION as f64)
 }
 
 /// A shipped schema document by its file name, such as `sync.schema.json`.
@@ -482,7 +462,6 @@ fn measures(kind: &str, p: &Value) -> Read<Vec<(Value, Value)>> {
         metrics(&mut out, or_empty(get(p, "fields")?))?;
     }
     if kind == "observation" && get(p, "code")?.is_some() {
-        Key::of(&p["code"])?;
         let m: Map<String, Value> =
             ["value", "min", "max", "unit"].iter().filter_map(|k| Some((k.to_string(), p.get(*k)?.clone()))).collect();
         out.push((p["code"].clone(), Value::Object(m)));
@@ -490,17 +469,17 @@ fn measures(kind: &str, p: &Value) -> Read<Vec<(Value, Value)>> {
     Ok(out)
 }
 
-/// `v.get(key)`, which only a dict has.
+/// The value at `key` of an object.
 fn get<'a>(v: &'a Value, key: &str) -> Read<Option<&'a Value>> {
     v.as_object().map(|o| o.get(key)).ok_or(Unreadable)
 }
 
-/// `v[key]`, which a dict must hold.
+/// The value at `key` of an object, which must have it.
 fn index<'a>(v: &'a Value, key: &str) -> Read<&'a Value> {
     get(v, key)?.ok_or(Unreadable)
 }
 
-/// `v or {}`.
+/// The value, or an empty object if it is empty.
 fn or_empty(v: Option<&Value>) -> &Value {
     static EMPTY: OnceLock<Value> = OnceLock::new();
     match v {
@@ -509,157 +488,42 @@ fn or_empty(v: Option<&Value>) -> &Value {
     }
 }
 
+/// Whether a value holds something: it isn't null, false, zero or empty.
 pub(crate) fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
-        Value::Number(n) => Num::of(n) != Num::Int(0.into()),
+        Value::Number(n) => n.as_f64() != Some(0.0),
         Value::String(s) => !s.is_empty(),
         Value::Array(a) => !a.is_empty(),
         Value::Object(o) => !o.is_empty(),
     }
 }
 
-/// What `for x in v` gives, where every caller then reads x as a dict: a list's items. An empty dict
-/// or string gives nothing; any other value can't be read.
+/// A list's items; null gives none.
 pub(crate) fn items(v: &Value) -> Read<&[Value]> {
     match v {
         Value::Array(a) => Ok(a),
-        Value::Object(o) if o.is_empty() => Ok(&[]),
-        Value::String(s) if s.is_empty() => Ok(&[]),
+        Value::Null => Ok(&[]),
         _ => Err(Unreadable),
     }
 }
 
-/// A unit as a dict key: a string, nothing (a key no registry has), or unreadable (not hashable).
-fn unit(v: &Value) -> Read<Option<&str>> {
-    Key::of(v).map(|_| v.as_str())
-}
-
-/// A value as Python hashes it, where 1, 1.0 and true are the same key.
-#[derive(Debug, PartialEq, Eq)]
-enum Key<'a> {
-    Null,
-    Num(Num),
-    Str(&'a str),
-}
-
-impl<'a> Key<'a> {
-    fn of(v: &'a Value) -> Read<Key<'a>> {
-        match v {
-            Value::Null => Ok(Key::Null),
-            Value::Bool(b) => Ok(Key::Num(Num::Int(u8::from(*b).into()))),
-            Value::Number(n) => Ok(Key::Num(Num::of(n))),
-            Value::String(s) => Ok(Key::Str(s)),
-            _ => Err(Unreadable),
-        }
-    }
-}
-
-/// An RFC 3339 timestamp, as microseconds since the Unix epoch (Python keeps no finer digits).
+/// An RFC 3339 timestamp, as microseconds since the Unix epoch.
 pub(crate) fn instant(v: &Value) -> Read<i64> {
     moment(v).map(|m| m.micros)
 }
 
 /// An RFC 3339 timestamp and the offset it's written in.
 pub(crate) fn moment(v: &Value) -> Read<Moment> {
-    let s = v.as_str().ok_or(Unreadable)?;
-    let (day, rest) = s.split_at_checked(10).ok_or(Unreadable)?;
-    let days = date(day).ok_or(Unreadable)?;
-    let b = rest.as_bytes();
-    if b.len() < 10 || b[0] != b'T' || b[3] != b':' || b[6] != b':' {
-        return Err(Unreadable);
-    }
-    let (h, m, sec) = (digits(&b[1..3], 23)?, digits(&b[4..6], 59)?, digits(&b[7..9], 59)?);
-    let mut micros = 0;
-    let mut i = 9;
-    if b[i] == b'.' {
-        let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-        if !(1..=9).contains(&n) {
-            return Err(Unreadable);
-        }
-        micros = format!("{:0<6}", std::str::from_utf8(&b[i + 1..i + 1 + n.min(6)]).unwrap()).parse().unwrap();
-        i += 1 + n;
-    }
-    let offset = match &b[i..] {
-        b"Z" => 0,
-        [sign @ (b'+' | b'-'), oh @ .., b':', _, _] if oh.len() == 2 => {
-            let minutes = digits(oh, 23)? * 60 + digits(&b[b.len() - 2..], 59)?;
-            if *sign == b'+' { minutes } else { -minutes }
-        }
-        _ => return Err(Unreadable),
-    };
-    let since_0001 = ((days * 24 + h) * 60 + m - offset) * 60_000_000 + sec * 1_000_000 + micros;
-    Ok(Moment { micros: since_0001 - UNIX_EPOCH_DAYS * 86_400_000_000, offset_minutes: offset as i32 })
+    v.as_str().and_then(time::parse).and_then(time::Written::moment).ok_or(Unreadable)
 }
 
-/// 1970-01-01, in days since 0001-01-01.
-const UNIX_EPOCH_DAYS: i64 = 719_162;
-
-/// A `YYYY-MM-DD` day that exists, as days since 0001-01-01.
-fn date(s: &str) -> Option<i64> {
-    let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-        return None;
-    }
-    let (y, m, d) = (digits(&b[..4], 9999).ok()?, digits(&b[5..7], 12).ok()?, digits(&b[8..10], 31).ok()?);
-    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-    let length = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if y < 1 || m < 1 || d < 1 || d > length[(m - 1) as usize] {
-        return None;
-    }
-    let before = (y - 1) * 365 + (y - 1) / 4 - (y - 1) / 100 + (y - 1) / 400;
-    Some(before + length[..(m - 1) as usize].iter().sum::<i64>() + d - 1)
-}
-
-fn digits(b: &[u8], max: i64) -> Read<i64> {
-    if !b.iter().all(u8::is_ascii_digit) {
-        return Err(Unreadable);
-    }
-    let n = b.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0'));
-    if n > max { Err(Unreadable) } else { Ok(n) }
-}
-
-/// A value as Python's `str` writes it.
+/// A value in a message: a string as it is, anything else as JSON.
 pub(crate) fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        _ => repr(v),
-    }
-}
-
-/// A value as Python's `repr` writes it, taking every character but a control character as printable.
-pub(crate) fn repr(v: &Value) -> String {
-    match v {
-        Value::Null => "None".into(),
-        Value::Bool(b) => if *b { "True" } else { "False" }.into(),
-        Value::Number(n) => match Num::of(n) {
-            Num::Int(i) => i.to_string(),
-            Num::Float(x) if x.is_infinite() => if x > 0.0 { "inf" } else { "-inf" }.into(),
-            Num::Float(x) => float_repr(x),
-        },
-        Value::String(s) => {
-            let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
-            let mut out = String::from(quote);
-            for c in s.chars() {
-                match c {
-                    '\\' => out.push_str("\\\\"),
-                    '\n' => out.push_str("\\n"),
-                    '\r' => out.push_str("\\r"),
-                    '\t' => out.push_str("\\t"),
-                    c if c == quote => out.extend(['\\', c]),
-                    c if c.is_control() => out.push_str(&format!("\\x{:02x}", c as u32)),
-                    c => out.push(c),
-                }
-            }
-            out.push(quote);
-            out
-        }
-        Value::Array(a) => format!("[{}]", a.iter().map(repr).collect::<Vec<_>>().join(", ")),
-        Value::Object(o) => {
-            let pairs = o.iter().map(|(k, v)| format!("{}: {}", repr(&Value::String(k.clone())), repr(v)));
-            format!("{{{}}}", pairs.collect::<Vec<_>>().join(", "))
-        }
+        _ => v.to_string(),
     }
 }
 
@@ -668,11 +532,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn days_and_instants_read_as_python_reads_them() {
-        assert_eq!(date("0001-01-01"), Some(0));
-        assert_eq!(date("2024-02-29"), Some(738_944));
-        assert_eq!(date("2026-02-29"), None);
-        assert_eq!(date("0000-01-01"), None);
+    fn instants_need_an_offset() {
         let at = |s: &str| instant(&json!(s));
         assert_eq!(at("2026-01-01T01:00:00+01:00"), at("2026-01-01T00:00:00Z"));
         assert_eq!(at("2026-01-01T00:00:00.1234569Z"), at("2026-01-01T00:00:00.123456Z"));
@@ -684,9 +544,19 @@ mod tests {
     }
 
     #[test]
-    fn values_print_as_python_prints_them() {
-        let v = json!([null, true, 1.5, 2, "it's", {"a": "\n"}]);
-        assert_eq!(text(&v), r#"[None, True, 1.5, 2, "it's", {'a': '\n'}]"#);
+    fn numbers_must_be_doubles() {
+        let mut event: Value = serde_json::from_str(
+            r#"{"id": "01a2147e-0000-7000-8000-000000000001", "schema_version": 1, "op": "put", "kind_version": 1,
+            "record": {"kind": "effort", "id": "01a2147e-0000-7000-8000-000000000002"}, "hlc": "0000000000000-000000",
+            "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"}, "prev": [],
+            "payload": {"activity_id": "row", "time": {"start": "2026-01-01T00:00:00Z"},
+            "metrics": {"reps": {"value": 9007199254740993}}}}"#,
+        )
+        .unwrap();
+        let rejected = Contract::shipped().check(&event).unwrap_err();
+        assert!(rejected.0.starts_with("numbers must be finite"), "{rejected:?}");
+        event["payload"]["metrics"]["reps"]["value"] = json!(5.0);
+        assert_eq!(Contract::shipped().check(&event), Ok(()));
     }
 
     #[test]

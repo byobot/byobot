@@ -11,7 +11,6 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row};
 use serde_json::{Map, Value, json};
 
-use crate::contract::repr;
 use crate::reducers;
 use crate::store::{DDL, Error, Result};
 
@@ -146,16 +145,7 @@ pub fn hint(error: &str) -> Option<Value> {
         let columns = objects().values().flat_map(|o| o.columns.iter().map(|(c, _)| c.as_str()));
         columns.collect::<BTreeSet<_>>().into_iter().collect()
     };
-    let lower = name.to_lowercase();
-    let mut contains: Vec<&str> = known.iter().copied().filter(|k| k.to_lowercase().contains(&lower)).collect();
-    contains.sort_by_key(|k| k.chars().count());
-    let mut close: Vec<&str> = Vec::new();
-    for k in close_matches(&lower, &known, 5, 0.6).into_iter().chain(contains) {
-        if !close.contains(&k) {
-            close.push(k);
-        }
-    }
-    close.truncate(5);
+    let close = closest(name, &known);
     let mut out = Map::new();
     out.insert(kind.into(), name.into());
     if close.is_empty() {
@@ -166,82 +156,36 @@ pub fn hint(error: &str) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-/// The `n` names closest to `word`, best first, with a similarity of at least `cutoff`, as Python's
-/// `difflib.get_close_matches` finds them.
-fn close_matches<'a>(word: &str, names: &[&'a str], n: usize, cutoff: f64) -> Vec<&'a str> {
-    let b: Vec<char> = word.chars().collect();
-    let mut b2j: HashMap<char, Vec<usize>> = HashMap::new();
-    for (j, c) in b.iter().enumerate() {
-        b2j.entry(*c).or_default().push(j);
-    }
-    if b.len() >= 200 {
-        let common = b.len() / 100 + 1;
-        b2j.retain(|_, js| js.len() <= common);
-    }
-    let mut scored: Vec<(f64, &str)> = names
+/// Up to five of `names` that contain `word` or are a few edits from it, nearest first, ignoring case.
+fn closest<'a>(word: &str, names: &[&'a str]) -> Vec<&'a str> {
+    let word = word.to_lowercase();
+    let near = (word.chars().count() / 3).max(2);
+    let mut found: Vec<(usize, &str)> = names
         .iter()
         .filter_map(|name| {
-            let a: Vec<char> = name.chars().collect();
-            let length = a.len() + b.len();
-            let ratio = if length == 0 { 1.0 } else { 2.0 * matched(&a, &b, &b2j) as f64 / length as f64 };
-            (ratio >= cutoff).then_some((ratio, *name))
+            let lower = name.to_lowercase();
+            let d = edits(&word, &lower);
+            (lower.contains(&word) || d <= near).then_some((d, *name))
         })
         .collect();
-    scored.sort_by(|p, q| q.0.total_cmp(&p.0).then(q.1.cmp(p.1)));
-    scored.into_iter().take(n).map(|(_, name)| name).collect()
+    found.sort();
+    found.into_iter().take(5).map(|(_, name)| name).collect()
 }
 
-/// How many of `a` match `b` in difflib's matching blocks.
-fn matched(a: &[char], b: &[char], b2j: &HashMap<char, Vec<usize>>) -> usize {
-    let (mut total, mut queue) = (0, vec![(0, a.len(), 0, b.len())]);
-    while let Some((alo, ahi, blo, bhi)) = queue.pop() {
-        let (i, j, k) = longest_match(a, b, b2j, (alo, ahi), (blo, bhi));
-        if k > 0 {
-            total += k;
-            if alo < i && blo < j {
-                queue.push((alo, i, blo, j));
-            }
-            if i + k < ahi && j + k < bhi {
-                queue.push((i + k, ahi, j + k, bhi));
-            }
+/// How many characters to insert, delete or replace to turn `a` into `b`.
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let next = (diagonal + usize::from(ca != *cb)).min(row[j] + 1).min(row[j + 1] + 1);
+            diagonal = row[j + 1];
+            row[j + 1] = next;
         }
     }
-    total
-}
-
-fn longest_match(
-    a: &[char],
-    b: &[char],
-    b2j: &HashMap<char, Vec<usize>>,
-    (alo, ahi): (usize, usize),
-    (blo, bhi): (usize, usize),
-) -> (usize, usize, usize) {
-    let (mut besti, mut bestj, mut size) = (alo, blo, 0);
-    let mut j2len: HashMap<usize, usize> = HashMap::new();
-    for (i, c) in a.iter().enumerate().take(ahi).skip(alo) {
-        let mut next = HashMap::new();
-        for &j in b2j.get(c).map_or(&[][..], Vec::as_slice) {
-            if j < blo {
-                continue;
-            }
-            if j >= bhi {
-                break;
-            }
-            let k = j.checked_sub(1).and_then(|p| j2len.get(&p)).copied().unwrap_or(0) + 1;
-            next.insert(j, k);
-            if k > size {
-                (besti, bestj, size) = (i + 1 - k, j + 1 - k, k);
-            }
-        }
-        j2len = next;
-    }
-    while besti > alo && bestj > blo && a[besti - 1] == b[bestj - 1] {
-        (besti, bestj, size) = (besti - 1, bestj - 1, size + 1);
-    }
-    while besti + size < ahi && bestj + size < bhi && a[besti + size] == b[bestj + size] {
-        size += 1;
-    }
-    (besti, bestj, size)
+    row[b.len()]
 }
 
 fn interrupted(e: &rusqlite::Error) -> bool {
@@ -266,7 +210,7 @@ fn reader(path: &Path, seconds: f64) -> Result<Connection> {
 /// Why a query stopped short of an answer.
 enum Stop {
     Sqlite(rusqlite::Error),
-    /// A refusal Python's sqlite3 makes itself, worded as it words it.
+    /// A refusal of our own.
     Refused(String),
     /// A column holding a BLOB, which JSON can't.
     Blob(String),
@@ -298,7 +242,7 @@ pub fn query(path: &Path, sql: &str, limit: usize, seconds: f64) -> Result<Value
     let conn = reader(path, seconds)?;
     run(&conn, sql, limit).map_err(|stop| match stop {
         Stop::Sqlite(e) if interrupted(&e) => {
-            Error::Invalid(format!("query stopped after {} s; narrow it or add a LIMIT", general(seconds)))
+            Error::Invalid(format!("query stopped after {seconds} s; narrow it or add a LIMIT"))
         }
         Stop::Sqlite(e) => {
             let message = said(&e);
@@ -307,7 +251,7 @@ pub fn query(path: &Path, sql: &str, limit: usize, seconds: f64) -> Result<Value
         Stop::Refused(message) => refused(format!("query refused: {message}"), hint(&message)),
         Stop::Blob(column) => Error::Invalid(format!(
             "query refused: column {} is a BLOB, which JSON can't hold; select hex() of it",
-            repr(&column.into())
+            Value::from(column)
         )),
     })
 }
@@ -316,20 +260,14 @@ fn run(conn: &Connection, sql: &str, limit: usize) -> std::result::Result<Value,
     if sql.contains('\0') {
         return Err(Stop::Refused("the query contains a null character".into()));
     }
-    let end = first_end(sql);
-    let mut stmt = match conn.prepare(&sql[..end]) {
+    let sql = sql.trim_start_matches(|c: char| c == ';' || c.is_whitespace());
+    let mut stmt = match conn.prepare(sql) {
         Err(rusqlite::Error::Empty) => return Ok(json!({"columns": [], "rows": [], "truncated": false})),
-        Err(rusqlite::Error::MultipleStatement) => return Err(one_at_a_time()),
+        Err(rusqlite::Error::MultipleStatement) => return Err(Stop::Refused("only one statement at a time".into())),
         found => found?,
     };
-    if more(&sql[end..]) {
-        return Err(one_at_a_time());
-    }
-    let wanted = stmt.parameter_count();
-    if wanted > 0 {
-        return Err(Stop::Refused(format!(
-            "Incorrect number of bindings supplied. The current statement uses {wanted}, and there are 0 supplied."
-        )));
+    if stmt.parameter_count() > 0 {
+        return Err(Stop::Refused("the query has parameters; write their values into it".into()));
     }
     let columns: Vec<String> = stmt.column_names().map(String::from).collect();
     let mut found = stmt.query([])?;
@@ -367,10 +305,6 @@ fn run(conn: &Connection, sql: &str, limit: usize) -> std::result::Result<Value,
     Ok(answer)
 }
 
-fn one_at_a_time() -> Stop {
-    Stop::Refused("You can only execute one statement at a time.".into())
-}
-
 /// Row `row`'s `i`th cell as JSON holds it, with no Infinity or NaN; None for a BLOB, which JSON can't hold.
 fn cell(row: &Row<'_>, i: usize, column: &str) -> std::result::Result<Option<Value>, Stop> {
     Ok(Some(match row.get_ref(i)? {
@@ -378,10 +312,7 @@ fn cell(row: &Row<'_>, i: usize, column: &str) -> std::result::Result<Option<Val
         ValueRef::Integer(n) => n.into(),
         ValueRef::Real(x) => x.into(),
         ValueRef::Text(t) => std::str::from_utf8(t)
-            .map_err(|_| {
-                let text = String::from_utf8_lossy(t.split(|b| *b == 0).next().unwrap_or_default());
-                Stop::Refused(format!("Could not decode to UTF-8 column '{column}' with text '{text}'"))
-            })?
+            .map_err(|_| Stop::Refused(format!("column {} holds text that isn't UTF-8", Value::from(column))))?
             .into(),
         ValueRef::Blob(_) => return Ok(None),
     }))
@@ -391,63 +322,19 @@ fn held(row: &Row<'_>, i: usize, column: &str) -> std::result::Result<Value, Sto
     cell(row, i, column)?.ok_or_else(|| Stop::Blob(column.into()))
 }
 
-/// Where the first statement in `sql` ends: past its `;`, or at the end. Statements before it that hold nothing
-/// are skipped, as SQLite skips them.
-fn first_end(sql: &str) -> usize {
-    let b = sql.as_bytes();
-    let past = |from: usize, end: &str| sql[from..].find(end).map_or(b.len(), |i| from + i + end.len());
-    let (mut i, mut started) = (0, false);
-    while i < b.len() {
-        i = match (b[i], b.get(i + 1)) {
-            (b'-', Some(b'-')) => past(i + 2, "\n"),
-            (b'/', Some(b'*')) => past(i + 2, "*/"),
-            (b';', _) if started => return i + 1,
-            (b';' | b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r', _) => i + 1,
-            (q @ (b'\'' | b'"' | b'`' | b'['), _) => {
-                started = true;
-                past(i + 1, if q == b'[' { "]" } else { &sql[i..i + 1] })
-            }
-            _ => {
-                started = true;
-                i + 1
-            }
-        };
-    }
-    b.len()
-}
-
-/// Whether more than whitespace and comments follows a statement, as Python's sqlite3 judges it.
-fn more(sql: &str) -> bool {
-    let mut rest = sql;
-    loop {
-        rest = rest.trim_start_matches([' ', '\t', '\x0c', '\n', '\r']);
-        let (open, close) = if rest.starts_with("--") {
-            ("--", "\n")
-        } else if rest.starts_with("/*") {
-            ("/*", "*/")
-        } else {
-            return !rest.is_empty();
-        };
-        match rest[open.len()..].find(close) {
-            Some(at) => rest = &rest[open.len() + at + close.len()..],
-            None => return false,
-        }
-    }
-}
-
 /// What the tables and views hold: each one's key and rows, or for one of them each column's nulls, distinct values,
 /// range and commonest values. Long text shows no values.
 pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> Result<Value> {
     if let Some(t) = table.filter(|t| !objects().contains_key(*t)) {
         return Err(refused(
-            format!("no table or view named {}", repr(&t.into())),
+            format!("no table or view named {}", Value::from(t)),
             hint(&format!("no such table: {t}")),
         ));
     }
     let conn = reader(path, seconds)?;
     tables(&conn, table, values).map_err(|stop| match stop {
         Stop::Sqlite(e) if interrupted(&e) => {
-            Error::Invalid(format!("describe stopped after {} s; query the table instead", general(seconds)))
+            Error::Invalid(format!("describe stopped after {seconds} s; query the table instead"))
         }
         Stop::Sqlite(e) => Error::Sqlite(e),
         Stop::Refused(m) | Stop::Blob(m) => Error::Invalid(m),
@@ -494,55 +381,38 @@ fn tables(conn: &Connection, table: Option<&str>, values: i64) -> std::result::R
     Ok(json!({"name": table, "kind": object.kind, "key": object.key, "rows": count(table)?, "columns": columns}))
 }
 
-/// `x` as Python's `format(x, "g")` writes it.
-fn general(x: f64) -> String {
-    if !x.is_finite() {
-        return if x.is_nan() {
-            "nan"
-        } else if x > 0.0 {
-            "inf"
-        } else {
-            "-inf"
-        }
-        .into();
-    }
-    let trim =
-        |s: &str| if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.into() };
-    let sci = format!("{x:.5e}");
-    let (mantissa, exp) = sci.split_once('e').expect("an exponent");
-    let exp: i32 = exp.parse().expect("a whole exponent");
-    if (-4..6).contains(&exp) {
-        trim(&format!("{x:.*}", (5 - exp) as usize))
-    } else {
-        format!("{}e{}{:02}", trim(mantissa), if exp < 0 { '-' } else { '+' }, exp.abs())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn statements_end_where_sqlite_ends_them() {
-        for (sql, end) in [
-            ("SELECT 1; SELECT 2", 9),
-            ("; ;SELECT 1;x", 12),
-            ("SELECT ';' ; x", 12),
-            ("SELECT \"a;\" ;", 13),
-            ("SELECT [a;b];", 13),
-            ("SELECT 1 /* ; */;", 17),
-            ("SELECT 1 -- ;\n;", 15),
-            ("-- only", 7),
-            ("SELECT 'a", 9),
-        ] {
-            assert_eq!(first_end(sql), end, "{sql}");
-        }
+    fn suggests_close_names() {
+        let names = ["session", "sessions", "effort", "planned_session", "observation"];
+        assert_eq!(closest("sesion", &names), ["session", "sessions"]);
+        assert_eq!(closest("ession", &names), ["session", "sessions", "planned_session"]);
+        assert_eq!(closest("EFORT", &names), ["effort"]);
+        assert!(closest("zzz", &names).is_empty());
+        assert_eq!(edits("kitten", "sitting"), 3);
+        let hinted = hint("no such column: sesion_id").unwrap();
+        assert_eq!(hinted["column"], "sesion_id");
+        assert!(hinted["did_you_mean"].as_array().unwrap().contains(&json!("session_id")));
+        assert!(hint("no such table: zzzzzz").unwrap()["tables"].is_array());
     }
 
     #[test]
-    fn numbers_read_as_python_formats_them() {
-        for (x, g) in [(10.0, "10"), (0.5, "0.5"), (1e-5, "1e-05"), (1234567.0, "1.23457e+06"), (0.0001, "0.0001")] {
-            assert_eq!(general(x), g);
-        }
+    fn refuses_what_it_cannot_answer() {
+        let conn = Connection::open_in_memory().unwrap();
+        let refused = |sql: &str| match run(&conn, sql, 10) {
+            Err(Stop::Refused(m)) | Err(Stop::Blob(m)) => m,
+            Err(Stop::Sqlite(e)) => said(&e),
+            Ok(v) => panic!("{sql} answered {v}"),
+        };
+        assert_eq!(refused("SELECT 1; SELECT 2"), "only one statement at a time");
+        assert_eq!(refused("SELECT ?"), "the query has parameters; write their values into it");
+        assert_eq!(refused("SELECT x'00' AS b"), "b");
+        assert_eq!(refused("SELECT CAST(x'ff' AS TEXT) AS t"), "column \"t\" holds text that isn't UTF-8");
+        assert!(refused("SELECT 1; x").contains("syntax error"));
+        assert_eq!(run(&conn, " ;; SELECT 1 AS n; -- done", 10).ok().unwrap()["rows"], json!([{"n": 1}]));
+        assert_eq!(run(&conn, "-- nothing", 10).ok().unwrap()["rows"], json!([]));
     }
 }

@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
-use crate::contract::{repr, text, truthy};
-use crate::iso;
+use crate::contract::{instant, text, truthy};
 use crate::library::Library;
 use crate::mappers;
 use crate::store::{Change, Error, Result, Store};
+use crate::time;
 
 pub const AUTHORED: [&str; 8] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
@@ -60,14 +60,14 @@ pub fn check_activity_id(library: &Library, rid: &str) -> Result<()> {
 fn home_zone(store: &Store) -> Result<Option<TimeZone>> {
     let found = store.current("setting", "home_zone")?;
     let name = found.as_ref().and_then(|e| e["payload"]["value"].as_str());
-    Ok(name.and_then(iso::zone))
+    Ok(name.and_then(time::zone))
 }
 
 fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {
     let Value::String(s) = ts else { return Ok(ts.clone()) };
-    match iso::local(s, zone) {
+    match time::local(s, zone) {
         Ok(made) => Ok(made.map_or_else(|| ts.clone(), Value::String)),
-        Err(_) => Err(invalid(format!("{} is out of range", repr(ts)))),
+        Err(_) => Err(invalid(format!("{ts} is out of range"))),
     }
 }
 
@@ -224,16 +224,10 @@ fn time_order(store: &Store, target: &str, time: Option<&Value>) -> Result<()> {
     };
     merged.extend(time.clone());
     let Some(end) = merged.get("end") else { return Ok(()) };
-    let read = |v: &Value| v.as_str().and_then(iso::instant);
-    let (Some(end), Some(start)) = (read(end), merged.get("start").and_then(read)) else {
+    let (Ok(end), Some(Ok(start))) = (instant(end), merged.get("start").map(instant)) else {
         return Ok(());
     };
-    let backwards = match (start.offset, end.offset) {
-        (Some(_), Some(_)) => end.instant() < start.instant(),
-        (None, None) => end.wall < start.wall,
-        _ => false, // Python can't compare a time with an offset to one without
-    };
-    if backwards {
+    if end < start {
         return Err(invalid("the corrected time would end before it starts; correct both start and end"));
     }
     Ok(())
@@ -507,7 +501,7 @@ pub fn undo(store: &mut Store, actor: &Value, event_id: &str) -> Result<Vec<Valu
             changes.push(if b["op"] == "retract" {
                 Change { op: "retract".into(), payload: Some(json!({})), ..base.clone() }
             } else {
-                let kind_version = b["kind_version"].as_i64();
+                let kind_version = b["kind_version"].as_u64();
                 Change { op: "put".into(), payload: Some(b["payload"].clone()), kind_version, ..base.clone() }
             });
         }
@@ -550,7 +544,7 @@ pub fn resolve(
             }
             if picked["op"] == "put" {
                 Change {
-                    kind_version: picked["kind_version"].as_i64(),
+                    kind_version: picked["kind_version"].as_u64(),
                     ..put(kind, rid, picked["payload"].clone(), None)
                 }
             } else {

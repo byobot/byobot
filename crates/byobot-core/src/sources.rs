@@ -11,7 +11,7 @@ use crate::ids::mac;
 use crate::index::revised_after;
 use crate::mappers::{self, RevisionOrder};
 use crate::store::{Change, Error, Result, Store};
-use crate::wall::Moment;
+use crate::time::Moment;
 
 pub const ACTOR_KIND: &str = "connector";
 
@@ -187,7 +187,7 @@ pub fn plain_text(text: &str, limit: usize) -> String {
     shown.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
 }
 
-/// Unicode's Cc, Cf, Co, Zl and Zp characters, as Python 3.13's `unicodedata` (Unicode 15.1) has them.
+/// Unicode's control, format, private-use and line and paragraph separator characters (Cc, Cf, Co, Zl, Zp).
 fn hidden(c: char) -> bool {
     const FORMAT: [(u32, u32); 21] = [
         (0x00AD, 0x00AD),
@@ -232,23 +232,17 @@ fn stamped(store: &mut Store, rid: &str, payload: Value) -> Result<Value> {
         return Ok(payload);
     }
     let mut at = Moment { offset_minutes: 0, ..store.now() };
-    if let Some(seconds) = RevisionOrder::of(&found).seconds.filter(|&s| at.timestamp() <= s) {
-        at.micros = micros(seconds) + 1000;
+    if let Some(micros) = RevisionOrder::of(&found).micros.filter(|&m| at.micros <= m) {
+        at.micros = micros + 1000;
     }
     Ok(mappers::stamped(payload, &at.stamp()))
-}
-
-/// Seconds as microseconds, rounded as Python's `datetime.fromtimestamp` rounds them: the fraction, half to even.
-fn micros(seconds: f64) -> i64 {
-    let whole = seconds.trunc();
-    let frac = ((seconds - whole) * 1e6).round_ties_even();
-    whole as i64 * 1_000_000 + frac as i64
 }
 
 /// The current revision sent again with only a newer revision time, as a day's running total is.
 fn restamped(store: &Store, rid: &str, raw: &Value) -> Result<bool> {
     let found = store.current("source_record", rid)?;
-    Ok(found.is_some_and(|f| crate::num::same(&mappers::unstamped(&f["payload"]["raw"]), &mappers::unstamped(raw))))
+    Ok(found
+        .is_some_and(|f| crate::canonical::same(&mappers::unstamped(&f["payload"]["raw"]), &mappers::unstamped(raw))))
 }
 
 /// Every revision of a source record, oldest first by the source's own account.
@@ -258,6 +252,6 @@ pub fn history(store: &Store, rid: &str) -> Result<Vec<Value>> {
         .into_iter()
         .filter(|e| e["op"] == "put" && e.get("redacted_by").is_none())
         .collect();
-    puts.sort_by(|a, b| RevisionOrder::of(a).partial_cmp(&RevisionOrder::of(b)).expect("revision times are finite"));
+    puts.sort_by(|a, b| RevisionOrder::of(a).cmp(&RevisionOrder::of(b)));
     Ok(puts)
 }

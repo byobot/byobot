@@ -12,7 +12,7 @@ use byobot_core::commands::{self, New};
 use byobot_core::contract::Contract;
 use byobot_core::library::Library;
 use byobot_core::store::Store;
-use byobot_core::wall::Moment;
+use byobot_core::time::Moment;
 use byobot_core::{query, sources};
 use serde_json::{Value, json};
 
@@ -68,7 +68,7 @@ fn build(path: &Path) {
     let wall = Box::new(|| Moment { micros: 1_795_500_000_000_000, offset_minutes: 0 });
     let contract =
         std::sync::Arc::new(Contract::new(serde_json::from_str(byobot_core::contract::REGISTRY).unwrap()).unwrap());
-    let mut s = Store::open(path, contract, Library::shipped(), None, true, wall, None).unwrap();
+    let mut s = Store::open(path, contract, Library::shipped(), None, wall, None).unwrap();
     let plan = uid(1);
     let mut records = vec![
         new("activity", Some("x.squat".into()), json!({"name": "Squat", "targets": {"main": ["quads", "glutes"]}})),

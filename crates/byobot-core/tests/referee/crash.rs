@@ -10,7 +10,7 @@ use byobot_core::commands::{self, New};
 use byobot_core::library::Library;
 use byobot_core::sources;
 use byobot_core::store::Store;
-use byobot_core::wall::Moment;
+use byobot_core::time::Moment;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -37,7 +37,7 @@ fn open(db: &Path, kill_at: u64) -> Store {
         }
     });
     let wall = Box::new(|| Moment { micros: ms("2026-11-27T09:00:00Z") * 1000, offset_minutes: 0 });
-    let store = Store::open(db, shipped(), Library::shipped(), Some("laptop"), true, wall, Some(trace)).unwrap();
+    let store = Store::open(db, shipped(), Library::shipped(), Some("laptop"), wall, Some(trace)).unwrap();
     let path = db.to_path_buf();
     let mut last = (-1, 0);
     store.with_ids(Box::new(move || {

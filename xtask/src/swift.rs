@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::{Output, float, read_json, root};
+use crate::{Output, read_json, root};
 
 const CONTRACT: &str = "apps/ios/ByobotKit/Sources/ByobotKit/Generated/Contract.swift";
 const LIBRARY: &str = "apps/ios/ByobotKit/Sources/ByobotKit/Generated/Library.swift";
@@ -184,7 +184,7 @@ fn doc(text: Option<&str>, indent: &str) -> Vec<String> {
 }
 
 fn number(x: Option<&Value>) -> String {
-    x.and_then(Value::as_f64).map_or("nil".into(), float)
+    x.and_then(Value::as_f64).map_or("nil".into(), |x| format!("{x:?}"))
 }
 
 fn strs(v: &Value) -> Vec<&str> {

@@ -3,7 +3,7 @@
 
 use byobot_core::library::Library;
 use byobot_core::store::{STORE_VERSION, Store};
-use byobot_core::wall::Moment;
+use byobot_core::time::Moment;
 use serde_json::json;
 
 use crate::scenarios::{at, edit, effort};
@@ -59,7 +59,7 @@ fn an_older_install_sees_no_conflict_through_a_newer_edit() {
 
 fn open(scratch: &Scratch) -> byobot_core::store::Result<Store> {
     let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
-    Store::open(&scratch.0.join("byobot.db"), shipped(), Library::shipped(), Some("laptop"), true, wall, None)
+    Store::open(&scratch.0.join("byobot.db"), shipped(), Library::shipped(), Some("laptop"), wall, None)
 }
 
 #[test]
@@ -85,6 +85,6 @@ fn derived_tables_rebuild_when_the_rules_change() {
     conn.execute("DELETE FROM efforts", []).unwrap();
     drop(conn);
     let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
-    let store = Store::open(&path, shipped(), Library::shipped(), Some("laptop"), true, wall, None).unwrap();
+    let store = Store::open(&path, shipped(), Library::shipped(), Some("laptop"), wall, None).unwrap();
     assert_eq!(tables(&store), want);
 }

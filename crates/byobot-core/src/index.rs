@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use crate::canonical::{NotFinite, jcs};
+use crate::canonical::{BadNumber, jcs};
 use crate::contract::later;
 use crate::hlc::Reading;
 use crate::mappers::RevisionOrder;
@@ -25,7 +25,7 @@ pub struct Index {
 
 impl Index {
     /// One record's events as held (redacted ones with `redacted_by`), and which of them this build understands.
-    pub fn of(kind: &str, events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, NotFinite> {
+    pub fn of(kind: &str, events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, BadNumber> {
         let held: BTreeMap<&str, &Value> = events.iter().map(|e| (id(e), e)).collect();
         let erased = events.iter().any(|e| e["op"] == "erase");
         // a redacted event whose erase isn't held yet takes no part, so a forged one can't blank a live record
@@ -59,7 +59,7 @@ impl Index {
     /// hides every revision the source didn't make after it. Source records never conflict.
     fn of_source(versions: &[&Value], erased: bool) -> Index {
         let puts = versions.iter().filter(|e| e["op"] == "put");
-        let current = puts.max_by(|a, b| RevisionOrder::of(a).partial_cmp(&RevisionOrder::of(b)).expect("no NaN"));
+        let current = puts.max_by_key(|e| RevisionOrder::of(e));
         let hidden = current.is_some_and(|c| {
             versions.iter().any(|e| {
                 let names: Vec<&str> = prev(e).collect();
@@ -81,7 +81,7 @@ impl Index {
 /// Whether the source made a revision after a deletion was written, by its own revision time.
 pub fn revised_after(revision: &Value, deletion: &Value) -> bool {
     let written = deletion["hlc"].as_str().and_then(|h| Reading::parse(h).ok()).map_or(0, |r| r.ms);
-    RevisionOrder::of(revision).seconds.is_some_and(|s| s * 1000.0 > written as f64)
+    RevisionOrder::of(revision).micros.is_some_and(|m| u64::try_from(m).is_ok_and(|m| m > written * 1000))
 }
 
 /// The events among `among` that none of them has seen, by clock reading then id.
@@ -107,7 +107,7 @@ fn ancestors<'a>(starts: &[&'a Value], held: &BTreeMap<&str, &'a Value>) -> BTre
 }
 
 /// What two heads must share to be the same version.
-fn version(event: &Value) -> Result<String, NotFinite> {
+fn version(event: &Value) -> Result<String, BadNumber> {
     let put = event["op"] == "put";
     jcs(&json!([event["op"], if put { &event["payload"] } else { &Value::Null }]))
 }

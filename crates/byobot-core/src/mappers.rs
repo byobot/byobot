@@ -1,17 +1,14 @@
 //! What each source's records say, read from their raw payloads. Mappers are pure: the same raw always reads the
 //! same, so changing one and rebuilding gives history the new answer.
 //!
-//! A raw payload the Python mappers can't read (a missing key, a value of the wrong type) can't be read here.
+//! A raw payload missing a key a mapper needs, or holding a value of the wrong type, can't be read.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::contract::{Contract, Read, Unreadable, moment, text, truthy};
-use crate::num::Num;
-use crate::wall::Moment;
+use crate::contract::{Contract, Read, Unreadable, instant, moment, text, truthy};
 
 /// What a revision reads as: observations, a session, and the (source_type, source_id) of records it reads.
 #[derive(Debug, Default, PartialEq)]
@@ -143,25 +140,18 @@ pub fn stamped(mut payload: Value, at: &str) -> Value {
     payload
 }
 
-/// A revision's place in the order its source made them: by revision time as an instant, in seconds. Ties, and
-/// revisions without one, go by id, which every device derives alike, so every device picks the same one.
-#[derive(Debug, PartialEq)]
+/// A revision's place in the order its source made them: by revision time, as microseconds since the epoch, then
+/// by id, which every device derives alike, so every device picks the same one. Revisions without a time go first.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RevisionOrder<'a> {
-    pub seconds: Option<f64>,
+    pub micros: Option<i64>,
     pub id: &'a str,
 }
 
 impl<'a> RevisionOrder<'a> {
     pub fn of(event: &'a Value) -> RevisionOrder<'a> {
-        let seconds = moment(&Value::String(revised(&event["payload"]))).ok().map(Moment::timestamp);
-        RevisionOrder { seconds, id: event["id"].as_str().unwrap_or_default() }
-    }
-}
-
-impl PartialOrd for RevisionOrder<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        let key = |o: &Self| (o.seconds.is_some(), o.seconds.unwrap_or(0.0));
-        Some(key(self).partial_cmp(&key(other))?.then_with(|| self.id.cmp(other.id)))
+        let micros = instant(&Value::String(revised(&event["payload"]))).ok();
+        RevisionOrder { micros, id: event["id"].as_str().unwrap_or_default() }
     }
 }
 
@@ -339,7 +329,7 @@ fn spaced(s: &str) -> String {
     out
 }
 
-// -- reading raw payloads as Python does ------------------------------------------
+// -- reading raw payloads --------------------------------------------------------
 
 /// `ts` as an instant written in `offset` (such as -05:00), so its local date is the source's.
 fn at(ts: &Value, offset: &Value) -> Read<String> {
@@ -370,17 +360,9 @@ fn seconds(start: &Value, end: &Value) -> Read<Value> {
     Ok(json!((moment(end)?.micros - moment(start)?.micros) as f64 / 1e6))
 }
 
-/// `v / 1000`, true division of an int or a float.
+/// `v / 1000`.
 fn thousandth(v: &Value) -> Read<Value> {
-    let x = match v {
-        Value::Bool(b) => f64::from(u8::from(*b)) / 1000.0,
-        Value::Number(n) => match Num::of(n) {
-            Num::Int(i) => format!("{i}e-3").parse::<f64>().map_err(|_| Unreadable)?,
-            Num::Float(x) => x / 1000.0,
-        },
-        _ => return Err(Unreadable),
-    };
-    if x.is_finite() { Ok(json!(x)) } else { Err(Unreadable) }
+    Ok(json!(v.as_f64().ok_or(Unreadable)? / 1000.0))
 }
 
 fn quantity(code: &str, value: Value, unit: Option<&str>, start: &str, end: Option<&str>) -> Value {
@@ -407,7 +389,7 @@ fn scored(raw: &Value) -> Read<Option<&Map<String, Value>>> {
     if get(raw, "score_state")? == "SCORED" { dict(get(raw, "score")?) } else { Ok(None) }
 }
 
-/// `v or {}`, read as a dict.
+/// An object, or none if the value is empty.
 pub(crate) fn dict(v: &Value) -> Read<Option<&Map<String, Value>>> {
     if truthy(v) { v.as_object().map(Some).ok_or(Unreadable) } else { Ok(None) }
 }
@@ -416,17 +398,17 @@ fn entry<'a>(map: Option<&'a Map<String, Value>>, key: &str) -> &'a Value {
     map.and_then(|m| m.get(key)).unwrap_or(&Value::Null)
 }
 
-/// `raw.get(key)`.
+/// The value at `key` of an object, null if it has none.
 pub(crate) fn get<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
     Ok(raw.as_object().ok_or(Unreadable)?.get(key).unwrap_or(&Value::Null))
 }
 
-/// `raw[key]`.
+/// The value at `key` of an object, which must have it.
 pub(crate) fn need<'a>(raw: &'a Value, key: &str) -> Read<&'a Value> {
     raw.as_object().ok_or(Unreadable)?.get(key).ok_or(Unreadable)
 }
 
-/// A value as a dict key: its text if a string, None for another value Python can hash.
+/// A value as a lookup key: its text if a string, none for another scalar. A list or object can't be one.
 pub(crate) fn hashable(v: &Value) -> Read<Option<&str>> {
     match v {
         Value::Array(_) | Value::Object(_) => Err(Unreadable),
