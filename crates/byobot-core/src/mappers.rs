@@ -478,4 +478,10 @@ mod tests {
         assert!(mapped.related.is_empty());
         assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T13:00:00.000Z");
     }
+
+    #[test]
+    fn words_make_each_run_of_underscores_and_dashes_a_space() {
+        assert_eq!(words("weightlifting_msk"), "weightlifting msk");
+        assert_eq!(words("_a-_b-"), " a b ");
+    }
 }
