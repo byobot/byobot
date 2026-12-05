@@ -780,6 +780,10 @@ fn list_filters_by_type_and_source() {
     assert_eq!(count(&mut s, json!({"kind": "source_record", "type": "workout"})), 0);
     assert_eq!(count(&mut s, json!({"kind": "source_record", "source": "whoop"})), 0);
     assert_eq!(count(&mut s, json!({"kind": "events", "type": "observation"})), 1);
+    let truncated = |s: &mut Scratch, limit: i64| {
+        s.run("list", json!({"kind": "observation", "type": "body_mass", "limit": limit}))["truncated"].clone()
+    };
+    assert_eq!((truncated(&mut s, 2), truncated(&mut s, 1)), (json!(false), json!(true)));
 }
 
 #[test]
