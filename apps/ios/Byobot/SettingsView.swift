@@ -103,7 +103,7 @@ private struct ServerSection: View {
         } header: {
             Text("Server")
         } footer: {
-            Text("Your own byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the key that reads it, so keep it private.")
+            Text("Your own byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the store's key, so keep it private.")
         }
         .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { done() } })) {
             if let export { ShareSheet(file: export, finished: done) }

@@ -27,7 +27,7 @@ To bring in WHOOP data, create your own app in [WHOOP's developer dashboard](htt
 
 ## Run a server
 
-`byobot host` serves every profile in a byobot home as an account, so phones can sync and assistants can connect from anywhere. It listens on `127.0.0.1:8765`; put HTTPS in front of it, such as [Caddy](https://caddyserver.com) or [Tailscale](https://tailscale.com/kb/1242/tailscale-serve), and tell it where people reach it:
+`byobot host` serves each named profile in a byobot home as an account, so phones can sync and assistants can connect from anywhere. It listens on `127.0.0.1:8765`; put HTTPS in front of it, such as [Caddy](https://caddyserver.com) or [Tailscale](https://tailscale.com/kb/1242/tailscale-serve), and tell it where people reach it:
 
 ```bash
 byobot host --url https://byobot.example.com

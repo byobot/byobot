@@ -36,7 +36,7 @@ const GROUPS: [(&str, &str); 7] = [
     ("connect", "Sign in to a service to import from, such as WHOOP"),
     ("disconnect", "Sign out of a service and forget its tokens; what was imported stays"),
     ("effort", "What you did of one activity"),
-    ("import", "Bring in records from elsewhere"),
+    ("import", "Bring in data from elsewhere"),
     ("swap", "Activities that can stand in for one another"),
 ];
 
@@ -81,11 +81,11 @@ fn own() -> Vec<clap::Command> {
             .about(group_about("disconnect"))
             .subcommand(clap::Command::new("whoop").about("Revoke byobot's access at WHOOP and forget the tokens.")),
         clap::Command::new("host")
-            .about("Serve every profile in this home as an account: sync for phones, MCP and the HTTP API for agents.")
+            .about("Serve each named profile as an account: sync for phones, MCP and the HTTP API for agents.")
             .long_about(
-                "Serve every profile in this home as an account: sync for phones, MCP and the HTTP API for agents, \
-                 each app signed in to one account with OAuth. It speaks plain HTTP on --listen; put HTTPS in front \
-                 of it, such as Caddy or Tailscale, at --url.",
+                "Serve each named profile in this home as an account: sync for phones, MCP and the HTTP API for \
+                 agents, each app signed in to one account with OAuth. It speaks plain HTTP on --listen; put HTTPS in \
+                 front of it, such as Caddy or Tailscale, at --url.",
             )
             .arg(
                 Arg::new("url")

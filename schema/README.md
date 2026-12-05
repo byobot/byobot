@@ -4,5 +4,5 @@ JSON Schemas (draft 2020-12) for everything byobot stores and exchanges. Every i
 
 | Directory | Defines |
 |---|---|
-| `v1/` | Schema 1: the byobot logbook's events, records, registry and sync messages; see [`v1/README.md`](v1/README.md) |
+| `v1/` | Schema 1: the byobot logbook's events, records and registry, health samples and sync messages; see [`v1/README.md`](v1/README.md) |
 | `fixtures/v1/` | Conformance cases every implementation must pass |
