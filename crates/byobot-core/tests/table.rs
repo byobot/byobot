@@ -218,6 +218,11 @@ fn list_activities_by_source_muscle_and_equipment() {
     let cable = s.run("list", json!({"kind": "activity", "equipment": "cable", "muscle": "chest", "limit": 1000}));
     let ids: Vec<&str> = cable["items"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
     assert!(ids.contains(&"x.fly"), "{ids:?}");
+    for nothing in [json!({"muscle": "zzz"}), json!({"equipment": "zzz"})] {
+        let mut args = json!({"kind": "activity"});
+        args.as_object_mut().unwrap().extend(nothing.as_object().unwrap().clone());
+        assert_eq!(s.run("list", args)["count"], 0, "{nothing}");
+    }
     let brief = s.run("list", json!({"kind": "activity", "detail": "brief", "limit": 1}));
     let keys: Vec<&String> = brief["items"][0].as_object().unwrap().keys().collect();
     assert!(keys.len() < 8 && keys.iter().any(|k| *k == "id"), "{keys:?}");
@@ -437,6 +442,12 @@ fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
     assert_eq!(joined(&mut s), both_in(&overlapping));
     s.run("same_as", json!({"id": id, "other_id": later}));
     assert_eq!(joined(&mut s), both_in(&later));
+    let workouts = |s: &mut Scratch, source: &str| {
+        let out = s.run("list", json!({"kind": "workouts", "source": source}));
+        out["items"].as_array().unwrap().iter().map(|w| w["started_at"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(workouts(&mut s, "whoop"), [json!("2026-11-20T20:00:00Z")]);
+    assert!(workouts(&mut s, "garmin").is_empty());
 }
 
 #[test]
