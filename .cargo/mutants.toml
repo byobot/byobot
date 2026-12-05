@@ -10,6 +10,7 @@ exclude_re = [
     # These loop forever, so they time out.
     'workouts\.rs:\d+:18: replace == with != in resolve$',
     'replace != with == in root$',
+    'replace > with >= in Tokens::fresh$',
     # The open flags are separate bits.
     'replace \| with \^ in reader$',
     # "10 min" either way at 600 s; the 60 s check shares the name and the column.
