@@ -807,3 +807,24 @@ fn an_erased_event_sent_again_whole_is_a_duplicate() {
     changed["payload"]["notes"] = json!("other");
     assert_eq!(a.accept(&changed).unwrap().0, Outcome::Rejected);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_store_is_readable_by_its_owner_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let d = Scratch::new("private");
+    let folder = d.0.join("nested");
+    let path = folder.join("a.db");
+    let contract = || Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
+    let wall = || Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
+    let mut first = Store::open(&path, contract(), Library::shipped(), Some("a"), wall(), None).unwrap();
+    assert_eq!((mode(&folder), mode(&path)), (0o700, 0o600));
+    log(&mut first, "effort", None, effort(5));
+    let wal = folder.join("a.db-wal");
+    for f in [&path, &wal] {
+        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let _second = Store::open(&path, contract(), Library::shipped(), Some("a"), wall(), None).unwrap();
+    assert_eq!((mode(&path), mode(&wal)), (0o600, 0o600));
+}
