@@ -92,6 +92,12 @@ fn names_are_lowercase_and_unique() {
         let schema = c.input_schema();
         assert_eq!(schema["additionalProperties"], false);
         assert!(c.params.iter().all(|p| !p.help.is_empty()), "{}", c.name);
+        assert!(
+            c.params.iter().all(|p| p.positional || !p.required),
+            "{}: a required argument is given in order",
+            c.name
+        );
+        assert!(c.params.is_sorted_by_key(|p| !p.positional), "{}: arguments given in order come first", c.name);
         assert!(!c.destructive || c.writes, "{}", c.name);
     }
     assert!(!command_named("erase").unwrap().agents);
