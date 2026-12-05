@@ -995,11 +995,10 @@ impl Store {
 
     fn event_for(&mut self, actor: &Value, change: &Change, batch: Option<&str>) -> Result<Value> {
         let Change { kind, id: rid, op, .. } = change;
-        let found = self.record(kind, rid)?;
-        if let Some(f) = found.as_ref().filter(|f| change.create && (f.live || f.erased)) {
-            let why = if f.erased { "was erased" } else { "already exists" };
-            return Err(Error::Conflict(format!("{kind} {rid} {why}")));
+        if change.create {
+            self.unused(kind, rid)?;
         }
+        let found = self.record(kind, rid)?;
         if found
             .as_ref()
             .is_some_and(|f| kind != "source_record" && op != "erase" && !f.tips.iter().all(|t| f.heads.contains(t)))
@@ -1041,6 +1040,15 @@ impl Store {
             event["batch"] = batch.into();
         }
         Ok(event)
+    }
+
+    /// Refuse an id a record already has, live or erased, for a write that would create it.
+    pub fn unused(&self, kind: &str, rid: &str) -> Result<()> {
+        match self.record(kind, rid)? {
+            Some(f) if f.erased => Err(Error::Conflict(format!("{kind} {rid} was erased"))),
+            Some(f) if f.live => Err(Error::Conflict(format!("{kind} {rid} already exists"))),
+            _ => Ok(()),
+        }
     }
 
     /// The wall clock's reading, for a time a command fills in.

@@ -205,7 +205,8 @@ fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -
 }
 
 /// What `log` writes for `records`, checked as `log` checks them: ids, times and a planned session's part ids filled
-/// in, each payload held to the contract and the registry, then what planned sessions name.
+/// in, each payload held to the contract and the registry, then what planned sessions name, then that no id is in
+/// use.
 pub fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
     let (mut changes, mut seen) = (vec![], BTreeSet::new());
     for (i, r) in records.iter().enumerate() {
@@ -229,6 +230,9 @@ pub fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
     }
     check_references(store, &changes, None)?;
+    for c in &changes {
+        store.unused(&c.kind, &c.id)?;
+    }
     Ok(changes)
 }
 
