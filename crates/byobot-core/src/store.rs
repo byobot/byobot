@@ -1134,11 +1134,8 @@ fn private(path: &Path) -> std::io::Result<()> {
         for f in
             [path.to_path_buf(), format!("{}-wal", path.display()).into(), format!("{}-shm", path.display()).into()]
         {
-            match std::fs::metadata(&f) {
-                Ok(m) if m.permissions().mode() & 0o077 != 0 => {
-                    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600))?
-                }
-                _ => {}
+            if f.exists() {
+                std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600))?;
             }
         }
     }
