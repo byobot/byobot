@@ -1,10 +1,11 @@
-//! The core for Swift: open a store, run a command from the core's table and take in Apple Health samples, in JSON.
+//! The core for Swift: open a store, run a command from the core's table, take in Apple Health samples and step
+//! sync, in JSON.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use byobot_core::error::Error;
-use byobot_core::{sources, store, table};
+use byobot_core::{sources, store, sync, table};
 use serde_json::{Map, Value, json};
 
 uniffi::setup_scaffolding!("ByobotCore");
@@ -41,6 +42,17 @@ fn refused(message: String) -> Failure {
 
 fn parsed(name: &str, json: &str) -> Result<Value, Failure> {
     serde_json::from_str(json).map_err(|e| refused(format!("{name} isn't JSON: {e}")))
+}
+
+/// What became of a server's answer.
+#[derive(Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Applied {
+    /// Taken in; `more` when another exchange is due.
+    Synced { more: bool },
+    /// The server's log changed under the phone; sync again from the start.
+    Reset,
+    /// The server holds another store.
+    OtherStore,
 }
 
 #[derive(uniffi::Object)]
@@ -85,6 +97,27 @@ impl Store {
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
         Ok(json!({"events": events}).to_string())
+    }
+
+    /// The next request to send the server.
+    pub fn sync_request(&self) -> Result<String, Failure> {
+        Ok(sync::request(&self.lock(), sync::BATCH)?.to_string())
+    }
+
+    /// Apply the server's answer to the last request.
+    pub fn sync_apply(&self, answer: String) -> Result<Applied, Failure> {
+        let answer = parsed("answer", &answer)?;
+        let mut store = self.lock();
+        let before = store.head()?;
+        let applied = sync::apply(&mut store, &answer)?;
+        if store.head()? != before {
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(match applied {
+            sync::Applied::Synced { more } => Applied::Synced { more },
+            sync::Applied::Reset => Applied::Reset,
+            sync::Applied::OtherStore => Applied::OtherStore,
+        })
     }
 
     /// Goes up with every write, so a reader can tell when anything changed.
@@ -134,6 +167,64 @@ mod tests {
         assert_eq!(code, "invalid");
         assert!(s.run("nothing".into(), "{}".into()).is_err());
         assert!(s.run("list".into(), "[]".into()).is_err());
+    }
+
+    /// A server in the same process: exchanges until the phone has nothing more, returning the last outcome.
+    fn sync_with(phone: &Store, server: &mut store::Store) -> Applied {
+        loop {
+            let request: Value = serde_json::from_str(&phone.sync_request().unwrap()).unwrap();
+            let answer = sync::serve(server, &request, sync::BATCH).unwrap();
+            match phone.sync_apply(answer.to_string()).unwrap() {
+                Applied::Synced { more: true } | Applied::Reset => continue,
+                done => return done,
+            }
+        }
+    }
+
+    fn server(name: &str) -> store::Store {
+        let path = std::env::temp_dir().join(format!("byobot-ffi-{}", std::process::id())).join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&path);
+        store::Store::open(&path, store::Options::default()).unwrap()
+    }
+
+    #[test]
+    fn a_phone_joins_a_server_and_both_end_with_every_event() {
+        let (phone, _) = open();
+        let mut home = server("sync-home");
+        let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
+        table::command_named("log")
+            .unwrap()
+            .run(&mut home, &json!({"kind": "human", "id": "me"}), gym.as_object().unwrap().clone())
+            .unwrap();
+
+        assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
+        assert_eq!(phone.generation(), 1, "what it pulled");
+        let home_spot = r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#;
+        phone.run("log".into(), home_spot.into()).unwrap();
+        assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
+        assert_eq!(phone.generation(), 2, "nothing new came back");
+
+        let listed = table::command_named("list")
+            .unwrap()
+            .run(
+                &mut home,
+                &json!({"kind": "human", "id": "me"}),
+                json!({"kind": "location"}).as_object().unwrap().clone(),
+            )
+            .unwrap();
+        let mut names: Vec<_> = listed["items"].as_array().unwrap().iter().map(|l| l["name"].clone()).collect();
+        names.sort_by_key(|n| n.to_string());
+        assert_eq!(names, [json!("Gym"), json!("Home")]);
+        assert_eq!(sync_with(&phone, &mut server("sync-other")), Applied::OtherStore);
+    }
+
+    #[test]
+    fn a_phone_with_its_own_events_cannot_join() {
+        let (phone, _) = open();
+        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+        let Err(Failure::Refused { code, .. }) = phone.sync_request() else { panic!("joined") };
+        assert_eq!(code, "conflict");
+        assert!(phone.sync_apply("{}".into()).is_err(), "not an answer");
     }
 
     #[test]
