@@ -610,8 +610,8 @@ mod tests {
         assert_eq!(contract.check(&event(1)), Err(Rejected("payload can't be read".into())));
         let mut newer = event(2);
         newer["payload"] = json!({"source": "whoop", "source_type": "workout", "source_id": "w1",
-            "effect": "exclude", "target": {"kind": "session", "id": "s1"}});
-        assert_eq!(contract.check(&newer), Ok(()), "a source record's and an overlay's ids are only theirs to derive");
+            "effect": "exclude", "target": {"kind": "session", "id": "s1"}, "code": "body_mass", "value": 0});
+        assert_eq!(contract.check(&newer), Ok(()), "each kind's own rules are only its own");
     }
 
     #[test]
