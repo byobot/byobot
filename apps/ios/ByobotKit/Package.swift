@@ -1,7 +1,6 @@
 // swift-tools-version:5.9
-// The byobot app's logic, kept apart from the UI so it builds and tests with `swift test`:
-// the contract types (generated from schema/v1), pairing, sync with `byobot serve`, the
-// outbox, and the events the app writes when you log a session.
+// The byobot app's logic, kept apart from the UI so it builds and tests with `swift test`: the contract types
+// (generated from schema/v1) and the actor that runs the core. `cargo xtask ios` builds the core into Core/.
 import PackageDescription
 
 let package = Package(
@@ -11,7 +10,9 @@ let package = Package(
         .library(name: "ByobotKit", targets: ["ByobotKit"]),
     ],
     targets: [
-        .target(name: "ByobotKit"),
-        .testTarget(name: "ByobotKitTests", dependencies: ["ByobotKit"], exclude: ["plan-window.json"]),
+        .binaryTarget(name: "ByobotCoreFFI", path: "Core/ByobotCoreFFI.xcframework"),
+        .target(name: "ByobotCore", dependencies: ["ByobotCoreFFI"], path: "Core/Swift"),
+        .target(name: "ByobotKit", dependencies: ["ByobotCore"]),
+        .testTarget(name: "ByobotKitTests", dependencies: ["ByobotKit"], exclude: ["plan.json"]),
     ]
 )

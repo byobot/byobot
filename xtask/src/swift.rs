@@ -1,17 +1,16 @@
-//! The app's Swift types from the contract in `schema/v1`, and the library it ships from `library/activities`.
+//! The app's Swift types from the contract in `schema/v1`.
 //!
-//! Record kinds become payload structs (a kind built on the header gets the header's fields it allows), the
-//! envelope and sync messages become structs, and `registry.json` becomes kind versions, id namespaces, settings
-//! and the code registry.
+//! The record kinds the app reads become payload structs (a kind built on the header gets the header's fields it
+//! allows), a writer and Apple Health's samples become structs, and `registry.json` becomes settings and the code
+//! registry.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
-use crate::{Output, banner, read_json, root};
+use crate::{Output, banner, read_json};
 
 const CONTRACT: &str = "apps/ios/ByobotKit/Sources/ByobotKit/Generated/Contract.swift";
-const LIBRARY: &str = "apps/ios/ByobotKit/Sources/ByobotKit/Generated/Library.swift";
 
 const FILES: [(&str, &str); 4] = [
     ("common", "common.schema.json"),
@@ -21,82 +20,50 @@ const FILES: [(&str, &str); 4] = [
 ];
 
 /// Definitions that become Swift types; an empty definition is the schema's root.
-const TYPES: [(&str, &str, &str); 34] = [
+const TYPES: [(&str, &str, &str); 14] = [
     ("common", "ref", "Ref"),
     ("common", "time", "RecordTime"),
     ("records", "side", "Side"),
     ("records", "activity", "ActivityPayload"),
     ("records", "location", "LocationPayload"),
-    ("records", "plan", "PlanPayload"),
     ("records", "planned_effort", "PlannedEffort"),
     ("records", "block", "Block"),
     ("records", "planned_session", "PlannedSessionPayload"),
     ("records", "session", "SessionPayload"),
     ("records", "effort", "EffortPayload"),
-    ("records", "observation", "ObservationPayload"),
-    ("records", "overlay", "OverlayPayload"),
     ("records", "setting", "SettingPayload"),
-    ("event", "", "Event"),
     ("event", "actor", "Actor"),
-    ("sync", "server", "SyncServer"),
-    ("sync", "device", "SyncDevice"),
-    ("sync", "error", "SyncError"),
-    ("sync", "hello", "SyncHello"),
-    ("sync", "pair_request", "PairRequest"),
-    ("sync", "pair_response", "PairResponse"),
-    ("sync", "status", "SyncStatus"),
-    ("sync", "events_request", "EventsRequest"),
-    ("sync", "event_result", "EventResult"),
-    ("sync", "events_response", "EventsResponse"),
     ("sync", "sample", "Sample"),
     ("sync", "deletion", "Deletion"),
-    ("sync", "samples_request", "SamplesRequest"),
-    ("sync", "samples_response", "SamplesResponse"),
-    ("sync", "erased_record", "ErasedRecord"),
-    ("sync", "removed_record", "RemovedRecord"),
-    ("sync", "rejection", "Rejection"),
-    ("sync", "version", "ConflictVersion"),
 ];
 
 /// Enums and objects declared inline on a property: (file, definition, property, Swift name).
-const INLINE: [(&str, &str, &str, &str); 13] = [
-    ("records", "observation", "modality", "Modality"),
+const INLINE: [(&str, &str, &str, &str); 7] = [
     ("records", "header", "status", "RecordStatus"),
     ("records", "header", "origin", "Origin"),
     ("records", "header", "links", "Links"),
     ("records", "header", "attachments", "Attachment"),
     ("records", "activity", "targets", "Targets"),
     ("records", "activity", "resistance_curve", "ResistanceCurve"),
-    ("records", "overlay", "effect", "OverlayEffect"),
-    ("records", "overlay", "fields", "CorrectedFields"),
-    ("event", "", "record", "RecordRef"),
-    ("event", "", "op", "Op"),
     ("event", "actor", "kind", "ActorKind"),
-    ("sync", "event_result", "status", "EventStatus"),
 ];
 
 /// Types whose `id` is not an identity (a reference's id names another record).
-const NOT_IDENTIFIABLE: [&str; 4] = ["Actor", "Ref", "RecordRef", "ErasedRecord"];
+const NOT_IDENTIFIABLE: [&str; 2] = ["Actor", "Ref"];
 
 /// Definitions written as an existing Swift type rather than a type of their own.
-const REF_TYPES: [(&str, &str, &str); 17] = [
+const REF_TYPES: [(&str, &str, &str); 11] = [
     ("common", "id", "String"),
     ("common", "slug", "String"),
     ("common", "activity_id", "String"),
-    ("common", "uuid", "String"),
     ("common", "kind", "String"),
     ("common", "timestamp", "String"),
     ("common", "date", "String"),
     ("common", "zone", "String"),
-    ("common", "hlc", "String"),
     ("common", "text", "String"),
     ("common", "name", "String"),
     ("common", "code", "String"),
-    ("common", "unit", "String"),
     ("common", "metrics", "Metrics"),
-    ("common", "measure", "Measure"),
-    ("sync", "kind_versions", "[String: Int]"),
-    ("sync", "capabilities", "[String]"),
 ];
 
 const KEYWORDS: [&str; 55] = [
@@ -355,13 +322,7 @@ impl Generator {
 
     fn structure(&mut self, owner: &Owner, name: &str, node: &Value) -> Vec<String> {
         let mut fields = vec![];
-        let mut limits = vec![];
         for (json, prop, at, required) in self.properties(owner, node) {
-            if at.0 == "sync"
-                && let Some(limit) = prop.get("maxItems")
-            {
-                limits.push((json.clone(), limit.to_string()));
-            }
             let (ty, nullable) = self.swift_type(&prop, &at, &json);
             let optional = nullable || !required;
             let doc = prop.get("description").and_then(Value::as_str).map(String::from);
@@ -378,12 +339,6 @@ impl Generator {
             lines.push(format!("    public var {}: {}", f.swift, f.ty));
         }
         lines.push(String::new());
-        for (json, limit) in &limits {
-            lines.push(format!("    public static let max{} = {limit}", camel(json, true)));
-        }
-        if !limits.is_empty() {
-            lines.push(String::new());
-        }
         let params: Vec<String> =
             fields.iter().map(|f| format!("{}: {}{}", f.swift, f.ty, if f.optional { " = nil" } else { "" })).collect();
         lines.push(format!("    public init({}) {{", params.join(", ")));
@@ -445,38 +400,18 @@ impl Generator {
         lines
     }
 
-    /// Kind versions, id namespaces, settings and the code registry from registry.json.
+    /// Settings and the code registry from registry.json.
     fn registry(&self) -> Vec<String> {
         let reg = &self.schemas["registry"];
         let code = self.schemas["common"]["$defs"]["code"]["pattern"].as_str().unwrap();
         let obj = |v: &Value| v.as_object().cloned().unwrap_or_default();
         let quoted = |s: &str| Value::from(s).to_string();
         let mut lines: Vec<String> = [
-            "/// The payload version each kind is written at.",
-            "public enum KindVersion {",
-            "    public static let all: [String: Int] = [",
+            "/// Settings this contract knows, by record id.",
+            "public enum SettingId: String, CaseIterable, Sendable {",
         ]
         .map(String::from)
         .to_vec();
-        for (k, v) in obj(&reg["kinds"]) {
-            lines.push(format!("        {}: {},", quoted(&k), v["version"]));
-        }
-        lines.extend(
-            ["    ]", "}", "", "/// Namespaces for ids derived from other ids (UUIDv5).", "public enum Namespace {"]
-                .map(String::from),
-        );
-        for (k, v) in obj(&reg["namespaces"]) {
-            lines.push(format!("    public static let {} = {v}", camel(&k, false)));
-        }
-        lines.extend(
-            [
-                "}",
-                "",
-                "/// Settings this contract knows, by record id.",
-                "public enum SettingId: String, CaseIterable, Sendable {",
-            ]
-            .map(String::from),
-        );
         for k in obj(&reg["settings"]).keys() {
             let c = camel(k, false);
             lines.push(format!("    case {c}{}", if c != *k { format!(" = \"{k}\"") } else { String::new() }));
@@ -564,17 +499,6 @@ impl Generator {
         header.extend([
             "import Foundation".into(),
             String::new(),
-            "public enum ContractVersion {".into(),
-            format!(
-                "    public static let schema = {}",
-                self.schemas["event"]["properties"]["schema_version"]["const"]
-            ),
-            format!(
-                "    public static let sync = {}",
-                self.schemas["sync"]["$defs"]["hello"]["properties"]["protocol"]["const"]
-            ),
-            "}".into(),
-            String::new(),
             "/// Measurements by code (`reps`, `load`, ..., or your own `x.name`).".into(),
             "public typealias Metrics = [String: Measure]".into(),
         ]);
@@ -584,40 +508,6 @@ impl Generator {
     }
 }
 
-/// The library's activities as plan entries, one per line, so the plan sends only those it names.
-fn library() -> String {
-    let mut files: Vec<_> = std::fs::read_dir(root().join("library/activities"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "json"))
-        .collect();
-    files.sort();
-    let entries: Vec<String> = files
-        .iter()
-        .map(|f| {
-            let id = f.file_stem().unwrap().to_str().unwrap();
-            let payload: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
-            let mut entry = Map::new();
-            entry.insert("id".into(), id.into());
-            entry.insert("payload".into(), payload);
-            entry.insert("library".into(), true.into());
-            Value::Object(entry).to_string()
-        })
-        .collect();
-    let mut lines = banner("library/activities", "the library");
-    lines.extend([
-        "extension ActivityLibrary {".into(),
-        "    /// The activities byobot shipped with this app. The plan sends those it names, newer ones included."
-            .into(),
-        "    public static let bundled: [Activity] = decode(#\"\"\"".into(),
-        "    [".into(),
-    ]);
-    let last = entries.len() - 1;
-    lines.extend(entries.iter().enumerate().map(|(i, e)| format!("    {e}{}", if i < last { "," } else { "" })));
-    lines.extend(["    ]".into(), "    \"\"\"#)".into(), "}".into(), String::new()]);
-    lines.join("\n")
-}
-
 pub fn outputs() -> Vec<Output> {
-    vec![Output::text(CONTRACT, Generator::new().generate()), Output::text(LIBRARY, library())]
+    vec![Output::text(CONTRACT, Generator::new().generate())]
 }

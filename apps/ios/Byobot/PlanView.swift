@@ -1,4 +1,4 @@
-// The planned sessions your laptop sent, by day; pull down to sync.
+// Your planned sessions, by day.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -23,27 +23,19 @@ struct PlanView: View {
                     }
                 }
             }
-            if let plan = model.plan {
-                if plan.plannedSessions.isEmpty {
-                    Text("Nothing planned from \(Format.day(plan.from)) to \(Format.day(plan.to)). Ask your coach for a plan, then pull down to sync.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(plan.days, id: \.date) { day in
-                    Section(Format.day(day.date)) {
-                        ForEach(day.sessions) { session in
-                            NavigationLink {
-                                WorkoutView(plannedId: session.id)
-                            } label: {
-                                SessionRow(session: session, done: done(session))
-                            }
+            if model.book.plannedSessions.isEmpty {
+                Text("Nothing planned this week.").foregroundStyle(.secondary)
+            }
+            ForEach(model.book.days, id: \.date) { day in
+                Section(Format.day(day.date)) {
+                    ForEach(day.sessions) { session in
+                        NavigationLink {
+                            WorkoutView(plannedId: session.id)
+                        } label: {
+                            SessionRow(session: session, done: done(session))
                         }
                     }
                 }
-            } else if model.syncing {
-                TrailNote(text: "Getting your plan from your laptop.")
-            } else {
-                Text("Pull down to get your plan from your laptop.")
-                    .foregroundStyle(.secondary)
             }
             if model.book.activeSession == nil {
                 Section {
@@ -55,17 +47,7 @@ struct PlanView: View {
                 }
             }
         }
-        .refreshable { await model.sync() }
         .navigationTitle("week")
-        .toolbar {
-            if model.syncing && model.plan != nil {
-                ToolbarItem {
-                    Loop(frames: Mascot.fill, cell: 1)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Syncing")
-                }
-            }
-        }
     }
 
     private func done(_ session: PlannedSession) -> Int {

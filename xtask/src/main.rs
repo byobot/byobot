@@ -1,7 +1,8 @@
-//! Developer commands: `cargo xtask gen [--check]` and `cargo xtask whoop-snapshot <openapi.json>`.
+//! Developer commands: `cargo xtask gen [--check]`, `cargo xtask ios` and `cargo xtask whoop-snapshot <openapi.json>`.
 
 #[cfg(test)]
 mod contrast;
+mod ios;
 mod mascot;
 #[cfg(test)]
 mod release;
@@ -114,6 +115,7 @@ fn main() -> ExitCode {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["gen"] => generate(false),
         ["gen", "--check"] => generate(true),
+        ["ios"] => ios::build(),
         ["whoop-snapshot", openapi] => {
             let doc: Value = serde_json::from_str(&std::fs::read_to_string(openapi).unwrap()).unwrap();
             let out = whoop::snapshot(&doc);
@@ -122,7 +124,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("usage: cargo xtask gen [--check] | cargo xtask whoop-snapshot <openapi.json>");
+            eprintln!("usage: cargo xtask gen [--check] | cargo xtask ios | cargo xtask whoop-snapshot <openapi.json>");
             ExitCode::FAILURE
         }
     }

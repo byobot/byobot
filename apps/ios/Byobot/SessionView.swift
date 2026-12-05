@@ -1,5 +1,4 @@
 // A session with no plan, or one whose plan is gone: what you've logged, tap to edit, swipe to undo.
-// Works with no network; what you log waits on the phone until it can reach your laptop.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -61,8 +60,10 @@ struct SessionView: View {
         }
         .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
             Button("Finish") {
-                model.finish()
-                dismiss()
+                Task {
+                    await model.finish()
+                    dismiss()
+                }
             }
         }
     }

@@ -4,6 +4,7 @@
 
 ```bash
 cargo xtask gen                          # after any change to schema/v1, library/ or brand/mascot.json; --check verifies
+cargo xtask ios                          # macOS: builds the core for the app; before swift test or Xcode
 cd apps/ios/ByobotKit && swift test      # macOS only
 cargo test                               # from the repo root
 cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; npm i -g @informalsystems/quint@0.35.0

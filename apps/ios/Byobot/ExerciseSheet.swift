@@ -13,6 +13,7 @@ struct ExerciseSheet: View {
     let effortId: String
     @State private var reason = ""
     @State private var editing: LogForm?
+    @State private var alternatives: [Alternative]?
 
     private static let reasons = ["Equipment taken", "Doesn't feel right", "Not today"]
 
@@ -28,6 +29,10 @@ struct ExerciseSheet: View {
                 }
             }
             .navigationTitle(exercise.map { workout.name($0.activityId) } ?? "exercise")
+            .task(id: "\(exercise?.effort.activityId ?? "")@\(model.book.currentLocationId ?? "")") {
+                guard let exercise else { return }
+                alternatives = await model.alternatives(to: exercise.effort.activityId)
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $editing) { form in
@@ -71,10 +76,7 @@ struct ExerciseSheet: View {
                             }
                         }
                         .swipeActions {
-                            if model.book.canUndo(effort.id) {
-                                Button("Undo", role: .destructive) { model.undo(effort) }
-                                    .tint(Style.dangerFill)
-                            }
+                            Button("Undo", role: .destructive) { model.undo(effort) }.tint(Style.dangerFill)
                         }
                     }
                 }
@@ -84,9 +86,11 @@ struct ExerciseSheet: View {
 
     @ViewBuilder
     private func swaps(_ exercise: Exercise, _ workout: Workout) -> some View {
-        let alternatives = model.book.alternatives(for: exercise.effort)
+        let alternatives = self.alternatives ?? []
         Section {
-            if alternatives.isEmpty {
+            if self.alternatives == nil {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if alternatives.isEmpty {
                 Text("No swaps for this one: no other activity works the same muscles.")
                     .foregroundStyle(.secondary)
             } else {
@@ -142,8 +146,8 @@ private struct AlternativeRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(alternative.activity.name).foregroundStyle(.primary)
-                if let targets = alternative.activity.targets {
+                Text(alternative.name).foregroundStyle(.primary)
+                if let targets = alternative.targets {
                     Text(ExerciseSheet.describe(targets)).font(.caption).foregroundStyle(.secondary)
                 }
                 if !alternative.missingEquipment.isEmpty {
