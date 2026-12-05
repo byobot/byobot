@@ -785,8 +785,12 @@ mod tests {
         assert_eq!(refused.seen().len(), 1);
 
         let busy = StandIn::new(|_, _, _| (502, "", String::new()));
-        assert!(whoop(&dir, &busy).call("GET", "/v2/cycle", &[]).is_err());
+        let mut slow = whoop(&dir, &busy);
+        slow.backoff = Duration::from_millis(10);
+        let started = Instant::now();
+        assert!(slow.call("GET", "/v2/cycle", &[]).is_err());
         assert_eq!(busy.seen().len(), TRIES as usize);
+        assert!(started.elapsed() >= Duration::from_millis(10 + 20 + 40 + 80), "each wait twice the last");
     }
 
     #[test]
