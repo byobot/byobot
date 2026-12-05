@@ -566,3 +566,39 @@ fn a_corrected_start_drops_an_end_the_source_later_moves_before_it() {
     let by = "SELECT overlay_id IS NOT NULL FROM source_sessions";
     assert!(rusqlite::Connection::open(&path).unwrap().query_row(by, [], |r| r.get::<_, bool>(0)).unwrap());
 }
+
+#[test]
+fn a_record_sent_twice_in_one_import_is_taken_once() {
+    let d = Scratch::new("sent_twice");
+    let mut s = d.open("a");
+    let w = json!({"id": "w1", "start": "2026-03-02T15:00:00Z", "end": "2026-03-02T16:00:00Z",
+        "timezone_offset": "-05:00", "sport_name": "weightlifting", "updated_at": "2026-03-02T17:00:00Z",
+        "score_state": "SCORED", "score": {"strain": 9.5}});
+    let twice = [("workout".to_string(), "w1".to_string(), w.clone()), ("workout".into(), "w1".into(), w)];
+    assert_eq!(sources::ingest(&mut s, "whoop", &twice, &[]).unwrap().len(), 1);
+}
+
+#[test]
+fn an_import_skips_what_was_erased_deleted_or_already_taken() {
+    let d = Scratch::new("skipped");
+    let mut s = d.open("a");
+    let target = workout(&mut s);
+    let sent = |id: &str, updated: &str| {
+        let w = json!({"id": id, "start": "2026-03-02T15:00:00Z", "end": "2026-03-02T16:00:00Z",
+            "timezone_offset": "-05:00", "sport_name": "weightlifting", "updated_at": updated,
+            "score_state": "SCORED", "score": {"strain": 9.0}});
+        [("workout".to_string(), id.to_string(), w)]
+    };
+    let gone = |id: &str| [("workout".to_string(), id.to_string())];
+    let taken = |s: &mut Store, records: &[(String, String, Value)], deleted: &[(String, String)]| {
+        sources::ingest(s, "whoop", records, deleted).unwrap().len()
+    };
+    assert_eq!(taken(&mut s, &[], &gone("w2")), 1);
+    assert_eq!(taken(&mut s, &[], &gone("w2")), 0);
+    assert_eq!(taken(&mut s, &sent("w2", "2026-03-01T17:00:00Z"), &[]), 0);
+    assert_eq!(taken(&mut s, &sent("w2", "2026-03-03T17:00:00Z"), &[]), 1);
+    assert_eq!(taken(&mut s, &[], &gone("w1")), 1);
+    assert_eq!(taken(&mut s, &[], &gone("w1")), 0);
+    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    assert_eq!(taken(&mut s, &sent("w1", "2026-03-03T17:00:00Z"), &[]), 0);
+}
