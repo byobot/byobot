@@ -120,6 +120,11 @@ impl Store {
         })
     }
 
+    /// The whole logbook as `byobot export` writes it, for `byobot import logbook`. It holds the store's key.
+    pub fn export(&self) -> Result<String, Failure> {
+        Ok(self.lock().export()?.concat())
+    }
+
     /// Goes up with every write, so a reader can tell when anything changed.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
