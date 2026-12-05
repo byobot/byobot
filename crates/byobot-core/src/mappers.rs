@@ -419,3 +419,15 @@ pub(crate) fn hashable(v: &Value) -> Read<Option<&str>> {
 fn lookup<'a>(table: &[(&str, &'a str)], key: &str) -> Option<&'a str> {
     table.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unstamped_drops_only_the_revision_times() {
+        let raw = json!({"id": 1, "updated_at": "a", "modified_at": "b", "raw": {"modified_at": "c", "x": 2}});
+        assert_eq!(unstamped(&raw), json!({"id": 1, "raw": {"x": 2}}));
+        assert_eq!(unstamped(&json!(5)), json!(5));
+    }
+}
