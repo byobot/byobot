@@ -510,3 +510,16 @@ fn a_new_library_rebuilds_its_activities() {
     drop(s);
     assert!(reads::swap_list(&d.open("a"), "ab_wheel", None, 5).is_ok());
 }
+
+#[test]
+fn a_rebuild_clears_rows_no_record_wrote() {
+    let d = Scratch::new("stray");
+    drop(d.open("a"));
+    let path = d.0.join("a.db");
+    let stray = "INSERT INTO locations VALUES ('stray', 'Stray')";
+    rusqlite::Connection::open(&path).unwrap().execute(stray, []).unwrap();
+    d.open("a").rebuild().unwrap();
+    let count = "SELECT count(*) FROM locations WHERE id = 'stray'";
+    let left: i64 = rusqlite::Connection::open(&path).unwrap().query_row(count, [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+}
