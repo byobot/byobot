@@ -591,6 +591,16 @@ mod tests {
     }
 
     #[test]
+    fn truthy_is_false_for_null_false_zero_and_empty() {
+        for v in [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})] {
+            assert!(!truthy(&v), "{v}");
+        }
+        for v in [json!(true), json!(-1), json!(0.5), json!("0"), json!([0]), json!({"a": null})] {
+            assert!(truthy(&v), "{v}");
+        }
+    }
+
+    #[test]
     fn a_newer_payload_is_taken_unread() {
         let event = |version: u64| {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
