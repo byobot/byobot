@@ -601,6 +601,15 @@ mod tests {
     }
 
     #[test]
+    fn only_text_in_a_zone_or_time_shape_is_read_as_one() {
+        let contract = Contract::shipped();
+        let event = |ts: &str| json!({"id": "e", "op": "remove", "ts": ts});
+        assert!(contract.broken_rules(&event("2026-03-02T10:00:00Z")).unwrap().is_empty());
+        assert!(contract.broken_rules(&event("2026-03-02T10:00:00")).is_err(), "a timestamp has an offset");
+        assert!(contract.refusals("setting", &json!({"value": "kg"})).is_empty());
+    }
+
+    #[test]
     fn a_time_may_end_as_it_starts_and_a_plan_the_day_it_starts() {
         let contract = Contract::shipped();
         let at = "2026-03-02T10:00:00-05:00";
