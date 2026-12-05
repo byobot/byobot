@@ -15,7 +15,7 @@ use data_encoding::BASE64;
 use serde_json::{Value, json};
 
 use super::Host;
-use super::accounts::{Access, App, INVITE_SECONDS};
+use super::accounts::{Access, App, INVITE_SECONDS, secret};
 use super::pages::{escape, hidden, message, page};
 use super::routes::refusal;
 use super::signin;
@@ -259,11 +259,11 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     }
 }
 
-/// A hash to check a password against when the account has none, so a wrong account takes as long as a wrong
-/// password.
+/// A hash of a random password to check against when the account has none, so a wrong account takes as long as a
+/// wrong password.
 fn stand_in() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| signin::hash("no account has this password").expect("long enough"))
+    HASH.get_or_init(|| signin::hash(&secret().expect("randomness")).expect("long enough"))
 }
 
 fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Response {
