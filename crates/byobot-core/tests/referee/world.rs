@@ -106,6 +106,16 @@ impl Scratch {
         std::fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
     }
+
+    /// The store `name` in this directory, its device named `name` too.
+    pub fn open(&self, name: &str, options: Options) -> Store {
+        Store::open(&self.0.join(format!("{name}.db")), Options { device_id: Some(name.into()), ..options }).unwrap()
+    }
+}
+
+/// A store whose clock stands still at `micros`, in `offset_minutes`.
+pub fn at(micros: i64, offset_minutes: i32) -> Options {
+    Options { wall: Box::new(move || Moment { micros, offset_minutes }), ..Options::default() }
 }
 
 impl Drop for Scratch {
