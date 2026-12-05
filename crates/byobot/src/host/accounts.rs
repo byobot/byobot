@@ -596,6 +596,8 @@ mod tests {
         let mut kept = db();
         let db = &mut kept.0;
         let code = db.invite("guest_2").unwrap();
+        let expires: i64 = db.conn.query_row("SELECT expires_at FROM invites", [], |r| r.get(0)).unwrap();
+        assert!((now() + 7 * 86400 - 60..=now() + 7 * 86400).contains(&expires), "a week");
         assert_eq!(db.invited(&code).unwrap().as_deref(), Some("guest_2"));
         assert_eq!(db.accept(&code, "new").unwrap(), "guest_2");
         assert_eq!(db.password("guest_2").unwrap().as_deref(), Some("new"));
