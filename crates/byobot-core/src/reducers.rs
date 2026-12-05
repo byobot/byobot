@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS sessions_start ON sessions (start_ms);
 CREATE INDEX IF NOT EXISTS sessions_day ON sessions (local_date);
 CREATE TABLE IF NOT EXISTS efforts (
   id TEXT PRIMARY KEY, session_id TEXT, activity_id TEXT NOT NULL, planned_session_id TEXT,
-  planned_effort_id TEXT, round INTEGER, side TEXT, location_id TEXT, performed_at TEXT NOT NULL, ended_at TEXT,
+  planned_effort_id TEXT, round INTEGER, side TEXT, location_id TEXT, started_at TEXT NOT NULL, ended_at TEXT,
   start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, zone TEXT,
   status TEXT);
 CREATE INDEX IF NOT EXISTS efforts_start ON efforts (start_ms);

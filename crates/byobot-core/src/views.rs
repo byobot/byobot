@@ -12,7 +12,7 @@ pub(crate) const VIEWS: [(&str, &str); 5] = [
 
 const STRENGTH_SETS: &str = r#"
 CREATE VIEW IF NOT EXISTS strength_sets AS
-SELECT e.id, e.activity_id, e.session_id, e.local_date, e.performed_at, e.round, e.side,
+SELECT e.id, e.activity_id, e.session_id, e.local_date, e.started_at, e.round, e.side,
   coalesce(e.location_id, s.location_id) AS location_id,
   (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'reps') AS reps,
   (SELECT std_value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'load')

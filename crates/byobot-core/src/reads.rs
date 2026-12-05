@@ -394,7 +394,7 @@ pub fn alternatives<'a>(
 /// a load compare only within one location, so with `location` only sets there come back; with none there, the
 /// latest anywhere, marked elsewhere.
 pub(crate) fn effort_history(store: &Store, activity: &str, location: Option<&str>, limit: usize) -> Result<Value> {
-    let sql = "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.performed_at, \
+    let sql = "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
                e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
                LEFT JOIN sessions s ON s.id = e.session_id WHERE e.activity_id = ? ORDER BY e.start_ms, e.id";
     let mut sets = objects(store, sql, &[text(activity)])?;
