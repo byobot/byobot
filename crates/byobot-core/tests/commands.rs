@@ -626,6 +626,17 @@ fn an_import_skips_what_was_erased_deleted_or_already_taken() {
 }
 
 #[test]
+fn a_workout_its_source_deleted_stays_gone_when_its_overlay_goes() {
+    let d = Scratch::new("deleted_overlay");
+    let mut s = d.open("a");
+    let target = workout(&mut s);
+    let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
+    sources::ingest(&mut s, "whoop", &[], &[("workout".into(), "w1".into())]).unwrap();
+    commands::remove(&mut s, &me(), "overlay", &rid(&overlay), None).unwrap();
+    assert_eq!(s.rows("SELECT id FROM source_records", &[]).unwrap(), Vec::<Vec<_>>::new());
+}
+
+#[test]
 fn an_import_may_send_a_record_and_delete_it() {
     let d = Scratch::new("sent_and_gone");
     let mut s = d.open("a");
