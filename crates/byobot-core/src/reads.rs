@@ -152,9 +152,19 @@ impl Where {
     }
 }
 
-/// Records of one kind, newest first, filtered by every filter `list` takes; `brief` keeps only what picking an
-/// activity needs.
-pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool, limit: usize) -> Result<Value> {
+/// How `list` shows each record.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    /// The record's table row.
+    Full,
+    /// Only what picking an activity needs.
+    Brief,
+    /// Its id and current payload, as `log` and `edit` take it.
+    Payload,
+}
+
+/// Records of one kind, newest first, filtered by every filter `list` takes.
+pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, detail: Detail, limit: usize) -> Result<Value> {
     let f = |name| arg(filters, name);
     let mut w = Where { clauses: vec![], args: vec![] };
     let (sql, order) = if kind == "event" {
@@ -206,9 +216,28 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool
     let mut rows = objects(store, &format!("{sql}{filter} ORDER BY {order} LIMIT ?"), &w.args)?;
     let truncated = rows.len() > limit;
     rows.truncate(limit);
-    let newer = store.newer(kind)?;
-    let items = rows.into_iter().map(|row| shape(store, kind, row, brief, &newer)).collect::<Result<Vec<_>>>()?;
+    let items = if detail == Detail::Payload {
+        rows.iter().map(|row| written(store, kind, row["id"].as_str().unwrap_or_default())).collect::<Result<_>>()?
+    } else {
+        let newer = store.newer(kind)?;
+        let brief = detail == Detail::Brief;
+        rows.into_iter().map(|row| shape(store, kind, row, brief, &newer)).collect::<Result<Vec<_>>>()?
+    };
     Ok(json!({"kind": kind, "count": items.len(), "truncated": truncated, "items": items}))
+}
+
+/// A record's id and current payload; a library activity you never changed is the library's.
+fn written(store: &Store, kind: &str, rid: &str) -> Result<Value> {
+    let mut item = json!({"id": rid});
+    if let Some(record) = store.record(kind, rid)?.filter(|r| r.live) {
+        item["payload"] = store.current(kind, rid)?.map_or(Value::Null, |e| e["payload"].clone());
+        if record.conflict {
+            item["conflict"] = true.into();
+        }
+    } else if let Some(shipped) = store.library.by_id().get(rid).filter(|_| kind == "activity") {
+        item["payload"] = shipped.clone();
+    }
+    Ok(item)
 }
 
 fn unknown(kind: &str) -> Error {
