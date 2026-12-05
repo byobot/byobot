@@ -40,11 +40,7 @@ public actor Core {
 
     /// The store in `directory`, made if there is none. Opening may rebuild it, so call this off the main thread.
     public init(directory: URL, origin: Origin) throws {
-        do {
-            store = try Store.open(path: directory.appendingPathComponent("byobot.db").path)
-        } catch Failure.Refused(let code, let message) {
-            throw Refusal(code: code, message: message)
-        }
+        store = try refusing { try Store.open(path: directory.appendingPathComponent("byobot.db").path) }
         prefsFile = directory.appendingPathComponent("prefs.json")
         prefs = (try? JSONDecoder().decode(Prefs.self, from: Data(contentsOf: prefsFile))) ?? Prefs()
         self.origin = origin
@@ -72,11 +68,7 @@ public actor Core {
     @discardableResult
     public func run(_ command: String, _ args: [String: JSONValue] = [:]) throws -> Data {
         let json = String(decoding: try JSONEncoder().encode(JSONValue.object(args)), as: UTF8.self)
-        do {
-            return Data(try store.run(command: command, args: json).utf8)
-        } catch Failure.Refused(let code, let message) {
-            throw Refusal(code: code, message: message)
-        }
+        return Data(try refusing { try store.run(command: command, args: json) }.utf8)
     }
 
     private func list<P>(_ kind: String, _ filters: [String: JSONValue] = [:]) throws -> [Record<P>] {
@@ -309,16 +301,20 @@ public actor Core {
     /// Take in what Apple Health read, then keep where the reading stopped.
     public func ingest(samples: [Sample], deleted: [Deletion], health: HealthState) throws {
         let encode = { (value: any Encodable) in String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
-        do {
-            _ = try store.ingest(samples: encode(samples), deleted: encode(deleted))
-        } catch Failure.Refused(let code, let message) {
-            throw Refusal(code: code, message: message)
-        }
+        _ = try refusing { try store.ingest(samples: encode(samples), deleted: encode(deleted)) }
         try setHealth(health)
     }
 
     private func now() -> RecordTime {
         RecordTime(start: Timestamp.now(), zone: Timestamp.zone())
+    }
+}
+
+private func refusing<T>(_ body: () throws -> T) throws -> T {
+    do {
+        return try body()
+    } catch Failure.Refused(let code, let message) {
+        throw Refusal(code: code, message: message)
     }
 }
 
