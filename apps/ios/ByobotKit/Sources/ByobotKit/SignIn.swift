@@ -61,10 +61,9 @@ public struct SignIn: Sendable {
 
         var request = URLRequest(url: found.registrationEndpoint)
         request.httpMethod = "POST"
-        request.httpBody = try JSONEncoder().encode([
-            "client_name": "byobot for iPhone", "redirect_uris": [redirect], "token_endpoint_auth_method": "none",
-            "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
-        ] as [String: JSONValue])
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        request.httpBody = try encoder.encode(Registration())
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let client: Client = try await send(session, request)
 
@@ -135,6 +134,15 @@ public struct SignIn: Sendable {
         var authorizationEndpoint: URL
         var tokenEndpoint: URL
         var registrationEndpoint: URL
+    }
+
+    /// The app, as RFC 7591 registers a public client.
+    struct Registration: Encodable {
+        var clientName = "byobot for iPhone"
+        var redirectUris = [SignIn.redirect]
+        var tokenEndpointAuthMethod = "none"
+        var grantTypes = ["authorization_code", "refresh_token"]
+        var responseTypes = ["code"]
     }
 
     struct Client: Decodable { var clientId: String }
