@@ -323,7 +323,7 @@ impl Store {
             Ok(out)
         });
         // SQLite may have rolled back already (a full disk); the first error is the one to report
-        if out.is_err() && !self.conn.is_autocommit() {
+        if out.is_err() {
             let _ = self.conn.execute_batch(if owner { "ROLLBACK" } else { "ROLLBACK TO tx; RELEASE tx" });
         }
         out
@@ -442,17 +442,13 @@ impl Store {
         if !self.conn.is_autocommit() || !self.compact_pending()? {
             return Ok(());
         }
-        let checkpoint =
-            self.no_wait(|s| Ok(s.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0))?));
-        match checkpoint {
-            Ok(0) => {
-                self.conn.execute("DELETE FROM meta WHERE key = 'compact_pending'", [])?;
-                Ok(())
-            }
-            Ok(_) => Ok(()), // a reader holds an older snapshot
-            Err(Error::Sqlite(e)) if busy(&e) => Ok(()),
-            Err(e) => Err(e),
+        // a reader holding an older snapshot leaves frames behind; SQLite reports that as busy, not as an error
+        let busy: i64 =
+            self.no_wait(|s| Ok(s.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?))?;
+        if busy == 0 {
+            self.conn.execute("DELETE FROM meta WHERE key = 'compact_pending'", [])?;
         }
+        Ok(())
     }
 
     /// An erase whose content may still be on disk.
@@ -611,7 +607,7 @@ impl Store {
         let projected = reducers::project(conn, &self.contract, &self.library, kind, rid, payload);
         if projected.is_ok() {
             conn.execute_batch("RELEASE project")?;
-        } else if !conn.is_autocommit() {
+        } else {
             let undone = conn.execute_batch("ROLLBACK TO project; RELEASE project");
             if matches!(projected, Err(Fault::Unreadable)) {
                 undone?;
@@ -1126,10 +1122,6 @@ fn peer(row: &Row) -> rusqlite::Result<Value> {
         |i: usize| -> rusqlite::Result<Value> { Ok(row.get::<_, Option<String>>(i)?.map_or(Value::Null, Value::from)) };
     Ok(json!({"device_id": text(0)?, "name": text(1)?, "paired_at": text(2)?, "last_seen_at": text(3)?,
         "revoked_at": text(4)?}))
-}
-
-fn busy(e: &rusqlite::Error) -> bool {
-    matches!(e.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
 }
 
 fn same_secret(a: &[u8], b: &[u8]) -> bool {
