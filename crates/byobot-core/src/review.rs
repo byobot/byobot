@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use jiff::Span;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Result, invalid};
@@ -149,8 +150,9 @@ fn by_day(days: &BTreeMap<String, BTreeMap<&str, f64>>, shown: &[Shown]) -> Vec<
 
 /// The Monday a day's week starts on.
 fn monday(day: &str) -> String {
-    let days = time::date(day).unwrap_or_default();
-    time::day(days - (days + 3).rem_euclid(7))
+    let monday =
+        time::date(day).and_then(|d| d.checked_sub(Span::new().days(d.weekday().to_monday_zero_offset())).ok());
+    monday.map(|d| d.to_string()).unwrap_or_default()
 }
 
 type Weekly = BTreeMap<String, BTreeMap<String, (u64, u64)>>;
@@ -262,11 +264,14 @@ fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<S
 pub fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
     let last = match until {
         Some(day) => time::date(day)
-            .map(|_| day.to_string())
             .ok_or_else(|| invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day))))?,
         None => store.now().date(),
     };
-    let first = time::day(time::date(&last).unwrap_or_default() - 7 * i64::from(weeks));
+    let first = Span::new()
+        .try_weeks(weeks)
+        .and_then(|w| last.checked_sub(w))
+        .map_err(|_| invalid("until is too early for so many weeks"))?;
+    let (first, last) = (first.to_string(), last.to_string());
     let (exercises, weekly) = exercises(store, &first, &last)?;
     let (adherence, planned) = adherence(store, &first, &last)?;
     let days = daily(store, &first, &last)?;

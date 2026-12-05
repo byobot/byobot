@@ -260,7 +260,7 @@ fn when(t: &Value) -> Read<[Sql; 7]> {
         Sql::Integer(at.millis()),
         end_ms,
         Sql::Integer(at.offset_minutes.into()),
-        Sql::Text(at.date()),
+        Sql::Text(at.date().to_string()),
         sql(get(t, "zone")?)?,
     ])
 }

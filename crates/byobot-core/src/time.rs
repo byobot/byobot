@@ -1,12 +1,13 @@
 //! Times as RFC 3339 writes them.
 
-use jiff::Timestamp;
-use jiff::civil::DateTime;
+use jiff::civil::Date;
 use jiff::tz::{AmbiguousOffset, TimeZone};
+use jiff::{SignedDuration, Timestamp};
 
 const SECOND: i64 = 1_000_000;
 const MINUTE: i64 = 60 * SECOND;
 const DAY: i64 = 86_400 * SECOND;
+const EPOCH: Date = Date::constant(1970, 1, 1);
 
 /// A moment and the UTC offset it's written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,9 +27,9 @@ impl Moment {
         self.micros.div_euclid(1000)
     }
 
-    /// The day the moment falls on in its own offset, as `YYYY-MM-DD`.
-    pub fn date(self) -> String {
-        day(self.wall().div_euclid(DAY))
+    /// The day the moment falls on in its own offset.
+    pub fn date(self) -> Date {
+        day(self.wall().div_euclid(DAY)).expect("a moment falls within years -9999 to 9999")
     }
 
     fn wall(self) -> i64 {
@@ -79,7 +80,7 @@ pub fn parse(s: &str) -> Option<Written> {
     if !at(10, b'T') || !at(13, b':') || !at(16, b':') {
         return None;
     }
-    let day = date(s.get(..10)?)?;
+    let day = days(date(s.get(..10)?)?);
     let (h, m, sec) = (number(&b[11..13], 23)?, number(&b[14..16], 59)?, number(b.get(17..19)?, 59)?);
     let mut micros = 0;
     let mut i = 19;
@@ -103,48 +104,30 @@ pub fn parse(s: &str) -> Option<Written> {
     Some(Written { wall: day * DAY + ((h * 60 + m) * 60 + sec) * SECOND + micros, offset })
 }
 
-/// A `YYYY-MM-DD` day that exists, as days since 1970-01-01.
-pub fn date(s: &str) -> Option<i64> {
+/// A `YYYY-MM-DD` day that exists.
+pub fn date(s: &str) -> Option<Date> {
     let b = s.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return None;
     }
     let (y, m, d) = (number(&b[..4], 9999)?, number(&b[5..7], 12)?, number(&b[8..10], 31)?);
-    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-    let length = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if m < 1 || d < 1 || d > length[(m - 1) as usize] {
-        return None;
-    }
-    let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * m + 2) / 5 + d - 1;
-    Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
+    Date::new(y as i16, m as i8, d as i8).ok()
 }
 
-/// The day `days` after 1970-01-01, as `YYYY-MM-DD`.
-pub fn day(days: i64) -> String {
-    let (y, m, d) = civil(days);
-    format!("{y:04}-{m:02}-{d:02}")
+/// Days since 1970-01-01.
+fn days(date: Date) -> i64 {
+    date.duration_since(EPOCH).as_secs() / 86_400
+}
+
+/// The day `days` after 1970-01-01, if the calendar has it.
+fn day(days: i64) -> Option<Date> {
+    EPOCH.checked_add(SignedDuration::from_hours(days.checked_mul(24)?)).ok()
 }
 
 /// Decimal digits, at most `max`.
 fn number(b: &[u8], max: i64) -> Option<i64> {
     let n = b.iter().try_fold(0_i64, |n, c| c.is_ascii_digit().then(|| n * 10 + i64::from(c - b'0')))?;
     (n <= max).then_some(n)
-}
-
-/// The date `days` after 1970-01-01, in the proleptic Gregorian calendar.
-pub(crate) fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 /// The time falls outside years 0000 to 9999.
@@ -173,8 +156,8 @@ pub fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>, OutOfR
             Moment { micros: at.wall - i64::from(offset) * MINUTE, offset_minutes: offset }
         }
     };
-    let year = civil(moment.wall().div_euclid(DAY)).0;
-    if (0..=9999).contains(&year) { Ok(Some(moment.exact())) } else { Err(OutOfRange) }
+    let year = day(moment.wall().div_euclid(DAY)).map(Date::year);
+    if year.is_some_and(|y| (0..=9999).contains(&y)) { Ok(Some(moment.exact())) } else { Err(OutOfRange) }
 }
 
 /// An offset in whole minutes, as RFC 3339 writes one.
@@ -184,18 +167,8 @@ fn minutes(seconds: i32) -> i32 {
 
 /// The offset in seconds that `zone` gives a wall-clock time: in a gap or an overlap, the one before the change.
 fn offset_at_wall(zone: &TimeZone, wall: i64) -> Option<i32> {
-    let (y, m, d) = civil(wall.div_euclid(DAY));
-    let t = wall.rem_euclid(DAY);
-    let at = DateTime::new(
-        i16::try_from(y).ok()?,
-        m as i8,
-        d as i8,
-        (t / 3600 / SECOND) as i8,
-        (t / MINUTE % 60) as i8,
-        (t / SECOND % 60) as i8,
-        0, // zones change on whole seconds
-    )
-    .ok()?;
+    let t = wall.rem_euclid(DAY) / SECOND; // zones change on whole seconds
+    let at = day(wall.div_euclid(DAY))?.at((t / 3600) as i8, (t / 60 % 60) as i8, (t % 60) as i8, 0);
     let offset = match zone.to_ambiguous_timestamp(at).offset() {
         AmbiguousOffset::Unambiguous { offset } => offset,
         AmbiguousOffset::Gap { before, .. } | AmbiguousOffset::Fold { before, .. } => before,
@@ -246,19 +219,19 @@ mod tests {
 
     #[test]
     fn days_count_from_1970() {
-        assert_eq!(date("1970-01-01"), Some(0));
-        assert_eq!(date("2024-02-29"), Some(19_782));
-        assert_eq!(date("0000-01-01"), Some(-719_528));
-        assert_eq!(date("2026-02-29"), None);
-        assert_eq!(date("1900-02-29"), None);
-        assert!(date("2000-02-29").is_some());
-        for bad in ["2026x03-02", "2026-03x02", "2026-03-02x", "2026-00-02", "2026-03-00", "2026-04-31"] {
+        let count = |s: &str| date(s).map(days);
+        assert_eq!(count("1970-01-01"), Some(0));
+        assert_eq!(count("2024-02-29"), Some(19_782));
+        assert_eq!(count("0000-01-01"), Some(-719_528));
+        assert_eq!(count("2026-02-29"), None);
+        assert_eq!(count("1900-02-29"), None);
+        assert!(count("2000-02-29").is_some());
+        for bad in ["2026x03-02", "2026-03x02", "2026-03-02x", "2026-00-02", "2026-03-00", "2026-04-31", "+2026-03-02"]
+        {
             assert_eq!(date(bad), None, "{bad}");
         }
-        let whole_cycle = date("1600-01-01").unwrap()..=date("2001-01-01").unwrap();
-        for d in [-719_528, -1, 2_932_896].into_iter().chain(whole_cycle) {
-            let (y, m, dd) = civil(d);
-            assert_eq!(date(&format!("{y:04}-{m:02}-{dd:02}")), Some(d));
+        for d in [-719_528, -1, 0, 2_932_896] {
+            assert_eq!(count(&day(d).unwrap().to_string()), Some(d));
         }
     }
 
