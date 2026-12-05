@@ -920,7 +920,13 @@ fn a_device_whose_clock_runs_days_ahead_is_named() {
     let written = log(&mut b, "effort", None, effort(5));
     a.accept(&written).unwrap();
     let hlc = written["hlc"].as_str().unwrap().to_string();
-    assert_eq!(a.clock_warnings().unwrap(), [("b".into(), hlc, "2026-03-02T10:00:00.000-05:00".into())]);
+    let warned = [("b".into(), hlc, "2026-03-02T10:00:00.000-05:00".into())];
+    assert_eq!(a.clock_warnings().unwrap(), warned);
+    let dragged = log(&mut a, "effort", None, effort(6));
+    let mut c = d.peer(&a, "c");
+    c.accept(&dragged).unwrap();
+    assert_eq!(a.clock_warnings().unwrap(), warned, "a's own write carries b's clock but a's wall time");
+    assert!(c.clock_warnings().unwrap().is_empty(), "nor is a named where its write is relayed");
 }
 
 #[test]
