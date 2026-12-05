@@ -1,44 +1,43 @@
-// Sample data to look around the app with, such as for App Review, with no laptop. Nothing syncs.
+// Sample data to look around the app with, such as for App Review. It lives in a store of its own.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import Foundation
 
 public enum Demo {
-    /// A plan window around `today` (`YYYY-MM-DD`): a plan with a session today and one in two days, and a
-    /// session three days ago at `example_gym` for history and last time. Its activities are the shipped library's.
-    public static func window(today: String, calendar: Calendar = .contract) -> PlanWindow {
+    /// What a demo store starts with, as one `log batch`: a plan with a session `today` (`YYYY-MM-DD`) and one in
+    /// two days, and a session three days ago at `example_gym` for history and last time.
+    public static func records(today: String, calendar: Calendar = .contract) -> JSONValue {
         let noon = LocalDate.date(today, calendar: calendar) ?? Date()
         func day(_ offset: Int) -> String { LocalDate.adding(days: offset, to: noon, calendar: calendar) }
-        func at(_ offset: Int, minutes: Int) -> String {
+        func at(_ offset: Int, minutes: Int) -> JSONValue {
             let date = calendar.date(byAdding: .day, value: offset, to: noon) ?? noon
-            return Timestamp.string(date.addingTimeInterval(Double(minutes * 60)))
+            return .string(Timestamp.string(date.addingTimeInterval(Double(minutes * 60)), zone: calendar.timeZone))
         }
-        var count = 0
-        func entry(_ id: String, _ payload: [String: Any]) -> [String: Any] {
-            count += 1
-            return ["id": id, "payload": payload, "prev": [String(format: "0193a0b0-0000-7000-8000-%012d", count)]]
+        func record(_ kind: String, _ id: String?, _ payload: [String: JSONValue]) -> JSONValue {
+            var record: [String: JSONValue] = ["kind": .string(kind), "payload": .object(payload)]
+            if let id { record["id"] = .string(id) }
+            return .object(record)
         }
-        func measure(_ value: Double, _ unit: String? = nil) -> [String: Any] {
-            var measure: [String: Any] = ["value": value]
-            if let unit { measure["unit"] = unit }
-            return measure
+        let (plan, lowerId, upperId, done) = (uuid(), uuid(), uuid(), uuid())
+        func measure(_ value: Double, _ unit: String? = nil) -> JSONValue {
+            var measure: [String: JSONValue] = ["value": .number(value)]
+            if let unit { measure["unit"] = .string(unit) }
+            return .object(measure)
         }
-        func target(_ id: String, _ activity: String, reps: Double, load: Double?) -> [String: Any] {
+        func target(_ id: String, _ activity: String, reps: Double, load: Double?) -> JSONValue {
             var metrics = ["reps": measure(reps)]
             if let load { metrics["load"] = measure(load, "kg") }
-            return ["id": id, "activity_id": activity, "metrics": metrics]
+            return .object(["id": .string(id), "activity_id": .string(activity), "metrics": .object(metrics)])
         }
-        func block(_ id: String, rounds: Int, _ efforts: [[String: Any]]) -> [String: Any] {
-            ["id": id, "rounds": rounds, "metrics": ["rest": measure(2, "min")], "efforts": efforts]
+        func block(_ id: String, rounds: Int, _ efforts: [JSONValue]) -> JSONValue {
+            .object(["id": .string(id), "rounds": .number(Double(rounds)),
+                     "metrics": .object(["rest": measure(2, "min")]), "efforts": .array(efforts)])
         }
-        let plan = "demo_plan"
-        let partOfPlan: [String: Any] = ["part_of": ["kind": "plan", "id": plan]]
-        let past = "demo_done_lower"
-        let partOfPast: [String: Any] = ["part_of": ["kind": "session", "id": past]]
-        let lifts: [(String, Double, Double)] = [("barbell_back_squat", 5, 77.5), ("barbell_back_squat", 5, 77.5),
-                                                 ("barbell_romanian_deadlift", 8, 57.5)]
-        let lower: [[String: Any]] = [
+        func link(_ kind: String, _ id: String) -> JSONValue {
+            .object(["part_of": .object(["kind": .string(kind), "id": .string(id)])])
+        }
+        let lower = [
             block("demo_lower_warmup", rounds: 1, [target("demo_lower_goblet", "goblet_squat", reps: 10, load: 16)]),
             block("demo_lower_main", rounds: 3, [target("demo_lower_squat", "barbell_back_squat", reps: 5, load: 80)]),
             block("demo_lower_more", rounds: 3, [
@@ -46,45 +45,36 @@ public enum Demo {
                 target("demo_lower_lunge", "walking_lunge", reps: 10, load: 12),
             ]),
         ]
-        let upper: [[String: Any]] = [
+        let upper = [
             block("demo_upper_main", rounds: 3, [
                 target("demo_upper_press", "dumbbell_bench_press", reps: 8, load: 22),
                 target("demo_upper_pull", "pull_up_overhand_grip", reps: 6, load: nil),
             ]),
         ]
-        let planned: [[String: Any]] = [
-            entry("demo_lower", ["scheduled_on": day(0), "name": "Lower body", "links": partOfPlan, "blocks": lower]),
-            entry("demo_upper", ["scheduled_on": day(2), "name": "Upper body", "links": partOfPlan, "blocks": upper]),
+        var records = [
+            record("location", "example_gym", ["name": "Example Gym"]),
+            record("plan", plan, ["name": "Example strength block", "starts_on": .string(day(-7)),
+                                         "ends_on": .string(day(49))]),
+            record("planned_session", lowerId, ["scheduled_on": .string(day(0)), "name": "Lower body",
+                                                     "links": link("plan", plan), "blocks": .array(lower)]),
+            record("planned_session", upperId, ["scheduled_on": .string(day(2)), "name": "Upper body",
+                                                     "links": link("plan", plan), "blocks": .array(upper)]),
+            record("session", done, ["name": "Lower body", "location_id": "example_gym",
+                                                  "status": "completed",
+                                                  "time": .object(["start": at(-3, minutes: -240),
+                                                                   "end": at(-3, minutes: -190)])]),
         ]
-        let time: [String: Any] = ["start": at(-3, minutes: -240), "end": at(-3, minutes: -190)]
-        let sessions: [[String: Any]] = [
-            entry(past, ["name": "Lower body", "location_id": "example_gym",
-                         "status": "completed", "time": time]),
-        ]
-        var efforts: [[String: Any]] = []
+        let lifts: [(String, Double, Double)] = [("barbell_back_squat", 5, 77.5), ("barbell_back_squat", 5, 77.5),
+                                                 ("barbell_romanian_deadlift", 8, 57.5)]
         for (n, lift) in lifts.enumerated() {
-            let payload: [String: Any] = [
-                "activity_id": lift.0, "location_id": "example_gym", "round": n == 1 ? 2 : 1,
-                "status": "completed", "links": partOfPast,
-                "time": ["start": at(-3, minutes: -230 + n * 5)],
-                "metrics": ["reps": measure(lift.1), "load": measure(lift.2, "kg")],
-            ]
-            efforts.append(entry("demo_done_\(n + 1)", payload))
+            records.append(record("effort", nil, [
+                "activity_id": .string(lift.0), "round": .number(n == 1 ? 2 : 1), "status": "completed",
+                "links": link("session", done), "time": .object(["start": at(-3, minutes: -230 + n * 5)]),
+                "metrics": .object(["reps": measure(lift.1), "load": measure(lift.2, "kg")]),
+            ]))
         }
-        var window: [String: Any] = ["from": day(-7), "to": day(14), "since": day(-7),
-                                     "store_id": "0193a0b0-0000-7000-8000-000000000000", "hlc": "0000000000000-000000"]
-        window["locations"] = [entry("example_gym", ["name": "Example Gym"])]
-        window["plans"] = [entry(plan, ["name": "Example strength block", "starts_on": day(-7), "ends_on": day(49)])]
-        window["planned_sessions"] = planned
-        window["sessions"] = sessions
-        window["efforts"] = efforts
-        for key in ["activities", "settings", "removed", "erased", "rejected"] { window[key] = [Any]() }
-        window["received"] = [String: String]()
-        window["kind_versions"] = KindVersion.all
-        guard let data = try? JSONSerialization.data(withJSONObject: window),
-              let decoded = try? JSONDecoder().decode(PlanWindow.self, from: data) else {
-            return PlanWindow(from: today, to: today)
-        }
-        return decoded
+        return .array(records)
     }
+
+    private static func uuid() -> String { UUID().uuidString.lowercased() }
 }

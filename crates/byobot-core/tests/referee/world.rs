@@ -3,12 +3,10 @@
 //! A world of replicas, each a core store shadowed by a model replica that sees the same intents and deliveries, so
 //! `expected(name)` is what the decided semantics say that store should show.
 
-use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::error::Error;
@@ -24,6 +22,24 @@ use uuid::Uuid;
 pub const HUMAN: &str = "human:me";
 pub const AGENT: &str = "agent:example-agent";
 pub const START: &str = "2026-03-02T09:00:00Z";
+/// A value the test and a store's clock or ids both hold.
+#[derive(Clone)]
+pub struct Shared<T>(Arc<Mutex<T>>);
+
+impl<T: Copy> Shared<T> {
+    pub fn new(value: T) -> Shared<T> {
+        Shared(Arc::new(Mutex::new(value)))
+    }
+
+    pub fn get(&self) -> T {
+        *self.0.lock().unwrap()
+    }
+
+    pub fn set(&self, value: T) {
+        *self.0.lock().unwrap() = value;
+    }
+}
+
 /// Each new copy `newer` makes of an event gets its own id, marked in the counter's top bits.
 pub const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 /// Tables that hold what one device received or noticed, not what the logbook says.
@@ -80,8 +96,8 @@ pub struct Rep {
     pub held: BTreeSet<usize>,
     pub clock: Clock,
     pub path: PathBuf,
-    at: Rc<Cell<Moment>>,
-    counter: Rc<Cell<u64>>,
+    at: Shared<Moment>,
+    counter: Shared<u64>,
 }
 
 pub struct World {
@@ -165,7 +181,7 @@ pub fn day(n: i64, hour: i64, minute: i64) -> String {
 }
 
 /// Event ids that sort like the model's: by device id, then by count.
-fn device_ids(name: &str, counter: Rc<Cell<u64>>) -> Box<dyn FnMut() -> String> {
+fn device_ids(name: &str, counter: Shared<u64>) -> Box<dyn FnMut() -> String + Send> {
     let prefix: [u8; 10] = Uuid::parse_str(&device(name)).unwrap().as_bytes()[..10].try_into().unwrap();
     Box::new(move || {
         counter.set(counter.get() + 1);
@@ -219,8 +235,8 @@ impl World {
     fn open(&mut self, name: &str, contract: Arc<Contract>) -> Rep {
         self.opened += 1;
         let path = self.dir().join(format!("{name}-{}.db", self.opened));
-        let at = Rc::new(Cell::new(Clock::default().read(self.now_ms)));
-        let counter = Rc::new(Cell::new(0));
+        let at = Shared::new(Clock::default().read(self.now_ms));
+        let counter = Shared::new(0);
         let wall = {
             let at = at.clone();
             Box::new(move || at.get())

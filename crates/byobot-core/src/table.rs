@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::error::{Error, Result, invalid};
 use crate::query;
-use crate::reads;
+use crate::reads::{self, Detail};
 use crate::review;
 use crate::sources;
 use crate::store::Store;
@@ -237,12 +237,17 @@ impl Command {
         json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false})
     }
 
-    /// Check `args`, then run the command as `actor`. A null argument is one left out; an agent can't run a command
-    /// for people only.
+    /// Check `args`, then run the command as `actor`. An agent can't run a command for people only.
     pub fn run(&self, store: &mut Store, actor: &Value, args: Map<String, Value>) -> Result<Value> {
         if !self.agents && actor["kind"] == "agent" {
             return Err(Error::Forbidden(format!("{} is for people only, not agents", self.name)));
         }
+        let args = self.check(args)?;
+        (self.handler)(store, actor, &Args(args))
+    }
+
+    /// `args` checked against the params, with defaults filled in. A null argument is one left out.
+    pub fn check(&self, args: Map<String, Value>) -> Result<Map<String, Value>> {
         let known: Vec<&str> = self.params.iter().map(|p| p.name).collect();
         let unknown: Vec<&str> = args.keys().map(String::as_str).filter(|k| !known.contains(k)).collect();
         if !unknown.is_empty() {
@@ -259,7 +264,7 @@ impl Command {
             };
             given.insert(p.name.into(), v);
         }
-        (self.handler)(store, actor, &Args(given))
+        Ok(given)
     }
 }
 
@@ -642,8 +647,13 @@ fn table() -> Vec<Command> {
                     "Only activities loaded this way, such as dumbbell, or needing this kit, \
                        such as bench (activity).",
                 ),
-                param("detail", Text, "brief keeps only what picking an activity needs (activity).")
-                    .choices(&["full", "brief"])
+                param(
+                    "detail",
+                    Text,
+                    "full is each record's table row; brief keeps only what picking an activity needs \
+                       (activity); payload is each record's id and payload, as log and edit take it.",
+                )
+                .choices(&["full", "brief", "payload"])
                     .default("full".into()),
                 param("since", Text, "Only records on or after this date, or at or after this timestamp."),
                 param("until", Text, "Only records before this date or timestamp."),
@@ -659,11 +669,19 @@ fn table() -> Vec<Command> {
                         )));
                     }
                 }
-                let brief = args.need("detail") == "brief";
-                if brief && kind != "activity" {
-                    return Err(invalid(format!("detail doesn't apply to list {kind}; it fits activity")));
-                }
-                let found = reads::list(store, kind, &args.0, brief, args.number("limit") as usize)?;
+                let detail = match args.need("detail") {
+                    "brief" if kind != "activity" => {
+                        return Err(invalid(format!("detail brief doesn't apply to list {kind}; it fits activity")));
+                    }
+                    "payload" if !AUTHORED.contains(&kind) => {
+                        let fits = AUTHORED.join(", ");
+                        return Err(invalid(format!("detail payload doesn't apply to list {kind}; it fits {fits}")));
+                    }
+                    "brief" => Detail::Brief,
+                    "payload" => Detail::Payload,
+                    _ => Detail::Full,
+                };
+                let found = reads::list(store, kind, &args.0, detail, args.number("limit") as usize)?;
                 Ok(untrusted(found, &["items"]))
             },
         )
@@ -712,15 +730,11 @@ fn table() -> Vec<Command> {
                     "Where you train now. Sets with a load compare only within one location, so \
                        only sets there come back; with none there, the latest anywhere, marked elsewhere.",
                 ),
+                param("until", Text, "Only sets before this date or timestamp, such as when today's session started."),
                 param("limit", Integer, "At most this many times.").default(3.into()).bounds(1, 1000),
             ],
             |store, _, args| {
-                let found = reads::effort_history(
-                    store,
-                    args.need("activity"),
-                    args.text("location"),
-                    args.number("limit") as usize,
-                )?;
+                let found = reads::effort_history(store, &args.0, args.number("limit") as usize)?;
                 Ok(untrusted(found, &["times"]))
             },
         )

@@ -143,8 +143,8 @@ pub struct Options {
     pub library: Arc<Library>,
     /// This install's id, set on open; a new store makes one up if None.
     pub device_id: Option<String>,
-    pub wall: Box<dyn FnMut() -> Moment>,
-    pub new_id: Box<dyn FnMut() -> String>,
+    pub wall: Box<dyn FnMut() -> Moment + Send>,
+    pub new_id: Box<dyn FnMut() -> String + Send>,
     /// Gets each statement's SQL as it starts, as the tests that stop byobot mid-write need.
     pub trace: Option<Trace>,
 }
@@ -166,8 +166,8 @@ pub struct Store {
     conn: Connection,
     pub contract: Arc<Contract>,
     pub library: Arc<Library>,
-    wall: Box<dyn FnMut() -> Moment>,
-    new_id: Box<dyn FnMut() -> String>,
+    wall: Box<dyn FnMut() -> Moment + Send>,
+    new_id: Box<dyn FnMut() -> String + Send>,
 }
 
 impl Store {

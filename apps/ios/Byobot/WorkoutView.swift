@@ -23,7 +23,7 @@ struct WorkoutView: View {
     @State private var unplanned = false
     private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
-    private var planned: PlannedSession? { model.plan?.plannedSession(plannedId) }
+    private var planned: PlannedSession? { model.book.plannedSession(plannedId) }
     private var active: PerformedSession? { model.book.activeSession }
     private var running: Bool { active?.plannedSessionId == plannedId }
 
@@ -32,8 +32,7 @@ struct WorkoutView: View {
             if let planned {
                 content(planned, model.book.workout(planned))
             } else {
-                ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark",
-                                       description: Text("Pull down on week to sync with your laptop."))
+                ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark")
             }
         }
         .navigationTitle(planned?.name ?? "session")
@@ -163,8 +162,7 @@ struct WorkoutView: View {
             let prefill = model.book.asPlanned(slot, in: workout)
             let values = draftFor == slot.id ? draft : prefill
             FocusCard(slot: slot, workout: workout, values: values, asPlanned: values == prefill,
-                      lastTime: model.book.lastTime(slot.activityId, excludingSession: active?.id,
-                                                    at: model.book.currentLocationId),
+                      lastTime: model.book.lastTime(slot.activityId),
                       gymName: { id in GymMenu.name(model.book.location(id), id: id) },
                       clockSlots: workout.clockSlots(from: slot),
                       onNudge: { name, direction in
@@ -216,8 +214,11 @@ struct WorkoutView: View {
     private func finish() {
         guard let planned, let active else { return }
         let extras = model.book.extras(inSession: active.id)
-        let performed = model.finish()
-        summary = model.book.workout(planned).summary(extras: extras, performed: performed)
+        let workout = model.book.workout(planned)
+        Task {
+            let performed = await model.finish()
+            summary = workout.summary(extras: extras, performed: performed)
+        }
     }
 }
 
@@ -262,11 +263,11 @@ private struct FocusCard: View {
             if let hr = slot.effort.metrics?["heart_rate"] {
                 Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(Style.danger)
             }
-            if let first = lastTime.efforts.first {
-                let sets = lastTime.efforts.count
+            if let first = lastTime.sets.first {
+                let sets = lastTime.sets.count
                 let place = lastTime.locationId.map { "at \(gymName($0))" } ?? "gym not recorded"
                 Text((lastTime.elsewhere ? "Last time, \(place): " : "Last time: ")
-                     + Format.metrics(first.metrics) + (sets > 1 ? " (\(sets) sets)" : ""))
+                     + Format.metrics(first) + (sets > 1 ? " (\(sets) sets)" : ""))
                     .font(.footnote)
                     .foregroundStyle(lastTime.elsewhere ? Style.warning : Color.secondary)
             }

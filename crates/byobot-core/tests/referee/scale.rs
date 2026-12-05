@@ -1,8 +1,6 @@
 //! S15: one late event, one undo and one 30-set offline sync cost no more as history grows. Each cost is taken
 //! above the same operation on a small history, so a fixed cost per write can't hide growth.
 
-use std::cell::Cell;
-use std::rc::Rc;
 use std::time::Instant;
 
 use byobot_core::store::{Options, Store};
@@ -10,7 +8,7 @@ use byobot_core::time::Moment;
 use byobot_core::writes::{self, New};
 use serde_json::{Value, json};
 
-use crate::world::{Scratch, ms};
+use crate::world::{Scratch, Shared, ms};
 
 const BASE: usize = 50;
 const N: usize = 1000;
@@ -22,7 +20,7 @@ const NOISE: f64 = 0.25;
 
 struct Install {
     store: Store,
-    now: Rc<Cell<i64>>,
+    now: Shared<i64>,
     n: usize,
 }
 
@@ -32,7 +30,7 @@ fn me() -> Value {
 
 impl Install {
     fn open(dir: &Scratch, name: &str, skew_ms: i64, of: Option<&Store>) -> Install {
-        let now = Rc::new(Cell::new(ms("2026-03-01T00:00:00Z")));
+        let now = Shared::new(ms("2026-03-01T00:00:00Z"));
         let clock = now.clone();
         let wall = Box::new(move || Moment { micros: (clock.get() + skew_ms) * 1000, offset_minutes: 0 });
         let mut store = dir.open(name, Options { wall, ..Options::default() });

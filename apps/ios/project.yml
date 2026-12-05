@@ -34,9 +34,7 @@ targets:
         PRODUCT_NAME: Byobot
         INFOPLIST_FILE: Support/Info.plist
         CODE_SIGN_ENTITLEMENTS: Support/Byobot.entitlements
-        # Empty, as free Personal Team signing has no App Groups. For a widget or watch app, with a paid team set
-        # this to group.<your bundle id> and CODE_SIGN_ENTITLEMENTS to Support/ByobotGroup.entitlements.
-        BYOBOT_APP_GROUP: ""
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
@@ -47,3 +45,11 @@ schemes:
     build:
       targets:
         Byobot: all
+      # The core, built before Xcode plans the build, in a clean environment so the iPhone SDK doesn't reach cargo.
+      preActions:
+        - name: Build the core
+          settingsTarget: Byobot
+          script: |
+            cd "$SRCROOT/../.." && mkdir -p target
+            env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" cargo xtask ios > target/xtask-ios.log 2>&1 \
+              || { cat target/xtask-ios.log; exit 1; }

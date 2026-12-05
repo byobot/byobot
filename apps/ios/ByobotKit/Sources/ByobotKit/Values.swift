@@ -49,24 +49,16 @@ public enum JSONValue: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+extension JSONValue: ExpressibleByStringLiteral {
+    public init(stringLiteral value: String) { self = .string(value) }
+}
+
 /// Whole numbers are written without a fraction, so `5` stays `5` (the contract wants integer reps).
 func encodeNumber(_ n: Double, into c: inout SingleValueEncodingContainer) throws {
     if n.rounded() == n, abs(n) < 9_007_199_254_740_992 {
         try c.encode(Int64(n))
     } else {
         try c.encode(n)
-    }
-}
-
-extension Sequence where Element == UInt8 {
-    /// Lowercase hex, two digits a byte.
-    var hex: String { map { String(format: "%02x", $0) }.joined() }
-
-    /// Sixteen bytes written as a UUID.
-    var uuid: String {
-        let h = hex
-        return [h.prefix(8), h.dropFirst(8).prefix(4), h.dropFirst(12).prefix(4), h.dropFirst(16).prefix(4),
-                h.dropFirst(20)].joined(separator: "-")
     }
 }
 
@@ -219,7 +211,7 @@ public struct MetricSpec: Equatable, Hashable, Sendable {
         self.on = on
     }
 
-    /// Whether `n` in `unit` is within the bounds, converted to the code's own unit as the laptop checks them.
+    /// Whether `n` in `unit` is within the bounds, converted to the code's own unit as the core checks them.
     public func inBounds(_ n: Double, unit: String?) -> Bool {
         let factor: Double? = units.isEmpty ? 1 : unit.flatMap { factors[$0] }
         guard let factor else { return true }

@@ -1,20 +1,26 @@
 # byobot for iPhone
 
-The SwiftUI app. It pulls the plan from `byobot serve` on your laptop, logs workouts offline, and pushes them back on the same network. It reads body measurements, heart, activity, mobility, vitals, sleep and workouts from Apple Health, but not nutrition or cycle tracking. Its data stays on the phone, excluded from backups, and the laptop is the source of truth.
+The SwiftUI app. It logs workouts against your plan in the byobot core's store on the phone, and reads body measurements, heart, activity, mobility, vitals, sleep and workouts from Apple Health, but not nutrition or cycle tracking. The store is kept out of device backups.
 
-Logic lives in the `ByobotKit` Swift package; `Byobot/` is the UI.
+`ByobotKit` is a thin Swift package over the core: one actor owns the store, off the main thread. `Byobot/` is the UI.
 
 ## Build and test
 
-On a Mac with Xcode (the app targets iOS 17):
+On a Mac with Xcode (the app targets iOS 17), once:
 
 ```bash
-cd apps/ios/ByobotKit && swift test   # runs against schema/fixtures/v1
-cd .. && brew install xcodegen && xcodegen generate && open Byobot.xcodeproj
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # Rust; the repo pins its version
+brew install xcodegen
 ```
 
-To run on a device, set your own team and bundle id under Signing & Capabilities. HealthKit needs an Apple developer account (free or paid).
+Then, from the repository root:
 
-The app keeps its data in its own container, as free Personal Team signing has no App Groups. To share it with a widget or watch app, set `BYOBOT_APP_GROUP` in `project.yml` as its comment says (paid team only), before the first run: data from a build without it stays behind.
+```bash
+cargo xtask ios                                 # builds the core for iPhone, the simulator and the Mac
+(cd apps/ios/ByobotKit && swift test)
+(cd apps/ios && xcodegen generate && open Byobot.xcodeproj)
+```
 
-**Try it with sample data** on the pairing screen shows a sample plan and history with nothing to sync, for App Review or a first look. Settings has Leave the demo.
+Xcode rebuilds the core before each build. To run on a device, set your own team and bundle id under Signing & Capabilities; HealthKit works with a free or paid Apple developer account.
+
+**Look around with sample data**, on Today or in Settings, opens a sample plan and history in a store of its own, for App Review or a first look. Settings has Leave the demo.

@@ -93,7 +93,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the Swift types, the library and the mascot's images
+      - name: Check the Swift types and the mascot's images
         run: cargo xtask gen --check
 
   deny:
@@ -119,8 +119,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Rust, with the toolchain and targets in rust-toolchain.toml
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          command -v rustup || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          rustup toolchain install
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Versions
-        run: xcodebuild -version && swift --version
+        run: xcodebuild -version && swift --version && cargo --version
+      - name: The core for the app
+        run: cargo xtask ios
       - name: ByobotKit tests (against the shared fixtures)
         working-directory: apps/ios/ByobotKit
         run: swift test

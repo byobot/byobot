@@ -9,16 +9,21 @@ byobot brings together your workouts, sleep and body measurements from the devic
 
 The byobot iPhone app is an opinionated workout tracker built around your data. Workouts your AI plans appear in the app automatically, along with its coaching notes, and every set you log flows straight back.
 
-Pre-alpha. The `byobot` command is being rebuilt in Rust, so for now there is nothing to install; the app isn't on the App Store yet.
+Pre-alpha: nothing is released yet, and the app isn't on the App Store yet.
 
-## Build
+## Try it
+
+With Rust installed ([rustup.rs](https://rustup.rs)):
 
 ```bash
 git clone https://github.com/byobot/byobot.git
-cd byobot && cargo test
+cd byobot && cargo install --path crates/byobot
+byobot init
 ```
 
-To build the app, see [`apps/ios`](apps/ios).
+Then give your agent the `byobot mcp` command as a stdio MCP server; for Claude Code, `claude mcp add byobot -- byobot mcp`. `byobot` alone lists every command.
+
+`cargo test` runs the tests. To build the app, see [`apps/ios`](apps/ios).
 
 ## More
 

@@ -1,4 +1,4 @@
-// Apple Health readings as samples for the laptop, which decides which source wins for each metric.
+// Apple Health readings as samples for the core, which decides which source wins for each metric.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -17,7 +17,7 @@ public struct HealthOrigin: Equatable, Sendable {
     }
 }
 
-/// A workout's totals, in the units the laptop's `mappers.HEALTH_TOTALS` reads them in.
+/// A workout's totals, in the units the core reads them in.
 public struct WorkoutTotals: Equatable, Sendable {
     public var durationS: Double
     public var energyKcal: Double?
