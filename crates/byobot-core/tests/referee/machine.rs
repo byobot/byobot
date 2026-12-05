@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use byobot_model::{Choice, Op as WriteOp, Source};
+use byobot_model::{Choice, Op as WriteOp, Source, ZONES};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -20,8 +20,9 @@ const EFFORTS: [&str; 3] = ["e1", "e2", "e3"];
 const SESSIONS: [&str; 2] = ["s1", "s2"];
 const WORKOUTS: [&str; 2] = ["9a1b0000-0000-4000-8000-0000000000a1", "9a1b0000-0000-4000-8000-0000000000a2"];
 const HEALTH: [&str; 2] = ["h1", "h2"];
+const OBSERVATIONS: [&str; 2] = ["o1", "o2"];
 /// Records the machine edits; the first five can also be removed and erased.
-const EDITABLE: [(&str, &str); 9] = [
+const EDITABLE: [(&str, &str); 11] = [
     ("effort", "e1"),
     ("effort", "e2"),
     ("effort", "e3"),
@@ -31,6 +32,8 @@ const EDITABLE: [(&str, &str); 9] = [
     ("location", "example_gym"),
     ("plan", "p1"),
     ("planned_session", "ps1"),
+    ("observation", "o1"),
+    ("setting", "home_zone"),
 ];
 const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 
@@ -50,6 +53,18 @@ pub enum Step {
         at: i64,
         inline: bool,
         planned: bool,
+    },
+    LogObservation {
+        r: usize,
+        o: usize,
+        value: i64,
+        pounds: bool,
+        at: i64,
+    },
+    /// Set the home zone, which times written without an offset, or in UTC, are written in.
+    HomeZone {
+        r: usize,
+        zone: usize,
     },
     DefineLocation {
         r: usize,
@@ -163,6 +178,14 @@ fn step() -> impl Strategy<Value = Step> {
             inline,
             planned
         }),
+        (r(), 0..2usize, 40..120i64, any::<bool>(), 0..7i64).prop_map(|(r, o, value, pounds, at)| LogObservation {
+            r,
+            o,
+            value,
+            pounds,
+            at
+        }),
+        (r(), 0..ZONES.len()).prop_map(|(r, zone)| HomeZone { r, zone }),
         (r(), any::<bool>()).prop_map(|(r, gym)| DefineLocation { r, gym }),
         r().prop_map(|r| DefinePlan { r }),
         (r(), any::<bool>(), 1..5i64, any::<bool>()).prop_map(|(r, swap, rounds, again)| PlanSession {
@@ -171,7 +194,12 @@ fn step() -> impl Strategy<Value = Step> {
             rounds,
             again
         }),
-        (r(), 0..9usize, 1..10i64, any::<bool>()).prop_map(|(r, which, reps, renote)| Edit { r, which, reps, renote }),
+        (r(), 0..EDITABLE.len(), 1..10i64, any::<bool>()).prop_map(|(r, which, reps, renote)| Edit {
+            r,
+            which,
+            reps,
+            renote
+        }),
         (r(), 0..5usize).prop_map(|(r, which)| Remove { r, which }),
         (r(), 0..51usize).prop_map(|(r, pick)| Undo { r, pick }),
         (0..5usize, 2..4usize, 1..10i64).prop_map(|(which, sides, reps)| EditOnSeveral { which, sides, reps }),
@@ -392,6 +420,24 @@ impl Machine {
                 }
                 self.author(r, Intent::Log(records));
             }
+            LogObservation { r, o, value, pounds, at } => {
+                let id = OBSERVATIONS[o];
+                let notes = self.mark(&key("observation", id));
+                let unit = if pounds { "[lb_av]" } else { "kg" };
+                let payload = json!({"code": "body_mass", "value": value, "unit": unit, "modality": "self_reported",
+                    "time": {"start": day(at, 7, 0)}, "notes": notes});
+                self.author(r, Intent::Log(vec![log("observation", id, payload)]));
+            }
+            HomeZone { r, zone } => {
+                let value = json!({"value": ZONES[zone].0});
+                let set = self.w.replicas[REPLICAS[r]].shadow.fields(&key("setting", "home_zone")).is_some();
+                let intent = if set {
+                    Intent::Edit("setting".into(), "home_zone".into(), value)
+                } else {
+                    Intent::Log(vec![log("setting", "home_zone", value)])
+                };
+                self.author(r, intent);
+            }
             DefineLocation { r, gym } => {
                 let name = if gym { "Gym" } else { "Home" };
                 self.author(r, Intent::Log(vec![log("location", "example_gym", json!({"name": name}))]));
@@ -433,9 +479,11 @@ impl Machine {
                 let mut patch = match kind {
                     "effort" => json!({"metrics": {"reps": {"value": reps}}}),
                     "activity" | "location" | "planned_session" => json!({"name": format!("name {reps}")}),
+                    "observation" => json!({"value": reps * 10}),
+                    "setting" => json!({"value": ZONES[reps as usize % ZONES.len()].0}),
                     _ => json!({}),
                 };
-                if renote || patch == json!({}) {
+                if kind != "setting" && (renote || patch == json!({})) {
                     patch["notes"] = self.mark(&key(kind, id)).into();
                 }
                 self.author(r, Intent::Edit(kind.into(), rid(kind, id), patch));

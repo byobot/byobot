@@ -11,6 +11,7 @@
 //! * Erase wins over everything: the record and every write to it, earlier or later, are gone.
 //! * Source revisions are writes keyed by their content; the latest is current, and a deletion hides the one it
 //!   names. Workouts seen by several sources are one occurrence, each field from the best source that has it.
+//! * Commands write a time left without an offset, or in UTC, in the home zone.
 
 pub mod json;
 mod sources;
@@ -23,8 +24,11 @@ use serde_json::{Map, Value, json};
 pub use json::{canonical, instant_key, merge_patch, num};
 
 /// The kinds a person writes that reads show.
-pub const AUTHORED: [&str; 6] = ["activity", "location", "plan", "planned_session", "session", "effort"];
-const TIMED: [&str; 2] = ["session", "effort"];
+pub const AUTHORED: [&str; 8] =
+    ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
+const TIMED: [&str; 3] = ["session", "effort", "observation"];
+/// The zones the model knows: ones that keep one UTC offset, in minutes, all year.
+pub const ZONES: [(&str, i32); 4] = [("UTC", 0), ("Asia/Tokyo", 540), ("Asia/Kolkata", 330), ("America/Phoenix", -420)];
 /// A kind a newer install writes, and the version that brought it.
 pub const NEW_KIND: (&str, u32) = ("meal", 2);
 /// The kind whose version an upgrade raises.
@@ -341,15 +345,20 @@ impl Replica {
             .local_dates()
             .into_iter()
             .map(|(r, day)| {
-                let metrics = standard(self.fields(&r).and_then(|f| f.get("metrics")));
-                (r, json!({"local_date": day, "metrics": metrics}))
+                let f = self.fields(&r).cloned().unwrap_or_default();
+                let measured = if r.starts_with("observation/") {
+                    json!({f["code"].as_str().unwrap_or(""): f})
+                } else {
+                    f["metrics"].clone()
+                };
+                (r, json!({"local_date": day, "metrics": standard(Some(&measured))}))
             })
             .collect();
         json!({"records": records, "conflicts": conflicts, "erased": erased, "derived": derived,
                "workouts": self.occurrences()})
     }
 
-    /// Each session and effort's local date, in the offset its time was written in.
+    /// Each timed record's local date, in the offset its time was written in.
     pub fn local_dates(&self) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for record in self.by_record.keys() {
@@ -403,6 +412,32 @@ impl Replica {
         Ok(())
     }
 
+    /// The offset of the `home_zone` setting, if it names a zone the model knows.
+    fn home(&self) -> Option<i32> {
+        let name = self.fields(&key("setting", "home_zone"))?["value"].as_str()?;
+        ZONES.iter().find(|(zone, _)| *zone == name).map(|(_, offset)| *offset)
+    }
+
+    /// A timed record as a command writes it: without a time, stamped with when it was written; a time without an
+    /// offset, or in UTC, written in the home zone if there is one.
+    fn timed(&self, kind: &str, payload: Value, at: &str) -> Value {
+        let Value::Object(mut p) = payload else { return payload };
+        if !TIMED.contains(&kind) {
+            return Value::Object(p);
+        }
+        if p.get("time").is_none_or(Value::is_null) {
+            p.insert("time".into(), json!({"start": at}));
+        }
+        if let (Some(home), Some(Value::Object(t))) = (self.home(), p.get_mut("time")) {
+            for end in ["start", "end"] {
+                if let Some(local) = t.get(end).and_then(Value::as_str).and_then(|s| time::in_zone(s, home)) {
+                    t.insert(end.into(), local.into());
+                }
+            }
+        }
+        Value::Object(p)
+    }
+
     /// Create records, all or none; an id already live or erased is refused.
     pub fn log(&mut self, at: &str, actor: &str, records: &[(String, String, Value)]) -> Result<Vec<Write>> {
         let mut seen = BTreeSet::new();
@@ -416,7 +451,7 @@ impl Replica {
                 return refused(format!("{record} already exists or was erased"));
             }
             self.writable(&record)?;
-            let mut payload = timed(kind, payload.clone(), at);
+            let mut payload = self.timed(kind, payload.clone(), at);
             if kind == "planned_session" {
                 payload = parts(rid, payload, &[]);
             }
@@ -446,6 +481,7 @@ impl Replica {
         if kind == "planned_session" {
             return self.replan(at, actor, rid, &merged);
         }
+        let merged = self.timed(kind, merged, at);
         self.writable(&record)?;
         Ok(self.commit(at, actor, Draft::new(kind, rid, Op::Put, merged, Prior::Read)))
     }
@@ -516,7 +552,7 @@ impl Replica {
                 let same = heads.iter().find(|h| &h.shown() == picked).map(|h| h.version);
                 (Some(picked.clone()), same)
             }
-            Choice::Payload(p) => (Some(timed(kind, p.clone(), at)), None),
+            Choice::Payload(p) => (Some(self.timed(kind, p.clone(), at)), None),
         };
         self.writable(&record)?;
         let picked = picked.filter(|p| p.get("_removed").is_none());
@@ -530,8 +566,8 @@ impl Replica {
 
     /// Erase a record with every overlay on it; erased again, it takes overlays the first erase hadn't seen.
     pub fn erase(&mut self, at: &str, actor: &str, kind: &str, rid: &str) -> Result<Vec<Write>> {
-        if kind == "activity" && !rid.starts_with("x.") {
-            return refused("a library activity can't be erased");
+        if kind == "setting" || (kind == "activity" && !rid.starts_with("x.")) {
+            return refused("a setting or a library activity can't be erased");
         }
         let record = key(kind, rid);
         if !self.by_record.contains_key(&record) {
@@ -584,15 +620,6 @@ impl Replica {
     pub fn upgrade(&mut self, version: u32) {
         self.version = version;
     }
-}
-
-/// A timed record without a time is stamped with when it was written.
-fn timed(kind: &str, payload: Value, at: &str) -> Value {
-    let Value::Object(mut p) = payload else { return payload };
-    if TIMED.contains(&kind) && p.get("time").is_none_or(Value::is_null) {
-        p.insert("time".into(), json!({"start": at}));
-    }
-    Value::Object(p)
 }
 
 /// Ids for blocks and planned efforts given without them. Given ids stay. A block takes the old one at its position.
@@ -682,11 +709,11 @@ fn standard(metrics: Option<&Value>) -> Map<String, Value> {
 pub fn factor(unit: &str) -> f64 {
     match unit {
         "g" => 0.001,
-        "lb" => 0.453_592_37,
+        "[lb_av]" => 0.453_592_37,
         "min" => 60.0,
         "h" => 3600.0,
         "km" => 1000.0,
-        "mi" => 1609.344,
+        "[mi_i]" => 1609.344,
         _ => 1.0,
     }
 }

@@ -675,6 +675,13 @@ pub fn snapshot(store: &Store) -> Value {
             derived.insert(format!("{kind}/{}", text(&row[0])), json!({"local_date": row[1], "metrics": {}}));
         }
     }
+    for row in rows(store, "SELECT id, local_date, code, std_value FROM observations WHERE source IS NULL", &[]) {
+        let mut metrics = Map::new();
+        if !row[3].is_null() {
+            metrics.insert(text(&row[2]), num(row[3].as_f64().unwrap()).into());
+        }
+        derived.insert(format!("observation/{}", text(&row[0])), json!({"local_date": row[1], "metrics": metrics}));
+    }
     let sql = "SELECT owner_kind, owner_id, code, std_value FROM metrics WHERE owner_kind IN ('session', 'effort') \
                AND part_id = '' AND std_value IS NOT NULL";
     for row in rows(store, sql, &[]) {
