@@ -441,4 +441,23 @@ mod tests {
             assert_eq!(stamped(payload(source, source_type), at), payload(source, source_type));
         }
     }
+
+    #[test]
+    fn a_whoop_sleep_reads_only_the_stages_and_scores_it_has() {
+        let raw = json!({
+            "start": "2026-03-02T04:00:00Z", "end": "2026-03-02T12:00:00Z", "timezone_offset": "-05:00",
+            "score_state": "SCORED",
+            "score": {"stage_summary": {"total_rem_sleep_time_milli": 5_400_000}, "sleep_performance_percentage": 91},
+        });
+        let mapped = read(&json!({"source": "whoop", "source_type": "sleep", "raw": raw}), |_, _| None).unwrap();
+        let read: Vec<(&Value, &Value)> = mapped.observations.iter().map(|o| (&o["code"], &o["value"])).collect();
+        assert_eq!(
+            read,
+            [
+                (&json!("sleep_stage"), &json!("in_bed")),
+                (&json!("sleep_rem_duration"), &json!(5400.0)),
+                (&json!("whoop_sleep_performance"), &json!(91))
+            ]
+        );
+    }
 }
