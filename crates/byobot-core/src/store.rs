@@ -300,16 +300,15 @@ impl Store {
     pub fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let owner = self.conn.is_autocommit();
         self.conn.execute_batch(if owner { "BEGIN IMMEDIATE" } else { "SAVEPOINT tx" })?;
-        match f(self) {
-            Ok(out) => {
-                self.conn.execute_batch(if owner { "COMMIT" } else { "RELEASE tx" })?;
-                Ok(out)
-            }
-            Err(e) => {
-                self.conn.execute_batch(if owner { "ROLLBACK" } else { "ROLLBACK TO tx; RELEASE tx" })?;
-                Err(e)
-            }
+        let out = f(self).and_then(|out| {
+            self.conn.execute_batch(if owner { "COMMIT" } else { "RELEASE tx" })?;
+            Ok(out)
+        });
+        // SQLite may have rolled back already (a full disk); the first error is the one to report
+        if out.is_err() && !self.conn.is_autocommit() {
+            let _ = self.conn.execute_batch(if owner { "ROLLBACK" } else { "ROLLBACK TO tx; RELEASE tx" });
         }
+        out
     }
 
     /// Reads inside see one version of the store, whatever commits meanwhile.
@@ -596,10 +595,14 @@ impl Store {
         let mut spans = self.spans(touched.union(&before))?;
         conn.execute_batch("SAVEPOINT project")?;
         let projected = reducers::project(conn, &self.contract, &self.library, kind, rid, payload);
-        if projected.is_err() {
-            conn.execute_batch("ROLLBACK TO project")?;
+        if projected.is_ok() {
+            conn.execute_batch("RELEASE project")?;
+        } else if !conn.is_autocommit() {
+            let undone = conn.execute_batch("ROLLBACK TO project; RELEASE project");
+            if matches!(projected, Err(Fault::Unreadable)) {
+                undone?;
+            }
         }
-        conn.execute_batch("RELEASE project")?;
         match projected {
             // a version its reducer can't read
             Err(Fault::Unreadable) => reducers::project(conn, &self.contract, &self.library, kind, rid, None)?,
@@ -1192,6 +1195,22 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_transaction_sqlite_rolled_back_reports_the_first_error() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let mut store = open(&path);
+        let full = || Error::Store("database or disk is full".into());
+        let rolled_back = |s: &mut Store| -> Result<()> {
+            s.conn.execute_batch("ROLLBACK")?;
+            Err(full())
+        };
+        assert_eq!(store.transaction(rolled_back).unwrap_err().to_string(), full().to_string());
+        let nested = store.transaction(|s| s.transaction(rolled_back));
+        assert_eq!(nested.unwrap_err().to_string(), full().to_string());
+        assert!(store.conn.is_autocommit());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
