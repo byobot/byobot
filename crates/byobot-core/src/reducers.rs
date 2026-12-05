@@ -562,7 +562,6 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             stored.push(o.as_object().ok_or(Unreadable)?);
         }
     }
-    let mut seen: HashMap<&str, usize> = HashMap::new();
     for &o in &stored {
         let code = o.get("code").and_then(Value::as_str).ok_or(Unreadable)?;
         let mut o = o.clone();
@@ -578,9 +577,7 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
                 }
             }
         }
-        let n = seen.entry(code).or_default();
-        *n += 1;
-        let id = if *n > 1 { format!("{rid}:{code}:{n}") } else { format!("{rid}:{code}") };
+        let id = format!("{rid}:{code}");
         observation(conn, c, &id, &Value::Object(o), [sql(source)?, text(rid), opt(mine)])?;
     }
     let Some(session) = read.session.as_ref().filter(|s| truthy(s)) else { return Ok(()) };
