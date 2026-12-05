@@ -146,6 +146,11 @@ fn arguments_are_checked_before_a_command_runs() {
     assert!(s.refused("list", json!({"kind": "nope"})).starts_with("kind must be one of"));
     assert_eq!(s.refused("list", json!({"kind": "effort", "limit": -1})), "limit must be from 0 to 1000000");
     assert_eq!(s.refused("list", json!({"kind": "effort", "limit": "5"})), "limit must be a whole number");
+    assert_eq!(s.refused("list", json!({"kind": "effort", "limit": 5.5})), "limit must be a whole number");
+    let whole: Value = serde_json::from_str(r#"{"kind": "observation", "limit": 1.0e0}"#).unwrap();
+    s.log("observation", None, json!({"code": "body_mass", "value": 80, "unit": "kg"}));
+    s.log("observation", None, json!({"code": "body_mass", "value": 81, "unit": "kg"}));
+    assert_eq!(s.run("list", whole)["count"], 1, "1.0e0 is the whole number 1");
     assert_eq!(s.refused("list", json!({"kind": 5})), "kind must be text");
     assert_eq!(
         s.refused("erase", json!({"kind": "session", "id": "x", "efforts": 1})),

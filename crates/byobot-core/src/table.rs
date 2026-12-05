@@ -113,12 +113,13 @@ impl Param {
         s
     }
 
-    fn check(&self, v: &Value) -> Result<()> {
+    /// `v` once checked, as the command takes it: a whole number such as 5.0 as an integer.
+    fn checked(&self, v: &Value) -> Result<Value> {
         let name = self.name;
         let ok = match self.kind {
             Type::Text => v.is_string(),
             Type::Boolean => v.is_boolean(),
-            Type::Integer => v.is_i64(),
+            Type::Integer => whole(v).is_some(),
             Type::Json => {
                 (self.types.is_empty() || self.types.contains(&json_type(v)))
                     && self.items.is_none_or(|t| v.as_array().is_some_and(|a| a.iter().all(|i| json_type(i) == t)))
@@ -136,6 +137,10 @@ impl Param {
             };
             return Err(invalid(format!("{name} must be {what}")));
         }
+        let v = match (self.kind, whole(v)) {
+            (Type::Integer, Some(n)) => Value::from(n),
+            _ => v.clone(),
+        };
         if self.required && v == "" {
             return Err(invalid(format!("{name} can't be empty")));
         }
@@ -147,8 +152,14 @@ impl Param {
         {
             return Err(invalid(format!("{name} must be from {low} to {high}")));
         }
-        Ok(())
+        Ok(v)
     }
+}
+
+/// `v` as a JSON Schema integer: a finite number with no fraction, such as 5 or 5.0.
+fn whole(v: &Value) -> Option<i64> {
+    const LIMIT: f64 = 9_223_372_036_854_775_808.0;
+    v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && (-LIMIT..LIMIT).contains(f)).map(|f| f as i64))
 }
 
 fn json_type(v: &Value) -> &'static str {
@@ -243,14 +254,13 @@ impl Command {
         }
         let mut given: Map<String, Value> = args.into_iter().filter(|(_, v)| !v.is_null()).collect();
         for p in &self.params {
-            match (given.get(p.name), &p.default) {
-                (Some(v), _) => p.check(v)?,
-                (None, Some(d)) => {
-                    given.insert(p.name.into(), d.clone());
-                }
+            let v = match (given.remove(p.name), &p.default) {
+                (Some(v), _) => p.checked(&v)?,
+                (None, Some(d)) => d.clone(),
                 (None, None) if p.required => return Err(invalid(format!("{} needs {}", self.name, p.name))),
-                (None, None) => {}
-            }
+                (None, None) => continue,
+            };
+            given.insert(p.name.into(), v);
         }
         (self.handler)(store, actor, &Args(given))
     }
