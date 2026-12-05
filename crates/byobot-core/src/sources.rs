@@ -62,9 +62,8 @@ pub fn ingest(
         let rid = record_id(store, source, source_type, source_id)?;
         let found = store.record("source_record", &rid)?;
         let prev: Vec<String> = found.as_ref().filter(|f| f.live).and_then(|f| f.current.clone()).into_iter().collect();
-        let mut parts = vec![json!(rid)];
-        parts.extend(prev.iter().map(|p| json!(p)));
-        let event_id = derived(store, "source_deletion", Value::Array(parts))?;
+        let by = prev.first().cloned().unwrap_or_else(|| store.device_id());
+        let event_id = derived(store, "source_deletion", json!([rid, by]))?;
         if store.event(&event_id)?.is_some() || (found.is_some() && prev.is_empty()) {
             continue;
         }
@@ -100,8 +99,8 @@ fn derived(store: &Store, namespace: &str, parts: Value) -> Result<String> {
 fn sample_fields() -> &'static BTreeSet<String> {
     static FIELDS: OnceLock<BTreeSet<String>> = OnceLock::new();
     FIELDS.get_or_init(|| {
-        let sync = contract::shipped_schema("sync.schema.json");
-        sync["$defs"]["sample"]["properties"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).collect()
+        let health = contract::shipped_schema("health.schema.json");
+        health["$defs"]["sample"]["properties"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).collect()
     })
 }
 
@@ -190,8 +189,8 @@ fn hidden(c: char) -> bool {
 
 /// A deletion sent before the record was held, and a revision the source didn't make after it.
 fn tombstoned(store: &Store, rid: &str, revision: &Value) -> Result<bool> {
-    let found = store.event(&derived(store, "source_deletion", json!([rid]))?)?;
-    Ok(found.is_some_and(|d| !revised_after(revision, &d)))
+    let held = store.history("source_record", rid)?;
+    Ok(held.iter().any(|e| e["op"] == "retract" && e["prev"] == json!([]) && !revised_after(revision, e)))
 }
 
 /// A changed revision without a time of its own, stamped after the current one, so it is current.

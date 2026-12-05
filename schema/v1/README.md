@@ -8,6 +8,7 @@ Schema 1: the byobot logbook, one append-only log of events, each writing one re
 | `records.schema.json` | The header and each kind's payload at kind version 1 |
 | `common.schema.json` | Ids, times, refs, measures |
 | `registry.schema.json`, `registry.json` | Kinds, settings, derived-id namespaces and codes |
+| `health.schema.json` | Samples as an app reads them from a health store |
 | `sync.schema.json` | The sync messages between a phone and its server |
 
 ## Records and ids
@@ -24,7 +25,7 @@ Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc878
 
 - `source_record` record: `["<source>", "<source_type>", "<source_id>"]` in `source_record`.
 - Its `put` event: `["<record id>", "<mac>"]` in `source_revision`, where `mac` is the lowercase hex HMAC-SHA256 of the canonical JSON of the payload, keyed by the store key.
-- Its `retract` event (deleted at the source): `["<record id>", "<prev[0]>"]` in `source_deletion`, or `["<record id>"]` with an empty `prev` when the deletion came before any revision. That one hides every revision whose own revision time is not later than its `hlc`.
+- Its `retract` event (deleted at the source): `["<record id>", "<prev[0]>"]` in `source_deletion`, or `["<record id>", "<device_id>"]` with an empty `prev` when the deletion came before any revision, so each device writes its own. That one hides every revision whose own revision time is not later than its `hlc`.
 - `overlay` record: `["<effect>", "<target kind>", "<target id>"]` in `overlay`, so there is one overlay per effect and target.
 
 The store key is 32 random bytes created with the store. It never enters the logbook; a phone receives it when it joins its server's store, and export and restore carry it. It keeps an erased source payload from being recovered by hashing guesses against event ids.
