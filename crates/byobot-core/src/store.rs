@@ -1164,6 +1164,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn secrets_match_only_byte_for_byte() {
+        assert!(same_secret(b"abc", b"abc"));
+        assert!(!same_secret(b"ab", b"ba"), "differences must not cancel");
+        assert!(!same_secret(b"ab", b"abc"));
+    }
+
+    #[test]
     fn a_locked_store_reads_as_busy() {
         let locked = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None);
         let failed = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR), None);
