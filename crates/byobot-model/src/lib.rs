@@ -8,6 +8,8 @@
 //!   conflict; reads show the head with the highest clock meanwhile.
 //! * Undo writes the previous content back, only while the undone writes are the record's heads. Remove is a
 //!   retract. Resolving is a write that has seen every head. Logging an id already taken is refused.
+//! * A planned session names activities, a location and a plan that exist; a new version of one, combined in a
+//!   resolve too, may keep those its current version already names, and its parts keep their ids.
 //! * Erase wins over everything: the record and every write to it, earlier or later, are gone.
 //! * Source revisions are writes keyed by their content; the latest is current, and a deletion hides the one it
 //!   names. Workouts seen by several sources are one occurrence, each field from the best source that has it.
@@ -406,18 +408,11 @@ impl Replica {
         }
     }
 
-    /// A planned session names only activities, a location and a plan that exist here or in `pending`.
-    fn references(&self, payload: &Value, pending: &BTreeSet<String>) -> Result<()> {
-        let efforts = payload["blocks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|b| b["efforts"].as_array().into_iter().flatten());
-        let named = efforts
-            .filter_map(|e| Some(("activity", e["activity_id"].as_str()?)))
-            .chain(payload["location_id"].as_str().map(|l| ("location", l)))
-            .chain(payload["links"]["part_of"]["id"].as_str().map(|p| ("plan", p)));
-        for (kind, rid) in named {
+    /// A planned session names only activities, a location and a plan that exist here or in `pending`, or that
+    /// `before` already named.
+    fn references(&self, payload: &Value, pending: &BTreeSet<String>, before: Option<&Value>) -> Result<()> {
+        let kept = before.map(named).unwrap_or_default();
+        for (kind, rid) in named(payload).into_iter().filter(|n| !kept.contains(n)) {
             let record = key(kind, rid);
             let library = kind == "activity" && library_activity(rid);
             if !library && self.fields(&record).is_none() && !pending.contains(&record) {
@@ -473,19 +468,25 @@ impl Replica {
             drafts.push(Draft::new(kind, rid, Op::Put, payload, Prior::Read));
         }
         for d in drafts.iter().filter(|d| d.kind == "planned_session") {
-            self.references(&d.content, &seen)?;
+            self.references(&d.content, &seen, None)?;
         }
         self.commit_all(at, actor, drafts)
     }
 
     /// A planned session's new version; blocks and planned efforts without ids keep the old ones (see `parts`).
     pub fn replan(&mut self, at: &str, actor: &str, rid: &str, payload: &Value) -> Result<Write> {
-        let record = key("planned_session", rid);
-        self.references(payload, &BTreeSet::new())?;
-        self.writable(&record)?;
-        let old = self.fields(&record).and_then(|f| f["blocks"].as_array()).cloned().unwrap_or_default();
-        let payload = parts(rid, payload.clone(), &old);
+        let payload = self.planned(rid, payload)?;
+        self.writable(&key("planned_session", rid))?;
         self.commit(at, actor, Draft::new("planned_session", rid, Op::Put, payload, Prior::Read))
+    }
+
+    /// A planned session's version made from its current one: parts keep their ids, and only what it names that
+    /// the current one didn't must exist.
+    fn planned(&self, rid: &str, payload: &Value) -> Result<Value> {
+        let current = self.fields(&key("planned_session", rid));
+        self.references(payload, &BTreeSet::new(), current)?;
+        let old = current.and_then(|f| f["blocks"].as_array()).cloned().unwrap_or_default();
+        Ok(parts(rid, payload.clone(), &old))
     }
 
     /// Change a live record by a merge patch over its current version.
@@ -567,6 +568,8 @@ impl Replica {
                 let same = heads.iter().find(|h| &h.shown() == picked).map(|h| h.version);
                 (Some(picked.clone()), same)
             }
+            Choice::Payload(_) if kind == "overlay" => return refused("an overlay is kept or removed, not combined"),
+            Choice::Payload(p) if kind == "planned_session" => (Some(self.planned(rid, p)?), None),
             Choice::Payload(p) => (Some(self.timed(kind, p.clone(), at)), None),
         };
         self.writable(&record)?;
@@ -706,6 +709,17 @@ fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
         .collect();
     p.insert("blocks".into(), Value::Array(blocks));
     Value::Object(p)
+}
+
+/// What a planned session names: (kind, id) of its activities, location and plan.
+fn named(payload: &Value) -> Vec<(&'static str, &str)> {
+    let efforts =
+        payload["blocks"].as_array().into_iter().flatten().flat_map(|b| b["efforts"].as_array().into_iter().flatten());
+    efforts
+        .filter_map(|e| Some(("activity", e["activity_id"].as_str()?)))
+        .chain(payload["location_id"].as_str().map(|l| ("location", l)))
+        .chain(payload["links"]["part_of"]["id"].as_str().map(|p| ("plan", p)))
+        .collect()
 }
 
 /// Each planned effort with its (block, effort) place.
