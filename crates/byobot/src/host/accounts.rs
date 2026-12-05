@@ -535,6 +535,12 @@ mod tests {
     }
 
     #[test]
+    fn times_are_seconds_since_1970_shown_in_utc() {
+        assert_eq!(when(1_772_463_600), "2026-03-02T15:00:00.000Z");
+        assert!(now() > 1_772_463_600);
+    }
+
+    #[test]
     fn a_setting_reads_back_what_was_set() {
         let kept = db();
         assert_eq!(kept.0.setting("url").unwrap(), None);
