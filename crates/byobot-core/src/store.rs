@@ -592,7 +592,7 @@ impl Store {
         let conn = &self.conn;
         let mut touched = occurrences::links(conn, kind, rid)?;
         touched.insert((kind.into(), rid.into()));
-        let before = self.overlay_targets(kind, rid)?;
+        let before = self.overlay_target(kind, rid)?;
         let mut spans = self.spans(touched.union(&before))?;
         conn.execute_batch("SAVEPOINT project")?;
         let projected = reducers::project(conn, &self.contract, &self.library, kind, rid, payload);
@@ -605,7 +605,7 @@ impl Store {
             Err(Fault::Unreadable) => reducers::project(conn, &self.contract, &self.library, kind, rid, None)?,
             other => other?,
         }
-        let after = self.overlay_targets(kind, rid)?;
+        let after = self.overlay_target(kind, rid)?;
         for (k, i) in before.union(&after) {
             if k == "source_record" {
                 self.reproject(i)?;
@@ -633,19 +633,13 @@ impl Store {
         Ok(spans.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
     }
 
-    /// The records an overlay is about.
-    fn overlay_targets(&self, kind: &str, rid: &str) -> Result<BTreeSet<Key>> {
+    /// The record an overlay is about.
+    fn overlay_target(&self, kind: &str, rid: &str) -> Result<BTreeSet<Key>> {
         if kind != "overlay" {
             return Ok(BTreeSet::new());
         }
-        let sql = "SELECT target_kind, target_id, with_kind, with_id FROM overlays WHERE id = ?";
-        let row =
-            |r: &Row| -> rusqlite::Result<[Option<String>; 4]> { Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]) };
-        let Some([kind, id, with_kind, with_id]) = self.conn.query_row(sql, [rid], row).optional()? else {
-            return Ok(BTreeSet::new());
-        };
-        let with = with_id.filter(|i| !i.is_empty()).map(|i| (with_kind.unwrap_or_default(), i));
-        Ok([(kind.unwrap_or_default(), id.unwrap_or_default())].into_iter().chain(with).collect())
+        let sql = "SELECT target_kind, target_id FROM overlays WHERE id = ?";
+        Ok(self.conn.query_row(sql, [rid], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.into_iter().collect())
     }
 
     fn reproject(&self, rid: &str) -> Result<()> {
