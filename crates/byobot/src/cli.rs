@@ -497,6 +497,9 @@ mod tests {
         let mut sorted = listed.clone();
         sorted.sort_unstable();
         assert_eq!(names, sorted);
+        for (group, about) in GROUPS {
+            assert_eq!(root.find_subcommand(group).unwrap().get_about().unwrap().to_string(), about, "{group}");
+        }
     }
 
     #[test]
