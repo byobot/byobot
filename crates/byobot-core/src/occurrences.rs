@@ -146,12 +146,12 @@ fn priority(conn: &Connection) -> Result<(Order, BTreeMap<String, Order>)> {
 }
 
 fn overlap(a: &Item, b: &Item) -> bool {
-    let (point, other) = if b.end - b.start < a.end - a.start { (b, a) } else { (a, b) };
+    let (point, other) = if a.end == a.start { (a, b) } else { (b, a) };
     if point.end == point.start {
         return other.start <= point.start && point.start < other.end;
     }
     let shared = a.end.min(b.end) - a.start.max(b.start);
-    shared > 0 && shared as f64 >= SAME * (a.end - a.start).min(b.end - b.start) as f64
+    shared as f64 >= SAME * (a.end - a.start).min(b.end - b.start) as f64
 }
 
 /// Recompute the merged workouts around `touched` records and the `spans` they covered or cover now.
