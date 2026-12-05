@@ -58,6 +58,15 @@ A writer stamps a `put` with the kind version it writes. Sync servers and apps e
 
 Codes are open too. A code, unit or category value this replica's registry doesn't list is kept as written and not converted. Commands refuse them when writing; writers use registry codes or their own `x.` ones.
 
+## Merged workouts
+
+Reads show a workout once, however many authors recorded it.
+
+- Your sessions are a workout each; two never merge.
+- Two source workouts belong together when they overlap by at least half the shorter one (one without an end, when it falls within the other) or a `same_as` overlay ties them, directly or through other source workouts.
+- Such a group joins the session one of its workouts is tied to by `same_as`, or else a session one of them overlaps as above: of several, the one they share the most time with, then the one that starts first, then the lowest id. A group that joins none is a workout of its own.
+- Each value comes from the first record that has it: yours, then sources in `source_priority` order (its `codes` override `default` for those codes), then the earlier start, then the lower id. The workout's time comes from the first record.
+
 ## Planned session parts
 
 Writing a planned session gives each block and planned effort without an `id` one, so a replan keeps the ids that logged efforts answer. Positions count from 0, and an id is taken once the new payload gives it or a part here has been given it.

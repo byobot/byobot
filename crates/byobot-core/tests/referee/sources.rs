@@ -227,6 +227,21 @@ fn two_of_your_own_overlapping_sessions_stay_two() {
 }
 
 #[test]
+fn a_workout_between_two_of_your_sessions_joins_the_one_it_shares_most_time_with() {
+    for (start, end, home) in [("10:35", "11:25", "10:30"), ("10:30", "11:00", "10:00")] {
+        let mut w = World::new();
+        w.replica("laptop");
+        w.author("laptop", session("a", &t("10:00"), &t("11:00")));
+        w.author("laptop", session("b", &t("10:30"), &t("11:30")));
+        whoop(&mut w, "laptop", WID, start, end, Some(8000.0));
+        let all = workouts(&w, "laptop");
+        let found: Vec<_> = all.iter().filter(|o| o["metrics"]["distance_m"] == "8000").collect();
+        assert_eq!(found.len(), 1, "{start}");
+        assert!(found[0]["start"].as_str().unwrap().contains(home), "{start}: {all:?}");
+    }
+}
+
+#[test]
 fn an_import_after_undoing_your_session_still_counts_once() {
     let mut w = World::new();
     w.replica("laptop");
