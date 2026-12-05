@@ -496,13 +496,9 @@ pub(crate) fn truthy(v: &Value) -> bool {
     }
 }
 
-/// A list's items; null gives none.
+/// A list's items.
 pub(crate) fn items(v: &Value) -> Read<&[Value]> {
-    match v {
-        Value::Array(a) => Ok(a),
-        Value::Null => Ok(&[]),
-        _ => Err(Unreadable),
-    }
+    v.as_array().map(Vec::as_slice).ok_or(Unreadable)
 }
 
 /// An RFC 3339 timestamp, as microseconds since the Unix epoch.
