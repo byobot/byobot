@@ -1230,4 +1230,27 @@ mod tests {
         assert_eq!(store.events(0).unwrap(), written);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
+
+    #[test]
+    fn a_clock_reading_from_2200_on_is_refused() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let mut store = open(&path);
+        let change = Change {
+            kind: "setting".into(),
+            id: "home_zone".into(),
+            op: "put".into(),
+            payload: Some(json!({"value": "Europe/Paris"})),
+            ..Change::default()
+        };
+        let written = store.write(&json!({"kind": "human", "id": "me"}), &[change]).unwrap();
+        let at = |hlc: &str| {
+            let mut event = written[0].clone();
+            event["id"] = uuid7().into();
+            event["hlc"] = hlc.into();
+            event
+        };
+        assert_eq!(store.accept(&at("7258118400000-000000")).unwrap().1, "clock reading past 2200");
+        assert_eq!(store.accept(&at("7258118399999-000000")).unwrap().0, Outcome::Accepted);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
 }
