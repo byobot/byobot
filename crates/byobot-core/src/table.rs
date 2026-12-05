@@ -80,7 +80,7 @@ impl Param {
     }
 
     /// The argument's JSON Schema, for agents.
-    pub fn schema(&self) -> Value {
+    fn schema(&self) -> Value {
         let mut s = match self.kind {
             Type::Text => json!({"type": "string"}),
             Type::Integer => json!({"type": "integer"}),
