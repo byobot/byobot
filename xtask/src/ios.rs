@@ -1,7 +1,7 @@
 //! `cargo xtask ios`: the core for the app, in `apps/ios/ByobotKit/Core`: an XCFramework for iPhone, its simulator
 //! and the Mac, and the Swift that calls it. A build output, so git ignores it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use uniffi::SwiftBindingsOptions;
@@ -21,8 +21,13 @@ fn run(command: &mut Command) -> bool {
     ok
 }
 
+/// Where cargo builds: `CARGO_TARGET_DIR`, relative to the root, else `target`.
+fn target_dir() -> PathBuf {
+    root().join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()))
+}
+
 fn library(target: &str) -> String {
-    root().join(format!("target/{target}/release/libbyobot_ffi.a")).to_string_lossy().into_owned()
+    target_dir().join(format!("{target}/release/libbyobot_ffi.a")).to_string_lossy().into_owned()
 }
 
 pub fn build() -> ExitCode {
@@ -89,7 +94,7 @@ mod tests {
         assert!(built.success());
         let out = std::env::temp_dir().join(format!("xtask-ios-{}", std::process::id()));
         let (swift, headers) = (out.join("Swift"), out.join("Headers"));
-        bindings(&root().join("target/release/libbyobot_ffi.a"), &swift, &headers);
+        bindings(&target_dir().join("release/libbyobot_ffi.a"), &swift, &headers);
         let source = std::fs::read_to_string(swift.join("ByobotCore.swift")).unwrap();
         assert!(source.contains(&format!("import {FFI}")) && source.contains("class Store"));
         let map = std::fs::read_to_string(headers.join("module.modulemap")).unwrap();
