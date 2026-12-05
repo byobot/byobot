@@ -57,9 +57,13 @@ pub(crate) fn filters() -> Vec<(&'static str, Vec<&'static str>)> {
     ]
 }
 
+/// A column as JSON. Numbers are doubles, so REAL columns give back a whole number without a fraction, as
+/// canonical JSON writes it.
 pub(crate) fn json(v: SqlValue) -> Value {
+    const EXACT: f64 = 9_007_199_254_740_992.0;
     match v {
         SqlValue::Integer(i) => i.into(),
+        SqlValue::Real(f) if f.fract() == 0.0 && f.abs() <= EXACT => (f as i64).into(),
         SqlValue::Real(f) => f.into(),
         SqlValue::Text(t) => t.into(),
         SqlValue::Null | SqlValue::Blob(_) => Value::Null,
