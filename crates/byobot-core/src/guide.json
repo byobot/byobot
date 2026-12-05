@@ -10,7 +10,7 @@
  ],
  "objects": {
   "daily": {
-   "about": "One row per local date and code: that day's value, from one source. Most codes take the day's latest reading; walking, stair, blood pressure, glucose, body temperature and heart rate recovery codes average. Sleep and overnight readings count toward the morning they end on. The code asleep is time asleep that night, in s.",
+   "about": "One row per local date and code: that day's value, from one source. Most codes take the day's latest reading; walking, stair, blood pressure, glucose, body temperature and heart rate recovery codes average. Strain and sleep codes count toward the morning you woke. The code asleep is time asleep that night, in s.",
    "columns": {
     "date": "The local date.",
     "code": "A registry code, or asleep.",
