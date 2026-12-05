@@ -80,7 +80,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(script.requests[1]["events"]?.array.count, 1)
     }
 
-    func testTheLogbookExportsForTheServersImport() async throws {
+    func testTheLogbookExportsAsByobotExportWritesIt() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.run("log", Self.home)
         let file = dir.appendingPathComponent("logbook.jsonl")
