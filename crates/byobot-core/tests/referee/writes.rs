@@ -890,62 +890,13 @@ fn a_device_whose_clock_runs_days_ahead_is_named() {
     let written = log(&mut b, "effort", None, effort(5));
     a.accept(&written).unwrap();
     let hlc = written["hlc"].as_str().unwrap().to_string();
-    let warned = [("b".into(), hlc, "2026-03-02T10:00:00.000-05:00".into())];
+    let warned = [(crate::world::device("b"), hlc, "2026-03-02T10:00:00.000-05:00".into())];
     assert_eq!(a.clock_warnings().unwrap(), warned);
     let dragged = log(&mut a, "effort", None, effort(6));
     let mut c = peer(&d, &a, "c");
     c.accept(&dragged).unwrap();
     assert_eq!(a.clock_warnings().unwrap(), warned, "a's own write carries b's clock but a's wall time");
     assert!(c.clock_warnings().unwrap().is_empty(), "nor is a named where its write is relayed");
-}
-
-#[test]
-fn a_paired_device_signs_in_with_its_token_until_unpaired() {
-    let d = Scratch::new();
-    let mut s = open(&d, "a");
-    let at = json!("2026-03-02T10:00:00.000-05:00");
-    assert!(matches!(s.unpair("phone"), Err(Error::NotFound(_))));
-    let paired = s.pair("phone", "Example iPhone", "hash1").unwrap().unwrap();
-    let phone = json!({"device_id": "phone", "name": "Example iPhone", "paired_at": at, "last_seen_at": at,
-        "revoked_at": null});
-    assert_eq!(paired, phone);
-    s.pair("tablet", "Example iPad", "hash2").unwrap();
-    assert_eq!(s.peer_for_token("hash2").unwrap().unwrap()["device_id"], "tablet");
-    assert!(s.peer_for_token("hash3").unwrap().is_none() && s.peer_for_token("hash").unwrap().is_none());
-    assert_eq!(s.unpair("phone").unwrap().unwrap()["revoked_at"], at);
-    assert!(s.peer_for_token("hash1").unwrap().is_none());
-    assert_eq!(s.peers().unwrap().len(), 2);
-    assert_eq!(s.pair("phone", "Example iPhone", "hash4").unwrap().unwrap(), phone);
-    assert_eq!(s.peer_for_token("hash4").unwrap().unwrap(), phone);
-}
-
-#[test]
-fn a_device_keeps_its_latest_refusals_until_they_are_taken() {
-    let d = Scratch::new();
-    let mut s = open(&d, "a");
-    let refused: Vec<(String, Option<String>)> =
-        (0..1001).map(|i| (format!("e{i:04}"), Some("bad".to_string()))).collect();
-    s.note_rejections("phone", &refused).unwrap();
-    assert_eq!(s.rejections("phone", 2000).unwrap().len(), 1000);
-    s.note_rejections("phone", &[("e0001".into(), None)]).unwrap();
-    let kept = s.rejections("phone", 2).unwrap();
-    assert_eq!(kept, [("e0000".to_string(), "bad".to_string()), ("e0002".to_string(), "bad".to_string())]);
-    assert!(s.rejections("tablet", 2).unwrap().is_empty());
-    s.pair("phone", "Example iPhone", "hash1").unwrap();
-    s.unpair("phone").unwrap();
-    assert!(s.rejections("phone", 2).unwrap().is_empty());
-}
-
-#[test]
-fn a_store_knows_the_latest_reading_it_holds_from_each_device() {
-    let d = Scratch::new();
-    let mut a = open(&d, "a");
-    let mut b = peer(&d, &a, "b");
-    assert_eq!(a.received("b").unwrap(), None);
-    log(&mut b, "effort", None, effort(5));
-    let last = log(&mut b, "effort", None, effort(6));
-    sync(&mut a, &mut b);
-    assert_eq!(a.received("b").unwrap().as_deref(), last["hlc"].as_str());
 }
 
 #[test]
@@ -972,6 +923,21 @@ fn an_erased_event_sent_again_whole_is_a_duplicate() {
     assert_eq!(a.accept(&changed).unwrap().0, Outcome::Rejected);
 }
 
+#[test]
+fn a_blank_copy_is_taken_only_with_its_erase() {
+    let d = Scratch::new();
+    let mut a = open(&d, "a");
+    let mut b = peer(&d, &a, "b");
+    let written = log(&mut a, "effort", None, effort(5));
+    writes::erase(&mut a, &me(), "effort", written["record"]["id"].as_str().unwrap(), false).unwrap();
+    let held = a.events(0).unwrap();
+    let (blank, erase) = (&held[0], &held[1]);
+    assert_eq!(b.accept(blank).unwrap().0, Outcome::Rejected, "nothing is blanked without an erase");
+    let taken: Vec<Outcome> =
+        b.accept_many(&[erase.clone(), blank.clone()]).unwrap().into_iter().map(|t| t.0).collect();
+    assert_eq!(taken, [Outcome::Accepted, Outcome::Accepted]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_store_is_readable_by_its_owner_alone() {
@@ -992,14 +958,14 @@ fn a_store_is_readable_by_its_owner_alone() {
 }
 
 #[test]
-fn each_new_store_gets_its_own_key_and_device_name() {
+fn each_new_store_gets_its_own_key_and_device_id() {
     let d = Scratch::new();
     let open = |name: &str| Store::open(&d.0.join(name), Options::default()).unwrap();
     let (a, b) = (open("a.db"), open("b.db"));
     assert_ne!(a.store_key(), b.store_key());
     assert_eq!(a.store_key().len(), 32);
     assert_ne!(a.device_id(), b.device_id());
-    assert!(a.device_id().starts_with("device-"));
+    assert_eq!(uuid::Uuid::parse_str(&a.device_id()).unwrap().get_version_num(), 7);
 }
 
 #[test]

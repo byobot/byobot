@@ -7,3 +7,4 @@ module mix { import sync(BUG = "mix", EVENTS = 3, FAULTS = 2, BATCH = 2).* from 
 module head { import sync(BUG = "head", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module orphan { import sync(BUG = "orphan", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module refuse { import sync(BUG = "refuse", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
+module skip { import sync(BUG = "skip", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }

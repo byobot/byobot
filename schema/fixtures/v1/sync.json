@@ -1237,6 +1237,131 @@
           "apple_health": 2
         }
       }
+    },
+    {
+      "name": "sync/request_join",
+      "def": "request",
+      "valid": true,
+      "data": {
+        "sync": 1,
+        "pulled": 0,
+        "pushed": 0,
+        "events": []
+      }
+    },
+    {
+      "name": "sync/request",
+      "def": "request",
+      "valid": true,
+      "data": {
+        "sync": 1,
+        "store_id": "0193a0b0-0000-7000-8000-00000000ac01",
+        "head": {
+          "seq": 3,
+          "chain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "pulled": 3,
+        "pushed": 7,
+        "events": [
+          {
+            "id": "0193a0b0-0000-7000-8000-0000000000e1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "sync/request_other_version",
+      "def": "request",
+      "valid": false,
+      "data": {
+        "sync": 2,
+        "store_id": "0193a0b0-0000-7000-8000-00000000ac01",
+        "pulled": 0,
+        "pushed": 0,
+        "events": []
+      }
+    },
+    {
+      "name": "sync/request_bad_chain",
+      "def": "request",
+      "valid": false,
+      "data": {
+        "sync": 1,
+        "store_id": "0193a0b0-0000-7000-8000-00000000ac01",
+        "head": {
+          "seq": 3,
+          "chain": "ABC"
+        },
+        "pulled": 3,
+        "pushed": 0,
+        "events": []
+      }
+    },
+    {
+      "name": "sync/answer_join",
+      "def": "answer",
+      "valid": true,
+      "data": {
+        "sync": 1,
+        "status": "ok",
+        "store_id": "0193a0b0-0000-7000-8000-00000000ac01",
+        "store_key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head": {
+          "seq": 1,
+          "chain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "pulled": 1,
+        "pushed": 0,
+        "events": [
+          {
+            "id": "0193a0b0-0000-7000-8000-0000000000e1"
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "sync/answer_refused",
+      "def": "answer",
+      "valid": true,
+      "data": {
+        "sync": 1,
+        "status": "ok",
+        "store_id": "0193a0b0-0000-7000-8000-00000000ac01",
+        "head": {
+          "seq": 1,
+          "chain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "pulled": 1,
+        "pushed": 4,
+        "events": [],
+        "refused": [
+          {
+            "id": "0193a0b0-0000-7000-8000-0000000000e1",
+            "reason": "id reused with other content"
+          }
+        ]
+      }
+    },
+    {
+      "name": "sync/answer_reset",
+      "def": "answer",
+      "valid": true,
+      "data": {
+        "sync": 1,
+        "status": "reset",
+        "store_id": "0193a0b0-0000-7000-8000-00000000ac01"
+      }
+    },
+    {
+      "name": "sync/answer_ok_without_events",
+      "def": "answer",
+      "valid": false,
+      "data": {
+        "sync": 1,
+        "status": "ok",
+        "store_id": "0193a0b0-0000-7000-8000-00000000ac01"
+      }
     }
   ],
   "links": [

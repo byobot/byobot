@@ -26,10 +26,11 @@ use crate::workouts::{self, Key};
 pub const EXPORT_VERSION: i64 = 1;
 pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
-/// Per device, newest kept.
-const MAX_REJECTIONS: i64 = 1000;
 const BUSY: Duration = Duration::from_secs(5);
 const SELECT_EVENTS: &str = "SELECT header, payload, erased_by FROM events";
+/// Blank events whose record holds no erase.
+const ORPHANS: &str = "SELECT 1 FROM events e WHERE erased_by IS NOT NULL AND NOT EXISTS \
+    (SELECT 1 FROM events x WHERE x.kind = e.kind AND x.record_id = e.record_id AND x.op = 'erase')";
 const COUNTED: [&str; 12] = [
     "events",
     "records",
@@ -44,13 +45,14 @@ const COUNTED: [&str; 12] = [
     "overlays",
     "workouts",
 ];
-const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revoked_at";
 
 /// Derived from the logbook like the reducers' tables, so made again with them when the shape changes; the other
 /// tables are kept.
 const INDEX: [&str; 2] = ["records", "unprojected"];
 
 /// Each event is kept once: `header` is the event as received less its payload; the other columns are read from it.
+/// `chain` hashes the ids in arrival order up to the event's, so a replica can tell whether another's log still
+/// starts as it did.
 pub(crate) const DDL: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
@@ -62,14 +64,14 @@ CREATE TABLE IF NOT EXISTS events (
   actor_kind TEXT AS (json_extract(header, '$.actor.kind')), actor_id TEXT AS (json_extract(header, '$.actor.id')),
   actor_model TEXT AS (json_extract(header, '$.actor.model')), prev TEXT AS (json_extract(header, '$.prev')),
   batch TEXT AS (json_extract(header, '$.batch')), reverts TEXT AS (json_extract(header, '$.reverts')),
-  erased_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL);
+  erased_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL, chain TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_record ON events (kind, record_id);
 CREATE INDEX IF NOT EXISTS events_batch ON events (batch) WHERE batch IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_device ON events (device_id, hlc);
 CREATE INDEX IF NOT EXISTS events_erase ON events (kind, record_id) WHERE op = 'erase';
 CREATE TRIGGER IF NOT EXISTS events_erase_only BEFORE UPDATE ON events
   WHEN OLD.op = 'erase' OR NEW.payload != '{}' OR NEW.erased_by IS NULL OR NEW.seq IS NOT OLD.seq
-    OR NEW.id IS NOT OLD.id OR NEW.header IS NOT OLD.header
+    OR NEW.id IS NOT OLD.id OR NEW.header IS NOT OLD.header OR NEW.chain IS NOT OLD.chain
   BEGIN SELECT RAISE(ABORT, 'events are append-only; erase only blanks payloads'); END;
 CREATE TRIGGER IF NOT EXISTS events_append_only_delete BEFORE DELETE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
@@ -80,12 +82,7 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE INDEX IF NOT EXISTS records_conflict ON records (conflict) WHERE conflict = 1;
 CREATE TABLE IF NOT EXISTS unprojected (event_id TEXT PRIMARY KEY, kind TEXT NOT NULL, record_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS clocks (device_id TEXT PRIMARY KEY, hlc TEXT NOT NULL, seen_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS devices (
-  id TEXT PRIMARY KEY, name TEXT, last_seen_at TEXT,
-  token_sha256 TEXT UNIQUE, paired_at TEXT, revoked_at TEXT);
-CREATE TABLE IF NOT EXISTS rejections (
-  device_id TEXT NOT NULL, event_id TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL,
-  PRIMARY KEY (device_id, event_id));
+CREATE TABLE IF NOT EXISTS refused (event_id TEXT PRIMARY KEY, reason TEXT NOT NULL);
 ";
 
 /// What became of an event offered to the store.
@@ -244,7 +241,7 @@ impl Store {
             if version == 0 {
                 s.set("store_id", &uuid7())?;
                 s.set("store_key", &hex(&random::<32>()))?;
-                let device = device_id.map_or_else(|| format!("device-{}", hex(&random::<4>())), String::from);
+                let device = device_id.map_or_else(uuid7, String::from);
                 s.set("device_id", &device)?;
                 s.set("hlc", &Reading::new(0, 0).format().expect("zero is in range"))?;
                 reducers::seed_library(&s.conn, &s.library)?;
@@ -262,7 +259,7 @@ impl Store {
     }
 
     /// Writes inside commit together; nested, they roll back on their own.
-    fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+    pub(crate) fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let owner = self.conn.is_autocommit();
         self.conn.execute_batch(if owner { "BEGIN IMMEDIATE" } else { "SAVEPOINT tx" })?;
         let out = f(self).and_then(|out| {
@@ -299,11 +296,11 @@ impl Store {
 
     // -- meta -------------------------------------------------------------------
 
-    fn get(&self, key: &str) -> Result<Option<String>> {
+    pub(crate) fn get(&self, key: &str) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT value FROM meta WHERE key = ?", [key], |r| r.get(0)).optional()?)
     }
 
-    fn set(&self, key: &str, value: &str) -> Result<()> {
+    pub(crate) fn set(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             [key, value],
@@ -368,6 +365,24 @@ impl Store {
         self.select(&format!("{SELECT_EVENTS} WHERE batch = ? ORDER BY seq"), [batch_id])
     }
 
+    /// The last event's arrival position and chain.
+    pub fn head(&self) -> Result<Option<(i64, String)>> {
+        let sql = "SELECT seq, chain FROM events ORDER BY seq DESC LIMIT 1";
+        Ok(self.conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
+
+    pub fn chain_at(&self, seq: i64) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT chain FROM events WHERE seq = ?", [seq], |r| r.get(0)).optional()?)
+    }
+
+    /// Up to `limit` events after arrival position `since`, each with its position.
+    pub fn after(&self, since: i64, limit: usize) -> Result<Vec<(i64, Value)>> {
+        let sql = "SELECT header, payload, erased_by, seq FROM events WHERE seq > ? ORDER BY seq LIMIT ?";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params![since, limit as i64], |r| Ok((r.get(3)?, envelope(r)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn is_empty(&self) -> Result<bool> {
         Ok(!self.conn.prepare("SELECT 1 FROM events LIMIT 1")?.exists([])?)
     }
@@ -385,7 +400,7 @@ impl Store {
 
     /// After an erase: move the WAL into the file, where secure_delete zeroed what was erased, and empty it. While
     /// another connection reads that can't finish, so it's tried again after each later write and on open.
-    fn compact(&mut self) -> Result<()> {
+    pub(crate) fn compact(&mut self) -> Result<()> {
         if !self.conn.is_autocommit() || !self.compact_pending()? {
             return Ok(());
         }
@@ -403,7 +418,19 @@ impl Store {
         Ok(self.get("compact_pending")?.is_some())
     }
 
+    /// A blank copy of an event not held is taken only with its record's erase, so nothing is blanked without one.
     fn take(&mut self, event: &Value) -> Result<(Outcome, String)> {
+        if event.get("erased_by").is_some() {
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let (kind, rid) = (text(&event["record"]["kind"]), text(&event["record"]["id"]));
+            if self.event(&text(&event["id"]))?.is_none() && self.erase_of(&kind, &rid)?.is_none() {
+                return Ok((Outcome::Rejected, "a blank copy without its erase".into()));
+            }
+        }
+        self.admit(event)
+    }
+
+    fn admit(&mut self, event: &Value) -> Result<(Outcome, String)> {
         let rejected = |reason: &str| Ok((Outcome::Rejected, reason.to_string()));
         let Some(id) = event.as_object().and(event["id"].as_str()) else { return rejected("not an event") };
         let canonical = match jcs(event) {
@@ -492,9 +519,11 @@ impl Store {
     fn insert(&mut self, e: &Value) -> Result<()> {
         let erased_by = e["erased_by"].as_str();
         let payload = jcs(&e["payload"]).map_err(|_| invalid("not JSON"))?;
+        let id = e["id"].as_str().unwrap_or_default();
+        let last = self.head()?.map(|(_, chain)| chain).unwrap_or_default();
         self.conn.execute(
-            "INSERT INTO events (id, erased_by, payload, header) VALUES (?, ?, ?, ?)",
-            params![e["id"].as_str(), erased_by, payload, header(e)],
+            "INSERT INTO events (id, erased_by, payload, header, chain) VALUES (?, ?, ?, ?, ?)",
+            params![id, erased_by, payload, header(e), sha256_hex(&(last + id))],
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
         let seen = Reading::parse(hlc).unwrap_or(Reading::new(0, 0));
@@ -748,7 +777,6 @@ impl Store {
     // -- backup ------------------------------------------------------------------------
 
     /// The whole logbook as JSON lines: a header with the store's id and key, then every event in arrival order.
-    /// Paired devices stay behind; they pair again with the restored store.
     pub fn export(&mut self) -> Result<Vec<String>> {
         // in one read transaction, so a write meanwhile can't make the count disagree
         let (events, key) = self.snapshot(|s| Ok((s.events(0)?, s.meta("store_key"))))?;
@@ -759,7 +787,8 @@ impl Store {
         lines.collect::<std::result::Result<_, _>>().map_err(|_| invalid("not JSON"))
     }
 
-    /// Become the store an export came from: its id, its key and every event. Only an empty store can.
+    /// Become the store an export came from: its id, its key and every event, in the order they arrived, so
+    /// replicas that synced with it before still know its log. Only an empty store can.
     pub fn restore<'a>(&mut self, mut lines: impl Iterator<Item = &'a str>) -> Result<Map<String, Value>> {
         let head: Value =
             lines.next().and_then(|l| serde_json::from_str(l).ok()).ok_or_else(|| invalid("not a byobot export"))?;
@@ -777,7 +806,7 @@ impl Store {
             let mut outcomes = Map::new();
             for (n, line) in (2..).zip(lines).filter(|(_, l)| !l.trim().is_empty()) {
                 let event = serde_json::from_str(line).unwrap_or(Value::Null);
-                let why = match s.take(&event)? {
+                let why = match s.admit(&event)? {
                     (Outcome::Rejected, reason) => reason,
                     (Outcome::Duplicate, _) => "the same event as an earlier line".into(),
                     (outcome, _) => {
@@ -787,6 +816,9 @@ impl Store {
                     }
                 };
                 return Err(invalid(format!("line {n} of the export was refused ({why}); nothing restored")));
+            }
+            if s.conn.prepare(ORPHANS)?.exists([])? {
+                return Err(invalid("the export has a blank event without its erase; nothing restored"));
             }
             let total: u64 = outcomes.values().filter_map(Value::as_u64).sum();
             if total != expected {
@@ -799,118 +831,6 @@ impl Store {
         out.insert("store_id".into(), self.store_id().into());
         out.insert("events".into(), outcomes.into());
         Ok(out)
-    }
-
-    // -- paired devices: local to this store, never in the logbook ---------------------
-
-    /// Pair a device, or pair it again with a new token (which also lifts an earlier unpair).
-    pub fn pair(&mut self, device_id: &str, name: &str, token_sha256: &str) -> Result<Option<Value>> {
-        let at = (self.wall)().stamp();
-        self.transaction(|s| {
-            s.conn.execute(
-                "INSERT INTO devices (id, name, token_sha256, paired_at, last_seen_at) VALUES (?, ?, ?, ?, ?) \
-                 ON CONFLICT (id) DO UPDATE SET name = excluded.name, token_sha256 = excluded.token_sha256, \
-                 paired_at = excluded.paired_at, last_seen_at = excluded.last_seen_at, revoked_at = NULL",
-                [device_id, name, token_sha256, &at, &at],
-            )?;
-            Ok(())
-        })?;
-        self.peer(device_id)
-    }
-
-    pub fn peer(&self, device_id: &str) -> Result<Option<Value>> {
-        let sql = format!("SELECT {PEER_COLUMNS} FROM devices WHERE id = ? AND token_sha256 IS NOT NULL");
-        Ok(self.conn.query_row(&sql, [device_id], peer).optional()?)
-    }
-
-    /// The paired device a token belongs to, if it is still paired, marked as seen. Every live hash is compared in
-    /// constant time, so the check doesn't stop at the first byte that differs or the first peer that fits.
-    pub fn peer_for_token(&mut self, token_sha256: &str) -> Result<Option<Value>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, token_sha256 FROM devices WHERE token_sha256 IS NOT NULL AND revoked_at IS NULL")?;
-        let live: Vec<(String, String)> =
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        drop(stmt);
-        let mut found = None;
-        for (device_id, stored) in live {
-            if same_secret(stored.as_bytes(), token_sha256.as_bytes()) {
-                found = Some(device_id);
-            }
-        }
-        let Some(found) = found else { return Ok(None) };
-        let at = (self.wall)().stamp();
-        let seen = self.no_wait(|s| {
-            s.transaction(|s| Ok(s.conn.execute("UPDATE devices SET last_seen_at = ? WHERE id = ?", [&at, &found])?))
-        });
-        match seen {
-            Ok(_) | Err(Error::Sqlite(rusqlite::Error::SqliteFailure(_, _))) => {} // last seen can wait for the next request
-            Err(e) => return Err(e),
-        }
-        self.peer(&found)
-    }
-
-    pub fn peers(&self) -> Result<Vec<Value>> {
-        let sql = format!("SELECT {PEER_COLUMNS} FROM devices WHERE token_sha256 IS NOT NULL ORDER BY paired_at DESC");
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map([], peer)?.collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
-    }
-
-    /// The clock reading of the latest event this store holds from a device.
-    pub fn received(&self, device_id: &str) -> Result<Option<String>> {
-        Ok(self.conn.query_row("SELECT max(hlc) FROM events WHERE device_id = ?", [device_id], |r| r.get(0))?)
-    }
-
-    /// Keep what a device sent and was refused ((event id, reason), reason None once accepted), so a device that
-    /// can't hear a push's answer still learns of it.
-    pub fn note_rejections(&mut self, device_id: &str, results: &[(String, Option<String>)]) -> Result<()> {
-        let at = (self.wall)().stamp();
-        self.transaction(|s| {
-            for (event_id, reason) in results {
-                match reason {
-                    None => s.conn.execute(
-                        "DELETE FROM rejections WHERE device_id = ? AND event_id = ?",
-                        [device_id, event_id],
-                    )?,
-                    Some(reason) => s.conn.execute(
-                        "INSERT INTO rejections VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET \
-                         reason = excluded.reason, at = excluded.at",
-                        [device_id, event_id, reason, &at],
-                    )?,
-                };
-            }
-            s.conn.execute(
-                "DELETE FROM rejections WHERE device_id = ? AND event_id NOT IN (SELECT event_id FROM rejections \
-                 WHERE device_id = ? ORDER BY at DESC, event_id LIMIT ?)",
-                params![device_id, device_id, MAX_REJECTIONS],
-            )?;
-            Ok(())
-        })
-    }
-
-    /// A device's refused events, newest first: (event id, reason).
-    pub fn rejections(&self, device_id: &str, limit: i64) -> Result<Vec<(String, String)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT event_id, reason FROM rejections WHERE device_id = ? ORDER BY at DESC, event_id LIMIT ?",
-        )?;
-        let rows = stmt
-            .query_map(params![device_id, limit], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
-    }
-
-    pub fn unpair(&mut self, device_id: &str) -> Result<Option<Value>> {
-        if self.peer(device_id)?.is_none() {
-            return Err(Error::NotFound(format!("no paired device {device_id}")));
-        }
-        let at = (self.wall)().stamp();
-        self.transaction(|s| {
-            s.conn.execute("UPDATE devices SET revoked_at = coalesce(revoked_at, ?) WHERE id = ?", [&at, device_id])?;
-            s.conn.execute("DELETE FROM rejections WHERE device_id = ?", [device_id])?;
-            Ok(())
-        })?;
-        self.peer(device_id)
     }
 
     // -- writing ---------------------------------------------------------------------
@@ -1074,17 +994,6 @@ fn record_at(row: &Row, at: usize) -> rusqlite::Result<Record> {
     })
 }
 
-fn peer(row: &Row) -> rusqlite::Result<Value> {
-    let text =
-        |i: usize| -> rusqlite::Result<Value> { Ok(row.get::<_, Option<String>>(i)?.map_or(Value::Null, Value::from)) };
-    Ok(json!({"device_id": text(0)?, "name": text(1)?, "paired_at": text(2)?, "last_seen_at": text(3)?,
-        "revoked_at": text(4)?}))
-}
-
-fn same_secret(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
-}
-
 fn user_version(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
 }
@@ -1155,13 +1064,6 @@ mod tests {
     }
 
     #[test]
-    fn secrets_match_only_byte_for_byte() {
-        assert!(same_secret(b"abc", b"abc"));
-        assert!(!same_secret(b"ab", b"ba"), "differences must not cancel");
-        assert!(!same_secret(b"ab", b"abc"));
-    }
-
-    #[test]
     fn a_locked_store_reads_as_busy() {
         let locked = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None);
         let failed = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR), None);
@@ -1177,7 +1079,11 @@ mod tests {
             at.micros += 1_000_000;
             at
         });
-        Store::open(path, Options { device_id: Some("example-laptop".into()), wall, ..Options::default() }).unwrap()
+        Store::open(
+            path,
+            Options { device_id: Some("0193a0b0-0000-7000-8000-00000000aa01".into()), wall, ..Options::default() },
+        )
+        .unwrap()
     }
 
     #[test]

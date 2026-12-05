@@ -16,6 +16,7 @@ pub mod reducers;
 pub mod review;
 pub mod sources;
 pub mod store;
+pub mod sync;
 pub mod table;
 pub mod time;
 pub mod views;

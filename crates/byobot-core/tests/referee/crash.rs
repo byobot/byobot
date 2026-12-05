@@ -44,7 +44,13 @@ fn open(db: &Path, kill_at: u64) -> Store {
         last = if last.0 == at { (at, last.1 + 1) } else { (at, 0) };
         Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("byobot-crash:{at}:{}", last.1).as_bytes()).to_string()
     });
-    let options = Options { device_id: Some("laptop".into()), wall, new_id, trace: Some(trace), ..Options::default() };
+    let options = Options {
+        device_id: Some(crate::world::device("laptop")),
+        wall,
+        new_id,
+        trace: Some(trace),
+        ..Options::default()
+    };
     Store::open(db, options).unwrap()
 }
 

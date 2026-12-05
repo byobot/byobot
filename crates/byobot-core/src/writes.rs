@@ -699,8 +699,11 @@ mod tests {
         let path = std::env::temp_dir().join(crate::ids::uuid7()).join("byobot.db");
         let open = || {
             let wall = Box::new(|| Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 });
-            Store::open(&path, Options { device_id: Some("example-laptop".into()), wall, ..Options::default() })
-                .unwrap()
+            Store::open(
+                &path,
+                Options { device_id: Some("0193a0b0-0000-7000-8000-00000000aa01".into()), wall, ..Options::default() },
+            )
+            .unwrap()
         };
         let (mut cli, mut host) = (open(), open());
         let me = json!({"kind": "human", "id": "me"});

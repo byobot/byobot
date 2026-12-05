@@ -168,7 +168,7 @@ impl Contract {
         let event = json!({
             "id": PLACEHOLDER_ID, "schema_version": SCHEMA_VERSION, "op": "put", "kind_version": version,
             "record": {"kind": kind, "id": rid.filter(|r| !r.is_empty()).unwrap_or(placeholder)},
-            "hlc": "0000000000000-000000", "ts": "2026-01-01T00:00:00Z", "device_id": "check",
+            "hlc": "0000000000000-000000", "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000",
             "actor": {"kind": "human", "id": "check"}, "prev": [], "payload": payload,
         });
         match self.check(&event) {
@@ -660,7 +660,7 @@ mod tests {
         let event = |version: u64| {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
                 "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
-                "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"},
+                "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000", "actor": {"kind": "human", "id": "check"},
                 "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": 5}}})
         };
         let contract = Contract::shipped();
@@ -688,7 +688,7 @@ mod tests {
         let mut event: Value = serde_json::from_str(
             r#"{"id": "01a2147e-0000-7000-8000-000000000001", "schema_version": 1, "op": "put", "kind_version": 1,
             "record": {"kind": "effort", "id": "01a2147e-0000-7000-8000-000000000002"}, "hlc": "0000000000000-000000",
-            "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"}, "prev": [],
+            "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000", "actor": {"kind": "human", "id": "check"}, "prev": [],
             "payload": {"activity_id": "row", "time": {"start": "2026-01-01T00:00:00Z"},
             "metrics": {"reps": {"value": 9007199254740993}}}}"#,
         )
@@ -704,7 +704,7 @@ mod tests {
         let effort = json!({
             "id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": 1,
             "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
-            "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"}, "prev": [],
+            "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000", "actor": {"kind": "human", "id": "check"}, "prev": [],
             "payload": {"activity_id": "row", "time": {"start": "2026-01-01T00:00:00Z"}, "x_new_field": 1},
         });
         let shipped = Contract::shipped();
