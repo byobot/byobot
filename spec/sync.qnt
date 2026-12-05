@@ -5,14 +5,15 @@
 module sync {
   // "none" is the protocol; any other value puts back one bug, to show the rules catch it.
   const BUG: str
-  // How many events a run may write, and how many answers may be lost, repeated or cut short.
+  // How many events a run may write, how many answers may be lost, repeated or cut short, and how many events
+  // an exchange carries each way.
   const EVENTS: int
   const FAULTS: int
+  const BATCH: int
 
   pure val HUB = "hub"
   pure val PHONES = Set("p1", "p2")
   pure val ORDER = List("p1", "p2")
-  pure val BATCH = 2
   pure val MAX_INFLIGHT = 2
 
   type Answer = {
@@ -120,7 +121,7 @@ module sync {
     else if (a.kind != "ok") st
     else
       val got = takeAll(st, p, a.events)
-      { ...got, head: got.head.set(p, a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, a.pushed),
+      { ...got, head: got.head.set(p, if (BUG == "head") a.head.slice(0, a.pulled) else a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, a.pushed),
         refused: got.refused.set(p, got.refused.get(p).union(a.refused)),
         store: if (got.store.get(p) == "" or BUG == "mix") got.store.set(p, a.store) else got.store }
 
@@ -279,9 +280,9 @@ module sync {
 }
 
 module protocol {
-  import sync(BUG = "none", EVENTS = 3, FAULTS = 2).*
+  import sync(BUG = "none", EVENTS = 3, FAULTS = 2, BATCH = 2).*
 }
 
 module small {
-  import sync(BUG = "none", EVENTS = 2, FAULTS = 1).*
+  import sync(BUG = "none", EVENTS = 2, FAULTS = 1, BATCH = 1).*
 }
