@@ -718,7 +718,7 @@ fn samples_go_in_one_batch_with_their_device_names_made_plain() {
     let sample = |id: &str, device: &str| {
         json!({"source": "apple_health", "source_id": id, "type": "HKQuantityTypeIdentifierStepCount",
             "start": "2026-03-01T00:00:00-05:00", "end": "2026-03-02T00:00:00-05:00", "value": 100,
-            "unit": "count", "device": device})
+            "device": device})
     };
     let written =
         sources::ingest_samples(&mut s, &[sample("a", "Example\nWatch"), sample("b", "\u{200b} ")], &[]).unwrap();
@@ -733,8 +733,7 @@ fn a_changed_sample_without_a_revision_time_is_stamped_after_the_last_one() {
     let stamps: Vec<Value> = [100, 200, 300]
         .map(|value| {
             let sample = json!({"source": "apple_health", "source_id": "a", "type": "HKQuantityTypeIdentifierStepCount",
-                "start": "2026-03-01T00:00:00-05:00", "end": "2026-03-02T00:00:00-05:00", "value": value,
-                "unit": "count"});
+                "start": "2026-03-01T00:00:00-05:00", "end": "2026-03-02T00:00:00-05:00", "value": value});
             let written = sources::ingest_samples(&mut s, &[sample], &[]).unwrap();
             written[0]["payload"]["raw"]["modified_at"].clone()
         })

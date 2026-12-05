@@ -861,15 +861,15 @@ fn review_shows_activity_mobility_vitals_and_your_own_measurement_first() {
     let mut s = scratch("vitals");
     let day = ("2026-11-20T00:00:00", "2026-11-21T00:00:00");
     let samples = [
-        quantity("StepCount", day.0, day.1, 9412.0, "count"),
+        quantity("StepCount", day.0, day.1, 9412.0, ""),
         quantity("DistanceWalkingRunning", day.0, day.1, 7210.5, "m"),
         quantity("AppleExerciseTime", day.0, day.1, 2520.0, "s"),
         quantity("AppleStandTime", day.0, day.1, 1800.0, "s"),
-        quantity("HeartRate", day.0, day.1, 71.4, "count/min"),
+        quantity("HeartRate", day.0, day.1, 71.4, "/min"),
         quantity("WalkingSpeed", "2026-11-20T09:00:00", "2026-11-20T09:05:00", 1.4, "m/s"),
         quantity("WalkingSpeed", "2026-11-20T17:00:00", "2026-11-20T17:05:00", 1.2, "m/s"),
-        quantity("BloodPressureSystolic", "2026-11-20T08:00:00", "2026-11-20T08:00:00", 120.0, "mmHg"),
-        quantity("BloodPressureSystolic", "2026-11-20T20:00:00", "2026-11-20T20:00:00", 116.0, "mmHg"),
+        quantity("BloodPressureSystolic", "2026-11-20T08:00:00", "2026-11-20T08:00:00", 120.0, "mm[Hg]"),
+        quantity("BloodPressureSystolic", "2026-11-20T20:00:00", "2026-11-20T20:00:00", 116.0, "mm[Hg]"),
         quantity("WaistCircumference", "2026-11-20T08:00:00", "2026-11-20T08:00:00", 0.82, "m"),
         quantity("BodyMass", "2026-11-20T07:00:00", "2026-11-20T07:00:00", 82.4, "kg"),
     ];
@@ -905,7 +905,7 @@ fn list_filters_by_type_and_source() {
     let mut s = scratch("list_filters");
     let day = ("2026-11-20T00:00:00", "2026-11-21T00:00:00");
     let samples = [
-        quantity("StepCount", day.0, day.1, 9412.0, "count"),
+        quantity("StepCount", day.0, day.1, 9412.0, ""),
         quantity("BodyMass", "2026-11-20T07:00:00", "2026-11-20T07:00:00", 82.4, "kg"),
     ];
     sources::ingest_samples(&mut s.1, &samples, &[]).unwrap();

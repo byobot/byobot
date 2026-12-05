@@ -138,7 +138,7 @@ fn build(path: &Path) {
             &morning,
             &morning,
             json!(52 + d % 3),
-            Some("count/min"),
+            Some("/min"),
             None,
         ));
         health.push(sample(
@@ -157,7 +157,7 @@ fn build(path: &Path) {
                 &format!("core{d}"),
                 &at(day, "00:00:00"),
                 &at(day, "05:00:00"),
-                json!("asleepCore"),
+                json!("asleep_core"),
                 None,
                 watch,
             ));
@@ -168,7 +168,7 @@ fn build(path: &Path) {
                 &format!("core{d}"),
                 &night,
                 &at(day, "03:00:00"),
-                json!("asleepCore"),
+                json!("asleep_core"),
                 None,
                 watch,
             ));
@@ -177,7 +177,7 @@ fn build(path: &Path) {
                 &format!("rem{d}"),
                 &at(day, "03:00:00"),
                 &at(day, "06:30:00"),
-                json!("asleepREM"),
+                json!("asleep_rem"),
                 None,
                 watch,
             ));
