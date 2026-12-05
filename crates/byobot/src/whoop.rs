@@ -431,7 +431,8 @@ fn check(page: &Value, schema: &str) -> Result<(), Error> {
     let at = e.instance_path().to_string();
     let at = if at.is_empty() { "the top".to_string() } else { at };
     Err(upstream(format!(
-        "WHOOP sent a {schema} byobot doesn't read (at {at}: {e}). byobot reads WHOOP API {}.",
+        "WHOOP sent a {schema} byobot doesn't read (at {at}: {}). byobot reads WHOOP API {}.",
+        plain_text(&e.to_string(), 200),
         version()
     )))
 }
@@ -704,6 +705,10 @@ mod tests {
         assert_eq!(e.to_json()["error"], "upstream");
         assert!(e.to_string().contains("doesn't read (at /records/0"), "{e}");
         assert_eq!(held(&mut store), 0);
+        let records = json!({"note": "x".repeat(5000)});
+        let big = StandIn::new(move |_, _, _| ok(json!({"records": records, "next_token": null})));
+        let e = whoop(&dir, &big).import(&mut store, None).unwrap_err();
+        assert!(e.to_string().len() < 400, "{e}");
     }
 
     #[test]
