@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 const MON: &str = "01a2147e-0000-7000-8000-000000000001";
 const WED: &str = "01a2147e-0000-7000-8000-000000000002";
 const NEXT: &str = "01a2147e-0000-7000-8000-000000000003";
+const TODAY: &str = "01a2147e-0000-7000-8000-000000000004";
 const S1: &str = "01a2147e-0000-7000-8000-000000000004";
 const PLAN: &str = "01a2147e-0000-7000-8000-000000000005";
 const NOW: i64 = 1_779_548_400_000_000; // 2026-11-23T15:00:00Z
@@ -601,9 +602,12 @@ fn review_summarizes_recent_training() {
         "targets": {"main": ["lats"], "synergists": ["biceps"]}}),
     );
     s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
-    for (id, day, name) in
-        [(MON, "2026-11-16", "Pull"), (WED, "2026-11-18", "Pull again"), (NEXT, "2026-11-25", "Next")]
-    {
+    for (id, day, name) in [
+        (MON, "2026-11-16", "Pull"),
+        (WED, "2026-11-18", "Pull again"),
+        (TODAY, "2026-11-23", "Today"),
+        (NEXT, "2026-11-25", "Next"),
+    ] {
         s.log(
             "planned_session",
             Some(id),
@@ -653,7 +657,7 @@ fn review_summarizes_recent_training() {
         "lats": {"main": 2, "synergist": 0}}})
     );
     let upcoming: Vec<&Value> = out["upcoming"].as_array().unwrap().iter().map(|p| &p["id"]).collect();
-    assert_eq!(upcoming, [&json!(NEXT)]);
+    assert_eq!(upcoming, [&json!(TODAY), &json!(NEXT)]);
 
     s.run("edit", json!({"kind": "planned_session", "id": WED, "patch": {"status": "skipped"}}));
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
