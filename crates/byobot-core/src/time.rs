@@ -229,6 +229,11 @@ mod tests {
         assert_eq!(date("2024-02-29"), Some(19_782));
         assert_eq!(date("0000-01-01"), Some(-719_528));
         assert_eq!(date("2026-02-29"), None);
+        assert_eq!(date("1900-02-29"), None);
+        assert!(date("2000-02-29").is_some());
+        for bad in ["2026x03-02", "2026-03x02", "2026-03-02x", "2026-00-02", "2026-03-00", "2026-04-31"] {
+            assert_eq!(date(bad), None, "{bad}");
+        }
         for d in [-719_528, -1, 0, 19_782, 2_932_896] {
             let (y, m, dd) = civil(d);
             assert_eq!(date(&format!("{y:04}-{m:02}-{dd:02}")), Some(d));
