@@ -503,6 +503,18 @@ mod tests {
     }
 
     #[test]
+    fn an_argument_lists_its_choices_and_says_how_to_give_json() {
+        let root = parser();
+        let help = |command: &str, arg: &str| {
+            let c = root.find_subcommand(command).unwrap();
+            c.get_arguments().find(|a| a.get_id() == arg).unwrap().get_help().unwrap().to_string()
+        };
+        assert!(help("list", "kind").contains(" One of: "), "{}", help("list", "kind"));
+        assert!(!help("undo", "event_id").contains("One of"), "{}", help("undo", "event_id"));
+        assert!(help("validate", "document").ends_with(" JSON, @path to read a file, or - to read stdin."));
+    }
+
+    #[test]
     fn the_parser_is_well_formed() {
         parser().debug_assert();
     }
