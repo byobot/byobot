@@ -139,7 +139,7 @@ impl Replica {
     }
 
     /// The latest revision, hidden while a deletion names it, and by a tombstone unless made after it.
-    fn source_current(&self, record: &str) -> Option<&Value> {
+    pub(crate) fn source_current(&self, record: &str) -> Option<&Value> {
         let revs = self.revisions(record);
         let last = revs.last()?;
         let revised_at = last.content["revised_at"].as_str().unwrap_or_default();

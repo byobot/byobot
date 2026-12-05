@@ -3,7 +3,7 @@
 //! Three replicas author every command the core has, import source revisions and deletions, write as a newer
 //! install, upgrade, and sync random subsets in shuffled order with duplicates. After each step every replica matches
 //! the model; a rebuild, a shuffled replay of its log into a fresh store and an erase are checked as they happen; at
-//! the end everything is delivered everywhere, every conflict is resolved, and all replicas agree.
+//! the end everything is delivered everywhere, every conflict is resolved, overlays' too, and all replicas agree.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -226,7 +226,7 @@ fn step() -> impl Strategy<Value = Step> {
         (r(), 0..EDITABLE.len()).prop_map(|(r, which)| Remove { r, which }),
         (r(), 0..51usize).prop_map(|(r, pick)| Undo { r, pick }),
         (0..5usize, 2..4usize, 1..10i64).prop_map(|(which, sides, reps)| EditOnSeveral { which, sides, reps }),
-        (r(), 0..51usize, 0..4usize).prop_map(|(r, pick, choice)| Resolve { r, pick, choice }),
+        (r(), 0..51usize, 0..5usize).prop_map(|(r, pick, choice)| Resolve { r, pick, choice }),
         (r(), 0..51usize).prop_map(|(r, pick)| Erase { r, pick }),
         (r(), 0..2usize, 0..4i64, 0..7i64).prop_map(|(r, w, revision, at)| ImportWhoop { r, w, revision, at }),
         (r(), 0..2usize, 1..10i64, 0..7i64, any::<bool>(), any::<bool>())
@@ -367,11 +367,15 @@ impl Machine {
         })
     }
 
-    /// The conflicts on records this machine names; a newer install's copies are left alone.
+    /// The conflicts on records this machine names, overlays included; a newer install's copies are left alone.
     fn resolvable(&self, name: &str) -> Vec<(String, usize)> {
-        let shown = self.w.expected(name)["conflicts"].as_object().cloned().unwrap_or_default();
-        let named: BTreeSet<String> = EDITABLE.iter().map(|(k, i)| key(k, i)).collect();
-        shown.into_iter().filter(|(r, _)| named.contains(r)).map(|(r, v)| (r, v.as_array().unwrap().len())).collect()
+        let shadow = &self.w.replicas[name].shadow;
+        let overlays = WORKOUTS.iter().flat_map(|w| {
+            let target = Source::new("whoop", "workout", w).rid();
+            ["correct", "exclude", "same_as"].map(|effect| format!("overlay/{effect}:{target}"))
+        });
+        let named = EDITABLE.iter().map(|(k, i)| key(k, i)).chain(overlays);
+        named.map(|r| (shadow.versions(&r).len(), r)).filter(|(n, _)| *n > 1).map(|(n, r)| (r, n)).collect()
     }
 
     /// Log the setting, or edit it if the replica has it.
@@ -388,6 +392,29 @@ impl Machine {
     fn resolve(&mut self, r: usize, record: &str, choice: Choice) {
         let (kind, id) = record.split_once('/').unwrap();
         self.author(r, Intent::Resolve(kind.into(), id.into(), choice));
+    }
+
+    /// A version of the conflict written anew, as a person combining them would: with new notes, and a planned
+    /// session's parts left without ids and its first exercise swapped.
+    fn combined(&mut self, r: usize, record: &str) -> Choice {
+        let versions = self.w.replicas[REPLICAS[r]].shadow.versions(record);
+        let Some(mut p) = versions.into_iter().find(|v| v.get("_removed").is_none()) else { return Choice::Remove };
+        let kind = record.split('/').next().unwrap();
+        if kind == "planned_session" {
+            for block in p["blocks"].as_array_mut().into_iter().flatten() {
+                block.as_object_mut().unwrap().remove("id");
+                for e in block["efforts"].as_array_mut().into_iter().flatten() {
+                    e.as_object_mut().unwrap().remove("id");
+                }
+            }
+            if let Some(a) = p.pointer_mut("/blocks/0/efforts/0/activity_id") {
+                *a = if a == "x.row" { "x.squat" } else { "x.row" }.into();
+            }
+        }
+        if kind != "setting" {
+            p["notes"] = self.mark(record).into();
+        }
+        Choice::Payload(p)
     }
 
     fn exchange(&mut self, from: &[&str], to: &[&str]) {
@@ -598,7 +625,11 @@ impl Machine {
                     return;
                 }
                 let (record, n) = shown[pick % shown.len()].clone();
-                let choice = if choice == 3 { Choice::Remove } else { Choice::Version(choice % n) };
+                let choice = match choice {
+                    3 => Choice::Remove,
+                    4 => self.combined(r, &record),
+                    c => Choice::Version(c % n),
+                };
                 self.resolve(r, &record, choice);
             }
             Erase { r, pick } => {
@@ -800,4 +831,57 @@ fn an_erased_workout_takes_no_correction_or_same_as() {
     m.run(&CorrectImport { r: 0, w: 0, distance: Some(5) });
     m.check();
     m.finish();
+}
+
+#[test]
+fn a_workout_not_imported_takes_no_overlay_nor_a_same_as_with_no_session() {
+    let mut m = Machine::new();
+    let refused = |m: &Machine| m.w.changes.last().unwrap().refused;
+    m.run(&CorrectImport { r: 0, w: 0, distance: Some(5) });
+    assert!(refused(&m));
+    m.run(&ExcludeImport { r: 0, w: 0 });
+    assert!(refused(&m));
+    m.run(&ImportWhoop { r: 0, w: 0, revision: 0, at: 0 });
+    m.run(&SameAs { r: 0, w: 0, s: 0 });
+    assert!(refused(&m));
+    m.check();
+    m.finish();
+}
+
+#[test]
+fn a_planned_session_keeps_what_it_names_and_a_combined_one_is_planned_alike() {
+    let mut m = Machine::new();
+    let refused = |m: &Machine| m.w.changes.last().unwrap().refused;
+    m.run(&DefinePlan { r: 0 });
+    m.run(&PlanSession { r: 0, swap: false, rounds: 2, again: false });
+    m.run(&Remove { r: 0, which: 5 });
+    m.run(&Edit { r: 0, which: 8, reps: 3, how: 0 });
+    assert!(!refused(&m), "a rename keeps the removed activity it already named");
+    m.run(&Sync { src: 0, dst: 1, seed: 0, share: 4, dupes: 0 });
+    m.run(&Edit { r: 1, which: 8, reps: 4, how: 0 });
+    m.run(&Edit { r: 0, which: 8, reps: 5, how: 0 });
+    m.run(&Sync { src: 1, dst: 0, seed: 0, share: 4, dupes: 0 });
+    let ps = key("planned_session", "ps1");
+    assert!(m.w.expected(REPLICAS[0])["conflicts"].get(&ps).is_some());
+    m.run(&Resolve { r: 0, pick: 0, choice: 4 });
+    assert!(!refused(&m), "a combined version that swaps in an activity that exists");
+    assert!(m.w.expected(REPLICAS[0])["conflicts"].get(&ps).is_none());
+    assert_eq!(m.w.expected(REPLICAS[0])["records"][&ps]["fields"]["blocks"][0]["id"], "b0");
+    m.check();
+    m.finish();
+}
+
+#[test]
+fn an_overlay_conflict_is_resolved_by_a_version_never_a_combined_one() {
+    for choice in [0, 1, 3] {
+        let mut m = Machine::new();
+        m.run(&OverlayOnTwo { w: 0, sides: [Some(1), Some(2)] });
+        assert_eq!(m.w.expected(REPLICAS[0])["overlay_conflicts"], 1);
+        m.run(&Resolve { r: 0, pick: 0, choice: 4 });
+        assert!(m.w.changes.last().unwrap().refused);
+        m.run(&Resolve { r: 0, pick: 0, choice });
+        assert_eq!(m.w.expected(REPLICAS[0])["overlay_conflicts"], 0);
+        m.check();
+        m.finish();
+    }
 }

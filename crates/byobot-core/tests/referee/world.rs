@@ -591,6 +591,7 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
             commands::undo(store, actor, last["id"].as_str().unwrap())
         }
         Intent::Resolve(kind, rid, choice) => {
+            let rid = &if kind == "overlay" { overlay_id(store, rid)? } else { rid.clone() };
             let choice = match choice {
                 Choice::Remove => json!("remove"),
                 Choice::Payload(p) if p.get("_removed").is_some() => json!("remove"),
@@ -630,6 +631,15 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
             commands::same_as(store, actor, &rid, "session", session).map(|e| vec![e])
         }
     }
+}
+
+/// The store's id for the overlay the model names `{effect}:{source}:{type}:{id}`, derived as the contract says.
+fn overlay_id(store: &Store, named: &str) -> Result<String, Error> {
+    let [effect, source, source_type, source_id] = named.splitn(4, ':').collect::<Vec<_>>()[..] else {
+        panic!("not an overlay the model names: {named}")
+    };
+    let target = sources::record_id(store, source, source_type, source_id)?;
+    Ok(store.contract.derived("overlay", &json!([effect, "source_record", target])).unwrap())
 }
 
 /// The version a conflict shows: the payload, or a mark that the record was removed.

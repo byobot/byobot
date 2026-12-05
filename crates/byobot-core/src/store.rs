@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::canonical::jcs;
-use crate::contract::{Contract, SCHEMA_VERSION, SLUG_KINDS, later, truthy};
+use crate::contract::{Contract, SCHEMA_VERSION, SLUG_KINDS, later, moment, truthy};
 use crate::hlc::Reading;
 use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
@@ -555,7 +555,7 @@ impl Store {
             self.set("hlc", hlc)?;
         }
         let wall = (self.wall)();
-        if seen.runaway(u64::try_from(wall.millis()).unwrap_or(0)) {
+        if runaway(&e["ts"], wall) {
             self.conn.execute(
                 "INSERT INTO clocks VALUES (?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET \
                  hlc = max(hlc, excluded.hlc), seen_at = excluded.seen_at",
@@ -995,11 +995,10 @@ impl Store {
 
     fn event_for(&mut self, actor: &Value, change: &Change, batch: Option<&str>) -> Result<Value> {
         let Change { kind, id: rid, op, .. } = change;
-        let found = self.record(kind, rid)?;
-        if let Some(f) = found.as_ref().filter(|f| change.create && (f.live || f.erased)) {
-            let why = if f.erased { "was erased" } else { "already exists" };
-            return Err(Error::Conflict(format!("{kind} {rid} {why}")));
+        if change.create {
+            self.unused(kind, rid)?;
         }
+        let found = self.record(kind, rid)?;
         if found
             .as_ref()
             .is_some_and(|f| kind != "source_record" && op != "erase" && !f.tips.iter().all(|t| f.heads.contains(t)))
@@ -1041,6 +1040,15 @@ impl Store {
             event["batch"] = batch.into();
         }
         Ok(event)
+    }
+
+    /// Refuse an id a record already has, live or erased, for a write that would create it.
+    pub fn unused(&self, kind: &str, rid: &str) -> Result<()> {
+        match self.record(kind, rid)? {
+            Some(f) if f.erased => Err(Error::Conflict(format!("{kind} {rid} was erased"))),
+            Some(f) if f.live => Err(Error::Conflict(format!("{kind} {rid} already exists"))),
+            _ => Ok(()),
+        }
     }
 
     /// The wall clock's reading, for a time a command fills in.
@@ -1175,9 +1183,27 @@ fn unhex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).filter_map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok()).collect()
 }
 
+/// A device more than a day ahead of this one is flagged.
+const RUNAWAY_MS: i64 = 24 * 3600 * 1000;
+
+/// Whether an event's author wrote it with a clock a day or more ahead of `wall`. Judged by its `ts`, its own wall
+/// clock, since a runaway peer drags every later `hlc` with it.
+fn runaway(ts: &Value, wall: Moment) -> bool {
+    moment(ts).is_ok_and(|ts| ts.millis() - wall.millis() > RUNAWAY_MS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_day_ahead_is_a_runaway_clock() {
+        let wall = Moment { micros: 1_795_100_000_000_000, offset_minutes: 0 };
+        let ts = |ms: i64| json!(Moment { micros: ms * 1000, offset_minutes: 60 }.stamp());
+        assert!(!runaway(&ts(wall.millis() + 86_400_000), wall));
+        assert!(runaway(&ts(wall.millis() + 86_400_001), wall));
+        assert!(!runaway(&ts(wall.millis() - 86_400_001), wall));
+    }
 
     #[test]
     fn secrets_match_only_byte_for_byte() {

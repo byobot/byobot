@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::canonical::{jcs, same};
 use crate::ids::{derived, sha256_hex};
+use crate::query::shown;
 use crate::time::{self, Moment};
 
 pub const SCHEMA_VERSION: u64 = 1;
@@ -140,7 +141,8 @@ impl Contract {
             None => validator(target),
         };
         if let Some(error) = validator.iter_errors(event).next() {
-            return Err(Rejected(format!("{}: {error}", place(&error, "event"))));
+            let value = shown(&error.instance().to_string());
+            return Err(Rejected(format!("{}: {}", place(&error, "event"), error.masked_with(value))));
         }
         if let Err(e) = jcs(event) {
             return Err(Rejected(e.to_string()));
@@ -572,6 +574,10 @@ mod tests {
         assert_eq!(missing, ["\"time\" is a required property"]);
         let wrong = contract.payload_errors("effort", &json!({"activity_id": "ab_wheel", "time": {"start": 5}}), None);
         assert!(wrong[0].starts_with("time/start: 5 "), "{wrong:?}");
+        let long = json!({"activity_id": "ab_wheel".repeat(1000), "time": {"start": "2026-03-02T10:00:00-05:00"}});
+        let cut = contract.payload_errors("effort", &long, None);
+        let start = format!("activity_id: \"{}... does not match ", &"ab_wheel".repeat(8)[..63]);
+        assert!(cut[0].starts_with(&start) && cut[0].len() < 200, "{cut:?}");
         let refused = |kind: &str, metrics: Value| contract.refusals(kind, &json!({"metrics": metrics}));
         assert!(refused("effort", json!({"load": {"value": 100, "unit": "kg"}, "x.grip": {"value": 1}})).is_empty());
         assert_eq!(

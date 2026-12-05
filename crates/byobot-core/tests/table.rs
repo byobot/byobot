@@ -437,6 +437,11 @@ fn validate_answers_as_log_would() {
         let logged = s.try_run("log", json!({"kind": kind, "id": id, "payload": document}));
         assert_eq!((checked["valid"].clone(), logged.is_ok()), (json!(valid), valid), "{checked} {logged:?}");
     }
+    let taken = json!({"kind": "location", "id": "example_gym", "document": {"name": "Example gym"}});
+    let checked = s.try_run("validate", taken.clone());
+    let logged = s.try_run("log", json!({"kind": "location", "id": "example_gym", "payload": taken["document"]}));
+    assert!(matches!(&checked, Err(Error::Conflict(m)) if m == "location example_gym already exists"), "{checked:?}");
+    assert_eq!(format!("{checked:?}"), format!("{logged:?}"));
     let checked = s.run("validate", json!({"kind": "planned_session", "document": typo}));
     assert_eq!(checked["errors"], json!(["the planned session names records that don't exist"]));
     assert!(checked["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));

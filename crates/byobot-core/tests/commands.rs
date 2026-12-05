@@ -345,6 +345,20 @@ fn what_can_be_erased() {
 }
 
 #[test]
+fn an_overlay_needs_its_targets() {
+    let d = Scratch::new("targets");
+    let mut s = d.open("a");
+    let missing = |r: Result<Value, Error>| assert!(matches!(r, Err(Error::NotFound(_))), "{r:?}");
+    missing(commands::exclude(&mut s, &me(), P, None));
+    missing(commands::correct(&mut s, &me(), P, &Map::new()));
+    let target = workout(&mut s);
+    missing(commands::same_as(&mut s, &me(), &target, "session", P));
+    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    let r = commands::exclude(&mut s, &me(), &target, None);
+    assert!(matches!(&r, Err(Error::Conflict(m)) if m.ends_with("was erased")), "{r:?}");
+}
+
+#[test]
 fn an_edit_of_a_conflicted_record_keeps_the_conflict() {
     let d = Scratch::new("conflict");
     let mut a = d.open("a");
@@ -906,7 +920,13 @@ fn a_device_whose_clock_runs_days_ahead_is_named() {
     let written = log(&mut b, "effort", None, effort(5));
     a.accept(&written).unwrap();
     let hlc = written["hlc"].as_str().unwrap().to_string();
-    assert_eq!(a.clock_warnings().unwrap(), [("b".into(), hlc, "2026-03-02T10:00:00.000-05:00".into())]);
+    let warned = [("b".into(), hlc, "2026-03-02T10:00:00.000-05:00".into())];
+    assert_eq!(a.clock_warnings().unwrap(), warned);
+    let dragged = log(&mut a, "effort", None, effort(6));
+    let mut c = d.peer(&a, "c");
+    c.accept(&dragged).unwrap();
+    assert_eq!(a.clock_warnings().unwrap(), warned, "a's own write carries b's clock but a's wall time");
+    assert!(c.clock_warnings().unwrap().is_empty(), "nor is a named where its write is relayed");
 }
 
 #[test]

@@ -205,7 +205,8 @@ fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -
 }
 
 /// What `log` writes for `records`, checked as `log` checks them: ids, times and a planned session's part ids filled
-/// in, each payload held to the contract and the registry, then what planned sessions name.
+/// in, each payload held to the contract and the registry, then what planned sessions name, then that no id is in
+/// use.
 pub fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
     let (mut changes, mut seen) = (vec![], BTreeSet::new());
     for (i, r) in records.iter().enumerate() {
@@ -229,6 +230,9 @@ pub fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
     }
     check_references(store, &changes, None)?;
+    for c in &changes {
+        store.unused(&c.kind, &c.id)?;
+    }
     Ok(changes)
 }
 
@@ -242,6 +246,14 @@ fn overlay_id(store: &Store, effect: &str, target: &str) -> Result<String> {
     store.contract.derived("overlay", &json!([effect, "source_record", target])).map_err(|_| invalid("not JSON"))
 }
 
+/// An overlay's target: a source record there now, not erased or deleted by its source.
+fn source_record(store: &Store, target: &str) -> Result<()> {
+    if store.record("source_record", target)?.is_some_and(|f| f.erased) {
+        return Err(Error::Conflict(format!("source_record {target} was erased")));
+    }
+    live(store, "source_record", target).map(drop)
+}
+
 fn overlay(
     store: &mut Store,
     actor: &Value,
@@ -250,9 +262,6 @@ fn overlay(
     body: Map<String, Value>,
     read: Option<&Value>,
 ) -> Result<Value> {
-    if store.record("source_record", target)?.is_some_and(|f| f.erased) {
-        return Err(Error::Conflict(format!("source_record {target} was erased")));
-    }
     let rid = overlay_id(store, effect, target)?;
     let mut payload = Map::new();
     payload.insert("effect".into(), effect.into());
@@ -269,6 +278,7 @@ fn overlay(
 /// Use your values over a source record's, whatever it later revises. `fields` merge into earlier corrections; a
 /// null takes one back.
 pub fn correct(store: &mut Store, actor: &Value, target: &str, fields: &Map<String, Value>) -> Result<Value> {
+    source_record(store, target)?;
     let found = store.current("overlay", &overlay_id(store, "correct", target)?)?;
     let before = found.as_ref().map_or(json!({}), |e| e["payload"]["fields"].clone());
     let Value::Object(merged) = merge_patch(&before, &Value::Object(fields.clone())) else { unreachable!() };
@@ -307,6 +317,7 @@ fn time_order(store: &Store, target: &str, time: Option<&Value>) -> Result<()> {
 
 /// Leave a source record out of every read.
 pub fn exclude(store: &mut Store, actor: &Value, target: &str, notes: Option<&str>) -> Result<Value> {
+    source_record(store, target)?;
     let mut body = Map::new();
     if let Some(notes) = notes.filter(|n| !n.is_empty()) {
         body.insert("notes".into(), notes.into());
@@ -316,6 +327,8 @@ pub fn exclude(store: &mut Store, actor: &Value, target: &str, notes: Option<&st
 
 /// Say a source record is the same thing as another record, so reads count it once.
 pub fn same_as(store: &mut Store, actor: &Value, target: &str, kind: &str, rid: &str) -> Result<Value> {
+    source_record(store, target)?;
+    live(store, kind, rid)?;
     let mut body = Map::new();
     body.insert("with".into(), json!({"kind": kind, "id": rid}));
     overlay(store, actor, "same_as", target, body, None)

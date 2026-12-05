@@ -4,8 +4,6 @@ use std::fmt;
 
 const MS_LIMIT: u64 = 10_000_000_000_000;
 const COUNTER_LIMIT: u32 = 1_000_000;
-/// A device more than a day ahead of this one is flagged.
-pub const RUNAWAY_MS: u64 = 24 * 3600 * 1000;
 /// 2200-01-01: refused, so the clock stays far from overflow whatever the walls say.
 pub const CEILING_MS: u64 = 7_258_118_400_000;
 
@@ -65,10 +63,6 @@ impl Reading {
         }
     }
 
-    pub fn runaway(self, wall_ms: u64) -> bool {
-        self.ms.saturating_sub(wall_ms) > RUNAWAY_MS
-    }
-
     pub fn out_of_range(self) -> bool {
         self.ms >= CEILING_MS
     }
@@ -91,14 +85,6 @@ mod tests {
         assert_eq!(Reading::new(100, 4).tick(100), Reading::new(100, 5));
         assert_eq!(Reading::new(100, 4).tick(50), Reading::new(100, 5));
         assert_eq!(Reading::new(100, 999_999).tick(50), Reading::new(101, 0));
-    }
-
-    #[test]
-    fn a_day_ahead_is_a_runaway_clock() {
-        let wall = 1_795_100_000_000;
-        assert!(!Reading::new(wall + 86_400_000, 0).runaway(wall));
-        assert!(Reading::new(wall + 86_400_001, 0).runaway(wall));
-        assert!(!Reading::new(wall - 86_400_001, 0).runaway(wall));
     }
 
     #[test]
