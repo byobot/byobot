@@ -109,7 +109,8 @@ fn restoring_needs_an_empty_store() {
 
 fn whoop(store: &mut byobot_core::store::Store, id: &str, strain: f64, deleted: &[&str]) -> Vec<Value> {
     let (start, end) = ("2026-03-02T10:00:00.000Z", "2026-03-02T10:50:00.000Z");
-    let records = [("workout".to_string(), id.to_string(), whoop_workout(id, start, end, end, strain, None))];
+    let updated = format!("2026-03-02T11:{:02}:00.000Z", strain as u32);
+    let records = [("workout".to_string(), id.to_string(), whoop_workout(id, start, end, &updated, strain, None))];
     let deleted: Vec<(String, String)> = deleted.iter().map(|d| ("workout".into(), d.to_string())).collect();
     sources::ingest(store, "whoop", &records, &deleted).unwrap()
 }
@@ -128,7 +129,8 @@ fn importing_another_logbook_twice_brings_its_events_in_once() {
     whoop(&mut a, kept, 11.0, &[]);
     whoop(&mut a, gone, 12.0, &[]);
     whoop(&mut a, erased, 13.0, &[]);
-    whoop(&mut a, gone, 14.0, &[gone, "9a1b0000-0000-4000-8000-0000000000e4"]);
+    whoop(&mut a, gone, 14.0, &[]);
+    whoop(&mut a, kept, 11.0, &[gone, "9a1b0000-0000-4000-8000-0000000000e4"]);
     let me = json!({"kind": "human", "id": "me"});
     let rid = sources::record_id(&a, "whoop", "workout", erased).unwrap();
     writes::erase(&mut a, &me, "source_record", &rid, false).unwrap();
