@@ -145,7 +145,7 @@ pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -
 }
 
 /// Text another app wrote, on one line with no control or invisible characters, at most `limit` long.
-fn plain_text(text: &str, limit: usize) -> String {
+pub fn plain_text(text: &str, limit: usize) -> String {
     let shown: String = text.chars().map(|c| if hidden(c) { ' ' } else { c }).collect();
     shown.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
 }
