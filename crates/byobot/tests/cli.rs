@@ -300,6 +300,10 @@ fn errors_on_stderr_are_parseable_even_for_usage() {
     let e = refusal(&home.run(&["list", "a", "b"]));
     assert_eq!(e["error"], "invalid");
     assert!(e["details"]["usage"].as_str().unwrap().starts_with("byobot list"));
+    let missing = home.err(&["app", "remove"]);
+    assert!(missing["message"].as_str().unwrap().ends_with("not provided: <ID>"), "{missing}");
+    let no_value = home.err(&["list", "location", "--id"]);
+    assert_eq!(no_value["details"], Value::Null, "{no_value}");
 }
 
 #[test]

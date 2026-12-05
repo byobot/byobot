@@ -444,7 +444,11 @@ fn usage_error(e: &clap::Error) -> Value {
             return core.to_json();
         }
     }
-    let message = text.lines().next().unwrap_or_default().trim_start_matches("error: ").to_string();
+    let message: Vec<&str> = text.lines().take_while(|l| !l.is_empty()).map(str::trim).collect();
+    let message = message.join(" ").trim_start_matches("error: ").to_string();
+    if usage.is_empty() {
+        return json!({"error": "invalid", "message": message});
+    }
     json!({"error": "invalid", "message": message, "details": {"usage": usage}})
 }
 
