@@ -194,8 +194,10 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
     assert_eq!(out["count"], 1);
     let out = s.run("list", json!({"kind": "effort", "since": "2026-11-26T14:59:59Z"}));
     assert_eq!(out["count"], 2);
-    let why = s.refused("list", json!({"kind": "effort", "until": "tomorrow"}));
-    assert!(why.contains("is not a date (YYYY-MM-DD) or a timestamp"), "{why}");
+    for bad in ["tomorrow", "2026-02-30"] {
+        let why = s.refused("list", json!({"kind": "effort", "until": bad}));
+        assert!(why.contains("is not a date (YYYY-MM-DD) or a timestamp"), "{why}");
+    }
     let one = s.run("list", json!({"kind": "effort", "id": out["items"][1]["id"]}));
     assert_eq!(one["count"], 1);
     assert_eq!(s.run("list", json!({"kind": "effort", "activity": "x.none"}))["count"], 0);
