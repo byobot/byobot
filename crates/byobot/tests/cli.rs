@@ -209,6 +209,33 @@ fn export_writes_a_private_file_once_and_restore_needs_an_empty_store() {
 }
 
 #[test]
+fn importing_another_logbook_twice_brings_it_in_once() {
+    let home = Home::new();
+    log_gym(&home);
+    let dir = Home::new();
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let path = dir.0.join("logbook.jsonl");
+    let path = path.to_str().unwrap();
+    home.ok(&["export", path]);
+
+    let other = ["--profile", "other"];
+    home.ok(&[&other[..], &["init"]].concat());
+    home.ok(&[&other[..], &["log", "location", r#"{"name": "Home"}"#, "--id", "home"]].concat());
+    let import = [&other[..], &["import", "logbook", path]].concat();
+    assert_eq!(home.ok(&import)["events"], json!({"accepted": 1}));
+    assert_eq!(home.ok(&import)["events"], json!({"duplicate": 1}));
+    let listed = home.ok(&[&other[..], &["list", "location"]].concat());
+    let mut names: Vec<&str> =
+        listed["items"].as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["Example gym", "Home"]);
+    assert_eq!(
+        home.err(&[&other[..], &["import", "logbook", "/no/such/logbook.jsonl"]].concat())["error"],
+        "not_found"
+    );
+}
+
+#[test]
 fn mistakes_are_json_errors() {
     let home = Home::new();
     home.ok(&["init"]);
