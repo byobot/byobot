@@ -6,7 +6,7 @@ use std::sync::Arc;
 use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::library::Library;
-use byobot_core::store::{Change, Error, Outcome, Store};
+use byobot_core::store::{Change, Error, MAX_PREV, Outcome, Store};
 use byobot_core::time::Moment;
 use byobot_core::{reads, sources};
 use serde_json::{Map, Value, json};
@@ -172,6 +172,26 @@ fn a_log_names_no_version_and_an_edit_names_the_one_it_read() {
     let second = commands::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
     assert_eq!(second["prev"], json!([first["id"]]));
     assert_eq!(second["payload"]["metrics"], first["payload"]["metrics"]);
+}
+
+#[test]
+fn a_write_may_name_at_most_max_prev_versions() {
+    let d = Scratch::new("max-prev");
+    let mut s = d.open("a");
+    let first = log(&mut s, "effort", None, effort(5));
+    let names = |n: usize| (0..n).map(|i| format!("019aa000-0000-7000-8000-{i:012x}")).collect::<Vec<_>>();
+    let change = |n| Change {
+        kind: "effort".into(),
+        id: rid(&first),
+        op: "put".into(),
+        payload: Some(effort(6)),
+        prev: Some(names(n)),
+        ..Change::default()
+    };
+    assert!(
+        matches!(s.write(&me(), &[change(MAX_PREV + 1)]), Err(Error::Conflict(m)) if m.contains("resolve some first"))
+    );
+    s.write(&me(), &[change(MAX_PREV)]).unwrap();
 }
 
 #[test]
