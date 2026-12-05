@@ -695,3 +695,18 @@ fn a_list_marks_a_record_a_newer_byobot_also_wrote() {
     assert_eq!(marked.len(), 2);
     assert!(marked.contains(&(edited.as_str(), true)) && marked.contains(&(kept.as_str(), false)));
 }
+
+#[test]
+fn a_device_whose_clock_runs_days_ahead_is_named() {
+    let d = Scratch::new("runaway");
+    let mut a = d.open("a");
+    let ahead = Box::new(|| Moment { micros: NOW + 2 * 86_400_000_000, offset_minutes: 0 });
+    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
+    let mut b = Store::open(&d.0.join("b.db"), contract, Library::shipped(), Some("b"), ahead, None).unwrap();
+    let key: String = a.store_key().iter().map(|x| format!("{x:02x}")).collect();
+    b.adopt(&a.store_id(), &key).unwrap();
+    let written = log(&mut b, "effort", None, effort(5));
+    a.accept(&written).unwrap();
+    let hlc = written["hlc"].as_str().unwrap().to_string();
+    assert_eq!(a.clock_warnings().unwrap(), [("b".into(), hlc, "2026-03-02T10:00:00.000-05:00".into())]);
+}
