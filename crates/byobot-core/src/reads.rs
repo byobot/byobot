@@ -27,7 +27,7 @@ const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
     ("session", "sessions", Some("start_ms"), "start_ms DESC, id"),
     ("effort", "efforts", Some("start_ms"), "start_ms DESC, id"),
     ("observation", "observations", Some("start_ms"), "start_ms DESC, id"),
-    ("source_record", "source_records", None, "revised_at DESC, id"),
+    ("source_record", "source_records", None, "unixepoch(revised_at, 'subsec') DESC, id"),
     ("overlay", "overlays", None, "id"),
     ("workouts", "occurrences", Some("start_ms"), "start_ms DESC, id"),
 ];

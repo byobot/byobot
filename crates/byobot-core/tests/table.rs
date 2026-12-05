@@ -511,6 +511,22 @@ fn imports_take_corrections_exclusions_and_matches() {
 }
 
 #[test]
+fn source_records_list_by_when_they_were_revised() {
+    let mut s = scratch("revised");
+    let workout = |id: &str, updated_at: &str| {
+        let w = json!({"id": id, "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+            "timezone_offset": "-05:00", "sport_name": "running", "score_state": "SCORED",
+            "updated_at": updated_at, "score": {"strain": 8.1}});
+        ("workout".to_string(), id.to_string(), w)
+    };
+    let both = [workout("w1", "2026-11-20T20:00:00-05:00"), workout("w2", "2026-11-20T19:00:00-08:00")];
+    sources::ingest(&mut s.1, "whoop", &both, &[]).unwrap();
+    let listed = s.run("list", json!({"kind": "source_record"}));
+    let ids: Vec<&Value> = listed["items"].as_array().unwrap().iter().map(|r| &r["source_id"]).collect();
+    assert_eq!(ids, ["w2", "w1"], "03:00Z comes before 01:00Z, newest first");
+}
+
+#[test]
 fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
     let mut s = scratch("same");
     let workout = json!({"id": "w1", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
