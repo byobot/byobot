@@ -210,6 +210,8 @@ fn import_activities_keeps_yours_unless_told() {
     assert_eq!(out["kept"], json!(["x.row"]));
     let why = s.refused("import activities", json!({"activities": [{"name": "Row"}]}));
     assert!(why.contains("activity 0 is not valid") && why.contains("it needs an id"), "{why}");
+    let why = s.refused("import activities", json!({"activities": [row, row]}));
+    assert_eq!(why, "activity 1 repeats x.row");
     let why = s.refused("import activities", json!({"activities": [1]}));
     assert!(why.starts_with("activities must be a list of objects"), "{why}");
     assert!(s.try_run("import activities", json!({"activities": [{"id": "row", "name": "Row"}]})).is_err());

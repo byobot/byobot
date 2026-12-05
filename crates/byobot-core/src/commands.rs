@@ -634,6 +634,7 @@ pub fn resolve(store: &mut Store, actor: &Value, kind: &str, rid: &str, choice: 
 
 /// Import your own activities, each with its id: added if new; one you already have is kept unless `replace`.
 pub fn import_activities(store: &mut Store, actor: &Value, items: &[Value], replace: bool) -> Result<Value> {
+    let mut seen = BTreeSet::new();
     for (i, item) in items.iter().enumerate() {
         let (rid, payload) = split_id(item);
         let errors = match rid {
@@ -643,7 +644,11 @@ pub fn import_activities(store: &mut Store, actor: &Value, items: &[Value], repl
         if !errors.is_empty() {
             return Err(Error::Hinted(format!("activity {i} is not valid"), errors.into()));
         }
-        check_activity_id(&store.library, rid.unwrap_or_default())?;
+        let rid = rid.unwrap_or_default();
+        check_activity_id(&store.library, rid)?;
+        if !seen.insert(rid) {
+            return Err(invalid(format!("activity {i} repeats {rid}")));
+        }
     }
     let (mut added, mut replaced, mut kept, mut changes) = (vec![], vec![], vec![], vec![]);
     for item in items {
