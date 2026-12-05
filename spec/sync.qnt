@@ -62,21 +62,30 @@ module sync {
   pure def min(a: int, b: int): int = if (a < b) a else b
 
   // A replica takes one event. An erase blanks every payload it holds, now and later; a blank is never undone.
-  // Any other copy of an event it holds changes nothing, so a blank copy can't blank a live one.
+  // Any other copy of an event it holds changes nothing, so a blank copy can't blank a live one, and a blank copy
+  // of an event it lacks is taken only with an erase, so nothing can be blanked without one.
   pure def take(st: State, r: str, e: int, blank: bool): State =
     val had = st.held.get(r).contains(e)
-    val held = st.held.get(r).union(Set(e))
-    val log = if (had) st.log.get(r) else st.log.get(r).append(e)
-    val erased = held.exists(x => st.kind.get(x) == "erase")
-    val b = st.blank.get(r)
-    val replaced = BUG == "unblank" and not(blank) and had
-    val nb = if (replaced) b.exclude(Set(e)) else if (erased) b.union(writes(st, held)) else if (blank and not(had)) b.union(Set(e)) else b
-    { ...st, held: st.held.set(r, held), log: st.log.set(r, log), blank: st.blank.set(r, nb) }
+    val erased = st.held.get(r).exists(x => st.kind.get(x) == "erase") or st.kind.get(e) == "erase"
+    if (blank and not(had) and not(erased)) st
+    else
+      val held = st.held.get(r).union(Set(e))
+      val log = if (had) st.log.get(r) else st.log.get(r).append(e)
+      val b = st.blank.get(r)
+      val replaced = BUG == "unblank" and not(blank) and had
+      val nb = if (replaced) b.exclude(Set(e)) else if (erased) b.union(writes(st, held)) else b
+      { ...st, held: st.held.set(r, held), log: st.log.set(r, log), blank: st.blank.set(r, nb) }
 
   pure def takeAll(st: State, r: str, events: List[(int, bool)]): State =
     events.foldl(st, (acc, ev) => take(acc, r, ev._1, ev._2))
 
   pure def sent(st: State, r: str, e: int): (int, bool) = (e, st.blank.get(r).contains(e))
+
+  // What a replica sends of some of its events: each as it holds it, and its erases first when any is blank.
+  pure def outgoing(st: State, r: str, events: List[int]): List[(int, bool)] =
+    val copies = events.foldl(List(), (acc, e) => acc.append(sent(st, r, e)))
+    val erases = st.log.get(r).select(x => st.kind.get(x) == "erase").foldl(List(), (acc, e) => acc.append((e, false)))
+    if (BUG != "orphan" and copies.foldl(false, (seen, c) => seen or c._2)) erases.concat(copies) else copies
 
   // Whether the server's log still starts with the head the phone last saw.
   pure def known(st: State, c: List[int]): bool =
@@ -101,12 +110,12 @@ module sync {
       val batch = mine.slice(pushed, min(pushed + BATCH, mine.length()))
       val offered = batch.slice(0, min(taken, batch.length()))
       val refused = offered.foldl(Set(), (acc, e) => if (st.bad.contains(e)) acc.union(Set(e)) else acc)
-      val after = offered.foldl(st, (acc, e) => if (st.bad.contains(e)) acc else take(acc, SERVER, e, st.blank.get(p).contains(e)))
+      val after = outgoing(st, p, offered).foldl(st, (acc, ev) => if (st.bad.contains(ev._1)) acc else take(acc, SERVER, ev._1, ev._2))
       val log = after.log.get(SERVER)
       val out = log.slice(pulled, min(pulled + BATCH, log.length()))
       val confirmed = if (BUG == "cut") pushed + batch.length() else pushed + offered.length()
       (after, { ...none, kind: "ok", head: log, pulled: pulled + out.length(), pushed: confirmed,
-                events: out.foldl(List(), (acc, e) => acc.append(sent(after, SERVER, e))),
+                events: outgoing(after, SERVER, out),
                 refused: if (BUG == "forget") Set() else refused })
 
   // The phone applies an answer only if it is from its own store. A late or repeated one is safe to apply.
@@ -197,8 +206,7 @@ module sync {
     s' = { ...s, backup: { store: s.store.get(SERVER), held: s.held.get(SERVER), blank: s.blank.get(SERVER), log: s.log.get(SERVER) }, backedUp: true },
   }
 
-  // The server's events are put back from the backup in arrival order. Pairings stay behind: phones pair again,
-  // keeping what they hold.
+  // The server's events are put back from the backup in arrival order. Phones keep what they hold.
   action restore: bool = all {
     not(s.settled),
     s.backedUp,
