@@ -78,8 +78,12 @@ impl Server {
 
     /// A tool called over MCP, as a stateless client sends it.
     fn mcp(&self, token: &str, tool: &str, arguments: Value) -> Value {
-        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": tool, "arguments": arguments}});
+        self.rpc(token, "tools/call", json!({"name": tool, "arguments": arguments}))
+    }
+
+    /// One MCP request and its answer.
+    fn rpc(&self, token: &str, method: &str, params: Value) -> Value {
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let mut response = self
             .agent
             .post(format!("{}/mcp", self.url))
@@ -386,30 +390,51 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
     }
 }
 
+/// Every command the server offers. A new one is added here.
+const SERVED: [&str; 20] = [
+    "conflicts",
+    "correct",
+    "describe",
+    "edit",
+    "effort_history",
+    "exclude",
+    "import_activities",
+    "list",
+    "log",
+    "query",
+    "remove",
+    "resolve",
+    "review",
+    "same_as",
+    "schema",
+    "status",
+    "swap_list",
+    "undo",
+    "validate",
+    "versions",
+];
+
 #[test]
-fn commands_that_read_the_server_s_own_files_stay_off_the_server() {
+fn the_server_offers_only_the_commands_marked_for_it() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    account(&home, &server, "guest_2");
-    let writer = sign_in(&server, "guest", "read write");
-    let other = sign_in(&server, "guest_2", "read write");
-    let secret = json!({"kind": "location", "payload": {"name": "Another account's home"}, "id": "home"});
-    assert_eq!(server.post("/api/log", Some(token(&other)), &secret).0, 200);
-    let left = home.0.join("guest_2.jsonl");
-    home.ok(&["--profile", "guest_2", "export", left.to_str().unwrap()]);
-
-    let path = json!({"path": left.to_str().unwrap()});
-    let none =
-        |(status, answer): (u16, Value)| status == 404 && answer["message"].as_str().unwrap().starts_with("no command");
-    assert!(none(server.post("/api/import_logbook", Some(token(&writer)), &path)));
-    let called = server.mcp(token(&writer), "import_logbook", path);
-    assert!(called["error"]["message"].as_str().unwrap().starts_with("unknown tool"), "{called}");
-    let listed = server.post("/api/list", Some(token(&writer)), &json!({"kind": "location"})).1;
-    assert_eq!(listed["items"], json!([]), "{listed}");
-    assert!(none(server.post("/api/import_whoop", Some(token(&writer)), &json!({}))));
+    let app = sign_in(&server, "guest", "read write");
     let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
-    assert!(api["paths"]["/api/import_logbook"].is_null() && api["paths"]["/api/import_whoop"].is_null());
+    let mut paths: Vec<&str> = api["paths"].as_object().unwrap().keys().map(|p| &p["/api/".len()..]).collect();
+    paths.sort();
+    assert_eq!(paths, SERVED);
+    let listed = server.rpc(token(&app), "tools/list", json!({}));
+    let mut tools: Vec<&str> =
+        listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    tools.sort();
+    assert_eq!(tools, SERVED);
+
+    let path = json!({"path": home.0.join("host.db").to_str().unwrap()});
+    let (status, answer) = server.post("/api/import_logbook", Some(token(&app)), &path);
+    assert!(status == 404 && answer["message"].as_str().unwrap().starts_with("no command"), "{answer}");
+    let called = server.mcp(token(&app), "import_logbook", path);
+    assert!(called["error"]["message"].as_str().unwrap().starts_with("unknown tool"), "{called}");
 }
 
 #[test]
