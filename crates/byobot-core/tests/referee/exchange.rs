@@ -110,6 +110,22 @@ fn a_phone_of_another_store_is_told_so_and_nothing_changes() {
     assert_eq!((ids(&server), ids(&phone)), before);
 }
 
+#[test]
+fn a_malformed_request_or_answer_is_refused_and_nothing_changes() {
+    let d = Scratch::new();
+    let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
+    effort(&mut server, 5);
+    let mut request = ask(&phone);
+    request["extra"] = json!(1);
+    assert!(matches!(sync::serve(&mut server, &request, LIMIT), Err(Error::Invalid(_))));
+    let mut reply = answer(&mut server, &ask(&phone));
+    reply["status"] = json!("maybe");
+    let before = ids(&phone);
+    assert!(matches!(sync::apply(&mut phone, &reply), Err(Error::Invalid(_))));
+    assert_eq!(ids(&phone), before);
+    assert_ne!(phone.store_id(), server.store_id());
+}
+
 fn phone_of(d: &Scratch, server: &mut Store, name: &str) -> Store {
     let mut phone = open(d, name);
     settle(&mut phone, server);
