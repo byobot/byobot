@@ -734,6 +734,7 @@ fn review_shows_activity_mobility_vitals_and_your_own_measurement_first() {
         quantity("StepCount", day.0, day.1, 9412.0, "count"),
         quantity("DistanceWalkingRunning", day.0, day.1, 7210.5, "m"),
         quantity("AppleExerciseTime", day.0, day.1, 2520.0, "s"),
+        quantity("AppleStandTime", day.0, day.1, 1800.0, "s"),
         quantity("HeartRate", day.0, day.1, 71.4, "count/min"),
         quantity("WalkingSpeed", "2026-11-20T09:00:00", "2026-11-20T09:05:00", 1.4, "m/s"),
         quantity("WalkingSpeed", "2026-11-20T17:00:00", "2026-11-20T17:05:00", 1.2, "m/s"),
@@ -754,7 +755,7 @@ fn review_shows_activity_mobility_vitals_and_your_own_measurement_first() {
         out["activity"],
         json!([{"date": "2026-11-20", "distance_walking_running": {"value": 7.2, "unit": "km"},
         "exercise_time": {"value": 42, "unit": "min"}, "heart_rate": {"value": 71.4, "unit": "/min"},
-        "step_count": {"value": 9412}}])
+        "stand_time": {"value": 30, "unit": "min"}, "step_count": {"value": 9412}}])
     );
     assert_eq!(out["mobility"], json!([{"date": "2026-11-20", "walking_speed": {"value": 4.7, "unit": "km/h"}}]));
     assert_eq!(
