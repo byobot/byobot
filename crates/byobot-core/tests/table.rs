@@ -616,7 +616,8 @@ fn review_summarizes_recent_training() {
             "time": {"start": format!("2026-11-16T12:0{r}:00-05:00")},
             "links": {"part_of": {"kind": "session", "id": S1},
                 "answers": {"kind": "planned_session", "id": MON, "part": format!("{MON}.0.0")}},
-            "metrics": {"reps": {"value": 8}, "load": {"value": 60, "unit": "kg"}}}})
+            "metrics": if r == 1 { json!({"reps": {"value": 8}, "load": {"value": 60, "unit": "kg"}}) }
+                else { json!({"reps": {"min": 8, "max": 10}}) }}})
     });
     let session = json!({"kind": "session", "id": S1, "payload": {"name": "Pull", "location_id": "example_gym",
         "links": {"answers": {"kind": "planned_session", "id": MON}},
@@ -635,11 +636,11 @@ fn review_summarizes_recent_training() {
         json!({"planned": 2, "done": 1,
         "missed": [{"id": WED, "scheduled_on": "2026-11-18", "name": "Pull again"}]})
     );
-    let set = json!({"load": "60 kg", "reps": 8});
+    let sets = json!([{"load": "60 kg", "reps": 8}, {"reps": "8-10"}]);
     assert_eq!(
         out["exercises"],
         json!([{"activity_id": "x.barbell_row", "location_id": "example_gym",
-        "days_done": 1, "recent": [{"date": "2026-11-16", "sets": [set, set]}]}])
+        "days_done": 1, "recent": [{"date": "2026-11-16", "sets": sets}]}])
     );
     assert_eq!(
         out["weekly_sets_per_muscle"],
