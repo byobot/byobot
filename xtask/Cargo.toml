@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 miniz_oxide = "0.8"
+uniffi = { version = "0.33.0", default-features = false, features = ["bindgen"] }
 serde_json.workspace = true
 
 [dev-dependencies]

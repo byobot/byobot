@@ -7,7 +7,7 @@ use byobot_core::error::Error;
 use byobot_core::{sources, store, table};
 use serde_json::{Map, Value, json};
 
-uniffi::setup_scaffolding!();
+uniffi::setup_scaffolding!("ByobotCore");
 
 #[derive(Debug, uniffi::Error)]
 pub enum Failure {

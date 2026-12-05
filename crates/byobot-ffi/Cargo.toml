@@ -10,7 +10,7 @@ authors.workspace = true
 repository.workspace = true
 
 [lib]
-crate-type = ["lib", "staticlib", "cdylib"]
+crate-type = ["lib", "staticlib"]
 
 [dependencies]
 byobot-core = { path = "../byobot-core" }
