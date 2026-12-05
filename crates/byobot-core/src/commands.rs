@@ -542,8 +542,8 @@ pub fn undo(store: &mut Store, actor: &Value, event_id: &str) -> Result<Vec<Valu
     }
     let mut changes = vec![];
     for ((kind, rid), undone) in by_record {
-        if undone.iter().any(|e| !matches!(e["op"].as_str(), Some("put" | "retract"))) {
-            return Err(invalid(format!("can't undo a {}", text(&undone[0]["op"]))));
+        if let Some(e) = undone.iter().find(|e| !matches!(e["op"].as_str(), Some("put" | "retract"))) {
+            return Err(invalid(format!("only a put or a retract can be undone, not {}", text(&e["op"]))));
         }
         if !taken_back(&kind) {
             return Err(invalid(format!("{kind} isn't undone by hand")));

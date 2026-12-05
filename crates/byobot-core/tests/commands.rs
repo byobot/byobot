@@ -393,10 +393,12 @@ fn undo_takes_back_only_the_current_version() {
     assert_eq!(retracted[0]["payload"], second["payload"], "undoing an undo writes the version back");
     let target = workout(&mut s);
     let erased = commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
-    assert!(invalid(commands::undo(&mut s, &me(), erased[0]["id"].as_str().unwrap())).contains("can't undo a erase"));
+    assert!(
+        invalid(commands::undo(&mut s, &me(), erased[0]["id"].as_str().unwrap())).contains("can be undone, not erase")
+    );
     let put = s.history("source_record", &target).unwrap().remove(0);
     let m = invalid(commands::undo(&mut s, &me(), put["id"].as_str().unwrap()));
-    assert!(m.contains("can't undo a erase") || m.contains("isn't undone by hand"), "{m}");
+    assert!(m.contains("can be undone, not erase") || m.contains("isn't undone by hand"), "{m}");
     assert!(matches!(commands::undo(&mut s, &me(), "no-such-event"), Err(Error::NotFound(_))));
 }
 
