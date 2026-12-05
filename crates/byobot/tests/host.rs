@@ -364,17 +364,21 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
     let server = Server::start(&home);
     account(&home, &server, "guest");
     let id = register(&server);
-    let attempt = |password: &str| {
-        let body = approval(&id, "guest", password);
+    let attempt = |account: &str, password: &str| {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, account, password);
         request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
     };
     let wrong: Vec<u16> = std::thread::scope(|s| {
-        let tries: Vec<_> = (0..30).map(|_| s.spawn(|| attempt("not the password"))).collect();
+        let tries: Vec<_> = (0..30).map(|_| s.spawn(|| attempt("guest", "not the password"))).collect();
         tries.into_iter().map(|t| t.join().unwrap()).collect()
     });
     assert_eq!(wrong.iter().filter(|&&s| s == 401).count(), 10, "tries at once count as tries: {wrong:?}");
-    assert_eq!(attempt(PASSWORD), 429, "closed, even to the right password");
+    assert_eq!(attempt("guest", PASSWORD), 429, "closed, even to the right password");
+    for _ in 0..10 {
+        assert_eq!(attempt("nobody", "not the password"), 401);
+    }
+    assert_eq!(attempt("nobody", "not the password"), 429, "an account that isn't there closes the same way");
 }
 
 #[test]

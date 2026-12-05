@@ -224,6 +224,9 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         _ if given.get("changes").is_some_and(|v| v == "on") => Access::Write,
         _ => Access::Read,
     };
+    if !crate::home::valid_profile(&account) {
+        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", access);
+    }
     if !host.tries.start(&account) {
         return sign_in(
             &a,
@@ -236,7 +239,6 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         Ok(kept) => kept,
         Err(e) => return refusal(&e),
     };
-    let known = kept.is_some();
     let right = signin::hashing(move || match kept {
         Some(hash) => signin::matches(&hash, &password),
         None => {
@@ -247,9 +249,6 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     .await
     .unwrap_or(false);
     if !right {
-        if !known {
-            host.tries.right(&account);
-        }
         return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", access);
     }
     host.tries.right(&account);

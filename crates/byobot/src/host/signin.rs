@@ -47,7 +47,8 @@ pub fn matches(hash: &str, password: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
 }
 
-/// Tries per account in the current window.
+/// Tries per account name in the current window, whether or not the account exists, so being closed doesn't
+/// tell a stranger it does.
 #[derive(Default)]
 pub struct Tries(Mutex<HashMap<String, (u32, i64)>>);
 
@@ -55,15 +56,13 @@ impl Tries {
     /// Count a try at `account`'s password before it's checked, so tries at once can't pass the cap; false if the
     /// account is closed until its window ends.
     pub fn start(&self, account: &str) -> bool {
-        let mut tries = self.0.lock().expect("not poisoned");
-        let entry = tries.entry(account.to_string()).or_insert((0, now()));
-        if now() - entry.1 >= WINDOW_SECONDS {
-            *entry = (0, now());
-        }
-        if entry.0 >= TRIES {
+        let (mut tries, t) = (self.0.lock().expect("not poisoned"), now());
+        tries.retain(|_, &mut (_, since)| t - since < WINDOW_SECONDS);
+        let (n, _) = tries.entry(account.to_string()).or_insert((0, t));
+        if *n >= TRIES {
             return false;
         }
-        entry.0 += 1;
+        *n += 1;
         true
     }
 
