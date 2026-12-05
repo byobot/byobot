@@ -587,10 +587,13 @@ mod tests {
             db.register(&App { name: "One more".into(), redirect_uris: vec![], confidential: false }),
             Err(Error::Conflict(_))
         ));
-        db.conn.execute("UPDATE apps SET created_at = ?", [now() - UNAPPROVED_SECONDS]).unwrap();
-        db.prune().unwrap();
-        let left: i64 = db.conn.query_row("SELECT count(*) FROM apps", [], |r| r.get(0)).unwrap();
-        assert_eq!(left, 1);
+        let left = |db: &Accounts, age: i64| {
+            db.conn.execute("UPDATE apps SET created_at = ?", [now() - age]).unwrap();
+            db.prune().unwrap();
+            db.conn.query_row("SELECT count(*) FROM apps", [], |r| r.get::<_, i64>(0)).unwrap()
+        };
+        assert_eq!(left(db, 86400 - 60), UNAPPROVED + 1, "kept for a day");
+        assert_eq!(left(db, 86400), 1);
         assert!(db.app(&approved).unwrap().is_some());
     }
 
