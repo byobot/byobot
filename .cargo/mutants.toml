@@ -13,6 +13,9 @@ exclude_re = [
     'replace > with >= in Tokens::fresh$',
     # Sleeps the long wait it should refuse, so only a timeout ends it.
     'replace \|\| with && in Whoop::call$',
+    'replace > with == in Whoop::call$',
+    # Telling them apart takes a two-minute wait.
+    'replace > with >= in Whoop::call$',
     # The open flags are separate bits.
     'replace \| with \^ in reader$',
     # "10 min" either way at 600 s; the 60 s check shares the name and the column.
