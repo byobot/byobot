@@ -281,7 +281,7 @@ impl Store {
     }
 
     /// Reads inside see one version of the store, whatever commits meanwhile.
-    pub(crate) fn snapshot<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+    pub fn snapshot<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
         let own = self.conn.is_autocommit();
         if own {
             self.conn.execute_batch("BEGIN")?;
