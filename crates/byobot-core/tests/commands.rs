@@ -793,6 +793,13 @@ fn an_erased_event_sent_again_whole_is_a_duplicate() {
     let effort = log(&mut a, "effort", None, effort(5));
     sync(&mut a, &mut b);
     let whole = b.events(0).unwrap();
+    let put = whole.iter().find(|e| e["record"]["kind"] == "source_record").unwrap();
+    let mut restamped = put.clone();
+    restamped["hlc"] = json!("1795200000000-000000");
+    assert_eq!(a.accept(&restamped).unwrap().0, Outcome::Duplicate, "a source event is the same whenever it was read");
+    let mut other = put.clone();
+    other["payload"]["source_id"] = json!("other");
+    assert_eq!(a.accept(&other).unwrap().0, Outcome::Rejected);
     commands::erase(&mut a, &me(), "source_record", &target, false).unwrap();
     let taken: Vec<Outcome> = whole.iter().map(|e| a.accept(e).unwrap().0).collect();
     assert!(taken.iter().all(|o| *o == Outcome::Duplicate), "{taken:?}");
