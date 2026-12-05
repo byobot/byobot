@@ -34,24 +34,30 @@ fn clean(node: &Value, needed: &mut BTreeSet<String>) -> Value {
         needed.insert(r.as_str().unwrap().rsplit('/').next().unwrap().into());
         return json!({"$ref": r});
     }
+    let required: BTreeSet<&str> =
+        object.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let mut out: Map<String, Value> = object
         .iter()
         .filter(|(k, _)| !DROP.contains(&k.as_str()))
-        .map(|(k, v)| (k.clone(), clean(v, needed)))
+        .map(|(k, v)| match (k.as_str(), v) {
+            // Field names, not keywords: keep every one and clean its schema.
+            ("properties", Value::Object(fields)) => {
+                let fields = fields
+                    .iter()
+                    .map(|(name, field)| {
+                        let field = clean(field, needed);
+                        (name.clone(), if required.contains(name.as_str()) { field } else { nullable(field) })
+                    })
+                    .collect();
+                (k.clone(), Value::Object(fields))
+            }
+            _ => (k.clone(), clean(v, needed)),
+        })
         .collect();
     if let Some(Value::Array(values)) = out.shift_remove("enum") {
         let kind =
             if values.iter().all(Value::is_string) { json!("string") } else { json!(["string", "number", "integer"]) };
         out.entry("type").or_insert(kind);
-    }
-    if let Some(Value::Object(properties)) = out.get("properties") {
-        let required: BTreeSet<&str> =
-            out.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        let properties = properties
-            .iter()
-            .map(|(k, v)| (k.clone(), if required.contains(k.as_str()) { v.clone() } else { nullable(v.clone()) }))
-            .collect();
-        out.insert("properties".into(), Value::Object(properties));
     }
     Value::Object(out)
 }
@@ -116,5 +122,19 @@ mod tests {
             schemas["Score"]["properties"]["kind"]["anyOf"][0],
             json!({"type": ["string", "number", "integer"]})
         );
+    }
+
+    #[test]
+    fn fields_named_like_schema_keywords_are_kept() {
+        let doc = json!({"info": {"version": "2.0.0"}, "components": {"schemas": {
+            "RecoveryCollection": {"type": "object", "required": ["records"],
+                "properties": {"records": {"type": "array", "items": {"type": "string"}},
+                    "description": {"type": "string"}, "format": {"type": "string"}, "enum": {"type": "string"}}},
+            "PaginatedSleepResponse": {"type": "object"}, "PaginatedCycleResponse": {"type": "object"},
+            "WorkoutCollection": {"type": "object"}}}});
+        let out: serde_json::Value = serde_json::from_slice(&super::snapshot(&doc).bytes).unwrap();
+        let fields = out["components"]["schemas"]["RecoveryCollection"]["properties"].as_object().unwrap();
+        assert_eq!(fields.keys().collect::<Vec<_>>(), ["records", "description", "format", "enum"]);
+        assert_eq!(fields["enum"], json!({"type": ["string", "null"]}));
     }
 }
