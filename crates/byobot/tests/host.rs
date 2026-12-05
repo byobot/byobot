@@ -1,0 +1,378 @@
+//! `byobot host`, spoken to over HTTP as a phone, an assistant and a stranger would.
+
+mod support;
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
+
+use byobot_core::store::{Options, Store};
+use byobot_core::sync::{self, Applied};
+use byobot_core::writes::{self, New};
+use data_encoding::BASE64URL_NOPAD;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use support::Home;
+
+const PASSWORD: &str = "correct horse battery";
+const RETURN: &str = "http://127.0.0.1:9/callback";
+
+/// A running server, stopped when dropped.
+struct Server {
+    child: Child,
+    url: String,
+    agent: ureq::Agent,
+}
+
+impl Server {
+    fn start(home: &Home) -> Server {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let url = format!("http://127.0.0.1:{port}");
+        let child = home
+            .command()
+            .args(["host", "--url", &url, "--listen", &format!("127.0.0.1:{port}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let agent: ureq::Agent =
+            ureq::Agent::config_builder().proxy(None).max_redirects(0).http_status_as_error(false).build().into();
+        let server = Server { child, url, agent };
+        let started = Instant::now();
+        while server.get("/").0 != 200 {
+            assert!(started.elapsed() < Duration::from_secs(10), "the server didn't start");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        server
+    }
+
+    fn get(&self, path: &str) -> (u16, String) {
+        match self.agent.get(format!("{}{path}", self.url)).call() {
+            Ok(mut r) => (r.status().as_u16(), r.body_mut().read_to_string().unwrap()),
+            Err(_) => (0, String::new()),
+        }
+    }
+
+    fn form(&self, path: &str, fields: &[(&str, &str)]) -> ureq::http::Response<ureq::Body> {
+        self.agent.post(format!("{}{path}", self.url)).send_form(fields.iter().copied()).unwrap()
+    }
+
+    /// A JSON POST, with `token` if given; its status and answer.
+    fn post(&self, path: &str, token: Option<&str>, body: &Value) -> (u16, Value) {
+        let mut request = self.agent.post(format!("{}{path}", self.url));
+        if let Some(t) = token {
+            request = request.header("Authorization", &format!("Bearer {t}"));
+        }
+        let mut response = request.send_json(body).unwrap();
+        let status = response.status().as_u16();
+        let text = response.body_mut().read_to_string().unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+    }
+
+    /// A tool called over MCP, as a stateless client sends it.
+    fn mcp(&self, token: &str, tool: &str, arguments: Value) -> Value {
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments}});
+        let mut response = self
+            .agent
+            .post(format!("{}/mcp", self.url))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2025-06-18")
+            .send_json(&call)
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        serde_json::from_str(&response.body_mut().read_to_string().unwrap()).unwrap()
+    }
+
+    /// Raw bytes on a fresh connection, and what came back before the server closed it or went quiet.
+    fn raw(&self, bytes: &[u8]) -> String {
+        let mut stream = TcpStream::connect(self.url.trim_start_matches("http://")).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream.write_all(bytes).unwrap();
+        let mut out = Vec::new();
+        let _ = stream.read_to_end(&mut out);
+        String::from_utf8_lossy(&out).into()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// An account made from an invite, as its person would.
+fn account(home: &Home, server: &Server, name: &str) {
+    let invite = home.ok(&["--profile", name, "account", "invite"]);
+    let link = invite["link"].as_str().unwrap();
+    let path = link.strip_prefix(&server.url).unwrap();
+    assert_eq!(server.get(path).0, 200);
+    let mut done = server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]);
+    assert_eq!(done.status(), 200);
+    assert!(done.body_mut().read_to_string().unwrap().contains("password is set"));
+    assert_eq!(server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]).status(), 404, "used once");
+}
+
+/// An app registered, approved by `account` for `scope` and signed in; its token answer.
+fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
+    let (status, app) = server.post(
+        "/oauth/register",
+        None,
+        &json!({"client_name": "Example coach", "redirect_uris": [RETURN], "token_endpoint_auth_method": "none"}),
+    );
+    assert_eq!(status, 201, "{app}");
+    let id = app["client_id"].as_str().unwrap();
+    let verifier = "a-verifier-of-at-least-forty-three-characters-long";
+    let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
+    let mut fields = vec![
+        ("client_id", id),
+        ("redirect_uri", RETURN),
+        ("response_type", "code"),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+        ("state", "example-state"),
+        ("scope", scope),
+        ("account", account),
+        ("password", PASSWORD),
+        ("decision", "allow"),
+    ];
+    if scope != "read" {
+        fields.push(("changes", "on"));
+    }
+    let back = server.form("/oauth/authorize", &fields);
+    assert_eq!(back.status(), 303);
+    let to = back.headers()["location"].to_str().unwrap();
+    assert!(to.starts_with(RETURN) && to.contains("state=example-state"), "{to}");
+    let code = to.split(['?', '&']).find_map(|p| p.strip_prefix("code=")).unwrap();
+    let mut token = server.form(
+        "/oauth/token",
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("code_verifier", verifier),
+            ("client_id", id),
+            ("redirect_uri", RETURN),
+        ],
+    );
+    assert_eq!(token.status(), 200);
+    let mut answer: Value = serde_json::from_str(&token.body_mut().read_to_string().unwrap()).unwrap();
+    answer["client_id"] = id.into();
+    answer
+}
+
+fn token(answer: &Value) -> &str {
+    answer["access_token"].as_str().unwrap()
+}
+
+fn phone(home: &Home) -> Store {
+    std::fs::create_dir_all(&home.0).unwrap();
+    Store::open(&home.0.join("phone.db"), Options::default()).unwrap()
+}
+
+fn effort(store: &mut Store, reps: i64) {
+    let payload = json!({"activity_id": "barbell_back_squat", "time": {"start": "2026-03-02T10:00:00-05:00"},
+        "metrics": {"reps": {"value": reps}}});
+    writes::log(store, &json!({"kind": "human", "id": "me"}), &[New { kind: "effort".into(), id: None, payload }])
+        .unwrap();
+}
+
+fn ids(store: &Store) -> Vec<String> {
+    let mut ids: Vec<String> = store.events(0).unwrap().iter().map(|e| e["id"].as_str().unwrap().into()).collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let token = sign_in(&server, "guest", "sync");
+    assert_eq!(token["scope"], "read write sync");
+    let mut phone = phone(&home);
+    let ask = |phone: &Store| server.post("/sync", Some(self::token(&token)), &sync::request(phone, 2).unwrap()).1;
+
+    let joined = ask(&phone);
+    assert_eq!(sync::apply(&mut phone, &joined).unwrap(), Applied::Synced { more: false });
+    for reps in 1..=5 {
+        effort(&mut phone, reps);
+    }
+    let assistant = sign_in(&server, "guest", "read write");
+    let pushed = server.post("/sync", Some(self::token(&assistant)), &sync::request(&phone, 2).unwrap());
+    assert_eq!(pushed.0, 403, "only an app approved to keep a copy syncs");
+    let lost = ask(&phone);
+    assert_eq!(lost["status"], "ok");
+    let mut settled = false;
+    for _ in 0..20 {
+        let answer = ask(&phone);
+        let applied = sync::apply(&mut phone, &answer).unwrap();
+        assert_eq!(sync::apply(&mut phone, &answer).unwrap(), applied, "an answer taken twice changes nothing more");
+        if applied == (Applied::Synced { more: false }) {
+            settled = true;
+            break;
+        }
+    }
+    assert!(settled, "sync didn't settle");
+    let listed = server.post("/api/list", Some(self::token(&token)), &json!({"kind": "effort"})).1;
+    assert_eq!(listed["items"].as_array().unwrap().len(), 5, "{listed}");
+
+    drop(server);
+    let kept = Store::open(&home.0.join("profiles/guest/byobot.db"), Options::default()).unwrap();
+    assert_eq!(ids(&kept), ids(&phone));
+}
+
+#[test]
+fn an_app_reaches_only_its_own_account_and_writes_only_if_allowed() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let writer = sign_in(&server, "guest", "read write");
+    let reader = sign_in(&server, "guest", "read");
+    let other = sign_in(&server, "guest_2", "read write");
+    assert_eq!(writer["scope"], "read write");
+    assert_eq!(reader["scope"], "read");
+
+    let gym = json!({"kind": "location", "payload": {"name": "Example gym"}, "id": "example_gym"});
+    let (status, logged) = server.post("/api/log", Some(token(&writer)), &gym);
+    assert_eq!(status, 200, "{logged}");
+    assert_eq!(logged["events"][0]["actor"], json!({"kind": "agent", "id": "Example coach"}));
+    let (status, refused) = server.post("/api/log", Some(token(&reader)), &gym);
+    assert_eq!((status, refused["error"].as_str()), (403, Some("forbidden")));
+    let read = server.mcp(token(&reader), "list", json!({"kind": "location"}));
+    assert_eq!(read["result"]["structuredContent"]["items"][0]["id"], "example_gym", "{read}");
+    let write = server.mcp(token(&reader), "log", gym.clone());
+    assert_eq!(write["result"]["isError"], true, "{write}");
+    let elsewhere = server.post("/api/list", Some(token(&other)), &json!({"kind": "location"})).1;
+    assert_eq!(elsewhere["items"], json!([]), "accounts don't share a store");
+
+    let apps = home.ok(&["--profile", "guest", "app", "list"]);
+    assert_eq!(apps["apps"].as_array().unwrap().len(), 2);
+    let id = apps["apps"].as_array().unwrap().iter().find(|a| a["access"] == "read").unwrap()["id"].clone();
+    home.ok(&["--profile", "guest", "app", "remove", id.as_str().unwrap()]);
+    assert_eq!(server.post("/api/list", Some(token(&reader)), &json!({"kind": "location"})).0, 401);
+    assert_eq!(home.err(&["--profile", "guest", "app", "remove", id.as_str().unwrap()])["error"], "not_found");
+}
+
+#[test]
+fn a_spent_refresh_token_used_again_ends_the_approval() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let first = sign_in(&server, "guest", "read write");
+    let id = first["client_id"].as_str().unwrap();
+    let refresh = |t: &str| {
+        let mut r =
+            server.form("/oauth/token", &[("grant_type", "refresh_token"), ("refresh_token", t), ("client_id", id)]);
+        (r.status().as_u16(), serde_json::from_str::<Value>(&r.body_mut().read_to_string().unwrap()).unwrap())
+    };
+    let (status, second) = refresh(first["refresh_token"].as_str().unwrap());
+    assert_eq!(status, 200);
+    assert_eq!(server.post("/api/status", Some(token(&second)), &json!({})).0, 200);
+    let (status, replay) = refresh(first["refresh_token"].as_str().unwrap());
+    assert_eq!((status, replay["error"].as_str()), (400, Some("invalid_grant")));
+    assert_eq!(server.post("/api/status", Some(token(&second)), &json!({})).0, 401, "the whole approval is gone");
+    assert_eq!(refresh(second["refresh_token"].as_str().unwrap()).0, 400);
+}
+
+#[test]
+fn strangers_are_refused_before_their_body_is_read() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let app = sign_in(&server, "guest", "read write");
+
+    let unsigned = server
+        .raw(b"POST /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n");
+    assert!(unsigned.starts_with("HTTP/1.1 401"), "{unsigned}");
+    assert!(!unsigned.contains("100 Continue"));
+    assert!(unsigned.contains("resource_metadata="));
+
+    let smuggled = server.raw(
+        b"POST /sync HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 38\r\n\r\nGET /api/openapi.json HTTP/1.1\r\n\r\n",
+    );
+    assert_eq!(smuggled.matches("HTTP/1.1 ").count(), 1, "a refused body isn't read as a request: {smuggled}");
+
+    let big = format!(
+        "POST /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Length: 99999999\r\n\r\n",
+        token(&app)
+    );
+    assert!(server.raw(big.as_bytes()).starts_with("HTTP/1.1 413"));
+
+    let mut foreign = server
+        .agent
+        .post(format!("{}/api/status", server.url))
+        .header("Authorization", &format!("Bearer {}", token(&app)))
+        .header("Origin", "https://elsewhere.example.com")
+        .send_json(json!({}))
+        .unwrap();
+    assert_eq!(foreign.status(), 403, "{}", foreign.body_mut().read_to_string().unwrap());
+    let own = server
+        .agent
+        .post(format!("{}/api/status", server.url))
+        .header("Authorization", &format!("Bearer {}", token(&app)))
+        .header("Origin", &server.url)
+        .send_json(json!({}))
+        .unwrap();
+    assert_eq!(own.status(), 200);
+
+    let listen =
+        server.agent.get(format!("{}/mcp", server.url)).header("Authorization", &format!("Bearer {}", token(&app)));
+    assert_eq!(listen.call().unwrap().status(), 405, "no stream to listen on");
+    assert_eq!(server.post("/api/no_such_tool", Some(token(&app)), &json!({})).0, 404);
+    assert_eq!(server.post("/api/log", Some(token(&app)), &json!([1])).0, 400);
+}
+
+#[test]
+fn ten_wrong_passwords_close_an_account_for_a_while() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let (_, app) = server.post(
+        "/oauth/register",
+        None,
+        &json!({"client_name": "Example coach", "redirect_uris": [RETURN], "token_endpoint_auth_method": "none"}),
+    );
+    let id = app["client_id"].as_str().unwrap();
+    let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(b"a-verifier-of-at-least-forty-three-characters-long"));
+    let attempt = |password: &str| {
+        server
+            .form(
+                "/oauth/authorize",
+                &[
+                    ("client_id", id),
+                    ("redirect_uri", RETURN),
+                    ("response_type", "code"),
+                    ("code_challenge", challenge.as_str()),
+                    ("code_challenge_method", "S256"),
+                    ("account", "guest"),
+                    ("password", password),
+                    ("decision", "allow"),
+                ],
+            )
+            .status()
+            .as_u16()
+    };
+    for _ in 0..10 {
+        assert_eq!(attempt("not the password"), 401);
+    }
+    assert_eq!(attempt(PASSWORD), 429, "closed, even to the right password");
+}
+
+#[test]
+fn the_server_describes_itself_to_apps() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let (status, text) = server.get("/.well-known/oauth-protected-resource/mcp");
+    assert_eq!(status, 200);
+    let resource: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(resource["resource"], format!("{}/mcp", server.url));
+    let metadata: Value = serde_json::from_str(&server.get("/.well-known/oauth-authorization-server").1).unwrap();
+    assert_eq!(metadata["code_challenge_methods_supported"], json!(["S256"]));
+    let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
+    assert!(api["paths"]["/api/log"]["post"]["requestBody"].is_object());
+    assert!(home.err(&["account", "invite"])["message"].as_str().unwrap().contains("--profile"));
+}

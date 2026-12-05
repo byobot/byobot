@@ -5,6 +5,7 @@ byobot's maintainers receive none of your data, and byobot collects no analytics
 ## Where your data lives
 
 - Your logbook lives in the byobot store you set up, on a computer or server you choose. The iPhone app keeps its own copy on the phone, left out of the phone's backups.
+- On a server, each account reaches only its own store. Passwords, and the tokens that phones and assistants hold, are kept only as hashes.
 - An export holds the whole logbook and the store's key, so keep it private.
 
 ## Other services

@@ -6,6 +6,8 @@ use byobot_core::error::Error;
 use byobot_core::store::{Options, Store};
 
 pub struct Home {
+    /// The byobot home: the default profile, `profiles/` and the server's `host.db`.
+    pub root: PathBuf,
     pub dir: PathBuf,
     pub profile: Option<String>,
 }
@@ -25,11 +27,15 @@ impl Home {
                 "a profile name is 1 to 40 lowercase letters, digits and _, not {name:?}"
             )));
         }
-        let dir = match &profile {
-            Some(name) => base.join("profiles").join(name),
-            None => base,
-        };
-        Ok(Home { dir, profile })
+        Ok(match profile {
+            Some(name) => Home::named(&base, &name),
+            None => Home { dir: base.clone(), root: base, profile: None },
+        })
+    }
+
+    /// Profile `name` in the home at `root`.
+    pub fn named(root: &Path, name: &str) -> Home {
+        Home { root: root.into(), dir: root.join("profiles").join(name), profile: Some(name.into()) }
     }
 
     pub fn store_path(&self) -> PathBuf {

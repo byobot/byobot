@@ -41,10 +41,31 @@ const GUIDE: &str = "byobot://guide";
 /// From this version on, a tool's answer carries structured content as well as text.
 const STRUCTURED: &str = "2025-06-18";
 
+/// Whose store a call reaches, as whom, and whether it may change anything.
+#[derive(Clone)]
+pub struct Reach {
+    pub owner: Owner,
+    /// The agent to record writes as; else the one the client names.
+    pub actor: Option<Value>,
+    pub write: bool,
+}
+
+/// Over stdio the server has one reach; over HTTP each request brings its own, from its sign-in.
 pub struct Server {
-    owner: Owner,
-    /// The agent named on the command line, else the one the client names.
-    actor: Option<Value>,
+    reach: Option<Reach>,
+}
+
+impl Server {
+    pub fn remote() -> Server {
+        Server { reach: None }
+    }
+
+    fn reach(&self, context: &RequestContext<RoleServer>) -> Option<Reach> {
+        self.reach.clone().or_else(|| {
+            let parts = context.extensions.get::<http::request::Parts>()?;
+            parts.extensions.get::<Reach>().cloned()
+        })
+    }
 }
 
 /// Serve `home`'s store on stdin and stdout until the client hangs up.
@@ -55,7 +76,7 @@ pub fn serve(home: Home, actor: Option<Value>) -> Result<(), Error> {
         .map_err(|e| Error::Store(format!("can't start: {e}")))?;
     runtime.block_on(async {
         let owner = Owner::start(move || home.open(false));
-        let running = Server { owner, actor }
+        let running = Server { reach: Some(Reach { owner, actor, write: true }) }
             .serve(rmcp::transport::stdio())
             .await
             .map_err(|e| Error::Store(format!("MCP didn't start: {e}")))?;
@@ -77,6 +98,11 @@ fn tool(c: &Command) -> Tool {
     };
     let hints = ToolAnnotations::new().read_only(!c.writes).destructive(c.destructive).open_world(false);
     Tool::new(c.tool(), description, Arc::new(schema)).with_annotations(hints)
+}
+
+/// What a write gets from an app approved only to read.
+pub fn read_only() -> Error {
+    Error::Forbidden("this app was approved to read, not to make changes".into())
 }
 
 fn text(v: &Value) -> ContentBlock {
@@ -153,13 +179,20 @@ impl ServerHandler for Server {
         let Some(c) = tools().find(|c| c.tool() == request.name) else {
             return Err(ErrorData::invalid_params(format!("unknown tool: {}", request.name), None));
         };
-        let actor = self.actor.clone().unwrap_or_else(|| {
+        let Some(reach) = self.reach(&context) else {
+            return Err(ErrorData::internal_error("no store for this request", None));
+        };
+        let actor = reach.actor.unwrap_or_else(|| {
             let name = context.client_info().map(|i| plain_text(&i.name, 200)).unwrap_or_default();
             json!({"kind": "agent", "id": if name.is_empty() { "mcp_client".into() } else { name }})
         });
         let args = request.arguments.unwrap_or_default();
         let structured = context.protocol_version().is_some_and(|v| v.as_str() >= STRUCTURED);
-        let answer = self.owner.run(move |store| c.run(store, &actor, args)).await;
+        let answer = if c.writes && !reach.write {
+            Err(read_only())
+        } else {
+            reach.owner.run(move |store| c.run(store, &actor, args)).await
+        };
         let result = match answer {
             Ok(out) => {
                 let mut result = CallToolResult::success(vec![text(&out)]);

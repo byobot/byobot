@@ -12,13 +12,14 @@ use clap::{Arg, ArgAction, ArgMatches};
 use serde_json::{Map, Value, json};
 
 use crate::home::{Home, tilde};
+use crate::host::{self, Host};
 use crate::whoop::{self, Whoop};
 use crate::{backup, commands, mascot, mcp};
 
 const ABOUT: &str = "byobot: an open source personal health operating system. You own your data; bring any agent.";
 
 /// `byobot --help` lists the commands in the order someone needs them.
-const SECTIONS: [(&str, &[&str]); 4] = [
+const SECTIONS: [(&str, &[&str]); 5] = [
     ("start", &["init", "status", "mcp", "connect", "import"]),
     ("training data", &["log", "list", "review", "describe", "query", "effort", "swap"]),
     (
@@ -26,9 +27,12 @@ const SECTIONS: [(&str, &[&str]); 4] = [
         &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],
     ),
     ("setup", &["export", "restore", "rebuild", "schema", "validate", "disconnect"]),
+    ("server", &["host", "account", "app"]),
 ];
 
-const GROUPS: [(&str, &str); 5] = [
+const GROUPS: [(&str, &str); 7] = [
+    ("account", "A profile as an account on this machine's server"),
+    ("app", "Apps an account approved on this machine's server"),
     ("connect", "Sign in to a service to import from, such as WHOOP"),
     ("disconnect", "Sign out of a service and forget its tokens; what was imported stays"),
     ("effort", "What you did of one activity"),
@@ -76,6 +80,42 @@ fn own() -> Vec<clap::Command> {
         clap::Command::new("disconnect")
             .about(group_about("disconnect"))
             .subcommand(clap::Command::new("whoop").about("Revoke byobot's access at WHOOP and forget the tokens.")),
+        clap::Command::new("host")
+            .about("Serve every profile in this home as an account: sync for phones, MCP and the HTTP API for agents.")
+            .long_about(
+                "Serve every profile in this home as an account: sync for phones, MCP and the HTTP API for agents, \
+                 each app signed in to one account with OAuth. It speaks plain HTTP on --listen; put HTTPS in front \
+                 of it, such as Caddy or Tailscale, at --url.",
+            )
+            .arg(
+                Arg::new("url")
+                    .long("url")
+                    .value_name("URL")
+                    .required(true)
+                    .help("Where people reach the server, such as https://byobot.example.com."),
+            )
+            .arg(
+                Arg::new("listen")
+                    .long("listen")
+                    .value_name("ADDR")
+                    .default_value(host::LISTEN)
+                    .help("The address to listen on, behind HTTPS."),
+            ),
+        clap::Command::new("account")
+            .about(group_about("account"))
+            .subcommand(
+                clap::Command::new("invite")
+                    .about("A link for the person whose --profile this is to set their password. Used once."),
+            )
+            .subcommand(clap::Command::new("password").about("Set --profile's password here. Asked for, never shown.")),
+        clap::Command::new("app")
+            .about(group_about("app"))
+            .subcommand(clap::Command::new("list").about("The apps --profile approved."))
+            .subcommand(
+                clap::Command::new("remove")
+                    .about("Take back an app's approval.")
+                    .arg(Arg::new("id").value_name("ID").required(true).help("Its id, as `app list` shows it.")),
+            ),
     ]
 }
 
@@ -321,6 +361,15 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
         "restore" => backup::restore(&mut home.open(true)?, Path::new(&text("path").unwrap_or_default()))?,
         "connect whoop" => connect_whoop(&home, text("client_id"))?,
         "disconnect whoop" => Whoop::new(&home.dir).disconnect()?,
+        "host" => {
+            let host = Host::new(home.root.clone(), &text("url").unwrap_or_default())?;
+            host::run(host, &text("listen").unwrap_or_default())?;
+            return Ok(None);
+        }
+        "account invite" => host::invite(&home)?,
+        "account password" => host::set_password(&home, &new_password()?)?,
+        "app list" => host::apps(&home)?,
+        "app remove" => host::remove_app(&home, &text("id").unwrap_or_default())?,
         "rebuild" => {
             let mut store = home.open(false)?;
             store.rebuild()?;
@@ -367,6 +416,20 @@ fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error>
             .stderr(std::process::Stdio::null())
             .spawn();
     })
+}
+
+fn new_password() -> Result<String, Error> {
+    if !std::io::stdin().is_terminal() {
+        return Err(Error::Invalid("run `byobot account password` in a terminal, or send an invite".into()));
+    }
+    let read = |prompt: &str| {
+        rpassword::prompt_password(prompt).map_err(|e| Error::Invalid(format!("can't read the password: {e}")))
+    };
+    let password = read("New password (not shown): ")?;
+    if read("Again: ")? != password {
+        return Err(Error::Invalid("the two passwords differ".into()));
+    }
+    Ok(password)
 }
 
 /// A command line clap refused. An unknown `--flag` of a table command gets the core's answer, as over MCP.

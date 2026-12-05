@@ -25,6 +25,17 @@ Then give your agent the `byobot mcp` command as a stdio MCP server; for Claude 
 
 To bring in WHOOP data, create your own app in [WHOOP's developer dashboard](https://developer.whoop.com/docs/developing/getting-started) with the redirect URL `http://localhost:8766/whoop/callback`, then run `byobot connect whoop` and `byobot import whoop`.
 
+## Run a server
+
+`byobot host` serves every profile in a byobot home as an account, so phones can sync and assistants can connect from anywhere. It listens on `127.0.0.1:8765`; put HTTPS in front of it, such as [Caddy](https://caddyserver.com) or [Tailscale](https://tailscale.com/kb/1242/tailscale-serve), and tell it where people reach it:
+
+```bash
+byobot host --url https://byobot.example.com
+byobot --profile guest account invite
+```
+
+The invite is a link that lets that person set their password. An assistant connects to `https://byobot.example.com/mcp` and signs in to an account, which approves it to read, or to make changes too. `byobot --profile guest app list` shows the apps an account approved.
+
 `cargo test` runs the tests. To build the app, see [`apps/ios`](apps/ios).
 
 ## More

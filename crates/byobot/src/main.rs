@@ -7,9 +7,11 @@ mod cli;
 mod commands;
 mod credentials;
 mod home;
+mod host;
 mod mascot;
 mod mcp;
 mod owner;
+mod urlencoded;
 mod whoop;
 
 fn main() -> std::process::ExitCode {
