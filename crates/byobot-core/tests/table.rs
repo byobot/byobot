@@ -611,13 +611,18 @@ fn review_summarizes_recent_training() {
             "blocks": [{"efforts": [{"activity_id": "x.barbell_row"}]}]}),
         );
     }
-    let sets = (1..=2).map(|r| {
-        json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "round": r,
+    let first = json!({"reps": {"value": 8}, "load": {"value": 60, "unit": "kg"}, "rpe": {"value": 7.5}});
+    let second = json!({"reps": {"min": 8, "max": 10}});
+    let sets = [(1, first), (2, second)].map(|(r, metrics)| {
+        let mut set = json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "round": r,
             "time": {"start": format!("2026-11-16T12:0{r}:00-05:00")},
             "links": {"part_of": {"kind": "session", "id": S1},
                 "answers": {"kind": "planned_session", "id": MON, "part": format!("{MON}.0.0")}},
-            "metrics": if r == 1 { json!({"reps": {"value": 8}, "load": {"value": 60, "unit": "kg"}, "rpe": {"value": 7.5}}) }
-                else { json!({"reps": {"min": 8, "max": 10}}) }}})
+            "metrics": metrics}});
+        if r == 2 {
+            set["payload"]["side"] = "left".into();
+        }
+        set
     });
     let session = json!({"kind": "session", "id": S1, "payload": {"name": "Pull", "location_id": "example_gym",
         "links": {"answers": {"kind": "planned_session", "id": MON}},
@@ -636,7 +641,7 @@ fn review_summarizes_recent_training() {
         json!({"planned": 2, "done": 1,
         "missed": [{"id": WED, "scheduled_on": "2026-11-18", "name": "Pull again"}]})
     );
-    let sets = json!([{"load": "60 kg", "reps": 8, "rpe": 7.5}, {"reps": "8-10"}]);
+    let sets = json!([{"load": "60 kg", "reps": 8, "rpe": 7.5}, {"reps": "8-10", "side": "left"}]);
     assert_eq!(
         out["exercises"],
         json!([{"activity_id": "x.barbell_row", "location_id": "example_gym",
