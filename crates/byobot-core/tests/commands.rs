@@ -136,6 +136,20 @@ fn one_log_writes_a_record_once() {
 }
 
 #[test]
+fn a_null_setting_is_written_here_and_taken_from_a_peer() {
+    let d = Scratch::new("null_setting");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    log(&mut a, "effort", None, effort(5));
+    log(&mut a, "setting", Some("equipment"), json!({"value": null}));
+    log(&mut a, "setting", Some("current_location"), json!({"value": null}));
+    sync(&mut a, &mut b);
+    assert_eq!((b.records("effort").unwrap().len(), b.records("setting").unwrap().len()), (1, 2));
+    let rows = b.rows("SELECT value FROM settings", &[]).unwrap();
+    assert!(rows.iter().all(|r| r[0].1 == rusqlite::types::Value::Text("null".into())), "{rows:?}");
+}
+
+#[test]
 fn times_without_an_offset_take_the_home_zone() {
     let d = Scratch::new("zone");
     let mut s = d.open("a");

@@ -177,7 +177,10 @@ pub fn project(
         Some(p) => match kind {
             "activity" => activity(conn, rid, p, "store"),
             "location" => insert(conn, "locations", [text(rid), sql(need(p, "name")?)?]),
-            "setting" => insert(conn, "settings", [text(rid), json(need(p, "value")?)?]),
+            "setting" => {
+                let value = jcs(need(p, "value")?).map_err(Unreadable::from)?;
+                insert(conn, "settings", [text(rid), Sql::Text(value)])
+            }
             "plan" => plan(conn, rid, p),
             "planned_session" => planned_session(conn, c, rid, p),
             "session" => session(conn, c, rid, p),
