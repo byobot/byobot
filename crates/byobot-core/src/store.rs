@@ -1052,7 +1052,7 @@ impl Store {
 
     pub fn new_record_id(&mut self, kind: &str) -> Result<String> {
         if SLUG_KINDS.contains(&kind) {
-            return Err(Error::Invalid(format!("a {kind} needs an id")));
+            return Err(Error::Invalid(format!("every {kind} needs an id")));
         }
         Ok((self.new_id)())
     }
