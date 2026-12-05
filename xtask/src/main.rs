@@ -46,23 +46,67 @@ pub fn read_json(path: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", full.display()))
 }
 
-fn generate(check: bool) -> ExitCode {
-    let mut stale = false;
-    for out in swift::outputs().into_iter().chain(mascot::outputs()) {
-        let path = root().join(&out.path);
+/// The directories `gen` owns: a file there that it doesn't write is stale.
+const OWNED: [&str; 3] =
+    ["apps/ios/ByobotKit/Sources/ByobotKit/Generated", "apps/ios/Byobot/Generated", "apps/ios/Byobot/Assets.xcassets"];
+
+/// The files under `dir`, leaving out hidden ones such as `.DS_Store`.
+fn files(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        if path.file_name().unwrap().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        if path.is_dir() { files(&path, found) } else { found.push(path) }
+    }
+}
+
+/// Writes the outputs under `root` and removes stale files; with `check`, reports them instead and is false if any.
+fn update(root: &Path, outputs: &[Output], check: bool) -> bool {
+    let mut fresh = true;
+    for out in outputs {
+        let path = root.join(&out.path);
         if std::fs::read(&path).is_ok_and(|have| have == out.bytes) {
             continue;
         }
         if check {
             eprintln!("{} is out of date; run `cargo xtask gen`", out.path);
-            stale = true;
+            fresh = false;
         } else {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &out.bytes).unwrap();
             println!("wrote {}", out.path);
         }
     }
-    if stale { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    for dir in OWNED.map(|d| root.join(d)) {
+        let mut found = vec![];
+        files(&dir, &mut found);
+        found.sort();
+        for path in found {
+            let name = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            if outputs.iter().any(|out| out.path == name) {
+                continue;
+            }
+            if check {
+                eprintln!("{name} is not generated; run `cargo xtask gen` to remove it");
+                fresh = false;
+            } else {
+                std::fs::remove_file(&path).unwrap();
+                for empty in path.ancestors().skip(1).take_while(|a| *a != dir) {
+                    if std::fs::remove_dir(empty).is_err() {
+                        break;
+                    }
+                }
+                println!("removed {name}");
+            }
+        }
+    }
+    fresh
+}
+
+fn generate(check: bool) -> ExitCode {
+    let outputs: Vec<Output> = swift::outputs().into_iter().chain(mascot::outputs()).collect();
+    if update(&root(), &outputs, check) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 fn main() -> ExitCode {
@@ -81,5 +125,30 @@ fn main() -> ExitCode {
             eprintln!("usage: cargo xtask gen [--check] | cargo xtask whoop-snapshot <openapi.json>");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gen_removes_files_it_no_longer_writes() {
+        let root = std::env::temp_dir().join(format!("xtask-gen-{}", std::process::id()));
+        let kept = format!("{}/Kept.swift", OWNED[0]);
+        let old = format!("{}/Old.colorset/Contents.json", OWNED[2]);
+        let hidden = format!("{}/.DS_Store", OWNED[2]);
+        for path in [&kept, &old, &hidden] {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), "x").unwrap();
+        }
+        let outputs = [Output::text(&kept, "x".into())];
+        assert!(!update(&root, &outputs, true));
+        assert!(root.join(&old).exists(), "--check changes nothing");
+        assert!(update(&root, &outputs, false));
+        assert!(!root.join(&old).parent().unwrap().exists());
+        assert!(root.join(&kept).exists() && root.join(&hidden).exists());
+        assert!(update(&root, &outputs, true));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
