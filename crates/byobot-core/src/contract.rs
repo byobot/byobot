@@ -544,6 +544,16 @@ mod tests {
     }
 
     #[test]
+    fn a_time_may_end_as_it_starts_and_a_plan_the_day_it_starts() {
+        let contract = Contract::shipped();
+        let at = "2026-03-02T10:00:00-05:00";
+        let effort = json!({"activity_id": "ab_wheel", "time": {"start": at, "end": at}});
+        assert!(contract.payload_errors("effort", &effort, None).is_empty());
+        let plan = json!({"name": "Strength", "starts_on": "2026-03-02", "ends_on": "2026-03-02"});
+        assert!(contract.payload_errors("plan", &plan, None).is_empty());
+    }
+
+    #[test]
     fn a_newer_payload_is_taken_unread() {
         let event = |version: u64| {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
