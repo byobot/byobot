@@ -1,8 +1,9 @@
 //! Restoring from an export, and erasing.
 
 use byobot_core::commands::{self, New};
+use byobot_core::store::EXPORT_VERSION;
 use byobot_model::Source;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::scenarios::{ROW, at, edit, effort, erase, key, reps, whoop_workout};
 use crate::world::{Intent, World, rid};
@@ -118,6 +119,45 @@ fn a_cut_short_export_restores_nothing() {
     assert!(err.to_string().contains("cut short"), "{err}");
     assert!(b.is_empty().unwrap());
     assert_ne!(b.store_id(), w.store("a").store_id());
+}
+
+#[test]
+fn a_damaged_export_restores_nothing() {
+    let mut w = World::new();
+    w.replica("a");
+    for n in 0..3 {
+        place(w.store("a"), n);
+    }
+    let lines = w.store("a").export().unwrap();
+    let head: Value = serde_json::from_str(&lines[0]).unwrap();
+    let with_head = |change: &dyn Fn(&mut Map<String, Value>)| {
+        let mut head = head.as_object().unwrap().clone();
+        change(&mut head);
+        let mut out = lines.clone();
+        out[0] = Value::Object(head).to_string();
+        out
+    };
+    let mut garbled = lines.clone();
+    garbled[2] = "{\"id\": ".into();
+    let mut repeated = lines.clone();
+    repeated[3] = lines[2].clone();
+    let cases = [
+        (garbled, "line 3 of the export was refused (not an event)"),
+        (repeated, "line 4 of the export was refused (the same event as an earlier line)"),
+        (with_head(&|h| _ = h.insert("byobot_export".into(), json!(EXPORT_VERSION + 1))), "this version can read"),
+        (with_head(&|h| _ = h.remove("store_id")), "the header has no store_id or store_key"),
+        (with_head(&|h| _ = h.remove("store_key")), "the header has no store_id or store_key"),
+        (with_head(&|h| _ = h.remove("events")), "the header has no events count"),
+        (with_head(&|h| _ = h.insert("store_key".into(), json!("not-a-key"))), "64 lowercase hex digits"),
+    ];
+    let mut elsewhere = World::new();
+    for (n, (export, expected)) in cases.into_iter().enumerate() {
+        let mut b = elsewhere.fresh(&format!("b{n}"));
+        let err = b.restore(export.iter().map(String::as_str)).unwrap_err();
+        assert!(err.to_string().contains(expected), "{err}");
+        assert!(b.is_empty().unwrap());
+        assert_ne!(b.store_id(), w.store("a").store_id());
+    }
 }
 
 #[test]

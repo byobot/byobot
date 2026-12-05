@@ -12,7 +12,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use crate::scenarios::{Rng, health_workout, whoop_workout};
-use crate::world::{AGENT, HUMAN, Intent, World, assert_same, day, rid, snapshot, upgraded};
+use crate::world::{AGENT, HUMAN, Intent, World, assert_same, day, rid, snapshot};
 
 const REPLICAS: [&str; 3] = ["laptop", "phone", "tablet"];
 const ACTIVITIES: [&str; 2] = ["x.row", "x.squat"];
@@ -615,10 +615,8 @@ impl Machine {
                 }
                 rng.shuffle(&mut events);
                 let version = self.w.replicas[name].shadow.version;
-                let mut fresh = self.w.fresh("replay");
-                if version > 1 {
-                    fresh.use_contract(upgraded(version)).unwrap();
-                }
+                let mut fresh =
+                    if version > 1 { self.w.fresh_upgraded("replay", version) } else { self.w.fresh("replay") };
                 let outcomes = fresh.accept_many(&events).unwrap();
                 assert!(outcomes.iter().all(|(o, _)| o.as_str() != "rejected"), "a replay was rejected");
                 assert_same(&snapshot(&fresh), &self.w.snapshot(name), "a shuffled replay");

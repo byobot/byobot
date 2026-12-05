@@ -626,6 +626,17 @@ fn an_import_skips_what_was_erased_deleted_or_already_taken() {
 }
 
 #[test]
+fn a_workout_its_source_deleted_stays_gone_when_its_overlay_goes() {
+    let d = Scratch::new("deleted_overlay");
+    let mut s = d.open("a");
+    let target = workout(&mut s);
+    let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
+    sources::ingest(&mut s, "whoop", &[], &[("workout".into(), "w1".into())]).unwrap();
+    commands::remove(&mut s, &me(), "overlay", &rid(&overlay), None).unwrap();
+    assert_eq!(s.rows("SELECT id FROM source_records", &[]).unwrap(), Vec::<Vec<_>>::new());
+}
+
+#[test]
 fn an_import_may_send_a_record_and_delete_it() {
     let d = Scratch::new("sent_and_gone");
     let mut s = d.open("a");
@@ -684,20 +695,92 @@ fn only_an_install_with_the_store_key_takes_an_import() {
     assert_eq!(taken, [Outcome::Accepted, Outcome::Rejected]);
 }
 
+/// A WHOOP workout whose sport is a secret; its source record's id.
+fn secret_workout(s: &mut Store) -> String {
+    let w = json!({"id": "w1", "start": "2026-03-02T15:00:00Z", "end": "2026-03-02T16:00:00Z",
+        "timezone_offset": "-05:00", "sport_name": "example_secret_sport", "updated_at": "2026-03-02T17:00:00Z",
+        "score_state": "SCORED", "score": {"strain": 9.5}});
+    sources::ingest(s, "whoop", &[("workout".into(), "w1".into(), w)], &[]).unwrap();
+    s.records("source_record").unwrap().remove(0).0.id
+}
+
+/// Whether `name`'s database or WAL still holds the secret.
+fn secret_on_disk(d: &Scratch, name: &str) -> bool {
+    let read = |suffix: &str| std::fs::read(d.0.join(format!("{name}.db{suffix}"))).unwrap_or_default();
+    [read(""), read("-wal")].concat().windows(20).any(|w| w == b"example_secret_sport")
+}
+
+#[test]
+fn a_delivered_event_with_a_number_a_double_cant_hold_is_refused_for_it() {
+    let d = Scratch::new("bad_number");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let mut event = log(&mut a, "effort", None, effort(5));
+    event["payload"]["metrics"]["reps"]["value"] = serde_json::from_str("1e400").unwrap();
+    let (outcome, reason) = b.accept(&event).unwrap();
+    assert_eq!(outcome, Outcome::Rejected);
+    assert!(reason.starts_with("numbers must be finite"), "{reason}");
+}
+
+#[test]
+fn a_store_joins_another_only_by_a_store_id_and_key() {
+    let d = Scratch::new("adopt");
+    let a = d.open("a");
+    let mut b = d.open("b");
+    let (id, key) = (a.store_id(), "0".repeat(64));
+    for (id, key) in
+        [("not-a-uuid", key.as_str()), (&id.to_uppercase(), &key), (&id, "not-a-key"), (&id, &"A".repeat(64))]
+    {
+        let m = invalid(b.adopt(id, key));
+        assert!(m.contains("64 lowercase hex digits"), "{m}");
+    }
+    assert_ne!(b.store_id(), a.store_id());
+}
+
 #[test]
 fn an_erase_leaves_none_of_the_content_on_disk() {
     let d = Scratch::new("erase_disk");
     let mut s = d.open("a");
-    let w = json!({"id": "w1", "start": "2026-03-02T15:00:00Z", "end": "2026-03-02T16:00:00Z",
-        "timezone_offset": "-05:00", "sport_name": "example_secret_sport", "updated_at": "2026-03-02T17:00:00Z",
-        "score_state": "SCORED", "score": {"strain": 9.5}});
-    sources::ingest(&mut s, "whoop", &[("workout".into(), "w1".into(), w)], &[]).unwrap();
-    let (record, _) = s.records("source_record").unwrap().remove(0);
-    commands::erase(&mut s, &me(), "source_record", &record.id, false).unwrap();
+    let target = secret_workout(&mut s);
+    assert!(secret_on_disk(&d, "a"));
+    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
     assert!(!s.compact_pending().unwrap());
-    let on_disk = |name: &str| std::fs::read(d.0.join(name)).unwrap_or_default();
-    let bytes = [on_disk("a.db"), on_disk("a.db-wal")].concat();
-    assert!(!bytes.windows(20).any(|w| w == b"example_secret_sport"));
+    assert!(!secret_on_disk(&d, "a"));
+}
+
+#[test]
+fn an_erase_while_another_program_reads_finishes_on_the_next_write() {
+    let d = Scratch::new("erase_reader");
+    let mut s = d.open("a");
+    let target = secret_workout(&mut s);
+    let reader = rusqlite::Connection::open(d.0.join("a.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader.query_row("SELECT count(*) FROM events", [], |r| r.get(0)).unwrap();
+    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    assert!(s.compact_pending().unwrap());
+    reader.execute_batch("COMMIT").unwrap();
+    drop(reader);
+    assert!(s.compact_pending().unwrap(), "nothing has written since");
+    log(&mut s, "location", Some("example_gym"), json!({"name": "Gym"}));
+    assert!(!s.compact_pending().unwrap());
+    assert!(!secret_on_disk(&d, "a"));
+}
+
+#[test]
+fn a_second_erase_with_nothing_left_to_blank_leaves_nothing_pending() {
+    let d = Scratch::new("erase_twice");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let id = rid(&log(&mut a, "effort", None, effort(5)));
+    b.accept_many(&a.events(0).unwrap()).unwrap();
+    commands::erase(&mut a, &me(), "effort", &id, false).unwrap();
+    commands::erase(&mut b, &me(), "effort", &id, false).unwrap();
+    let theirs: Vec<Value> = b.events(0).unwrap().into_iter().filter(|e| e["op"] == "erase").collect();
+    let reader = rusqlite::Connection::open(d.0.join("a.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader.query_row("SELECT count(*) FROM events", [], |r| r.get(0)).unwrap();
+    a.accept_many(&theirs).unwrap();
+    assert!(!a.compact_pending().unwrap(), "nothing was blanked, so nothing waits");
 }
 
 #[test]

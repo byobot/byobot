@@ -4,16 +4,18 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::canonical::jcs;
-use crate::contract::{Contract, SLUG_KINDS, later, truthy};
+use crate::contract::{Contract, SCHEMA_VERSION, SLUG_KINDS, later, truthy};
 use crate::hlc::Reading;
-use crate::ids::{mac, sha256_hex, uuid7};
+use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
 use crate::library::Library;
 use crate::occurrences::{self, Key};
@@ -25,7 +27,7 @@ pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
 /// Per device, newest kept.
 pub const MAX_REJECTIONS: i64 = 1000;
-const BUSY_MS: u32 = 5000;
+const BUSY: Duration = Duration::from_secs(5);
 const SELECT_EVENTS: &str = "SELECT header, payload, redacted_by FROM events";
 const COUNTED: [&str; 12] = [
     "events",
@@ -42,6 +44,10 @@ const COUNTED: [&str; 12] = [
     "occurrences",
 ];
 const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revoked_at";
+
+/// Derived from the logbook like the reducers' tables, so made again with them when the shape changes; the other
+/// tables are kept.
+const INDEX: [&str; 2] = ["records", "unprojected"];
 
 /// Each event is kept once: `header` is the event as received less its payload; the other columns are read from it.
 pub const DDL: &str = "
@@ -212,8 +218,10 @@ impl Store {
         wall: Box<dyn FnMut() -> Moment>,
         trace: Option<Trace>,
     ) -> Result<Store> {
-        private(path).map_err(|e| Error::Store(format!("{}: {e}", path.display())))?;
+        let unusable = |e: std::io::Error| Error::Store(format!("{}: {e}", path.display()));
+        create(path).map_err(unusable)?;
         let mut conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY)?;
         if let Some(mut f) = trace {
             let each = move |event: TraceEvent<'_>| {
                 if let TraceEvent::Stmt(_, sql) = event {
@@ -222,18 +230,29 @@ impl Store {
             };
             conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(each))?;
         }
+        let version = user_version(&conn)?;
+        let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+        if version == 0 && tables > 0 {
+            return Err(Error::Store(format!("{} is not a byobot store", path.display())));
+        }
+        if version > STORE_VERSION {
+            return Err(Error::Store(format!(
+                "{} was written by a newer byobot (store version {version}); upgrade byobot",
+                path.display()
+            )));
+        }
+        private(path).map_err(unusable)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        // A write acknowledged to a phone must survive power loss, so every commit is flushed; on macOS only
-        // fullfsync reaches the disk itself.
+        // A write acknowledged to a phone must survive power loss, so every commit is flushed; on Apple systems
+        // only fullfsync reaches the disk itself.
         conn.pragma_update(None, "synchronous", "FULL")?;
-        if cfg!(target_os = "macos") {
+        if cfg!(target_vendor = "apple") {
             conn.pragma_update(None, "fullfsync", "ON")?;
         }
-        conn.pragma_update(None, "busy_timeout", BUSY_MS)?;
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
         let mut store = Store { conn, contract, library, wall, new_id: Box::new(uuid7) };
-        store.prepare(path, device_id)?;
+        store.prepare(device_id)?;
         store.compact()?;
         Ok(store)
     }
@@ -244,18 +263,8 @@ impl Store {
         self
     }
 
-    fn user_version(&self) -> Result<i64> {
-        Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
-    }
-
-    fn prepare(&mut self, path: &Path, device_id: Option<&str>) -> Result<()> {
-        let version = self.user_version()?;
-        if version > STORE_VERSION {
-            return Err(Error::Store(format!(
-                "{} was written by a newer byobot (store version {version}); upgrade byobot",
-                path.display()
-            )));
-        }
+    fn prepare(&mut self, device_id: Option<&str>) -> Result<()> {
+        let version = user_version(&self.conn)?;
         // A store already in shape opens without the write lock, so a read never waits on a writer.
         if version != 0
             && !self.reshaped()?
@@ -265,16 +274,19 @@ impl Store {
         }
         self.transaction(|s| {
             // Another process may have created the store while this one waited for the write lock.
-            let version = s.user_version()?;
+            let version = user_version(&s.conn)?;
             let reshaped = version != 0 && s.reshaped()?;
             if reshaped {
                 reducers::drop(&s.conn)?;
+                for table in INDEX {
+                    s.conn.execute(&format!("DROP TABLE {table}"), [])?;
+                }
             }
             s.conn.execute_batch(DDL)?;
             s.conn.execute_batch(reducers::ddl())?;
             if reshaped {
                 // In the same transaction, so no reader sees the tables empty.
-                s.use_contract(s.contract.clone())?;
+                s.rederive()?;
             }
             if version == 0 {
                 s.set("store_id", &uuid7())?;
@@ -282,13 +294,13 @@ impl Store {
                 let device = device_id.map_or_else(|| format!("device-{}", hex(&random::<4>())), String::from);
                 s.set("device_id", &device)?;
                 s.set("hlc", &Reading::new(0, 0).format().expect("zero is in range"))?;
-                s.set("shape", &shape(&s.contract, &s.library))?;
                 reducers::seed_library(&s.conn, &s.library)?;
                 s.conn.pragma_update(None, "user_version", STORE_VERSION)?;
             } else if let Some(device) = device_id {
                 s.set("device_id", device)?;
             }
-            Ok(())
+            // recorded with the rebuild, so one cut short runs again on the next open
+            s.set("shape", &shape(&s.contract, &s.library))
         })
     }
 
@@ -300,16 +312,15 @@ impl Store {
     pub fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let owner = self.conn.is_autocommit();
         self.conn.execute_batch(if owner { "BEGIN IMMEDIATE" } else { "SAVEPOINT tx" })?;
-        match f(self) {
-            Ok(out) => {
-                self.conn.execute_batch(if owner { "COMMIT" } else { "RELEASE tx" })?;
-                Ok(out)
-            }
-            Err(e) => {
-                self.conn.execute_batch(if owner { "ROLLBACK" } else { "ROLLBACK TO tx; RELEASE tx" })?;
-                Err(e)
-            }
+        let out = f(self).and_then(|out| {
+            self.conn.execute_batch(if owner { "COMMIT" } else { "RELEASE tx" })?;
+            Ok(out)
+        });
+        // SQLite may have rolled back already (a full disk); the first error is the one to report
+        if out.is_err() && !self.conn.is_autocommit() {
+            let _ = self.conn.execute_batch(if owner { "ROLLBACK" } else { "ROLLBACK TO tx; RELEASE tx" });
         }
+        out
     }
 
     /// Reads inside see one version of the store, whatever commits meanwhile.
@@ -327,9 +338,9 @@ impl Store {
 
     /// Statements inside fail at once, rather than wait, while another connection holds the lock.
     fn no_wait<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
-        self.conn.pragma_update(None, "busy_timeout", 0)?;
+        self.conn.busy_timeout(Duration::ZERO)?;
         let out = f(self);
-        self.conn.pragma_update(None, "busy_timeout", BUSY_MS)?;
+        self.conn.busy_timeout(BUSY)?;
         out
     }
 
@@ -419,28 +430,21 @@ impl Store {
         Ok(out)
     }
 
-    /// After an erase: rewrite the file and empty the WAL, so no page still holds what was erased. While another
-    /// connection reads that can't finish, so it's tried again after each later write and on open.
+    /// After an erase: move the WAL into the file, where secure_delete zeroed what was erased, and empty it. While
+    /// another connection reads that can't finish, so it's tried again after each later write and on open.
     fn compact(&mut self) -> Result<()> {
         if !self.conn.is_autocommit() || !self.compact_pending()? {
             return Ok(());
         }
-        let checkpoint = |s: &mut Store| -> Result<i64> {
-            Ok(s.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?)
-        };
-        let busy = self.no_wait(|s| {
-            if checkpoint(s)? != 0 {
-                return Ok(true); // a reader holds an older snapshot; a rewrite now would only grow the WAL
-            }
-            s.conn.execute_batch("VACUUM")?;
-            Ok(checkpoint(s)? != 0)
-        });
-        match busy {
-            Ok(false) => {
+        let checkpoint =
+            self.no_wait(|s| Ok(s.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0))?));
+        match checkpoint {
+            Ok(0) => {
                 self.conn.execute("DELETE FROM meta WHERE key = 'compact_pending'", [])?;
                 Ok(())
             }
-            Ok(true) | Err(Error::Sqlite(rusqlite::Error::SqliteFailure(_, _))) => Ok(()), // another connection is reading
+            Ok(_) => Ok(()), // a reader holds an older snapshot
+            Err(Error::Sqlite(e)) if busy(&e) => Ok(()),
             Err(e) => Err(e),
         }
     }
@@ -453,7 +457,10 @@ impl Store {
     fn take(&mut self, event: &Value) -> Result<(Outcome, String)> {
         let rejected = |reason: &str| Ok((Outcome::Rejected, reason.to_string()));
         let Some(id) = event.as_object().and(event["id"].as_str()) else { return rejected("not an event") };
-        let Ok(canonical) = jcs(event) else { return rejected("not JSON") };
+        let canonical = match jcs(event) {
+            Ok(canonical) => canonical,
+            Err(e) => return rejected(&e.to_string()),
+        };
         if let Some(held) = self.event(id)? {
             let blank = held.get("redacted_by").is_some() || event.get("redacted_by").is_some();
             let same = if held["record"]["kind"] == "source_record" {
@@ -596,10 +603,14 @@ impl Store {
         let mut spans = self.spans(touched.union(&before))?;
         conn.execute_batch("SAVEPOINT project")?;
         let projected = reducers::project(conn, &self.contract, &self.library, kind, rid, payload);
-        if projected.is_err() {
-            conn.execute_batch("ROLLBACK TO project")?;
+        if projected.is_ok() {
+            conn.execute_batch("RELEASE project")?;
+        } else if !conn.is_autocommit() {
+            let undone = conn.execute_batch("ROLLBACK TO project; RELEASE project");
+            if matches!(projected, Err(Fault::Unreadable)) {
+                undone?;
+            }
         }
-        conn.execute_batch("RELEASE project")?;
         match projected {
             // a version its reducer can't read
             Err(Fault::Unreadable) => reducers::project(conn, &self.contract, &self.library, kind, rid, None)?,
@@ -652,25 +663,20 @@ impl Store {
         }
     }
 
-    /// Switch to another contract (an upgrade or a downgrade) and re-derive every record. The new shape is
-    /// recorded with the rebuild, so one cut short runs again on the next open.
-    pub fn use_contract(&mut self, contract: Arc<Contract>) -> Result<()> {
-        self.contract = contract;
-        self.transaction(|s| {
-            s.conn.execute("DELETE FROM unprojected", [])?;
-            let mut stmt = s.conn.prepare("SELECT header FROM events")?;
-            let headers: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            drop(stmt);
-            for header in headers {
-                let event: Value = serde_json::from_str(&header).map_err(|_| Error::Invalid("not JSON".into()))?;
-                if !s.contract.understands(&event) {
-                    let row = [&event["id"], &event["record"]["kind"], &event["record"]["id"]].map(|v| v.as_str());
-                    s.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)", row)?;
-                }
+    /// After the contract changed (an upgrade or a downgrade): note again which events it can't read, and
+    /// re-derive every record.
+    fn rederive(&mut self) -> Result<()> {
+        let mut stmt = self.conn.prepare("SELECT header FROM events")?;
+        let headers: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        drop(stmt);
+        for header in headers {
+            let event: Value = serde_json::from_str(&header).map_err(|_| Error::Invalid("not JSON".into()))?;
+            if !self.contract.understands(&event) {
+                let row = [&event["id"], &event["record"]["kind"], &event["record"]["id"]].map(|v| v.as_str());
+                self.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)", row)?;
             }
-            s.rebuild()?;
-            s.set("shape", &shape(&s.contract, &s.library))
-        })
+        }
+        self.rebuild()
     }
 
     /// Re-derive every record from the logbook. A repair tool: accepting never needs it.
@@ -692,10 +698,15 @@ impl Store {
     /// Become a replica of another store: take its id and key. Only an empty store can, since events made with
     /// the old key no longer verify.
     pub fn adopt(&mut self, store_id: &str, store_key: &str) -> Result<()> {
-        if !self.is_empty()? {
-            return Err(Error::Conflict("only an empty store can join another".into()));
+        let id = Uuid::try_parse(store_id).is_ok_and(|u| u.hyphenated().to_string() == store_id);
+        let key = store_key.len() == 64 && store_key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if !id || !key {
+            return Err(Error::Invalid("a store id is a UUID and its key 64 lowercase hex digits".into()));
         }
         self.transaction(|s| {
+            if !s.is_empty()? {
+                return Err(Error::Conflict("only an empty store can join another".into()));
+            }
             s.set("store_id", store_id)?;
             s.set("store_key", store_key)
         })
@@ -792,18 +803,10 @@ impl Store {
     /// Paired devices stay behind; they pair again with the restored store.
     pub fn export(&mut self) -> Result<Vec<String>> {
         // in one read transaction, so a write meanwhile can't make the count disagree
-        let own = self.conn.is_autocommit();
-        if own {
-            self.conn.execute_batch("BEGIN")?;
-        }
-        let read = self.events(0).map(|events| (events, self.meta("store_key")));
-        if own {
-            self.conn.execute_batch("COMMIT")?;
-        }
-        let (events, key) = read?;
+        let (events, key) = self.snapshot(|s| Ok((s.events(0)?, s.meta("store_key"))))?;
         let at = (self.wall)().stamp();
-        let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": 1, "store_id": self.store_id(),
-            "store_key": key, "exported_at": at, "events": events.len()});
+        let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": SCHEMA_VERSION,
+            "store_id": self.store_id(), "store_key": key, "exported_at": at, "events": events.len()});
         let lines = std::iter::once(head).chain(events).map(|v| jcs(&v).map(|t| t + "\n"));
         lines.collect::<std::result::Result<_, _>>().map_err(|_| Error::Invalid("not JSON".into()))
     }
@@ -819,21 +822,27 @@ impl Store {
         let (Some(store_id), Some(store_key)) = (head["store_id"].as_str(), head["store_key"].as_str()) else {
             return Err(invalid("not a byobot export: the header has no store_id or store_key"));
         };
+        let Some(expected) = head["events"].as_u64() else {
+            return Err(invalid("not a byobot export: the header has no events count"));
+        };
         let outcomes = self.transaction(|s| {
             s.adopt(store_id, store_key)?;
             let mut outcomes = Map::new();
-            for line in lines.filter(|l| !l.trim().is_empty()) {
+            for (n, line) in (2..).zip(lines).filter(|(_, l)| !l.trim().is_empty()) {
                 let event = serde_json::from_str(line).unwrap_or(Value::Null);
-                let (outcome, _) = s.take(&event)?;
-                let n = outcomes.get(outcome.as_str()).and_then(Value::as_i64).unwrap_or(0);
-                outcomes.insert(outcome.as_str().into(), (n + 1).into());
+                let why = match s.take(&event)? {
+                    (Outcome::Rejected, reason) => reason,
+                    (Outcome::Duplicate, _) => "the same event as an earlier line".into(),
+                    (outcome, _) => {
+                        let count = outcomes.entry(outcome.as_str()).or_insert(json!(0));
+                        *count = (count.as_u64().unwrap_or(0) + 1).into();
+                        continue;
+                    }
+                };
+                return Err(invalid(&format!("line {n} of the export was refused ({why}); nothing restored")));
             }
-            if let Some(n) = outcomes.get("rejected") {
-                return Err(invalid(&format!("{n} events in the export were refused; nothing restored")));
-            }
-            let total: i64 = outcomes.values().filter_map(Value::as_i64).sum();
-            if Some(&json!(total)) != head.get("events") {
-                let expected = head.get("events").map_or("None".into(), Value::to_string);
+            let total: u64 = outcomes.values().filter_map(Value::as_u64).sum();
+            if total != expected {
                 return Err(invalid(&format!("the export is cut short: {total} of {expected} events")));
             }
             Ok(outcomes)
@@ -1016,8 +1025,8 @@ impl Store {
             .collect();
         let payload = if op == "erase" { json!({}) } else { change.payload.clone().unwrap_or_else(|| json!({})) };
         let id = change.event_id.clone().unwrap_or_else(|| (self.new_id)());
-        let mut event = json!({"id": id, "schema_version": 1, "record": {"kind": kind, "id": rid}, "op": op,
-            "hlc": hlc, "ts": wall.stamp(), "device_id": self.device_id(), "actor": actor, "prev": prev,
+        let mut event = json!({"id": id, "schema_version": SCHEMA_VERSION, "record": {"kind": kind, "id": rid},
+            "op": op, "hlc": hlc, "ts": wall.stamp(), "device_id": self.device_id(), "actor": actor, "prev": prev,
             "payload": payload});
         if op == "put" {
             let shipped = self.contract.version(kind);
@@ -1043,7 +1052,7 @@ impl Store {
 
     pub fn new_record_id(&mut self, kind: &str) -> Result<String> {
         if SLUG_KINDS.contains(&kind) {
-            return Err(Error::Invalid(format!("a {kind} needs an id")));
+            return Err(Error::Invalid(format!("every {kind} needs an id")));
         }
         Ok((self.new_id)())
     }
@@ -1113,13 +1122,20 @@ fn peer(row: &Row) -> rusqlite::Result<Value> {
         "revoked_at": text(4)?}))
 }
 
+fn busy(e: &rusqlite::Error) -> bool {
+    matches!(e.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+}
+
 fn same_secret(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-/// Health data: the folder and the files are the owner's alone. SQLite gives its -wal and -shm files the
-/// database file's mode.
-fn private(path: &Path) -> std::io::Result<()> {
+fn user_version(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+/// Health data: the folder and the file are the owner's alone from the start.
+fn create(path: &Path) -> std::io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
@@ -1129,8 +1145,17 @@ fn private(path: &Path) -> std::io::Result<()> {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        use std::os::unix::fs::OpenOptionsExt;
         std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path)?;
+    }
+    Ok(())
+}
+
+/// A store's files made before that, too. SQLite gives its -wal and -shm files the database file's mode.
+fn private(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
         for f in
             [path.to_path_buf(), format!("{}-wal", path.display()).into(), format!("{}-shm", path.display()).into()]
         {
@@ -1148,12 +1173,8 @@ fn random<const N: usize>() -> [u8; N] {
     bytes
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2).filter_map(|i| u8::from_str_radix(text.get(2 * i..2 * i + 2)?, 16).ok()).collect()
+    (0..text.len()).step_by(2).filter_map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok()).collect()
 }
 
 #[cfg(test)]
@@ -1192,6 +1213,92 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_transaction_sqlite_rolled_back_reports_the_first_error() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let mut store = open(&path);
+        let full = || Error::Store("database or disk is full".into());
+        let rolled_back = |s: &mut Store| -> Result<()> {
+            s.conn.execute_batch("ROLLBACK")?;
+            Err(full())
+        };
+        assert_eq!(store.transaction(rolled_back).unwrap_err().to_string(), full().to_string());
+        let nested = store.transaction(|s| s.transaction(rolled_back));
+        assert_eq!(nested.unwrap_err().to_string(), full().to_string());
+        assert!(store.conn.is_autocommit());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn every_commit_is_flushed_and_deleted_content_zeroed() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let store = open(&path);
+        let pragma = |name: &str| store.conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, SqlValue>(0));
+        let expected = [
+            ("journal_mode", SqlValue::Text("wal".into())),
+            ("synchronous", SqlValue::Integer(2)),
+            ("secure_delete", SqlValue::Integer(1)),
+            ("fullfsync", SqlValue::Integer(cfg!(target_vendor = "apple").into())),
+        ];
+        for (name, value) in expected {
+            assert_eq!(pragma(name).unwrap(), value, "{name}");
+        }
+        drop(store);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_reshape_makes_the_record_index_again() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let mut store = open(&path);
+        let change = Change {
+            kind: "setting".into(),
+            id: "home_zone".into(),
+            op: "put".into(),
+            payload: Some(json!({"value": "Europe/Paris"})),
+            ..Change::default()
+        };
+        store.write(&json!({"kind": "human", "id": "me"}), &[change]).unwrap();
+        store
+            .conn
+            .execute_batch(
+                "ALTER TABLE records ADD COLUMN stale; ALTER TABLE unprojected ADD COLUMN stale; \
+                 UPDATE meta SET value = 'old' WHERE key = 'shape'",
+            )
+            .unwrap();
+        drop(store);
+        let store = open(&path);
+        let stale = "SELECT count(*) FROM pragma_table_info(?) WHERE name = 'stale'";
+        for table in INDEX {
+            assert_eq!(store.conn.query_row(stale, [table], |r| r.get::<_, i64>(0)).unwrap(), 0, "{table}");
+        }
+        assert!(store.current("setting", "home_zone").unwrap().is_some());
+        drop(store);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_file_it_cant_use_is_refused_unchanged() {
+        let dir = std::env::temp_dir().join(uuid7());
+        std::fs::create_dir(&dir).unwrap();
+        for (name, version) in [("other.db", 0), ("newer.db", STORE_VERSION + 1)] {
+            let path = dir.join(name);
+            let other = Connection::open(&path).unwrap();
+            other.execute_batch("CREATE TABLE notes (text TEXT)").unwrap();
+            other.pragma_update(None, "user_version", version).unwrap();
+            drop(other);
+            let contract = Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap());
+            let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
+            let open = Store::open(&path, contract, Library::shipped(), None, wall, None);
+            assert!(matches!(open, Err(Error::Store(_))), "{name}");
+            let other = Connection::open(&path).unwrap();
+            let mode: String = other.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+            let tables: i64 = other.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0)).unwrap();
+            assert_eq!((mode.as_str(), tables), ("delete", 1), "{name}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
