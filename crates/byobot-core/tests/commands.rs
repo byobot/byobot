@@ -459,3 +459,14 @@ fn a_session_erased_with_its_efforts_leaves_one_moved_away() {
     let erased: Vec<_> = commands::erase(&mut s, &me(), "session", &rid(&one), true).unwrap().iter().map(rid).collect();
     assert_eq!(erased, [rid(&one), rid(&kept)]);
 }
+
+#[test]
+fn a_planned_session_can_be_removed_and_erased() {
+    let d = Scratch::new("planned_gone");
+    let mut s = d.open("a");
+    let plan = || json!({"scheduled_on": "2026-03-04", "name": "Legs", "blocks": [{"efforts": [{"activity_id": "ab_wheel"}]}]});
+    let removed = log(&mut s, "planned_session", None, plan());
+    commands::remove(&mut s, &me(), "planned_session", &rid(&removed), None).unwrap();
+    let erased = log(&mut s, "planned_session", None, plan());
+    commands::erase(&mut s, &me(), "planned_session", &rid(&erased), false).unwrap();
+}
