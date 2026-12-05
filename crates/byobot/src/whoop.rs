@@ -817,6 +817,20 @@ mod tests {
     }
 
     #[test]
+    fn calls_are_paced() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let w = StandIn::new(|_, _, _| page(json!([]), None));
+        let mut paced = whoop(&dir, &w);
+        paced.pace = Duration::from_millis(50);
+        let started = Instant::now();
+        for _ in 0..3 {
+            paced.call("GET", "/v2/cycle", &[]).unwrap();
+        }
+        assert!(started.elapsed() >= Duration::from_millis(100));
+    }
+
+    #[test]
     fn an_expired_token_is_refreshed_and_kept() {
         let dir = Temp::new();
         signed_in(&dir, now() - 10);
