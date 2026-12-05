@@ -70,7 +70,7 @@ jobs:
         run: quint run sync.qnt --main=protocol --invariant=rules --max-steps=16 --max-samples=50000 --seed=1 --backend=rust
       - name: Each planted bug breaks a rule
         run: |
-          for bug in seq cut forget unblank mix head orphan refuse; do
+          for bug in seq cut forget unblank mix head orphan refuse skip; do
             out=$(quint run bugs.qnt --main=$bug --invariant=rules --max-steps=16 --max-samples=200000 --seed=1 --backend=rust 2>&1 || true)
             grep -q "Found an issue" <<<"$out" || { echo "$out"; echo "no rule broke for the planted bug: $bug"; exit 1; }
           done

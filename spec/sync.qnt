@@ -127,7 +127,10 @@ module sync {
     else if (a.kind != "ok") st
     else
       val got = takeAll(st, p, a.events)
-      { ...got, head: got.head.set(p, if (BUG == "head") a.head.slice(0, a.pulled) else a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, a.pushed),
+      // Events just pulled are the server's already, unless the phone still has its own to send first.
+      val caughtUp = a.pushed == st.log.get(p).length() or BUG == "skip"
+      val pushed = if (caughtUp) got.log.get(p).length() else a.pushed
+      { ...got, head: got.head.set(p, if (BUG == "head") a.head.slice(0, a.pulled) else a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, pushed),
         refused: got.refused.set(p, got.refused.get(p).union(a.refused)),
         store: if (got.store.get(p) == "" or BUG == "mix") got.store.set(p, a.store) else got.store }
 
