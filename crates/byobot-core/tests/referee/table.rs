@@ -120,7 +120,8 @@ fn each_argument_says_its_type_and_limits_to_agents() {
     assert_eq!(props("resolve")["choice"]["type"], json!(["string", "object"]));
     assert!(props("validate")["document"].get("type").is_none(), "any JSON");
     assert!(props("log")["kind"]["enum"].as_array().unwrap().contains(&json!("effort")));
-    assert_eq!(props("resolve")["seen"]["items"], json!({"type": "string"}));
+    let seen = &props("resolve")["seen"];
+    assert_eq!((&seen["type"], &seen["items"]), (&json!(["array"]), &json!({"type": "string"})));
     assert_eq!(command_named("resolve").unwrap().input_schema()["required"], json!(["kind", "id", "choice", "seen"]));
 }
 
