@@ -1230,6 +1230,17 @@ mod tests {
     }
 
     #[test]
+    fn a_store_in_shape_opens_while_another_connection_writes() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        drop(open(&path));
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        drop(open(&path));
+        drop(writer);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn a_clock_reading_from_2200_on_is_refused() {
         let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
         let mut store = open(&path);
