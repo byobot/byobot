@@ -661,3 +661,19 @@ fn only_an_install_with_the_store_key_takes_an_import() {
     let taken = [d.peer(&a, "b"), forged].map(|mut s| s.accept(&import).unwrap().0);
     assert_eq!(taken, [Outcome::Accepted, Outcome::Rejected]);
 }
+
+#[test]
+fn an_erase_leaves_none_of_the_content_on_disk() {
+    let d = Scratch::new("erase_disk");
+    let mut s = d.open("a");
+    let w = json!({"id": "w1", "start": "2026-03-02T15:00:00Z", "end": "2026-03-02T16:00:00Z",
+        "timezone_offset": "-05:00", "sport_name": "example_secret_sport", "updated_at": "2026-03-02T17:00:00Z",
+        "score_state": "SCORED", "score": {"strain": 9.5}});
+    sources::ingest(&mut s, "whoop", &[("workout".into(), "w1".into(), w)], &[]).unwrap();
+    let (record, _) = s.records("source_record").unwrap().remove(0);
+    commands::erase(&mut s, &me(), "source_record", &record.id, false).unwrap();
+    assert!(!s.compact_pending().unwrap());
+    let on_disk = |name: &str| std::fs::read(d.0.join(name)).unwrap_or_default();
+    let bytes = [on_disk("a.db"), on_disk("a.db-wal")].concat();
+    assert!(!bytes.windows(20).any(|w| w == b"example_secret_sport"));
+}
