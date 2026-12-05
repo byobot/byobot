@@ -355,8 +355,8 @@ const WRITE_HELP: &str = "Payload shapes are in `schema records`, codes and thei
                           target can be a range ({\"min\": 3, \"max\": 5}); your own codes start with x. Every write \
                           is an attributed event that `undo` can take back. An effort links to its session with \
                           links.part_of, and to the planned effort it answers with links.answers ({kind: \
-                          planned_session, id, part}). A planned session must name activities, a location and a plan \
-                          that exist.";
+                          planned_session, id, part}). The activities, location and plan a planned session names must \
+                          exist.";
 
 /// Every data command. The program adds its own, such as connecting a source or serving.
 pub fn commands() -> &'static [Command] {
@@ -628,7 +628,7 @@ fn table() -> Vec<Command> {
         .writes(),
         command(
             "list",
-            "List records of one kind, newest first: sessions you logged (session), sets (effort), measurements \
+            "List records of one kind, newest first where they have a time: sessions you logged (session), sets (effort), measurements \
              (observation), workouts as one per occasion across you and your sources (workouts), the logbook's \
              events (events), and more.",
             vec![

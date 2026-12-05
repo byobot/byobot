@@ -2,7 +2,7 @@
  "conventions": [
   "Start with the views daily, exercise_progress, weekly_volume_by_muscle, strength_sets and plan_vs_actual; drop to the tables only for what they leave out. `describe` shows what each one holds.",
   "Times are RFC 3339 text in the offset they were recorded in; *_ms columns are the same instant in Unix milliseconds, so order and compare by those. local_date is the date in that offset.",
-  "Measurements and metrics are one row per code, with the code's meaning and unit in `byobot schema registry`. value, min, max and unit are as written; std_value, std_min, std_max are in the code's own unit (std_unit).",
+  "Measurements and metrics are one row per code, with the code's meaning and unit in `schema registry`. value, min, max and unit are as written; std_value, std_min, std_max are in the code's own unit (std_unit).",
   "Loads compare only within one location_id (gym): equipment differs between gyms.",
   "Everything comes from the logbook (`events`): who wrote what, when, and what undo took back. Sources' data (whoop, apple_health) is kept as source_records and read into observations and source_sessions.",
   "Several sources can measure the same thing. daily and occurrences pick one: yours first, then the source_priority setting (whoop before apple_health unless you change it).",
@@ -39,7 +39,7 @@
    "about": "One row per Monday-start week and muscle: each effort counts once for each muscle its activity works, from activities.targets.",
    "columns": {
     "week_start": "The Monday the week starts on.",
-    "muscle": "A muscle name from `byobot schema vocabulary`.",
+    "muscle": "A muscle name from `schema vocabulary`.",
     "main_sets": "Efforts where it is a main muscle.",
     "synergist_sets": "Efforts where it assists.",
     "main_volume_kg": "Sum of reps x load in kg over the main sets."
@@ -230,7 +230,7 @@
     "value": "The value as written.",
     "min": "The low end of a range.",
     "max": "The high end of a range.",
-    "text": "A text value, such as a sleep stage.",
+    "text": "A text value, such as a tempo.",
     "unit": "The unit as written.",
     "std_value": "value in the code's own unit.",
     "std_min": "min in the code's own unit.",
@@ -266,7 +266,7 @@
     "occurrence_id": "occurrences.id.",
     "code": "What was measured: a registry code such as body_mass, or your own starting with x.",
     "value": "The value as written.",
-    "text": "A text value, such as a sleep stage.",
+    "text": "A text value, such as a tempo.",
     "unit": "The unit as written.",
     "std_value": "value in the code's own unit.",
     "std_unit": "The code's own unit.",
