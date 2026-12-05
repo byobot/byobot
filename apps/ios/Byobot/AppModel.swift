@@ -245,14 +245,14 @@ final class AppModel: ObservableObject {
         guard let store, let account = await signedIn.account else { return }
         let signedIn = self.signedIn
         do {
-            let server = try Server(url: account.server) { try await signedIn.token() }
+            let remote = try Server(url: account.server) { try await signedIn.token() }
             do {
-                try await store.sync(with: server)
+                try await store.sync(with: remote)
             } catch SyncError.signedOut {
                 // An access token the server turned down: a fresh one, or a sign-out if the server says so.
                 guard await signedIn.account != nil else { throw SyncError.signedOut }
                 await signedIn.expire()
-                try await store.sync(with: server)
+                try await store.sync(with: remote)
             }
             syncedAt = Timestamp.string(Date())
             syncProblem = nil
