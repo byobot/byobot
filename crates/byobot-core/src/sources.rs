@@ -14,6 +14,8 @@ use crate::store::{Change, Error, Result, Store};
 use crate::time::Moment;
 
 pub const ACTOR_KIND: &str = "connector";
+/// The one source whose samples a phone sends.
+const HEALTH: &str = "apple_health";
 
 pub fn record_id(store: &Store, source: &str, source_type: &str, source_id: &str) -> Result<String> {
     let id = store.contract.source_record_id(&json!(source), &json!(source_type), &json!(source_id));
@@ -104,17 +106,15 @@ pub fn sample_type(hk_type: &str) -> &'static str {
     }
 }
 
-type Batch = (Vec<(String, String, Value)>, Vec<(String, String)>);
-
-/// Samples as a phone reads them from a health store, each its own source's record, and the samples it says were
-/// deleted ({source, source_id}, with `type` when known). Only the fields the contract declares are kept, so one a
-/// newer phone adds changes no revision. Each source is written all or none.
-pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -> Result<Vec<(String, Vec<Value>)>> {
-    let mut by_source: Vec<(String, Batch)> = vec![];
+/// Samples as a phone reads them from Apple Health, the only source taken here, and the samples it says were deleted
+/// ({source, source_id}, with `type` when known). Only the fields the contract declares are kept, so one a newer phone
+/// adds changes no revision. Written all or none.
+pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -> Result<Vec<Value>> {
+    let mut records = vec![];
     for s in samples {
         let field = |k: &str| s.get(k).and_then(Value::as_str);
-        let (Some(source), Some(source_id), Some(hk)) = (field("source"), field("source_id"), field("type")) else {
-            return Err(Error::Invalid("each sample needs a source, a source_id and a type".into()));
+        let (Some(HEALTH), Some(source_id), Some(hk)) = (field("source"), field("source_id"), field("type")) else {
+            return Err(Error::Invalid("each sample needs source apple_health, a source_id and a type".into()));
         };
         let mut kept: Map<String, Value> = s
             .as_object()
@@ -131,40 +131,26 @@ pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -
                 };
             }
         }
-        let record = (sample_type(hk).to_string(), source_id.to_string(), Value::Object(kept));
-        slot(&mut by_source, source).0.push(record);
+        records.push((sample_type(hk).to_string(), source_id.to_string(), Value::Object(kept)));
     }
+    let mut gone = vec![];
     for d in deleted {
         let field = |k: &str| d.get(k).and_then(Value::as_str);
-        let (Some(source), Some(source_id)) = (field("source"), field("source_id")) else {
-            return Err(Error::Invalid("each deletion needs a source and a source_id".into()));
+        let (Some(HEALTH), Some(source_id)) = (field("source"), field("source_id")) else {
+            return Err(Error::Invalid("each deletion needs source apple_health and a source_id".into()));
         };
         let types = match field("type") {
             Some(t) => vec![sample_type(t).to_string()],
             None => {
                 let sql = "SELECT source_type FROM source_records WHERE source = ? AND source_id = ?";
                 let mut stmt = store.conn().prepare(sql)?;
-                let rows = stmt.query_map(params![source, source_id], |r| r.get::<_, String>(0))?;
+                let rows = stmt.query_map(params![HEALTH, source_id], |r| r.get::<_, String>(0))?;
                 rows.collect::<rusqlite::Result<_>>()?
             }
         };
-        slot(&mut by_source, source).1.extend(types.into_iter().map(|t| (t, source_id.to_string())));
+        gone.extend(types.into_iter().map(|t| (t, source_id.to_string())));
     }
-    by_source
-        .into_iter()
-        .map(|(source, (records, gone))| Ok((source.clone(), ingest(store, &source, &records, &gone)?)))
-        .collect()
-}
-
-fn slot<'a>(by_source: &'a mut Vec<(String, Batch)>, source: &str) -> &'a mut Batch {
-    let i = match by_source.iter().position(|(s, _)| s == source) {
-        Some(i) => i,
-        None => {
-            by_source.push((source.to_string(), Batch::default()));
-            by_source.len() - 1
-        }
-    };
-    &mut by_source[i].1
+    ingest(store, HEALTH, &records, &gone)
 }
 
 /// Text another app wrote, on one line with no control or invisible characters, at most `limit` long.

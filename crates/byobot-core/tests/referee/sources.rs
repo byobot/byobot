@@ -124,6 +124,20 @@ fn a_revision_made_after_a_deletion_that_came_first_shows() {
     w.check("phone");
 }
 
+#[test]
+fn health_samples_touch_no_other_sources_records() {
+    let mut w = World::new();
+    w.replica("laptop");
+    whoop(&mut w, "laptop", WID, "10:00", "11:00", None);
+    let forged = json!({"source": "whoop", "source_id": "w9", "type": "HKWorkoutTypeIdentifier", "start": t("10:00")});
+    let gone = json!({"source": "whoop", "source_id": WID, "type": "HKWorkoutTypeIdentifier"});
+    for (samples, deleted) in [(vec![forged], vec![]), (vec![], vec![gone])] {
+        let refused = byobot_core::sources::ingest_samples(w.store("laptop"), &samples, &deleted);
+        assert!(matches!(refused, Err(byobot_core::store::Error::Invalid(_))), "{refused:?}");
+    }
+    assert_eq!(workouts(&w, "laptop").len(), 1);
+}
+
 // S8: the same workout from WHOOP, Apple Health and manual logging.
 
 fn arrive(w: &mut World, step: &str) {

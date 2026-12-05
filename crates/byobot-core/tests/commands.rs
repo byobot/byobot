@@ -712,7 +712,7 @@ fn an_import_may_send_a_record_and_delete_it() {
 }
 
 #[test]
-fn samples_go_in_one_batch_per_source_with_their_device_names_made_plain() {
+fn samples_go_in_one_batch_with_their_device_names_made_plain() {
     let d = Scratch::new("samples");
     let mut s = d.open("a");
     let sample = |id: &str, device: &str| {
@@ -722,11 +722,7 @@ fn samples_go_in_one_batch_per_source_with_their_device_names_made_plain() {
     };
     let written =
         sources::ingest_samples(&mut s, &[sample("a", "Example\nWatch"), sample("b", "\u{200b} ")], &[]).unwrap();
-    assert_eq!(
-        written.iter().map(|(source, events)| (source.as_str(), events.len())).collect::<Vec<_>>(),
-        [("apple_health", 2)]
-    );
-    let devices: Vec<Value> = written[0].1.iter().map(|e| e["payload"]["raw"]["device"].clone()).collect();
+    let devices: Vec<Value> = written.iter().map(|e| e["payload"]["raw"]["device"].clone()).collect();
     assert_eq!(devices, [json!("Example Watch"), Value::Null]);
 }
 
@@ -740,7 +736,7 @@ fn a_changed_sample_without_a_revision_time_is_stamped_after_the_last_one() {
                 "start": "2026-03-01T00:00:00-05:00", "end": "2026-03-02T00:00:00-05:00", "value": value,
                 "unit": "count"});
             let written = sources::ingest_samples(&mut s, &[sample], &[]).unwrap();
-            written[0].1[0]["payload"]["raw"]["modified_at"].clone()
+            written[0]["payload"]["raw"]["modified_at"].clone()
         })
         .into();
     assert_eq!(stamps, [Value::Null, json!("2026-03-02T15:00:00.000Z"), json!("2026-03-02T15:00:00.001Z")]);

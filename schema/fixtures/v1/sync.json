@@ -1185,6 +1185,36 @@
       }
     },
     {
+      "name": "sync/samples-request-another-source",
+      "def": "samples_request",
+      "valid": false,
+      "data": {
+        "samples": [
+          {
+            "source": "whoop",
+            "source_id": "8f2e1c3a-0000-4000-8000-000000000004",
+            "type": "HKWorkoutTypeIdentifier",
+            "start": "2026-11-22T18:00:00-05:00",
+            "end": "2026-11-22T19:00:00-05:00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "sync/samples-request-deletion-from-another-source",
+      "def": "samples_request",
+      "valid": false,
+      "data": {
+        "deleted": [
+          {
+            "source": "whoop",
+            "source_id": "8f2e1c3a-0000-4000-8000-000000000004",
+            "type": "HKWorkoutTypeIdentifier"
+          }
+        ]
+      }
+    },
+    {
       "name": "sync/samples-response",
       "def": "samples_response",
       "valid": true,
