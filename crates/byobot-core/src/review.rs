@@ -48,7 +48,6 @@ fn compact(rows: Vec<Map<String, Value>>) -> Map<String, Value> {
         let shown = match (m["unit"].as_str(), value.as_f64()) {
             (Some("s"), Some(s)) => readable_seconds(s).into(),
             (Some(unit), _) => format!("{} {unit}", number(&value)).into(),
-            (None, Some(f)) if f.fract() == 0.0 && value.is_f64() => Value::from(f as i64),
             (None, _) => value,
         };
         out.insert(code, shown);
