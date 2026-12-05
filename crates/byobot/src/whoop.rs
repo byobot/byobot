@@ -731,6 +731,28 @@ mod tests {
     }
 
     #[test]
+    fn a_page_cut_short_is_tried_once_more() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let w = StandIn { url: format!("http://{}", listener.local_addr().unwrap()), seen: Arc::default() };
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                request(&stream);
+                let body = r#"{"records": []}"#;
+                let length = if n == 1 { body.len() } else { body.len() + 9 };
+                let _ =
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}");
+            }
+        });
+        let mut whoop = whoop(&dir, &w);
+        assert_eq!(whoop.call("GET", "/v2/cycle", &[]).unwrap(), Some(json!({"records": []})));
+        let e = whoop.call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert!(e.to_string().starts_with("can't reach WHOOP for /v2/cycle"), "{e}");
+    }
+
+    #[test]
     fn a_busy_whoop_is_tried_again_unless_the_wait_is_long() {
         let dir = Temp::new();
         signed_in(&dir, now() + 3600);
