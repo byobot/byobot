@@ -59,7 +59,7 @@ pub fn router(host: Arc<Host>) -> Router {
 }
 
 fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
-    let authority = host.origin().split_once("://").map_or("", |(_, a)| a).to_string();
+    let authority = host.url.split_once("://").map_or("", |(_, a)| a).to_string();
     let name = authority
         .rsplit_once(':')
         .filter(|(_, p)| p.parse::<u16>().is_ok())
@@ -68,7 +68,7 @@ fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
     config.legacy_session_mode = false;
     config.json_response = true;
     config.allowed_hosts = vec![name, authority];
-    config.allowed_origins = vec![host.origin().to_string()];
+    config.allowed_origins = vec![host.url.clone()];
     config.enforce_origin_validation()
 }
 
@@ -89,7 +89,7 @@ async fn sign_in(State(host): State<Arc<Host>>, request: Request, next: Next) ->
 /// The request with what it may reach, and its account.
 fn admit(host: &Host, mut request: Request) -> Result<(Request, String), Response> {
     if let Some(origin) = request.headers().get(header::ORIGIN)
-        && origin.as_bytes() != host.origin().as_bytes()
+        && origin.as_bytes() != host.url.as_bytes()
     {
         return Err(refusal(&Error::Forbidden("requests from other sites are refused".into())));
     }
