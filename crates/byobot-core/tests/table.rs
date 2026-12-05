@@ -820,3 +820,29 @@ fn every_failure_has_one_code() {
     assert!(hinted["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));
     assert_eq!(code(s.try_run("status", json!({"x": 1})))["error"], "invalid");
 }
+
+#[test]
+fn a_correction_fixes_the_readings_it_names() {
+    let mut s = scratch("fix_readings");
+    let recovery = scored(
+        json!({"cycle_id": 7, "sleep_id": "n1", "created_at": "2026-11-20T12:00:00Z"}),
+        json!({"recovery_score": 68, "hrv_rmssd_milli": 61.24}),
+    );
+    sources::ingest(&mut s.1, "whoop", &[("recovery".into(), "7".into(), recovery)], &[]).unwrap();
+    let mut odd = quantity("BodyMass", "2026-11-20T07:00:00", "2026-11-20T07:00:00", 82.4, "kg");
+    odd["unit"] = json!(5);
+    let weight = quantity("BodyMass", "2026-11-21T07:00:00", "2026-11-21T07:00:00", 82.0, "kg");
+    sources::ingest_samples(&mut s.1, &[odd, weight], &[]).unwrap();
+    let sql = "SELECT id FROM source_records ORDER BY source DESC, source_id";
+    let ids: Vec<Value> =
+        s.run("query", json!({"sql": sql}))["rows"].as_array().unwrap().iter().map(|r| r["id"].clone()).collect();
+    let hrv = json!({"hrv_rmssd": {"value": 50, "unit": "ms"}});
+    s.run("correct", json!({"id": ids[0], "fields": {"value": 1, "metrics": hrv}}));
+    s.run("correct", json!({"id": ids[2], "fields": {"value": 80}}));
+    let sql = "SELECT code, value, overlay_id IS NOT NULL AS corrected FROM observations ORDER BY code, value";
+    assert_eq!(
+        s.run("query", json!({"sql": sql}))["rows"],
+        json!([{"code": "body_mass", "value": 80, "corrected": 1}, {"code": "hrv_rmssd", "value": 50, "corrected": 1},
+            {"code": "whoop_recovery_score", "value": 68, "corrected": 0}])
+    );
+}
