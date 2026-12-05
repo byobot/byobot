@@ -74,6 +74,8 @@ jobs:
             out=$(quint run bugs.qnt --main=$bug --invariant=rules --max-steps=16 --max-samples=200000 --seed=1 --backend=rust 2>&1 || true)
             grep -q "Found an issue" <<<"$out" || { echo "$out"; echo "no rule broke for the planted bug: $bug"; exit 1; }
           done
+      - name: The walks the core replays are up to date
+        run: cargo xtask traces --check
 
   generated:
     name: Generated files are up to date
