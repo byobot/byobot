@@ -923,6 +923,12 @@ fn every_failure_has_one_code() {
     assert_eq!(hinted["error"], "invalid");
     assert!(hinted["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));
     assert_eq!(code(s.try_run("status", json!({"x": 1})))["error"], "invalid");
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    let agent = json!({"kind": "agent", "id": "assistant"});
+    let args = json!({"kind": "location", "id": "example_gym"}).as_object().unwrap().clone();
+    let forbidden = command_named("erase").unwrap().run(&mut s.1, &agent, args).unwrap_err().to_json();
+    assert_eq!(forbidden, json!({"error": "forbidden", "message": "erase is for people only, not agents"}));
+    assert_eq!(s.run("list", json!({"kind": "location"}))["count"], 1);
 }
 
 #[test]
