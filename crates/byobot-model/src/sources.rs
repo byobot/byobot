@@ -21,8 +21,9 @@ fn hashed(parts: &Value) -> String {
     format!("src:{:016x}", h.finish())
 }
 
-fn tombstone(rid: &str) -> String {
-    hashed(&json!([rid, "deleted"]))
+/// Each device's own deletion of a record it didn't hold yet.
+fn tombstone(rid: &str, device: &str) -> String {
+    hashed(&json!([rid, "deleted", device]))
 }
 
 /// A revision time as a moment; one without a time sorts first.
@@ -89,7 +90,7 @@ impl Replica {
             let content = json!({"payload": raw, "revised_at": revised_at});
             let wid = hashed(&json!([source, source_type, source_id, content]));
             let fresh = !self.writes.contains_key(&wid) && !out.iter().any(|w: &Write| w.id == wid);
-            let buried = self.writes.get(&tombstone(&rid)).is_some_and(|t| !after(&revised_at, t));
+            let buried = self.held(&record).any(|w| w.op == Op::Deletion && w.content.is_null() && !after(&revised_at, w));
             if fresh && !buried {
                 let mut d = Draft::new("source_record", &rid, Op::Revision, content, Prior::All);
                 d.id = Some(wid);
@@ -107,7 +108,7 @@ impl Replica {
             let named = self.revisions(&record).last().map(|w| w.id.clone());
             let wid = match &named {
                 Some(n) => hashed(&json!([rid, "deleted", n])),
-                None => tombstone(&rid),
+                None => tombstone(&rid, &self.name),
             };
             if !self.writes.contains_key(&wid) {
                 let mut d =

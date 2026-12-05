@@ -509,8 +509,8 @@ impl Store {
                 self.contract.derived("source_revision", &json!([rid, mac])).ok()
             }
             "retract" => {
-                let parts: Vec<&Value> = std::iter::once(rid).chain(prev.first()).collect();
-                self.contract.derived("source_deletion", &json!(parts)).ok()
+                let by = prev.first().unwrap_or(&event["device_id"]);
+                self.contract.derived("source_deletion", &json!([rid, by])).ok()
             }
             _ => None,
         }

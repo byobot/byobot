@@ -1,6 +1,7 @@
 {
- "description": "Derived ids, computed with an example store key. Implementations must produce exactly these.",
+ "description": "Derived ids, computed with an example store key and device id. Implementations must produce exactly these.",
  "store_key": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+ "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
  "source_records": [
   {
    "payload": {
@@ -24,7 +25,7 @@
    "mac": "2263ade95696e887ad1766ab47013c777ac259a5f6e3c1fb2ee2e3b87e76e182",
    "put_event_id": "1cefa2cd-1024-56cf-94b6-9bd77f0b595c",
    "retract_event_id": "c4922a4b-df1f-50d2-a898-e67a4d540ba9",
-   "tombstone_event_id": "478dab99-9d45-5333-84fc-032353d705ab"
+   "tombstone_event_id": "b1956227-5d0d-5a02-948a-ad611ae3d5ed"
   },
   {
    "payload": {
@@ -49,7 +50,7 @@
    "mac": "fb041b6cb04e265f87b9c6856d12710d784d736f2d61cf6ed563774d99a3e3dd",
    "put_event_id": "4304e0dd-04d5-5ae6-84e6-5233339ba457",
    "retract_event_id": "a8277182-a93f-5d0d-a8ed-63767168ddf6",
-   "tombstone_event_id": "85c0a327-9b92-5d69-a332-5b4430692966"
+   "tombstone_event_id": "ce980fe2-21de-5e2a-8abd-a25ca7f3a7a9"
   }
  ],
  "overlays": [

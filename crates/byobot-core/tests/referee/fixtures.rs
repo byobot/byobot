@@ -62,7 +62,8 @@ fn derived_ids_and_macs_match_the_shared_fixture() {
         assert_eq!(s["mac"], mac(&key, p).unwrap());
         assert_eq!(s["put_event_id"], derived(&ns("source_revision"), &json!([rid, s["mac"]])).unwrap());
         assert_eq!(s["retract_event_id"], derived(&ns("source_deletion"), &json!([rid, s["put_event_id"]])).unwrap());
-        assert_eq!(s["tombstone_event_id"], derived(&ns("source_deletion"), &json!([rid])).unwrap());
+        let tombstone = derived(&ns("source_deletion"), &json!([rid, ids["device_id"]])).unwrap();
+        assert_eq!(s["tombstone_event_id"], tombstone);
     }
     for o in ids["overlays"].as_array().unwrap() {
         let parts = json!([o["effect"], o["target"]["kind"], o["target"]["id"]]);

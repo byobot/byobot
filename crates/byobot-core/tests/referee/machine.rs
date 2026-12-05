@@ -824,6 +824,17 @@ fn first_imports_without_a_revision_time_on_three_devices_read_the_same_on_all()
 }
 
 #[test]
+fn deletions_two_devices_wrote_before_holding_the_sample_read_the_same_everywhere() {
+    let mut m = Machine::new();
+    m.run(&ImportHealth { r: 0, h: 0, distance: 1, at: 1, delete: false, stamped: true });
+    m.run(&Skew { r: 1, hours: 3, years: None, offset: 0, local: false });
+    for r in [1, 2] {
+        m.run(&ImportHealth { r, h: 0, distance: 1, at: 0, delete: true, stamped: false });
+    }
+    m.finish();
+}
+
+#[test]
 fn an_erased_workout_takes_no_correction_or_same_as() {
     let mut m = Machine::new();
     m.run(&ImportWhoop { r: 0, w: 0, revision: 0, at: 0 });
