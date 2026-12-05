@@ -778,9 +778,15 @@ mod tests {
             "app:/oauth",
             "https:",
             "no scheme",
+            "1com.example.app:/oauth",
+            "com_example.app:/oauth",
+            "com.example.app:/o\u{7f}auth",
+            "com.example.app:",
+            &format!("https://assistant.example.com/{}", "a".repeat(1971)),
         ] {
             assert!(!redirect_allowed(bad), "{bad}");
         }
+        assert!(redirect_allowed(&format!("https://assistant.example.com/{}", "a".repeat(1970))), "2000 characters");
     }
 
     #[test]
