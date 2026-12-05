@@ -788,7 +788,8 @@ mod tests {
         let mut slow = whoop(&dir, &busy);
         slow.backoff = Duration::from_millis(10);
         let started = Instant::now();
-        assert!(slow.call("GET", "/v2/cycle", &[]).is_err());
+        let e = slow.call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert_eq!(e.to_string(), "WHOOP answered 502 for /v2/cycle; try again later");
         assert_eq!(busy.seen().len(), TRIES as usize);
         assert!(started.elapsed() >= Duration::from_millis(10 + 20 + 40 + 80), "each wait twice the last");
     }
