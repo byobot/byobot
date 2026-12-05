@@ -167,6 +167,18 @@ mod tests {
     }
 
     #[test]
+    fn source_revisions_made_at_one_time_go_by_content_whatever_their_ids() {
+        let put = |id: &str, strain: i64| {
+            let raw = json!({"updated_at": "2026-03-02T11:00:00Z", "strain": strain});
+            json!({"id": id, "op": "put", "hlc": "1", "prev": [],
+                "payload": {"source": "whoop", "source_type": "workout", "source_id": "w", "raw": raw}})
+        };
+        let current = |events: &[Value]| Index::of("source_record", events, |_| true).unwrap().current;
+        assert_eq!(current(&[put("a", 2), put("b", 1)]), Some("a".into()));
+        assert_eq!(current(&[put("b", 2), put("a", 1)]), Some("b".into()));
+    }
+
+    #[test]
     fn a_source_revised_at_the_deletions_millisecond_is_not_revised_after_it() {
         let revision =
             |at: &str| json!({"payload": {"source": "whoop", "source_type": "sleep", "raw": {"updated_at": at}}});

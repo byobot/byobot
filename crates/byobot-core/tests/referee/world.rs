@@ -339,22 +339,14 @@ impl World {
         let deleted: Vec<(String, String)> = deleted.iter().map(|(t, i)| (t.to_string(), i.to_string())).collect();
         let rep = self.rep(name);
         let model = rep.shadow.ingest(&at, source, &records, &deleted);
-        let (mut writes, events) = match (model, sources::ingest(&mut rep.store, source, &records, &deleted)) {
+        let (writes, events) = match (model, sources::ingest(&mut rep.store, source, &records, &deleted)) {
             (Ok(writes), Ok(events)) => (writes, events),
             (Err(_), Err(_)) => return self.change(name, vec![], vec![], true),
             (model, core) => panic!("the store and the model disagree on refusing an import: {core:?}, {model:?}"),
         };
-        let puts: Vec<&str> = events.iter().filter(|e| e["op"] == "put").filter_map(|e| e["id"].as_str()).collect();
+        let puts = events.iter().filter(|e| e["op"] == "put").count();
         let revisions = writes.iter().filter(|w| w.op == byobot_model::Op::Revision).count();
-        assert_eq!(
-            (events.len(), puts.len()),
-            (writes.len(), revisions),
-            "the store and the model wrote different imports"
-        );
-        let mut order = puts.into_iter();
-        for w in writes.iter_mut().filter(|w| w.op == byobot_model::Op::Revision) {
-            *w = rep.shadow.stamp(&w.id, order.next().unwrap());
-        }
+        assert_eq!((events.len(), puts), (writes.len(), revisions), "the store and the model wrote different imports");
         self.change(name, events, writes, false)
     }
 

@@ -75,8 +75,6 @@ pub struct Write {
     pub hlc: (i64, u32),
     pub reverts: Option<String>,
     pub version: u32,
-    /// A revision's place among revisions made at one time: the id its store gave it.
-    pub order: String,
 }
 
 impl Write {
@@ -280,7 +278,6 @@ impl Replica {
             hlc: self.clock(at),
             reverts: d.reverts,
             version: d.version.unwrap_or(if raised { self.version } else { 1 }),
-            order: String::new(),
         };
         self.deliver(std::slice::from_ref(&w));
         w

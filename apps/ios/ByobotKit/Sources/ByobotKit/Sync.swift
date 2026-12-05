@@ -15,7 +15,8 @@ public enum SyncError: LocalizedError, Equatable {
         switch self {
         case .notHTTPS: "A server's address starts with https://."
         case .signedOut: "Sign in to your server again."
-        case .otherStore: "The server holds another logbook than this phone's."
+        case .otherStore:
+            "The server holds another logbook than this phone's, so nothing synced and everything here stays on this phone. byobot import logbook brings one logbook into the other."
         case .resetAgain: "The server keeps starting the sync over."
         case .server(let status): "The server answered \(status)."
         }

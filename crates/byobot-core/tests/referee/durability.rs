@@ -1,5 +1,6 @@
 //! Restoring from an export, and erasing.
 
+use byobot_core::sources;
 use byobot_core::store::EXPORT_VERSION;
 use byobot_core::writes::{self, New};
 use byobot_model::Source;
@@ -104,6 +105,68 @@ fn restoring_needs_an_empty_store() {
     let lines = a.export().unwrap();
     let err = b.restore(lines.iter().map(String::as_str)).unwrap_err();
     assert!(err.to_string().contains("empty"), "{err}");
+}
+
+fn whoop(store: &mut byobot_core::store::Store, id: &str, strain: f64, deleted: &[&str]) -> Vec<Value> {
+    let (start, end) = ("2026-03-02T10:00:00.000Z", "2026-03-02T10:50:00.000Z");
+    let records = [(
+        "workout".to_string(),
+        id.to_string(),
+        whoop_workout(id, start, end, "2026-03-02T11:00:00.000Z", strain, None),
+    )];
+    let deleted: Vec<(String, String)> = deleted.iter().map(|d| ("workout".into(), d.to_string())).collect();
+    sources::ingest(store, "whoop", &records, &deleted).unwrap()
+}
+
+#[test]
+fn importing_another_logbook_twice_brings_its_events_in_once() {
+    let (mut a, mut b) = (World::new().fresh("a"), World::new().fresh("b"));
+    assert_ne!(a.store_key(), b.store_key());
+    let (kept, gone, erased) = (
+        "9a1b0000-0000-4000-8000-0000000000e1",
+        "9a1b0000-0000-4000-8000-0000000000e2",
+        "9a1b0000-0000-4000-8000-0000000000e3",
+    );
+    place(&mut a, 0);
+    place(&mut b, 1);
+    whoop(&mut a, kept, 11.0, &[]);
+    whoop(&mut a, gone, 12.0, &[]);
+    whoop(&mut a, erased, 13.0, &[]);
+    whoop(&mut a, gone, 14.0, &[]);
+    whoop(&mut a, kept, 11.0, &[gone, "9a1b0000-0000-4000-8000-0000000000e4"]);
+    let me = json!({"kind": "human", "id": "me"});
+    let rid = sources::record_id(&a, "whoop", "workout", erased).unwrap();
+    writes::erase(&mut a, &me, "source_record", &rid, false).unwrap();
+    let lines = a.export().unwrap();
+
+    let before = b.head().unwrap();
+    let err = b.import(lines[..lines.len() - 1].iter().map(String::as_str)).unwrap_err();
+    assert!(err.to_string().contains("nothing imported"), "{err}");
+    assert_eq!(b.head().unwrap(), before);
+    let first = b.import(lines.iter().map(String::as_str)).unwrap();
+    assert_eq!(first["events"], json!({"accepted": lines.len() - 1}));
+    for line in &lines[1..] {
+        let e: Value = serde_json::from_str(line).unwrap();
+        let signed = e["record"]["kind"] == "source_record" && e.get("erased_by").is_none();
+        assert!(signed || b.event(e["id"].as_str().unwrap()).unwrap().is_some(), "{} keeps its id", e["id"]);
+    }
+    let again = b.import(lines.iter().map(String::as_str)).unwrap();
+    assert_eq!(again["events"], json!({"duplicate": lines.len() - 1}));
+    assert_ne!(b.head().unwrap(), before);
+
+    let live = |s: &byobot_core::store::Store, id: &str| {
+        s.record("source_record", &sources::record_id(s, "whoop", "workout", id).unwrap())
+            .unwrap()
+            .map(|r| (r.live, r.erased))
+    };
+    assert_eq!([kept, gone, erased].map(|id| live(&b, id)), [kept, gone, erased].map(|id| live(&a, id)));
+    let current = |s: &byobot_core::store::Store| {
+        let rid = sources::record_id(s, "whoop", "workout", gone).unwrap();
+        s.current("source_record", &rid).unwrap().map(|e| e["payload"].clone())
+    };
+    assert_eq!(current(&b), current(&a), "revisions made at one time are current alike");
+    assert_eq!([0, 1].map(|n| b.record("location", &format!("place_{n}")).unwrap().is_some()), [true; 2]);
+    assert!(whoop(&mut b, kept, 11.0, &[]).is_empty(), "the revision is held as this store signs it");
 }
 
 #[test]

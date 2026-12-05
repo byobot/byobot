@@ -121,13 +121,6 @@ impl Replica {
         Ok(out)
     }
 
-    /// Order a revision as its store does, by the id the store wrote it under.
-    pub fn stamp(&mut self, wid: &str, order: &str) -> Write {
-        let w = self.writes.get_mut(wid).expect("a revision this replica wrote");
-        w.order = order.into();
-        w.clone()
-    }
-
     fn revisions(&self, record: &str) -> Vec<&Write> {
         if self.gone.contains(record) {
             return vec![];
@@ -135,7 +128,7 @@ impl Replica {
         let mut found: Vec<&Write> = self.held(record).filter(|w| w.op == Op::Revision).collect();
         found.sort_by_cached_key(|w| {
             let at = instant(w.content["revised_at"].as_str().unwrap_or_default());
-            (at, w.order.clone(), w.hlc, canonical(&w.content["payload"]))
+            (at, canonical(&unstamped(&w.content["payload"])), w.id.clone())
         });
         found
     }

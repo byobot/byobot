@@ -42,10 +42,7 @@ pub fn export(store: &mut Store, path: &Path) -> Result<Value, Error> {
 
 /// Restore an export file into `store`, which must hold nothing yet.
 pub fn restore(store: &mut Store, path: &Path) -> Result<Value, Error> {
-    let text = std::fs::read_to_string(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => Error::NotFound(format!("no file {}", tilde(path))),
-        _ => Error::Invalid(format!("{} can't be read: {e}", tilde(path))),
-    })?;
+    let text = read(path)?;
     if !store.is_empty()? {
         return Err(Error::Conflict(format!(
             "{} already holds a logbook; restore into a new profile",
@@ -53,6 +50,18 @@ pub fn restore(store: &mut Store, path: &Path) -> Result<Value, Error> {
         )));
     }
     Ok(store.restore(text.lines())?.into())
+}
+
+/// Bring the events of another logbook's export file into `store`.
+pub fn import(store: &mut Store, path: &Path) -> Result<Value, Error> {
+    Ok(store.import(read(path)?.lines())?.into())
+}
+
+fn read(path: &Path) -> Result<String, Error> {
+    std::fs::read_to_string(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => Error::NotFound(format!("no file {}", tilde(path))),
+        _ => Error::Invalid(format!("{} can't be read: {e}", tilde(path))),
+    })
 }
 
 fn write_all(file: File, lines: &[String]) -> std::io::Result<()> {

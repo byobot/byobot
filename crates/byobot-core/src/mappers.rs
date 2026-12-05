@@ -132,18 +132,20 @@ pub(crate) fn stamped(mut payload: Value, at: &str) -> Value {
     payload
 }
 
-/// A revision's place in the order its source made them: by revision time, as microseconds since the epoch, then
-/// by id, which every device derives alike, so every device picks the same one. Revisions without a time go first.
+/// A revision's place in the order its source made them: by revision time, as microseconds since the epoch, then by
+/// what the source sent, so every store picks the same one whatever key signed it. Revisions without a time go first.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct RevisionOrder<'a> {
+pub(crate) struct RevisionOrder {
     pub micros: Option<i64>,
-    pub id: &'a str,
+    pub content: String,
+    pub id: String,
 }
 
-impl<'a> RevisionOrder<'a> {
-    pub(crate) fn of(event: &'a Value) -> RevisionOrder<'a> {
+impl RevisionOrder {
+    pub(crate) fn of(event: &Value) -> RevisionOrder {
         let micros = instant(&Value::String(revised(&event["payload"]))).ok();
-        RevisionOrder { micros, id: event["id"].as_str().unwrap_or_default() }
+        let content = crate::canonical::jcs(&unstamped(&event["payload"]["raw"])).unwrap_or_default();
+        RevisionOrder { micros, content, id: text(&event["id"]) }
     }
 }
 

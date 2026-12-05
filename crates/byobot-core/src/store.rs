@@ -1,7 +1,7 @@
 //! The byobot logbook in SQLite: an append-only log of events, a record index over it, and the tables derived
 //! from it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -789,7 +789,22 @@ impl Store {
 
     /// Become the store an export came from: its id, its key and every event, in the order they arrived, so
     /// replicas that synced with it before still know its log. Only an empty store can.
-    pub fn restore<'a>(&mut self, mut lines: impl Iterator<Item = &'a str>) -> Result<Map<String, Value>> {
+    pub fn restore<'a>(&mut self, lines: impl Iterator<Item = &'a str>) -> Result<Map<String, Value>> {
+        self.take_export(lines, true)
+    }
+
+    /// Bring another logbook's events in from its export, all or none. Its source revisions are signed again with
+    /// this store's key; events already held are counted as duplicates, so importing the same file twice adds nothing.
+    pub fn import<'a>(&mut self, lines: impl Iterator<Item = &'a str>) -> Result<Map<String, Value>> {
+        self.take_export(lines, false)
+    }
+
+    fn take_export<'a>(
+        &mut self,
+        mut lines: impl Iterator<Item = &'a str>,
+        restore: bool,
+    ) -> Result<Map<String, Value>> {
+        let done = if restore { "restored" } else { "imported" };
         let head: Value =
             lines.next().and_then(|l| serde_json::from_str(l).ok()).ok_or_else(|| invalid("not a byobot export"))?;
         if head.get("byobot_export") != Some(&json!(EXPORT_VERSION)) {
@@ -802,27 +817,33 @@ impl Store {
             return Err(invalid("not a byobot export: the header has no events count"));
         };
         let outcomes = self.transaction(|s| {
-            s.adopt(store_id, store_key)?;
+            if restore {
+                s.adopt(store_id, store_key)?;
+            }
+            let mut renamed = BTreeMap::new();
             let mut outcomes = Map::new();
             for (n, line) in (2..).zip(lines).filter(|(_, l)| !l.trim().is_empty()) {
-                let event = serde_json::from_str(line).unwrap_or(Value::Null);
+                let mut event = serde_json::from_str(line).unwrap_or(Value::Null);
+                if !restore {
+                    s.signed_here(&mut event, &mut renamed);
+                }
                 let why = match s.admit(&event)? {
                     (Outcome::Rejected, reason) => reason,
-                    (Outcome::Duplicate, _) => "the same event as an earlier line".into(),
+                    (Outcome::Duplicate, _) if restore => "the same event as an earlier line".into(),
                     (outcome, _) => {
                         let count = outcomes.entry(outcome.as_str()).or_insert(json!(0));
                         *count = (count.as_u64().unwrap_or(0) + 1).into();
                         continue;
                     }
                 };
-                return Err(invalid(format!("line {n} of the export was refused ({why}); nothing restored")));
+                return Err(invalid(format!("line {n} of the export was refused ({why}); nothing {done}")));
             }
             if s.conn.prepare(ORPHANS)?.exists([])? {
-                return Err(invalid("the export has a blank event without its erase; nothing restored"));
+                return Err(invalid(format!("the export has a blank event without its erase; nothing {done}")));
             }
             let total: u64 = outcomes.values().filter_map(Value::as_u64).sum();
             if total != expected {
-                return Err(invalid(format!("the export is cut short: {total} of {expected} events")));
+                return Err(invalid(format!("the export is cut short: {total} of {expected} events; nothing {done}")));
             }
             Ok(outcomes)
         })?;
@@ -831,6 +852,24 @@ impl Store {
         out.insert("store_id".into(), self.store_id().into());
         out.insert("events".into(), outcomes.into());
         Ok(out)
+    }
+
+    /// A source event from another store as this one would write it: a revision signed with this store's key, and
+    /// a deletion or erase naming the revisions it follows by their new ids. Blank copies keep their ids.
+    fn signed_here(&self, event: &mut Value, renamed: &mut BTreeMap<String, String>) {
+        if event["record"]["kind"] != "source_record" || event.get("erased_by").is_some() || later(event) {
+            return;
+        }
+        for p in event["prev"].as_array_mut().into_iter().flatten() {
+            if let Some(new) = p.as_str().and_then(|p| renamed.get(p)) {
+                *p = new.clone().into();
+            }
+        }
+        let (Some(old), Some(new)) = (event["id"].as_str().map(String::from), self.source_event_id(event)) else {
+            return;
+        };
+        event["id"] = new.clone().into();
+        renamed.insert(old, new);
     }
 
     // -- writing ---------------------------------------------------------------------
