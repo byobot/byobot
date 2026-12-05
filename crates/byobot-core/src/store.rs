@@ -91,33 +91,22 @@ pub enum Error {
     Invalid(String),
     /// Invalid, with details for the caller, such as the names closest to one that doesn't exist.
     Hinted(String, Value),
-    /// Another connection held the write lock too long; what was settled before it stopped.
-    Busy(Vec<Value>),
 }
 
 impl Error {
-    /// Whether a call failed only because another connection held the write lock past the busy timeout.
-    pub fn busy(&self) -> bool {
-        matches!(self, Error::Busy(_))
-            || matches!(self, Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy))
-    }
-
     /// What every caller is told: `{error, message, details?}`, `error` being one code per kind of failure.
     pub fn to_json(&self) -> Value {
         let code = match self {
-            _ if self.busy() => "busy",
+            Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => "busy",
             Error::Sqlite(_) => "internal",
             Error::Store(_) => "store",
             Error::Conflict(_) => "conflict",
             Error::NotFound(_) => "not_found",
             Error::Invalid(_) | Error::Hinted(..) => "invalid",
-            Error::Busy(_) => "busy",
         };
         let mut out = json!({"error": code, "message": self.to_string()});
-        match self {
-            Error::Hinted(_, d) => out["details"] = d.clone(),
-            Error::Busy(settled) if !settled.is_empty() => out["details"] = json!({"settled": settled}),
-            _ => {}
+        if let Error::Hinted(_, d) = self {
+            out["details"] = d.clone();
         }
         out
     }
@@ -130,7 +119,6 @@ impl std::fmt::Display for Error {
             Error::Store(m) | Error::Conflict(m) | Error::NotFound(m) | Error::Invalid(m) | Error::Hinted(m, _) => {
                 f.write_str(m)
             }
-            Error::Busy(_) => f.write_str("the store is busy"),
         }
     }
 }
