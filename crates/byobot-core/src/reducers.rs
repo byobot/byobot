@@ -558,7 +558,7 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
         oid.map(|oid| fix_metrics.keys().map(|code| (code.as_str(), oid)).collect()).unwrap_or_default();
     let mut stored = Vec::new();
     for o in &read.observations {
-        if storable(o)? {
+        if storable(c, get(o, "code")?, o)? {
             stored.push(o.as_object().ok_or(Unreadable)?);
         }
     }
@@ -600,7 +600,7 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
     insert(conn, "source_sessions", row)?;
     let mut all = Map::new();
     for (code, m) in dict(get(session, "metrics")?)?.into_iter().flatten() {
-        if storable(m)? {
+        if storable(c, &Value::String(code.clone()), m)? {
             all.insert(code.clone(), m.clone());
         }
     }
@@ -608,10 +608,12 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
     metrics(conn, c, ["source_record", rid], &Value::Object(all), text(""), &fixed)
 }
 
-/// Whether a measure can be stored: a text unit or none, and values SQLite can hold.
-fn storable(m: &Value) -> Read<bool> {
+/// Whether a sensed measure can be stored: a text unit or none, values SQLite can hold, and within its code's
+/// registry entry.
+fn storable(c: &Contract, code: &Value, m: &Value) -> Read<bool> {
     let unit = matches!(get(m, "unit")?, Value::String(_) | Value::Null);
-    Ok(unit && [get(m, "value")?, get(m, "min")?, get(m, "max")?].into_iter().all(|v| sql(v).is_ok()))
+    let held = [get(m, "value")?, get(m, "min")?, get(m, "max")?].into_iter().all(|v| sql(v).is_ok());
+    Ok(unit && held && c.code_ok(code, m.as_object().ok_or(Unreadable)?)?)
 }
 
 fn overlay(conn: &Connection, rid: &str, p: &Value) -> Out {
@@ -629,4 +631,40 @@ fn overlay(conn: &Connection, rid: &str, p: &Value) -> Out {
             json(get(p, "fields")?)?,
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_sensed_value_outside_its_registry_entry_is_dropped() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(ddl()).unwrap();
+        let project = |rid: &str, source: &str, source_type: &str, raw: Value| {
+            let p = json!({"source": source, "source_type": source_type, "source_id": rid, "raw": raw});
+            super::project(&conn, Contract::shipped(), &Library::shipped(), "source_record", rid, Some(&p)).unwrap();
+        };
+        let score = json!({"average_heart_rate": 140, "strain": 30});
+        project(
+            "w1",
+            "whoop",
+            "workout",
+            json!({"start": "2026-03-02T16:00:00Z", "end": "2026-03-02T15:00:00Z", "score_state": "SCORED", "score": score}),
+        );
+        let heart = |value: f64| {
+            json!({"type": "HKQuantityTypeIdentifierHeartRate", "value": value, "unit": "/min",
+                "start": "2026-03-02T12:00:00Z"})
+        };
+        project("h1", "apple_health", "quantity_sample", heart(-5.0));
+        project("h2", "apple_health", "quantity_sample", heart(60.0));
+        let codes = |sql: &str| -> Vec<String> {
+            let mut stmt = conn.prepare(sql).unwrap();
+            stmt.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        };
+        assert_eq!(codes("SELECT code FROM metrics"), ["heart_rate"]);
+        assert_eq!(codes("SELECT source_record_id FROM observations"), ["h2"]);
+    }
 }
