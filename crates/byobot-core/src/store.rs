@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value as SqlValue;
@@ -25,7 +26,7 @@ pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
 /// Per device, newest kept.
 pub const MAX_REJECTIONS: i64 = 1000;
-const BUSY_MS: u32 = 5000;
+const BUSY: Duration = Duration::from_secs(5);
 const SELECT_EVENTS: &str = "SELECT header, payload, redacted_by FROM events";
 const COUNTED: [&str; 12] = [
     "events",
@@ -214,6 +215,7 @@ impl Store {
     ) -> Result<Store> {
         private(path).map_err(|e| Error::Store(format!("{}: {e}", path.display())))?;
         let mut conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY)?;
         if let Some(mut f) = trace {
             let each = move |event: TraceEvent<'_>| {
                 if let TraceEvent::Stmt(_, sql) = event {
@@ -229,7 +231,6 @@ impl Store {
         if cfg!(target_vendor = "apple") {
             conn.pragma_update(None, "fullfsync", "ON")?;
         }
-        conn.pragma_update(None, "busy_timeout", BUSY_MS)?;
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
         let mut store = Store { conn, contract, library, wall, new_id: Box::new(uuid7) };
@@ -326,9 +327,9 @@ impl Store {
 
     /// Statements inside fail at once, rather than wait, while another connection holds the lock.
     fn no_wait<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
-        self.conn.pragma_update(None, "busy_timeout", 0)?;
+        self.conn.busy_timeout(Duration::ZERO)?;
         let out = f(self);
-        self.conn.pragma_update(None, "busy_timeout", BUSY_MS)?;
+        self.conn.busy_timeout(BUSY)?;
         out
     }
 
