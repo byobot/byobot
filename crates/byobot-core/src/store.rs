@@ -45,6 +45,10 @@ const COUNTED: [&str; 12] = [
 ];
 const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revoked_at";
 
+/// Derived from the logbook like the reducers' tables, so made again with them when the shape changes; the other
+/// tables are kept.
+const INDEX: [&str; 2] = ["records", "unprojected"];
+
 /// Each event is kept once: `header` is the event as received less its payload; the other columns are read from it.
 pub const DDL: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -274,6 +278,9 @@ impl Store {
             let reshaped = version != 0 && s.reshaped()?;
             if reshaped {
                 reducers::drop(&s.conn)?;
+                for table in INDEX {
+                    s.conn.execute(&format!("DROP TABLE {table}"), [])?;
+                }
             }
             s.conn.execute_batch(DDL)?;
             s.conn.execute_batch(reducers::ddl())?;
@@ -659,7 +666,6 @@ impl Store {
     /// After the contract changed (an upgrade or a downgrade): note again which events it can't read, and
     /// re-derive every record.
     fn rederive(&mut self) -> Result<()> {
-        self.conn.execute("DELETE FROM unprojected", [])?;
         let mut stmt = self.conn.prepare("SELECT header FROM events")?;
         let headers: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         drop(stmt);
@@ -1239,6 +1245,36 @@ mod tests {
         for (name, value) in expected {
             assert_eq!(pragma(name).unwrap(), value, "{name}");
         }
+        drop(store);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_reshape_makes_the_record_index_again() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let mut store = open(&path);
+        let change = Change {
+            kind: "setting".into(),
+            id: "home_zone".into(),
+            op: "put".into(),
+            payload: Some(json!({"value": "Europe/Paris"})),
+            ..Change::default()
+        };
+        store.write(&json!({"kind": "human", "id": "me"}), &[change]).unwrap();
+        store
+            .conn
+            .execute_batch(
+                "ALTER TABLE records ADD COLUMN stale; ALTER TABLE unprojected ADD COLUMN stale; \
+                 UPDATE meta SET value = 'old' WHERE key = 'shape'",
+            )
+            .unwrap();
+        drop(store);
+        let store = open(&path);
+        let stale = "SELECT count(*) FROM pragma_table_info(?) WHERE name = 'stale'";
+        for table in INDEX {
+            assert_eq!(store.conn.query_row(stale, [table], |r| r.get::<_, i64>(0)).unwrap(), 0, "{table}");
+        }
+        assert!(store.current("setting", "home_zone").unwrap().is_some());
         drop(store);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
