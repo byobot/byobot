@@ -28,7 +28,7 @@ Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc878
 - Its `retract` event (deleted at the source): `["<record id>", "<prev[0]>"]` in `source_deletion`, or `["<record id>", "<device_id>"]` with an empty `prev` when the deletion came before any revision, so each device writes its own. That one hides every revision whose own revision time is not later than its `hlc`.
 - `overlay` record: `["<effect>", "<target kind>", "<target id>"]` in `overlay`, so there is one overlay per effect and target.
 
-The store key is 32 random bytes created with the store. It never enters the logbook; it passes between a phone and its server when one takes up the other's store, and export and restore carry it. It keeps an erased source payload from being recovered by hashing guesses against event ids.
+The store key is 32 random bytes created with the store. It never enters the logbook; a server sends it to a phone that joins its store, and export and restore carry it. It keeps an erased source payload from being recovered by hashing guesses against event ids.
 
 ## Order and time
 
