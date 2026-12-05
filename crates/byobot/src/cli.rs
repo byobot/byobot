@@ -36,7 +36,7 @@ const GROUPS: [(&str, &str); 7] = [
     ("connect", "Sign in to a service to import from, such as WHOOP"),
     ("disconnect", "Sign out of a service and forget its tokens; what was imported stays"),
     ("effort", "What you did of one activity"),
-    ("import", "Bring in records from elsewhere"),
+    ("import", "Bring in data from elsewhere"),
     ("swap", "Activities that can stand in for one another"),
 ];
 
