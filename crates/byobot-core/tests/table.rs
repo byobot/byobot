@@ -500,7 +500,8 @@ fn imports_take_corrections_exclusions_and_matches() {
     sources::ingest(&mut s.1, "whoop", &[("workout".into(), "w1".into(), workout)], &[]).unwrap();
     let imported = s.run("list", json!({"kind": "source_record"}));
     let id = imported["items"][0]["id"].as_str().unwrap().to_string();
-    assert!(matches!(s.try_run("correct", json!({"id": "nope", "fields": {}})), Err(Error::NotFound(_))));
+    let missing = s.try_run("correct", json!({"id": "nope", "fields": {}}));
+    assert!(matches!(missing, Err(Error::NotFound(m)) if m == "no source_record nope"));
     s.run("correct", json!({"id": id, "fields": {"name": "Easy run"}}));
     let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T17:00:00Z"}})));
     assert!(matches!(s.try_run("same_as", json!({"id": id, "other_id": "x"})), Err(Error::NotFound(_))));

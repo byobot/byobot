@@ -53,7 +53,7 @@ pub fn merge_patch(target: &Value, patch: &Value) -> Value {
 }
 
 fn authored(kind: &str) -> Result<()> {
-    if AUTHORED.contains(&kind) { Ok(()) } else { Err(invalid(format!("{kind} records aren't written by hand"))) }
+    if AUTHORED.contains(&kind) { Ok(()) } else { Err(invalid(format!("{kind} isn't written by hand"))) }
 }
 
 /// Your own activities are `x.` ids; a plain id is the library's, which yours may replace.
@@ -435,7 +435,7 @@ fn unused(base: String, taken: &[Value], kept: &[Value]) -> String {
 
 pub fn remove(store: &mut Store, actor: &Value, kind: &str, rid: &str, reason: Option<&str>) -> Result<Value> {
     if !taken_back(kind) {
-        return Err(invalid(format!("{kind} records aren't removed by hand")));
+        return Err(invalid(format!("{kind} isn't removed by hand")));
     }
     let found = live(store, kind, rid)?;
     let payload = reason.filter(|r| !r.is_empty()).map_or(json!({}), |r| json!({"reason": r}));
@@ -455,7 +455,7 @@ pub fn erase(store: &mut Store, actor: &Value, kind: &str, rid: &str, with_effor
         return Err(invalid(format!("a {what} can't be erased, or it could never be set again; remove it instead")));
     }
     if !erasable(kind) {
-        return Err(invalid(format!("{kind} records can't be erased on their own")));
+        return Err(invalid(format!("{kind} can't be erased on its own")));
     }
     if store.record(kind, rid)?.is_none() {
         return Err(Error::NotFound(format!("no {kind} {rid}")));
@@ -546,7 +546,7 @@ pub fn undo(store: &mut Store, actor: &Value, event_id: &str) -> Result<Vec<Valu
             return Err(invalid(format!("can't undo a {}", text(&undone[0]["op"]))));
         }
         if !taken_back(&kind) {
-            return Err(invalid(format!("{kind} records aren't undone by hand")));
+            return Err(invalid(format!("{kind} isn't undone by hand")));
         }
         let mut ids: Vec<String> = undone.iter().map(|e| text(&e["id"])).collect();
         ids.sort();

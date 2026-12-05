@@ -322,7 +322,7 @@ fn batch(v: &Value) -> Option<Vec<New>> {
 fn source_record(store: &Store, rid: &str) -> Result<()> {
     match store.current("source_record", rid)? {
         Some(_) => Ok(()),
-        None => Err(Error::NotFound(format!("no source record {rid}"))),
+        None => Err(Error::NotFound(format!("no source_record {rid}"))),
     }
 }
 

@@ -105,9 +105,9 @@ fn only_authored_kinds_are_logged_by_hand() {
     let d = Scratch::new("authored");
     let mut s = d.open("a");
     let m = invalid(commands::log(&mut s, &me(), &[new("source_record", None, json!({}))]));
-    assert!(m.contains("source_record records aren't written by hand"), "{m}");
+    assert!(m == "source_record isn't written by hand", "{m}");
     let m = invalid(commands::edit(&mut s, &me(), "overlay", "x", &json!({})));
-    assert!(m.contains("aren't written by hand"), "{m}");
+    assert_eq!(m, "overlay isn't written by hand");
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn only_authored_kinds_and_overlays_are_removed() {
     let mut s = d.open("a");
     let target = workout(&mut s);
     let m = invalid(commands::remove(&mut s, &me(), "source_record", &target, None));
-    assert!(m.contains("aren't removed by hand"), "{m}");
+    assert!(m.contains("isn't removed by hand"), "{m}");
     let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
     let gone = commands::remove(&mut s, &me(), "overlay", &rid(&overlay), Some("changed my mind")).unwrap();
     assert_eq!((gone["op"].as_str(), &gone["payload"]), (Some("retract"), &json!({"reason": "changed my mind"})));
@@ -302,7 +302,7 @@ fn what_can_be_erased() {
     assert!(invalid(commands::erase(&mut s, &me(), "activity", "ab_wheel", false)).contains("library activity"));
     let target = workout(&mut s);
     let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
-    assert!(invalid(commands::erase(&mut s, &me(), "overlay", &rid(&overlay), false)).contains("on their own"));
+    assert!(invalid(commands::erase(&mut s, &me(), "overlay", &rid(&overlay), false)).contains("on its own"));
     let e = log(&mut s, "effort", None, effort(5));
     assert!(invalid(commands::erase(&mut s, &me(), "effort", &rid(&e), true)).contains("only a session"));
     let erased = commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
@@ -396,7 +396,7 @@ fn undo_takes_back_only_the_current_version() {
     assert!(invalid(commands::undo(&mut s, &me(), erased[0]["id"].as_str().unwrap())).contains("can't undo a erase"));
     let put = s.history("source_record", &target).unwrap().remove(0);
     let m = invalid(commands::undo(&mut s, &me(), put["id"].as_str().unwrap()));
-    assert!(m.contains("can't undo a erase") || m.contains("aren't undone by hand"), "{m}");
+    assert!(m.contains("can't undo a erase") || m.contains("isn't undone by hand"), "{m}");
     assert!(matches!(commands::undo(&mut s, &me(), "no-such-event"), Err(Error::NotFound(_))));
 }
 
