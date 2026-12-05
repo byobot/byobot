@@ -725,6 +725,12 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_account_is_checked_against_a_real_hash() {
+        assert!(stand_in().starts_with("$argon2id$"));
+        assert_eq!(stand_in(), stand_in(), "made once");
+    }
+
+    #[test]
     fn apps_return_to_https_this_machine_or_their_own_scheme() {
         for ok in [
             "https://assistant.example.com/callback",
