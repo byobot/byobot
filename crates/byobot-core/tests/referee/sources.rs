@@ -46,6 +46,19 @@ fn correct(id: &str, metres: f64) -> Intent {
     )
 }
 
+#[test]
+fn the_last_start_compares_instants_not_text() {
+    let mut w = World::new();
+    w.replica("laptop");
+    assert_eq!(byobot_core::sources::last_start(w.store("laptop"), "whoop").unwrap(), None);
+    let early = whoop_workout(WID, "2026-03-02T09:00:00.000-05:00", &t("15:00"), &t("15:05"), 12.0, None);
+    let late = whoop_workout("w2", "2026-03-02T13:00:00.000+02:00", &t("12:00"), &t("12:05"), 12.0, None);
+    w.ingest("laptop", "whoop", &[("workout", WID, early), ("workout", "w2", late)], &[]);
+    let last = byobot_core::sources::last_start(w.store("laptop"), "whoop").unwrap().unwrap();
+    assert_eq!(last.stamp(), t("14:00"));
+    assert_eq!(byobot_core::sources::last_start(w.store("laptop"), "apple_health").unwrap(), None);
+}
+
 // S7: a source revises or deletes what it sent.
 
 #[test]
