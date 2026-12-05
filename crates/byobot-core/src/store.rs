@@ -422,29 +422,21 @@ impl Store {
         Ok(out)
     }
 
-    /// After an erase: rewrite the file and empty the WAL, so no page still holds what was erased. While another
-    /// connection reads that can't finish, so it's tried again after each later write and on open.
+    /// After an erase: move the WAL into the file, where secure_delete zeroed what was erased, and empty it. While
+    /// another connection reads that can't finish, so it's tried again after each later write and on open.
     fn compact(&mut self) -> Result<()> {
         if !self.conn.is_autocommit() || !self.compact_pending()? {
             return Ok(());
         }
-        let checkpoint = |s: &mut Store| -> Result<i64> {
-            Ok(s.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?)
-        };
-        let read = self.no_wait(|s| {
-            if checkpoint(s)? != 0 {
-                return Ok(true); // a reader holds an older snapshot; a rewrite now would only grow the WAL
-            }
-            s.conn.execute_batch("VACUUM")?;
-            Ok(checkpoint(s)? != 0)
-        });
-        match read {
-            Ok(false) => {
+        let checkpoint =
+            self.no_wait(|s| Ok(s.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0))?));
+        match checkpoint {
+            Ok(0) => {
                 self.conn.execute("DELETE FROM meta WHERE key = 'compact_pending'", [])?;
                 Ok(())
             }
-            Ok(true) => Ok(()),
-            Err(Error::Sqlite(e)) if busy(&e) => Ok(()), // another connection is reading
+            Ok(_) => Ok(()), // a reader holds an older snapshot
+            Err(Error::Sqlite(e)) if busy(&e) => Ok(()),
             Err(e) => Err(e),
         }
     }
