@@ -138,6 +138,10 @@ fn arguments_are_checked_before_a_command_runs() {
     );
     assert_eq!(s.refused("log", json!({"kind": "plan", "payload": "x"})), "payload must be an object or a list");
     assert_eq!(
+        s.refused("resolve", json!({"kind": "effort", "id": "x", "choice": 5})),
+        "choice must be text or an object"
+    );
+    assert_eq!(
         s.refused("log", json!({"kind": "plan", "payload": []})),
         "payload must be an object; a list is a batch"
     );
