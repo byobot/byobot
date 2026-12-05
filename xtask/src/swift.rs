@@ -255,8 +255,6 @@ impl Generator {
             .collect();
         let has = |d: &str| refs.contains(&("records".into(), d.into()));
         let header = has("header") && !has("no_header");
-        let excluded: BTreeSet<&str> =
-            node["not"]["anyOf"].as_array().into_iter().flatten().flat_map(|p| strs(&p["required"])).collect();
         let required = strs(&node["required"]);
         let mut out: Vec<(String, Value, Owner)> = vec![];
         if header {
@@ -273,7 +271,6 @@ impl Generator {
             }
         }
         out.into_iter()
-            .filter(|(n, ..)| !excluded.contains(n.as_str()))
             .map(|(n, p, o)| {
                 let req = required.contains(&n.as_str());
                 (n, p, o, req)
@@ -340,21 +337,10 @@ impl Generator {
                 "integer" => return ("Int".into(), false),
                 "number" => return ("Double".into(), false),
                 "boolean" => return ("Bool".into(), false),
-                "array" => {
-                    let ty = match prop.get("items") {
-                        Some(items) => format!("[{}]", self.swift_type(items, owner, name).0),
-                        None => "[JSONValue]".into(),
-                    };
-                    return (ty, false);
-                }
+                "array" => return (format!("[{}]", self.swift_type(&prop["items"], owner, name).0), false),
                 "object" => {
                     if let Some(extra) = prop.get("additionalProperties").filter(|e| e.is_object()) {
-                        let inner = if extra.get("properties").is_some() {
-                            self.inline_struct(extra, owner, name)
-                        } else {
-                            self.swift_type(extra, owner, name).0
-                        };
-                        return (format!("[String: {inner}]"), false);
+                        return (format!("[String: {}]", self.swift_type(extra, owner, name).0), false);
                     }
                     if prop.get("properties").is_some() {
                         return (self.inline_struct(prop, owner, name), false);
