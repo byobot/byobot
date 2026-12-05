@@ -641,6 +641,11 @@ mod tests {
             assert_eq!(status, StatusCode::BAD_REQUEST, "never sent anywhere: {changes:?}");
             assert!(headers.get(header::LOCATION).is_none());
         }
+        let two = json!({"redirect_uris": [BACK, format!("{BACK}2")], "token_endpoint_auth_method": "none"});
+        let (_, two) = register_app(host, two).await;
+        let guess = query(two["client_id"].as_str().unwrap(), &[("redirect_uri", "")]);
+        let (status, _, _) = read(super::ask(State(host.clone()), RawQuery(Some(guess))).await).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "no default between two addresses");
         let twice = format!("{}&state=s2", query(id, &[]));
         assert_eq!(read(super::ask(State(host.clone()), RawQuery(Some(twice))).await).await.0, StatusCode::BAD_REQUEST);
     }
