@@ -541,6 +541,18 @@ mod tests {
         let errors = contract.payload_errors("effort", &effort(json!({"nope": {"value": 5}})), None);
         assert_eq!(errors, ["unknown code nope; use a registry code or your own x. one"]);
         assert_eq!(contract.payload_errors("effort", &json!([]), None).len(), 1);
+        let refused = |kind: &str, metrics: Value| contract.refusals(kind, &json!({"metrics": metrics}));
+        assert!(refused("effort", json!({"load": {"value": 100, "unit": "kg"}, "x.grip": {"value": 1}})).is_empty());
+        assert_eq!(
+            refused("effort", json!({"load": {"value": 100, "unit": "g"}})),
+            ["load has no unit g; use one of kg, [lb_av]"]
+        );
+        assert_eq!(refused("effort", json!({"sleep_stage": {"value": "nope"}}))[0], "sleep_stage isn't used on effort");
+        let overlay = json!({"fields": {"metrics": {"sleep_stage": {"value": "awake"}}}});
+        assert!(contract.refusals("overlay", &overlay).is_empty(), "an overlay corrects any kind's codes");
+        let stage = |value: &str| contract.refusals("observation", &json!({"code": "sleep_stage", "value": value}));
+        assert!(stage("awake").is_empty());
+        assert!(stage("nope")[0].starts_with("sleep_stage has no value nope; use one of in_bed, "));
     }
 
     #[test]
