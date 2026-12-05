@@ -19,7 +19,10 @@ pub fn decode(s: &str) -> String {
     let mut out = vec![];
     let mut i = 0;
     while i < b.len() {
-        let escaped = b.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        let escaped = b
+            .get(i + 1..i + 3)
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
         match (b[i], escaped) {
             (b'+', _) => out.push(b' '),
             (b'%', Some(v)) => {
@@ -42,4 +45,30 @@ pub fn parse(text: &str) -> Vec<(String, String)> {
             (decode(k), decode(v))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fields_survive_a_round_trip() {
+        let fields = [("redirect_uri", "com.example.app:/cb?x=1&y=2"), ("state", "a b+c~%")];
+        let text = form(&fields);
+        assert_eq!(text, "redirect_uri=com.example.app%3A%2Fcb%3Fx%3D1%26y%3D2&state=a%20b%2Bc~%25");
+        let back: Vec<(String, String)> = fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(parse(&text), back);
+    }
+
+    #[test]
+    fn only_two_hex_digits_make_an_escape() {
+        assert_eq!(decode("a+b%41%7e"), "a bA~");
+        assert_eq!(decode("%4"), "%4");
+        assert_eq!(decode("%zz%"), "%zz%");
+        assert_eq!(decode("%+4"), "% 4");
+        assert_eq!(
+            parse("a=1&&b&c=%3D"),
+            [("a".into(), "1".into()), ("b".into(), "".into()), ("c".into(), "=".into())]
+        );
+    }
 }
