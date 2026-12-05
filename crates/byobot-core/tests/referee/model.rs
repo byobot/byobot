@@ -1,7 +1,10 @@
 //! The decided semantics, pinned by hand on the model, with the store checked against it each time.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use byobot_model::{Choice, Source};
-use serde_json::json;
+use proptest::prelude::*;
+use serde_json::{Value, json};
 
 use crate::scenarios::{ROW, at, edit, effort, erase, health_workout, key, reps, whoop_workout};
 use crate::world::{Intent, World, rid};
@@ -214,4 +217,102 @@ fn a_replica_holding_the_relog_but_not_the_erase_matches_the_model() {
     w.deliver("phone", &[erased]);
     w.check("phone");
     assert_eq!(w.expected("phone")["erased"], json!([key("effort", "e1")]));
+}
+
+const PLANNED: [&str; 3] = ["barbell_back_squat", "ab_wheel", "assisted_dip"];
+
+/// A planned session of blocks of (activity, given id) efforts.
+fn planned(blocks: &[Vec<(usize, Option<String>)>]) -> Value {
+    let blocks: Vec<Value> = blocks
+        .iter()
+        .map(|efforts| {
+            let efforts: Vec<Value> = efforts
+                .iter()
+                .map(|(a, id)| {
+                    let mut e = json!({"activity_id": PLANNED[*a]});
+                    if let Some(id) = id {
+                        e["id"] = id.as_str().into();
+                    }
+                    e
+                })
+                .collect();
+            json!({"efforts": efforts})
+        })
+        .collect();
+    json!({"scheduled_on": "2026-03-04", "name": "Legs", "blocks": blocks})
+}
+
+/// Each planned effort's (activity, id) by its (block, effort) place.
+type Placed = BTreeMap<(usize, usize), (String, String)>;
+
+/// The planned efforts, and every part's id in order.
+fn placed(fields: &Value) -> (Placed, Vec<String>) {
+    let (mut efforts, mut ids) = (BTreeMap::new(), vec![]);
+    for (bi, b) in fields["blocks"].as_array().unwrap().iter().enumerate() {
+        ids.push(b["id"].as_str().unwrap().to_string());
+        for (ei, e) in b["efforts"].as_array().unwrap().iter().enumerate() {
+            let (activity, id) = (e["activity_id"].as_str().unwrap(), e["id"].as_str().unwrap());
+            efforts.insert((bi, ei), (activity.to_string(), id.to_string()));
+            ids.push(id.to_string());
+        }
+    }
+    (efforts, ids)
+}
+
+/// Replan `p1` on the phone, as the store and the model, and read the store's version.
+fn replan(w: &mut World, payload: Value) -> Value {
+    let p = rid("planned_session", "p1");
+    assert!(!w.refuses("phone", Intent::Replan(p.clone(), payload)));
+    w.check("phone");
+    w.snapshot("phone")["records"][format!("planned_session/{p}")]["fields"].clone()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(crate::scenarios::cases(64)))]
+
+    #[test]
+    fn replanned_parts_keep_their_ids(
+        before in prop::collection::vec(prop::collection::vec(0..3usize, 1..4), 1..4),
+        after in prop::collection::vec(prop::collection::vec((0..3usize, prop::option::weighted(0.3, 0..9usize)), 1..4), 1..4),
+    ) {
+        let mut w = World::new();
+        w.replica("phone");
+        let p = rid("planned_session", "p1");
+        let first: Vec<Vec<(usize, Option<String>)>> =
+            before.iter().map(|b| b.iter().map(|a| (*a, None)).collect()).collect();
+        w.author("phone", Intent::Log(vec![("planned_session".into(), p, planned(&first))]));
+        let (old, _) = placed(&w.snapshot("phone")["records"][key("planned_session", "p1")]["fields"]);
+        let pool: Vec<String> = old.values().map(|(_, id)| id.clone()).chain((0..3).map(|i| format!("pe{i}"))).collect();
+        let mut given = BTreeSet::new();
+        let after: Vec<Vec<(usize, Option<String>)>> = after
+            .iter()
+            .map(|b| {
+                let mut pick = |g: usize| Some(pool[g % pool.len()].clone()).filter(|id| given.insert(id.clone()));
+                b.iter().map(|(a, g)| (*a, g.and_then(&mut pick))).collect()
+            })
+            .collect();
+        let fields = replan(&mut w, planned(&after));
+        let (new, ids) = placed(&fields);
+        prop_assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), ids.len(), "part ids are unique: {:?}", ids);
+        for (bi, efforts) in after.iter().enumerate() {
+            for (ei, (activity, id)) in efforts.iter().enumerate() {
+                let got = &new[&(bi, ei)].1;
+                match (id, old.get(&(bi, ei))) {
+                    (Some(id), _) => prop_assert_eq!(got, id, "a given id stays"),
+                    (None, Some((was, kept))) if was == PLANNED[*activity] && !given.contains(kept) => {
+                        prop_assert_eq!(got, kept, "the same activity in the same place keeps its id")
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut unchanged = fields.clone();
+        for b in unchanged["blocks"].as_array_mut().unwrap() {
+            b.as_object_mut().unwrap().remove("id");
+            for e in b["efforts"].as_array_mut().unwrap() {
+                e.as_object_mut().unwrap().remove("id");
+            }
+        }
+        prop_assert_eq!(placed(&replan(&mut w, unchanged)).1, ids, "an unchanged replan keeps every id");
+    }
 }

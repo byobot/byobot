@@ -595,82 +595,75 @@ fn timed(kind: &str, payload: Value, at: &str) -> Value {
     Value::Object(p)
 }
 
-/// Ids for blocks and planned efforts given without them. A block keeps the id at its position before; a planned
-/// effort keeps the one at its position if that's the same activity, else the first of that activity not kept yet,
-/// else a new one.
+/// Ids for blocks and planned efforts given without them. Given ids stay. A block takes the old one at its position.
+/// A planned effort takes the old one at its position if it is the same activity, else the first old one of its
+/// activity that nothing has taken, else `{rid}.{block}.{effort}`, numbered on from 2 until unused.
 fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
     let Value::Object(mut p) = payload else { return payload };
     let Some(Value::Array(blocks)) = p.get("blocks").cloned() else { return Value::Object(p) };
-    let efforts = |b: &Value| b["efforts"].as_array().cloned().unwrap_or_default();
-    let used: BTreeSet<String> =
-        old.iter().flat_map(efforts).filter_map(|e| e["id"].as_str().map(String::from)).collect();
-    let mut kept: BTreeSet<String> =
-        blocks.iter().flat_map(efforts).filter_map(|e| e.get("id").and_then(Value::as_str).map(String::from)).collect();
-    let given: Vec<(usize, usize, Value)> = blocks
-        .iter()
-        .enumerate()
-        .flat_map(|(bi, b)| efforts(b).into_iter().enumerate().map(move |(ei, e)| (bi, ei, e)))
-        .filter(|(_, _, e)| e.get("id").is_none())
-        .collect();
-    let mut ids: BTreeMap<(usize, usize), String> = BTreeMap::new();
-    for (bi, ei, e) in &given {
-        let was = old.get(*bi).map(efforts).unwrap_or_default();
-        if let Some(id) =
-            was.get(*ei).filter(|w| w.get("activity_id") == e.get("activity_id")).and_then(|w| w["id"].as_str())
-            && !kept.contains(id)
-        {
-            ids.insert((*bi, *ei), id.to_string());
-            kept.insert(id.to_string());
+    let (before, now) = (placed(old), placed(&blocks));
+    let same = |a: &Value, b: &Value| a["activity_id"] == b["activity_id"];
+    let mut taken: BTreeSet<String> = now.iter().filter_map(|(_, e)| part_id(e)).collect();
+    let missing: Vec<&((usize, usize), Value)> = now.iter().filter(|(_, e)| e.get("id").is_none()).collect();
+    let mut ids = BTreeMap::new();
+    for (place, e) in &missing {
+        let kept = before.iter().find(|(p, o)| p == place && same(o, e)).and_then(|(_, o)| part_id(o));
+        if let Some(kept) = kept.filter(|k| taken.insert(k.clone())) {
+            ids.insert(*place, kept);
         }
     }
-    for (bi, ei, e) in &given {
+    for ((bi, ei), e) in missing {
         if ids.contains_key(&(*bi, *ei)) {
             continue;
         }
-        let same = old.iter().flat_map(efforts).find(|o| {
-            o.get("activity_id") == e.get("activity_id") && o["id"].as_str().is_some_and(|i| !kept.contains(i))
+        let unused = |i: &String| !taken.contains(i) && before.iter().all(|(_, o)| part_id(o).as_ref() != Some(i));
+        let kept =
+            before.iter().filter(|(_, o)| same(o, e)).filter_map(|(_, o)| part_id(o)).find(|o| !taken.contains(o));
+        let id = kept.unwrap_or_else(|| {
+            let mut new =
+                (1..).map(|n| if n == 1 { format!("{rid}.{bi}.{ei}") } else { format!("{rid}.{bi}.{ei}.{n}") });
+            new.find(unused).expect("ids never run out")
         });
-        let id = match same.and_then(|o| o["id"].as_str().map(String::from)) {
-            Some(id) => id.to_string(),
-            None => {
-                let mut n = 1;
-                let mut id = format!("{rid}.{bi}.{ei}");
-                while used.contains(&id) || kept.contains(&id) {
-                    n += 1;
-                    id = format!("{rid}.{bi}.{ei}.{n}");
-                }
-                id
-            }
-        };
-        kept.insert(id.clone());
+        taken.insert(id.clone());
         ids.insert((*bi, *ei), id);
     }
     let blocks: Vec<Value> = blocks
-        .into_iter()
+        .iter()
         .enumerate()
         .map(|(bi, block)| {
-            let mut out = Map::new();
-            let was = old.get(bi).and_then(|b| b.get("id")).cloned();
-            out.insert("id".into(), was.unwrap_or_else(|| format!("{rid}.{bi}").into()));
-            out.extend(block.as_object().cloned().unwrap_or_default());
-            let efforts: Vec<Value> = efforts(&block)
-                .into_iter()
-                .enumerate()
-                .map(|(ei, e)| match ids.get(&(bi, ei)) {
-                    Some(id) => {
-                        let mut with = Map::from_iter([("id".to_string(), Value::from(id.as_str()))]);
-                        with.extend(e.as_object().cloned().unwrap_or_default());
-                        Value::Object(with)
-                    }
-                    None => e,
-                })
-                .collect();
-            out.insert("efforts".into(), Value::Array(efforts));
-            Value::Object(out)
+            let own = old.get(bi).and_then(|b| b.get("id")).cloned().unwrap_or_else(|| format!("{rid}.{bi}").into());
+            let mut block = with_id(own, block);
+            for (ei, e) in block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+                if let Some(id) = ids.get(&(bi, ei)) {
+                    *e = with_id(id.as_str().into(), e);
+                }
+            }
+            block
         })
         .collect();
     p.insert("blocks".into(), Value::Array(blocks));
     Value::Object(p)
+}
+
+/// Each planned effort with its (block, effort) place.
+fn placed(blocks: &[Value]) -> Vec<((usize, usize), Value)> {
+    let efforts = |b: &Value| b["efforts"].as_array().cloned().unwrap_or_default();
+    let each = blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(bi, b)| efforts(b).into_iter().enumerate().map(move |(ei, e)| ((bi, ei), e)));
+    each.collect()
+}
+
+fn part_id(part: &Value) -> Option<String> {
+    part["id"].as_str().map(String::from)
+}
+
+/// The object with `id` added, unless it has its own.
+fn with_id(id: Value, fields: &Value) -> Value {
+    let mut out = Map::from_iter([("id".to_string(), id)]);
+    out.extend(fields.as_object().cloned().unwrap_or_default());
+    Value::Object(out)
 }
 
 /// Each metric's value in its code's standard unit, as reads compare it.
