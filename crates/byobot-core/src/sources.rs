@@ -88,16 +88,6 @@ fn derived(store: &Store, namespace: &str, parts: Value) -> Result<String> {
     store.contract.derived(namespace, &parts).map_err(|_| Error::Invalid("unreadable id".into()))
 }
 
-/// The latest start among a source's current revisions, where the next import picks up.
-pub fn last_start(store: &Store, source: &str) -> Result<Option<String>> {
-    let sql = "SELECT max(json_extract(raw, '$.start')) FROM source_records WHERE source = ?";
-    let found: Option<rusqlite::types::Value> = store.conn().query_row(sql, [source], |r| r.get(0))?;
-    Ok(found.and_then(|v| match v {
-        rusqlite::types::Value::Text(t) => Some(t),
-        _ => None,
-    }))
-}
-
 fn sample_fields() -> &'static BTreeSet<String> {
     static FIELDS: OnceLock<BTreeSet<String>> = OnceLock::new();
     FIELDS.get_or_init(|| {
