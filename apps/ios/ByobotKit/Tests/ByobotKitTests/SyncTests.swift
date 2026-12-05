@@ -80,6 +80,23 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(other.requests[0]["events"]?.array.count, 1)
     }
 
+    func testTheLogbookExportsForTheServersImport() async throws {
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        try await core.run("log", Self.home)
+        let file = dir.appendingPathComponent("logbook.jsonl")
+        try await core.export(to: file)
+        let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+        let head = try JSONValue.parse(Data(lines[0].utf8))
+        XCTAssertEqual(head["byobot_export"], .number(1))
+        XCTAssertEqual(head["events"], .number(1))
+        XCTAssertNotNil(head["store_key"])
+        XCTAssertEqual(lines.count, 2)
+        do {
+            try await core.export(to: file)
+            XCTFail("wrote over an export")
+        } catch {}
+    }
+
     func testTheExchangeIsAnAuthorizedPostToSync() async throws {
         XCTAssertThrowsError(try Server(url: URL(string: "http://example.com")!) { "t" })
         let config = URLSessionConfiguration.ephemeral
