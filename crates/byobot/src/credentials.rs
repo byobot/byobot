@@ -194,6 +194,7 @@ mod tests {
         let account = |dir: PathBuf| Credentials::new(&dir, "whoop").account();
         assert_eq!(account(home.clone()), "whoop");
         assert_eq!(account(home.join("profiles").join("guest")), "guest/whoop");
+        assert_eq!(account(home.join("profiles").join("guest").join("deeper")).len(), 22);
         let other = account(PathBuf::from("/srv/byobot"));
         assert!(other.ends_with("/whoop") && other.len() == 22);
         assert_ne!(other, account(PathBuf::from("/srv/byobot/profiles/guest")));
