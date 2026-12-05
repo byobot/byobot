@@ -29,7 +29,7 @@ fn help_lists_every_command_once() {
         .collect();
     let mut wanted: Vec<String> =
         table::commands().iter().map(|c| c.name.split(' ').next().unwrap().to_string()).collect();
-    wanted.extend(["init", "mcp", "export", "restore", "rebuild"].map(String::from));
+    wanted.extend(["init", "mcp", "export", "restore", "rebuild", "connect", "disconnect"].map(String::from));
     wanted.sort();
     wanted.dedup();
     let mut got: Vec<String> = listed.iter().map(|s| s.to_string()).collect();
@@ -250,4 +250,13 @@ fn errors_on_stderr_are_parseable_even_for_usage() {
     let e = refusal(&home.run(&["list", "a", "b"]));
     assert_eq!(e["error"], "invalid");
     assert!(e["details"]["usage"].as_str().unwrap().starts_with("byobot list"));
+}
+
+#[test]
+fn connect_needs_a_terminal_and_disconnect_without_a_sign_in_changes_nothing() {
+    let home = Home::new();
+    home.ok(&["init"]);
+    let e = home.err(&["connect", "whoop", "--client-id", "app"]);
+    assert!(e["message"].as_str().unwrap().contains("in a terminal"), "{e}");
+    assert_eq!(home.ok(&["disconnect", "whoop"]), json!({"disconnected": false}));
 }

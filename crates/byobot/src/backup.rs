@@ -1,6 +1,6 @@
 //! Export files: the whole logbook written where nothing can read it half-written or by someone else.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
@@ -8,7 +8,7 @@ use byobot_core::error::Error;
 use byobot_core::store::Store;
 use serde_json::{Value, json};
 
-use crate::home::tilde;
+use crate::home::{new_private, tilde};
 
 /// Write `store`'s logbook to `path`, which mustn't exist yet: to `path.partial` first, then renamed.
 pub fn export(store: &mut Store, path: &Path) -> Result<Value, Error> {
@@ -53,14 +53,6 @@ pub fn restore(store: &mut Store, path: &Path) -> Result<Value, Error> {
         )));
     }
     Ok(store.restore(text.lines())?.into())
-}
-
-fn new_private(path: &Path) -> std::io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
 }
 
 fn write_all(file: File, lines: &[String]) -> std::io::Result<()> {

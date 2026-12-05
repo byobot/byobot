@@ -5,7 +5,7 @@ use std::sync::Arc;
 use byobot_core::error::Error;
 use byobot_core::reads;
 use byobot_core::sources::plain_text;
-use byobot_core::table::{self, Command};
+use byobot_core::table::Command;
 use byobot_core::time::Moment;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, GetPromptRequestParams, GetPromptResponse,
@@ -18,6 +18,7 @@ use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{Value, json};
 
+use crate::commands;
 use crate::home::Home;
 use crate::owner::Owner;
 
@@ -64,7 +65,7 @@ pub fn serve(home: Home, actor: Option<Value>) -> Result<(), Error> {
 }
 
 fn tools() -> impl Iterator<Item = &'static Command> {
-    table::commands().iter().filter(|c| c.agents)
+    commands::all().filter(|c| c.agents)
 }
 
 fn tool(c: &Command) -> Tool {

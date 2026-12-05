@@ -12,22 +12,25 @@ use clap::{Arg, ArgAction, ArgMatches};
 use serde_json::{Map, Value, json};
 
 use crate::home::{Home, tilde};
-use crate::{backup, mascot, mcp};
+use crate::whoop::{self, Whoop};
+use crate::{backup, commands, mascot, mcp};
 
 const ABOUT: &str = "byobot: an open source personal health operating system. You own your data; bring any agent.";
 
 /// `byobot --help` lists the commands in the order someone needs them.
 const SECTIONS: [(&str, &[&str]); 4] = [
-    ("start", &["init", "status", "mcp", "import"]),
+    ("start", &["init", "status", "mcp", "connect", "import"]),
     ("training data", &["log", "list", "review", "describe", "query", "effort", "swap"]),
     (
         "fixing",
         &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],
     ),
-    ("setup", &["export", "restore", "rebuild", "schema", "validate"]),
+    ("setup", &["export", "restore", "rebuild", "schema", "validate", "disconnect"]),
 ];
 
-const GROUPS: [(&str, &str); 3] = [
+const GROUPS: [(&str, &str); 5] = [
+    ("connect", "Sign in to a service to import from, such as WHOOP"),
+    ("disconnect", "Sign out of a service and forget its tokens; what was imported stays"),
     ("effort", "What you did of one activity"),
     ("import", "Bring in records from elsewhere"),
     ("swap", "Activities that can stand in for one another"),
@@ -54,6 +57,25 @@ fn own() -> Vec<clap::Command> {
             .about("Restore the logbook from an export into a store with nothing in it.")
             .arg(path("The export file.")),
         clap::Command::new("rebuild").about("Rebuild every derived table from the logbook."),
+        clap::Command::new("connect").about(group_about("connect")).subcommand(
+            clap::Command::new("whoop")
+                .about("Sign in to WHOOP with your own WHOOP developer app. Run it once, in a terminal.")
+                .long_about(format!(
+                    "Sign in to WHOOP with your own WHOOP developer app. Run it once, in a terminal. Add {} as a \
+                     redirect URL in your WHOOP app first. The client secret is asked for and never shown; it and \
+                     the tokens are kept in your Keychain on a Mac, else in a file only you can read.",
+                    whoop::redirect()
+                ))
+                .arg(
+                    Arg::new("client_id")
+                        .long("client-id")
+                        .value_name("ID")
+                        .help("Your WHOOP app's client id. Asked for if left out."),
+                ),
+        ),
+        clap::Command::new("disconnect")
+            .about(group_about("disconnect"))
+            .subcommand(clap::Command::new("whoop").about("Revoke byobot's access at WHOOP and forget the tokens.")),
     ]
 }
 
@@ -83,7 +105,7 @@ fn parser() -> clap::Command {
                     .help("Who is acting: human:ID or agent:ID[:MODEL]. Default: $BYOBOT_ACTOR, else human:me."),
             );
     let mut groups: Vec<(&str, clap::Command)> = vec![];
-    for c in table::commands() {
+    for c in commands::all() {
         match c.name.split_once(' ') {
             Some((group, leaf)) => {
                 let at = match groups.iter().position(|(g, _)| *g == group) {
@@ -297,6 +319,8 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
         }
         "export" => backup::export(&mut home.open(false)?, Path::new(&text("path").unwrap_or_default()))?,
         "restore" => backup::restore(&mut home.open(true)?, Path::new(&text("path").unwrap_or_default()))?,
+        "connect whoop" => connect_whoop(&home, text("client_id"))?,
+        "disconnect whoop" => Whoop::new(&home.dir).disconnect()?,
         "rebuild" => {
             let mut store = home.open(false)?;
             store.rebuild()?;
@@ -304,13 +328,45 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             json!({"counts": counts})
         }
         name => {
-            let c = table::command_named(name).expect("the parser knows only these");
+            let c = commands::named(name).expect("the parser knows only these");
             let args = values(c, m)?;
             let actor = actor.unwrap_or_else(|| json!({"kind": "human", "id": "me"}));
             c.run(&mut home.open(false)?, &actor, args)?
         }
     };
     Ok(Some(out))
+}
+
+fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error> {
+    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        return Err(Error::Invalid(
+            "run `byobot connect whoop` in a terminal, so it can ask for your client secret".into(),
+        ));
+    }
+    let client_id = match client_id {
+        Some(id) => id,
+        None => {
+            eprint!("WHOOP client id: ");
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
+            line.trim().to_string()
+        }
+    };
+    let secret = rpassword::prompt_password("WHOOP client secret (not shown): ")
+        .map_err(|e| Error::Invalid(format!("can't read the client secret: {e}")))?;
+    if client_id.is_empty() || secret.trim().is_empty() {
+        return Err(Error::Invalid("connect whoop needs your WHOOP app's client id and secret".into()));
+    }
+    home.open(false)?;
+    Whoop::new(&home.dir).connect(&client_id, secret.trim(), |url| {
+        eprintln!("Opening WHOOP's sign-in in your browser. If it doesn't open, visit:\n{url}");
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let _ = std::process::Command::new(opener)
+            .arg(url)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    })
 }
 
 /// A command line clap refused. An unknown `--flag` of a table command gets the core's answer, as over MCP.
@@ -320,7 +376,7 @@ fn usage_error(e: &clap::Error) -> Value {
     let name: Vec<&str> = usage.split(' ').skip(1).take_while(|w| w.chars().all(|c| c.is_ascii_lowercase())).collect();
     let flag = e.get(ContextKind::InvalidArg).map(|a| a.to_string()).unwrap_or_default();
     if let (ErrorKind::UnknownArgument, Some(c), Some(arg)) =
-        (e.kind(), table::command_named(&name.join(" ")), flag.strip_prefix("--"))
+        (e.kind(), commands::named(&name.join(" ")), flag.strip_prefix("--"))
     {
         let arg = arg.split('=').next().unwrap_or_default().replace('-', "_");
         if let Err(core) = c.check(Map::from_iter([(arg, Value::Bool(true))])) {
