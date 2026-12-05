@@ -172,7 +172,8 @@ module sync {
     written(s).size() < EVENTS,
     s.store.get(r) != "",
     k == "write" or written(s).forall(e => s.kind.get(e) != "erase"),
-    not(isBad) or (r != SERVER and s.bad.size() == 0),
+    // The server refuses only writes: it takes every well-formed erase from its own store.
+    not(isBad) or (r != SERVER and s.bad.size() == 0 and (k == "write" or BUG == "refuse")),
     val e = written(s).size() + 1
     val st = { ...s, kind: s.kind.put(e, k), author: s.author.put(e, r), storeOf: s.storeOf.put(e, s.store.get(r)),
                bad: if (isBad) s.bad.union(Set(e)) else s.bad }
@@ -282,7 +283,12 @@ module sync {
     val mine = written(s).filter(e => s.storeOf.get(e) == s.store.get(SERVER) and not(s.lost.contains(e)) and not(s.bad.contains(e)))
     mine.subseteq(s.held.get(SERVER)) and here.forall(p => s.held.get(p).exclude(s.bad) == s.held.get(SERVER)))
 
-  val rules = refusalKept and storesApart and eraseStays and cursorsTrue and everythingArrives
+  // Replicas agree on what they blank: once things calm down, the server and every phone on its store have
+  //  blanked the same events, apart from a phone's own refused ones.
+  val blanksAgree = s.settled implies PHONES.forall(p =>
+    s.store.get(p) == s.store.get(SERVER) implies s.blank.get(p).exclude(s.bad) == s.blank.get(SERVER))
+
+  val rules = refusalKept and storesApart and eraseStays and cursorsTrue and everythingArrives and blanksAgree
 }
 
 module protocol {
