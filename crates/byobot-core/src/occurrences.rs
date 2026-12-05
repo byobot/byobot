@@ -72,11 +72,8 @@ fn items_in(conn: &Connection, lo: i64, hi: i64) -> Result<BTreeSet<Key>> {
 }
 
 /// Yours first, then sources in `order`, then any other source by name.
-fn rank(source: Option<&str>, order: &[String]) -> (usize, String) {
-    match source {
-        None => (0, String::new()),
-        Some(s) => (1 + order.iter().position(|o| o == s).unwrap_or(order.len()), s.to_string()),
-    }
+fn rank(source: Option<&str>, order: &[String]) -> Option<(usize, String)> {
+    source.map(|s| (order.iter().position(|o| o == s).unwrap_or(order.len()), s.to_string()))
 }
 
 struct Item {
@@ -84,7 +81,7 @@ struct Item {
     id: String,
     you: bool,
     source: Option<String>,
-    order: (usize, String),
+    order: Option<(usize, String)>,
     /// started_at, ended_at, start_ms, the end or the start, offset_min, local_date, name
     row: Vec<Sql>,
     start: i64,
