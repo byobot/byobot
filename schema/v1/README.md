@@ -8,6 +8,7 @@ Schema 1: the byobot logbook, one append-only log of events, each writing one re
 | `records.schema.json` | The header and each kind's payload at kind version 1 |
 | `common.schema.json` | Ids, times, refs, measures |
 | `registry.schema.json`, `registry.json` | Kinds, settings, derived-id namespaces and codes |
+| `health.schema.json` | Samples as an app reads them from a health store |
 | `sync.schema.json` | The sync messages between a phone and its server |
 
 ## Records and ids

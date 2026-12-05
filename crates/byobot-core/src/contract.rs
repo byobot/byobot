@@ -20,12 +20,13 @@ pub(crate) const SCHEMA_VERSION: u64 = 1;
 pub const SLUG_KINDS: [&str; 3] = ["activity", "location", "setting"];
 const PLACEHOLDER_ID: &str = "00000000-0000-7000-8000-000000000000";
 
-/// The shipped schemas: common, records, event, registry and sync.
-pub const SCHEMAS: [&str; 5] = [
+/// The shipped schemas: common, records, event, registry, health and sync.
+pub const SCHEMAS: [&str; 6] = [
     include_str!("../../../schema/v1/common.schema.json"),
     include_str!("../../../schema/v1/records.schema.json"),
     include_str!("../../../schema/v1/event.schema.json"),
     include_str!("../../../schema/v1/registry.schema.json"),
+    include_str!("../../../schema/v1/health.schema.json"),
     include_str!("../../../schema/v1/sync.schema.json"),
 ];
 const BASE: &str =

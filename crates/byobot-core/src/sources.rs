@@ -93,8 +93,8 @@ fn derived(store: &Store, namespace: &str, parts: Value) -> Result<String> {
 fn sample_fields() -> &'static BTreeSet<String> {
     static FIELDS: OnceLock<BTreeSet<String>> = OnceLock::new();
     FIELDS.get_or_init(|| {
-        let sync = contract::shipped_schema("sync.schema.json");
-        sync["$defs"]["sample"]["properties"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).collect()
+        let health = contract::shipped_schema("health.schema.json");
+        health["$defs"]["sample"]["properties"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).collect()
     })
 }
 

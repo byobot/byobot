@@ -16,7 +16,7 @@ const FILES: [(&str, &str); 4] = [
     ("common", "common.schema.json"),
     ("records", "records.schema.json"),
     ("event", "event.schema.json"),
-    ("sync", "sync.schema.json"),
+    ("health", "health.schema.json"),
 ];
 
 /// Definitions that become Swift types; an empty definition is the schema's root.
@@ -33,8 +33,8 @@ const TYPES: [(&str, &str, &str); 14] = [
     ("records", "effort", "EffortPayload"),
     ("records", "setting", "SettingPayload"),
     ("event", "actor", "Actor"),
-    ("sync", "sample", "Sample"),
-    ("sync", "deletion", "Deletion"),
+    ("health", "sample", "Sample"),
+    ("health", "deletion", "Deletion"),
 ];
 
 /// Enums and objects declared inline on a property: (file, definition, property, Swift name).
