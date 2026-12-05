@@ -21,7 +21,7 @@ const SESSIONS: [&str; 2] = ["s1", "s2"];
 const WORKOUTS: [&str; 2] = ["9a1b0000-0000-4000-8000-0000000000a1", "9a1b0000-0000-4000-8000-0000000000a2"];
 const HEALTH: [&str; 2] = ["h1", "h2"];
 const OBSERVATIONS: [&str; 2] = ["o1", "o2"];
-/// Records the machine edits; the first five can also be removed and erased.
+/// Records the machine edits, removes and erases.
 const EDITABLE: [(&str, &str); 12] = [
     ("effort", "e1"),
     ("effort", "e2"),
@@ -61,6 +61,7 @@ pub enum Step {
         at: i64,
         inline: bool,
         planned: bool,
+        open: bool,
     },
     LogObservation {
         r: usize,
@@ -91,11 +92,12 @@ pub enum Step {
         rounds: i64,
         again: bool,
     },
+    /// Change a field, also write a note, or take fields away with nulls.
     Edit {
         r: usize,
         which: usize,
         reps: i64,
-        renote: bool,
+        how: usize,
     },
     Remove {
         r: usize,
@@ -183,13 +185,8 @@ fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         (r(), 0..3usize, 1..10i64, 0..2usize, prop::option::of(0..2usize), 0..7i64)
             .prop_map(|(r, e, reps, activity, session, at)| LogEffort { r, e, reps, activity, session, at }),
-        (r(), 0..2usize, 0..7i64, any::<bool>(), any::<bool>()).prop_map(|(r, s, at, inline, planned)| LogSession {
-            r,
-            s,
-            at,
-            inline,
-            planned
-        }),
+        (r(), 0..2usize, 0..7i64, any::<bool>(), any::<bool>(), prop::bool::weighted(0.2))
+            .prop_map(|(r, s, at, inline, planned, open)| LogSession { r, s, at, inline, planned, open }),
         (r(), 0..2usize, 40..120i64, any::<bool>(), 0..7i64).prop_map(|(r, o, value, pounds, at)| LogObservation {
             r,
             o,
@@ -207,13 +204,8 @@ fn step() -> impl Strategy<Value = Step> {
             rounds,
             again
         }),
-        (r(), 0..EDITABLE.len(), 1..10i64, any::<bool>()).prop_map(|(r, which, reps, renote)| Edit {
-            r,
-            which,
-            reps,
-            renote
-        }),
-        (r(), 0..5usize).prop_map(|(r, which)| Remove { r, which }),
+        (r(), 0..EDITABLE.len(), 1..10i64, 0..3usize).prop_map(|(r, which, reps, how)| Edit { r, which, reps, how }),
+        (r(), 0..EDITABLE.len()).prop_map(|(r, which)| Remove { r, which }),
         (r(), 0..51usize).prop_map(|(r, pick)| Undo { r, pick }),
         (0..5usize, 2..4usize, 1..10i64).prop_map(|(which, sides, reps)| EditOnSeveral { which, sides, reps }),
         (r(), 0..51usize, 0..4usize).prop_map(|(r, pick, choice)| Resolve { r, pick, choice }),
@@ -364,10 +356,6 @@ impl Machine {
         self.author(r, Intent::Resolve(kind.into(), id.into(), choice));
     }
 
-    fn removable(record: &str) -> bool {
-        EDITABLE[..5].iter().any(|(k, i)| key(k, i) == record)
-    }
-
     fn exchange(&mut self, from: &[&str], to: &[&str]) {
         for src in from {
             for dst in to {
@@ -407,7 +395,7 @@ impl Machine {
         self.agree();
         let mut rng = Rng(1);
         for (record, n) in self.resolvable(REPLICAS[0]) {
-            let pick = rng.below(n + usize::from(Self::removable(&record)));
+            let pick = rng.below(n + 1);
             let r = rng.below(REPLICAS.len());
             self.resolve(r, &record, if pick == n { Choice::Remove } else { Choice::Version(pick) });
             self.w.check(REPLICAS[r]);
@@ -427,11 +415,14 @@ impl Machine {
                 }
                 self.author(r, Intent::Log(vec![log("effort", EFFORTS[e], payload)]));
             }
-            LogSession { r, s, at, inline, planned } => {
+            LogSession { r, s, at, inline, planned, open } => {
                 let (id, minute) = (SESSIONS[s], s as i64 * 5);
                 let notes = self.mark(&key("session", id));
                 let start = day(at, 10, minute);
                 let mut payload = json!({"time": {"start": start, "end": day(at, 11, minute)}, "notes": notes});
+                if open {
+                    payload["time"].as_object_mut().unwrap().remove("end");
+                }
                 if planned {
                     payload["links"] = json!({"answers": link("planned_session", "ps1")});
                 }
@@ -494,7 +485,19 @@ impl Machine {
                 };
                 self.author_as(r, intent, AGENT);
             }
-            Edit { r, which, reps, renote } => {
+            Edit { r, which, reps, how: 2 } => {
+                let (kind, id) = EDITABLE[which];
+                let patch = match kind {
+                    "effort" => json!({"links": null, "notes": null}),
+                    "session" => json!({"time": {"end": null}, "notes": null}),
+                    "planned_session" => json!({"links": null}),
+                    "setting" if id == "home_zone" => json!({"value": ZONES[reps as usize % ZONES.len()].0}),
+                    "setting" => json!({"value": {"codes": null}}),
+                    _ => json!({"notes": null}),
+                };
+                self.author(r, Intent::Edit(kind.into(), rid(kind, id), patch));
+            }
+            Edit { r, which, reps, how } => {
                 let (kind, id) = EDITABLE[which];
                 let mut patch = match kind {
                     "effort" => json!({"metrics": {"reps": {"value": reps}}}),
@@ -504,7 +507,7 @@ impl Machine {
                     "setting" => json!({"value": priority(reps as usize)}),
                     _ => json!({}),
                 };
-                if kind != "setting" && (renote || patch == json!({})) {
+                if kind != "setting" && (how == 1 || patch == json!({})) {
                     patch["notes"] = self.mark(&key(kind, id)).into();
                 }
                 self.author(r, Intent::Edit(kind.into(), rid(kind, id), patch));
@@ -560,13 +563,12 @@ impl Machine {
                     return;
                 }
                 let (record, n) = shown[pick % shown.len()].clone();
-                let choice =
-                    if choice == 3 && Self::removable(&record) { Choice::Remove } else { Choice::Version(choice % n) };
+                let choice = if choice == 3 { Choice::Remove } else { Choice::Version(choice % n) };
                 self.resolve(r, &record, choice);
             }
             Erase { r, pick } => {
                 let held: Vec<(&str, &str)> =
-                    EDITABLE[..5].iter().copied().filter(|(k, i)| self.erasable(r, &key(k, i))).collect();
+                    EDITABLE.iter().copied().filter(|(k, i)| self.erasable(r, &key(k, i))).collect();
                 if held.is_empty() {
                     return;
                 }
