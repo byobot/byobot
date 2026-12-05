@@ -36,7 +36,8 @@ fn own() -> &'static [Command] {
                  picked up, and importing again changes nothing. Every record is kept as WHOOP sent it. Needs \
                  `byobot connect whoop` once, in a terminal.",
             )
-            .writes(),
+            .writes()
+            .this_machine_only(),
             command(
                 "import logbook",
                 "Import another logbook's events from its export file.",

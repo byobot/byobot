@@ -372,13 +372,16 @@ fn commands_that_read_the_server_s_own_files_stay_off_the_server() {
     home.ok(&["--profile", "guest_2", "export", left.to_str().unwrap()]);
 
     let path = json!({"path": left.to_str().unwrap()});
-    assert_eq!(server.post("/api/import_logbook", Some(token(&writer)), &path).0, 404);
+    let none =
+        |(status, answer): (u16, Value)| status == 404 && answer["message"].as_str().unwrap().starts_with("no command");
+    assert!(none(server.post("/api/import_logbook", Some(token(&writer)), &path)));
     let called = server.mcp(token(&writer), "import_logbook", path);
-    assert!(called["error"].is_object(), "{called}");
+    assert!(called["error"]["message"].as_str().unwrap().starts_with("unknown tool"), "{called}");
     let listed = server.post("/api/list", Some(token(&writer)), &json!({"kind": "location"})).1;
     assert_eq!(listed["items"], json!([]), "{listed}");
+    assert!(none(server.post("/api/import_whoop", Some(token(&writer)), &json!({}))));
     let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
-    assert!(api["paths"]["/api/import_logbook"].is_null());
+    assert!(api["paths"]["/api/import_logbook"].is_null() && api["paths"]["/api/import_whoop"].is_null());
 }
 
 #[test]
