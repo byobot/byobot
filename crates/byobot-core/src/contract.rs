@@ -117,10 +117,6 @@ impl Contract {
         self.kinds.get(kind).copied()
     }
 
-    pub fn kind_versions(&self) -> &BTreeMap<String, u64> {
-        &self.kinds
-    }
-
     pub(crate) fn namespace(&self, name: &str) -> &Uuid {
         &self.namespaces[name]
     }
