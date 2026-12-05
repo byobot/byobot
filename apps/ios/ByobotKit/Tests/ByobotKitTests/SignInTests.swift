@@ -85,6 +85,14 @@ final class SignInTests: XCTestCase {
         XCTAssertNil(saved.all[0])
     }
 
+    func testAnAppTheServerForgotSignsOut() async throws {
+        Host.known = false
+        let signedIn = SignedIn(Self.account(expired: true), session: session) { _ in }
+        await XCTAssertThrows(SyncError.signedOut) { _ = try await signedIn.token() }
+        let account = await signedIn.account
+        XCTAssertNil(account)
+    }
+
     static func account(expired: Bool) -> Account {
         Account(server: URL(string: "https://example.com")!, tokenEndpoint: URL(string: "https://example.com/oauth/token")!,
                 clientId: "app1", accessToken: "a1", refreshToken: "r1",
@@ -101,12 +109,13 @@ final class SignInTests: XCTestCase {
     final class Host: URLProtocol {
         static var issuer = "https://example.com"
         static var grant = true
+        static var known = true
         static var registered: [String: JSONValue]?
         static var forms: [[String: String]] = []
         static var issued = 1
 
         static func reset() {
-            (issuer, grant, registered, forms, issued) = ("https://example.com", true, nil, [], 1)
+            (issuer, grant, known, registered, forms, issued) = ("https://example.com", true, true, nil, [], 1)
         }
 
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -139,6 +148,9 @@ final class SignInTests: XCTestCase {
                     return (pair[0], pair.count > 1 ? pair[1] : "")
                 })
                 Self.forms.append(form)
+                guard Self.known else {
+                    return (401, .object(["error": "invalid_client", "error_description": "the app isn't known"]))
+                }
                 guard Self.grant else {
                     return (400, .object(["error": "invalid_grant", "error_description": "the grant is spent"]))
                 }
