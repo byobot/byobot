@@ -21,7 +21,7 @@ CI runs all of these. A change is done when they pass.
 - Every data command is one entry in the core's command table (`crates/byobot-core/src/table.rs`), with every check and write rule in the core. The CLI, MCP, HTTP and the app's FFI only parse, call the table and format.
 - `schema/v1` is the source of truth. A schema change ships with fixtures in `schema/fixtures/v1`, regenerated Swift, and Rust and Swift tests.
 - Never edit generated files by hand: the paths `.gitattributes` marks `linguist-generated`.
-- The `events` table, the byobot logbook, is append-only; erase only blanks payloads.
+- The `events` table, the byobot logbook, is append-only; erase only blanks payloads. The one rewrite is `Store::join`, which signs a phone's source revisions again with its server's key.
 - Never bump `STORE_VERSION` for a derivation change; raise `RULES`.
 - Library activities follow `library/README.md`.
 - `spec/sync.qnt` models sync, where the phone and the server are replicas of one store, and `spec/access.qnt` who reaches which store on a server. Code follows its model: change the model first, and its rules must hold and still catch every bug planted in `spec/bugs.qnt`.
