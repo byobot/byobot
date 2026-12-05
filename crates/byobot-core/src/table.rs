@@ -721,12 +721,13 @@ fn table() -> Vec<Command> {
                 param("limit", Integer, "At most this many times.").default(3.into()).bounds(1, 1000),
             ],
             |store, _, args| {
-                reads::effort_history(
+                let found = reads::effort_history(
                     store,
                     args.need("activity"),
                     args.text("location"),
                     args.number("limit") as usize,
-                )
+                )?;
+                Ok(untrusted(found, &["times"]))
             },
         )
         .about(
@@ -834,7 +835,10 @@ fn table() -> Vec<Command> {
                 param("weeks", Integer, "How many weeks back to look.").default(4.into()).bounds(1, 520),
                 param("until", Text, "The last day to include, as a date. Defaults to today."),
             ],
-            |store, _, args| review::review(store, args.number("weeks") as u32, args.text("until")),
+            |store, _, args| {
+                let found = review::review(store, args.number("weeks") as u32, args.text("until"))?;
+                Ok(untrusted(found, &["sessions", "plan_adherence", "exercises", "upcoming"]))
+            },
         )
         .about(
             "Sets count once for each muscle an activity works, split into main and synergist. Loads compare only \

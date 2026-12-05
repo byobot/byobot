@@ -365,6 +365,7 @@ fn effort_history_without_loads_ignores_the_location() {
     squat(&mut s, "2026-11-20T18:00:00Z", Some("home"), None, None);
     let out = s.run("effort history", json!({"activity": "barbell_back_squat", "location": "example_gym"}));
     assert_eq!((&out["elsewhere"], &out["times"][0]["location_id"]), (&json!(false), &json!("home")));
+    assert_eq!(out["untrusted_text"]["in"], json!(["times"]));
     let set = out["times"][0]["sets"][0].as_object().unwrap();
     assert!(set.contains_key("metrics") && !set.contains_key("session_id") && set.values().all(|v| !v.is_null()));
 }
@@ -734,6 +735,7 @@ fn review_summarizes_recent_training() {
 
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));
+    assert_eq!(out["untrusted_text"]["in"], json!(["sessions", "plan_adherence", "exercises", "upcoming"]));
     assert_eq!(
         out["sessions"],
         json!([{"date": "2026-11-16", "name": "Pull", "location_id": "example_gym",
