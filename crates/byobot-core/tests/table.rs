@@ -525,6 +525,24 @@ fn describe_shows_each_columns_nulls_range_and_commonest_values() {
 }
 
 #[test]
+fn describe_stops_at_its_time_and_says_what_failed() {
+    let s = scratch("describe_time");
+    let path = s.0.join("s.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000)
+         INSERT INTO locations (id, name) SELECT 'gym_' || i, 'Gym' FROM n",
+    )
+    .unwrap();
+    let stopped = query::describe(&path, Some("locations"), 1, 0.0).unwrap_err().to_string();
+    assert!(stopped.starts_with("describe stopped after 0 s"), "{stopped}");
+    let junk = s.0.join("junk.db");
+    std::fs::write(&junk, "not a database".repeat(100)).unwrap();
+    let failed = query::describe(&junk, None, 1, 5.0).unwrap_err().to_string();
+    assert!(!failed.contains("stopped"), "{failed}");
+}
+
+#[test]
 fn a_query_past_its_limit_counts_the_rest_up_to_a_cap() {
     let s = scratch("query_limit");
     let path = s.0.join("s.db");
