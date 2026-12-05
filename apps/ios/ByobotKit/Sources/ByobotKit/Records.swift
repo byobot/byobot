@@ -72,10 +72,6 @@ extension JSONValue {
         try parse(JSONEncoder().encode(value))
     }
 
-    func decoded<T: Decodable>(_ type: T.Type) throws -> T {
-        try JSONDecoder().decode(type, from: JSONEncoder().encode(self))
-    }
-
     subscript(key: String) -> JSONValue? {
         if case .object(let fields) = self { return fields[key] }
         return nil
