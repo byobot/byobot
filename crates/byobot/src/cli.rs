@@ -12,13 +12,13 @@ use clap::{Arg, ArgAction, ArgMatches};
 use serde_json::{Map, Value, json};
 
 use crate::home::{Home, tilde};
-use crate::{backup, mascot};
+use crate::{backup, mascot, mcp};
 
 const ABOUT: &str = "byobot: an open source personal health operating system. You own your data; bring any agent.";
 
 /// `byobot --help` lists the commands in the order someone needs them.
 const SECTIONS: [(&str, &[&str]); 4] = [
-    ("start", &["init", "status", "import"]),
+    ("start", &["init", "status", "mcp", "import"]),
     ("training data", &["log", "list", "review", "describe", "query", "effort", "swap"]),
     (
         "fixing",
@@ -38,6 +38,11 @@ fn own() -> Vec<clap::Command> {
     let path = |help: &'static str| Arg::new("path").value_name("PATH").required(true).help(help);
     vec![
         clap::Command::new("init").about("Create this profile's store. Safe to run again."),
+        clap::Command::new("mcp").about("Serve the commands to an agent over MCP on stdin and stdout.").long_about(
+            "Serve the commands to an agent over MCP on stdin and stdout. Point your agent's MCP settings at \
+             `byobot mcp`. Writes are attributed to the agent, by the name it gives, or by --actor if that is an \
+             agent.",
+        ),
         clap::Command::new("export")
             .about("Write the whole logbook to a file, to back it up or move it.")
             .long_about(
@@ -285,6 +290,10 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             let store = home.open(true)?;
             json!({"home": tilde(&home.dir), "profile": home.profile, "device_id": store.device_id(),
                 "created": !existed})
+        }
+        "mcp" => {
+            mcp::serve(home, actor.filter(|a| a["kind"] == "agent"))?;
+            return Ok(None);
         }
         "export" => backup::export(&mut home.open(false)?, Path::new(&text("path").unwrap_or_default()))?,
         "restore" => backup::restore(&mut home.open(true)?, Path::new(&text("path").unwrap_or_default()))?,

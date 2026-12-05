@@ -6,6 +6,8 @@ mod backup;
 mod cli;
 mod home;
 mod mascot;
+mod mcp;
+mod owner;
 
 fn main() -> std::process::ExitCode {
     // stderr only, never what a command was given or answered
