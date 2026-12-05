@@ -1,4 +1,4 @@
-// The paired laptop, what's waiting to send, your gym and equipment, and Apple Health.
+// The demo, conflicts to settle, your gym and equipment, and Apple Health.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -7,34 +7,23 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var confirmForget = false
 
     var body: some View {
         Form {
-            if model.demo {
-                Section {
+            Section {
+                if model.demo {
                     Button("Leave the demo", role: .destructive) { model.leaveDemo() }
                         .tint(Style.danger)
                         .foregroundStyle(Style.danger)
-                } header: {
-                    Text("Demo")
-                } footer: {
-                    Text("You're looking at sample data. Leaving drops it and everything logged here, so you can pair.")
+                } else {
+                    Button("Look around with sample data") { model.startDemo() }
                 }
-            }
-            if let server = model.server {
-                Section("Laptop") {
-                    LabeledContent("Name", value: server.name)
-                    LabeledContent("Fingerprint", value: PairingLink.shortFingerprint(server.fingerprint))
-                        .monospaced()
-                    LabeledContent("Last sync", value: Format.ago(model.state.lastSyncAt))
-                    HStack {
-                        Button(model.syncing ? "Syncing…" : "Sync now") { Task { await model.sync() } }
-                            .disabled(model.syncing)
-                        Spacer()
-                        if model.syncing { Loop(frames: Mascot.fill, cell: 1) }
-                    }
-                }
+            } header: {
+                Text("Demo")
+            } footer: {
+                Text(model.demo
+                     ? "You're looking at sample data. Leaving drops it and everything logged in the demo."
+                     : "A sample plan and history, kept apart from your own.")
             }
             if !model.book.conflicts.isEmpty {
                 Section {
@@ -48,56 +37,32 @@ struct SettingsView: View {
                 }
             }
             Section {
-                LabeledContent("Waiting to send", value: String(model.state.pending.count))
-                ForEach(model.state.rejected) { rejected in
-                    VStack(alignment: .leading) {
-                        Text("Refused by your Mac").font(.subheadline)
-                        Text(rejected.reason ?? "No reason given").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            } footer: {
-                Text("What you log stays on this phone until it reaches your Mac.")
-            }
-            Section {
                 GymMenu()
             } header: {
                 Text("Gym")
             } footer: {
-                Text("Loads compare only with sets at the same gym. Gyms you add on your laptop come with the plan.")
+                Text("Loads compare only with sets at the same gym.")
             }
             EquipmentSection()
-            Section {
-                if model.healthEnabled {
-                    LabeledContent("Last sent", value: Format.ago(model.state.lastHealthSyncAt))
-                    if model.healthNeedsAccess {
-                        Button("Allow the new Apple Health data") { Task { await model.enableHealth() } }
-                    }
-                } else {
-                    Button("Read from Apple Health") { Task { await model.enableHealth() } }
-                        .disabled(!model.health.available)
-                }
-            } header: {
-                Text("Apple Health")
-            } footer: {
-                Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts, and sends them only to your Mac. It never reads nutrition or cycle tracking. Where your laptop connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
-            }
-            if model.server != nil {
+            if !model.demo {
                 Section {
-                    Button("Forget this laptop", role: .destructive) { confirmForget = true }
-                        .tint(Style.danger)
-                        .foregroundStyle(Style.danger)
+                    if model.healthEnabled {
+                        LabeledContent("Last read", value: Format.ago(model.book.health.readAt))
+                        if model.healthNeedsAccess {
+                            Button("Allow the new Apple Health data") { Task { await model.enableHealth() } }
+                        }
+                    } else {
+                        Button("Read from Apple Health") { Task { await model.enableHealth() } }
+                            .disabled(!model.health.available)
+                    }
+                } header: {
+                    Text("Apple Health")
+                } footer: {
+                    Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts. It never reads nutrition or cycle tracking. Where byobot connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
                 }
-            }
-            Section("This phone") {
-                Text(model.state.deviceId).font(.caption.monospaced()).textSelection(.enabled)
             }
         }
         .navigationTitle("settings")
-        .confirmationDialog("Forget this laptop?", isPresented: $confirmForget, titleVisibility: .visible) {
-            Button("Forget", role: .destructive) { Task { await model.forgetServer() } }
-        } message: {
-            Text("What you've logged stays on this phone and goes to the next laptop you pair. On the laptop, `byobot device remove` revokes this phone.")
-        }
     }
 }
 
@@ -106,7 +71,7 @@ private struct EquipmentSection: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        let all = ActivityLibrary.equipment(in: model.book.library)
+        let all = model.book.allEquipment
         Section {
             if all.isEmpty {
                 Text("Your activities don't list any equipment yet.").foregroundStyle(.secondary)

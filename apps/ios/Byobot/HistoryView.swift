@@ -1,4 +1,4 @@
-// Sessions you finished on this phone, newest first, and what you did in each.
+// Sessions you finished, newest first, and what you did in each.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -35,7 +35,6 @@ struct HistoryView: View {
                 parts.append(Format.duration(duration))
             }
         }
-        parts.append("\(model.book.efforts(inSession: session.id).count) sets")
         return parts.joined(separator: " · ")
     }
 }
@@ -43,12 +42,13 @@ struct HistoryView: View {
 private struct HistoryDetail: View {
     @EnvironmentObject var model: AppModel
     let session: PerformedSession
+    @State private var efforts: [PerformedEffort] = []
 
     var body: some View {
         List {
             if let notes = session.notes { Section { Text(notes) } }
             Section {
-                ForEach(model.book.efforts(inSession: session.id)) { effort in
+                ForEach(efforts) { effort in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.book.name(of: effort.activityId))
                         Text(Format.metrics(effort.metrics)).font(.subheadline).foregroundStyle(.secondary)
@@ -60,5 +60,6 @@ private struct HistoryDetail: View {
             }
         }
         .navigationTitle(session.name ?? "session")
+        .task(id: model.book.generation) { efforts = await model.efforts(in: session) }
     }
 }

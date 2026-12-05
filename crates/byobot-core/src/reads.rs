@@ -152,9 +152,19 @@ impl Where {
     }
 }
 
-/// Records of one kind, newest first, filtered by every filter `list` takes; `brief` keeps only what picking an
-/// activity needs.
-pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool, limit: usize) -> Result<Value> {
+/// How `list` shows each record.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    /// The record's table row.
+    Full,
+    /// Only what picking an activity needs.
+    Brief,
+    /// Its id and current payload, as `log` and `edit` take it.
+    Payload,
+}
+
+/// Records of one kind, newest first, filtered by every filter `list` takes.
+pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, detail: Detail, limit: usize) -> Result<Value> {
     let f = |name| arg(filters, name);
     let mut w = Where { clauses: vec![], args: vec![] };
     let (sql, order) = if kind == "event" {
@@ -206,9 +216,28 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool
     let mut rows = objects(store, &format!("{sql}{filter} ORDER BY {order} LIMIT ?"), &w.args)?;
     let truncated = rows.len() > limit;
     rows.truncate(limit);
-    let newer = store.newer(kind)?;
-    let items = rows.into_iter().map(|row| shape(store, kind, row, brief, &newer)).collect::<Result<Vec<_>>>()?;
+    let items = if detail == Detail::Payload {
+        rows.iter().map(|row| written(store, kind, row["id"].as_str().unwrap_or_default())).collect::<Result<_>>()?
+    } else {
+        let newer = store.newer(kind)?;
+        let brief = detail == Detail::Brief;
+        rows.into_iter().map(|row| shape(store, kind, row, brief, &newer)).collect::<Result<Vec<_>>>()?
+    };
     Ok(json!({"kind": kind, "count": items.len(), "truncated": truncated, "items": items}))
+}
+
+/// A record's id and current payload; a library activity you never changed is the library's.
+fn written(store: &Store, kind: &str, rid: &str) -> Result<Value> {
+    let mut item = json!({"id": rid});
+    if let Some(record) = store.record(kind, rid)?.filter(|r| r.live) {
+        item["payload"] = store.current(kind, rid)?.map_or(Value::Null, |e| e["payload"].clone());
+        if record.conflict {
+            item["conflict"] = true.into();
+        }
+    } else if let Some(shipped) = store.library.by_id().get(rid).filter(|_| kind == "activity") {
+        item["payload"] = shipped.clone();
+    }
+    Ok(item)
 }
 
 fn unknown(kind: &str) -> Error {
@@ -398,11 +427,18 @@ pub fn alternatives<'a>(
 /// The last `limit` times you did `activity`, newest first: one session's sets, or a set logged without one. Sets with
 /// a load compare only within one location, so with `location` only sets there come back; with none there, the
 /// latest anywhere, marked elsewhere.
-pub(crate) fn effort_history(store: &Store, activity: &str, location: Option<&str>, limit: usize) -> Result<Value> {
-    let sql = "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
-               e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
-               LEFT JOIN sessions s ON s.id = e.session_id WHERE e.activity_id = ? ORDER BY e.start_ms, e.id";
-    let mut sets = objects(store, sql, &[text(activity)])?;
+pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit: usize) -> Result<Value> {
+    let activity = arg(filters, "activity").unwrap_or_default();
+    let location = arg(filters, "location");
+    let mut w = Where { clauses: vec!["e.activity_id = ?".into()], args: vec![text(activity)] };
+    w.between(filters, "e.local_date", Some("e.start_ms"))?;
+    let sql = format!(
+        "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
+         e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
+         LEFT JOIN sessions s ON s.id = e.session_id WHERE {} ORDER BY e.start_ms, e.id",
+        w.clauses.join(" AND ")
+    );
+    let mut sets = objects(store, &sql, &w.args)?;
     if sets.is_empty() && objects(store, "SELECT 1 FROM activities WHERE id = ?", &[text(activity)])?.is_empty() {
         return Err(Error::NotFound(format!("no activity {activity}")));
     }

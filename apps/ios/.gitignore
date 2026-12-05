@@ -3,3 +3,5 @@ Byobot.xcodeproj/
 .build/
 .swiftpm/
 DerivedData/
+# Built by `cargo xtask ios`
+ByobotKit/Core/

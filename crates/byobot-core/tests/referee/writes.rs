@@ -871,7 +871,7 @@ fn a_list_marks_a_record_a_newer_byobot_also_wrote() {
     sync(&mut a, &mut b);
     writes::edit(&mut b, &me(), "effort", &edited, &json!({"notes": "easy"})).unwrap();
     sync(&mut a, &mut b);
-    let listed = reads::list(&a, "effort", &Map::new(), true, 10).unwrap();
+    let listed = reads::list(&a, "effort", &Map::new(), reads::Detail::Full, 10).unwrap();
     let marked: Vec<(&str, bool)> =
         listed["items"].as_array().unwrap().iter().map(|e| (e["id"].as_str().unwrap(), e["newer"] == true)).collect();
     assert_eq!(marked.len(), 2);

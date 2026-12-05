@@ -1,0 +1,162 @@
+import Foundation
+import XCTest
+@testable import ByobotKit
+
+/// The actor against a real store in a folder of its own.
+final class CoreTests: XCTestCase {
+    var dir: URL!
+
+    override func setUpWithError() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: dir)
+    }
+
+    func open() throws -> Core {
+        try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+    }
+
+    /// A store with the demo in it.
+    func demo(today: String) async throws -> Core {
+        let core = try open()
+        try await core.run("log", ["kind": "batch", "payload": Demo.records(today: today)])
+        return core
+    }
+
+    func testTheDemoHasAPlanToStartAndHistory() async throws {
+        let today = LocalDate.today()
+        let book = try await demo(today: today).book(today: today)
+        XCTAssertEqual(book.upNext(today: today)?.name, "Lower body")
+        XCTAssertEqual(book.plannedSessions.map { $0.scheduledOn }, [today, LocalDate.adding(days: 2)])
+        XCTAssertEqual(book.finishedSessions.count, 1)
+        XCTAssertEqual(book.efforts.count, 3)
+        XCTAssertEqual(book.location("example_gym")?.name, "Example Gym")
+        let named = book.efforts.map { $0.activityId } + book.plannedSessions.flatMap { $0.blocks.flatMap(\.efforts) }.map(\.activityId)
+        XCTAssertEqual(named.filter { book.activity($0) == nil }, [], "every activity is in the library")
+    }
+
+    func testAWorkoutFromStartToFinish() async throws {
+        let today = LocalDate.today()
+        let core = try await demo(today: today)
+        var book = try await core.book(today: today)
+        let planned = try XCTUnwrap(book.upNext(today: today))
+        try await core.start(planned, in: book)
+        try await core.setLocation("example_gym", in: try await core.book(today: today))
+        book = try await core.book(today: today)
+        let active = try XCTUnwrap(book.activeSession)
+        XCTAssertEqual(active.plannedSessionId, planned.id)
+        XCTAssertEqual(active.locationId, "example_gym")
+        XCTAssertEqual(book.pickedLocationId, "example_gym")
+        XCTAssertEqual(book.lastTime("barbell_back_squat").sets.count, 2, "the demo's session three days ago")
+        XCTAssertFalse(book.lastTime("barbell_back_squat").elsewhere)
+
+        var workout = book.workout(planned)
+        let squat = try XCTUnwrap(workout.slots.first { $0.activityId == "barbell_back_squat" })
+        XCTAssertEqual(book.asPlanned(squat, in: workout)["load"], .exact(80, unit: "kg"))
+        let before = book.generation
+        try await core.log(squat, metrics: ["reps": .exact(5), "load": .exact(80, unit: "kg")], notes: "easy",
+                           in: workout, book: book)
+        book = try await core.book(today: today)
+        XCTAssertGreaterThan(book.generation, before)
+        workout = book.workout(planned)
+        let set = try XCTUnwrap(workout.slots.first { $0.id == squat.id }?.logged)
+        XCTAssertEqual(set.sessionId, active.id)
+        XCTAssertEqual(set.notes, "easy")
+        XCTAssertEqual(set.round, 1)
+
+        try await core.edit(set, metrics: ["reps": .exact(4)], side: nil, notes: nil)
+        var now = try await core.efforts(in: active)
+        XCTAssertEqual(now.map(\.payload.metrics), [["reps": .exact(4)]])
+        XCTAssertNil(now.first?.notes)
+        try await core.undo(try XCTUnwrap(now.first))
+        now = try await core.efforts(in: active)
+        XCTAssertEqual(now.first?.notes, "easy", "the edit taken back")
+        try await core.log(activityId: "goblet_squat", metrics: ["reps": .exact(10)], in: try await core.book(today: today))
+        now = try await core.efforts(in: active)
+        XCTAssertEqual(now.count, 2)
+        try await core.undo(try XCTUnwrap(now.last))
+        now = try await core.efforts(in: active)
+        XCTAssertEqual(now.map(\.id), [set.id], "a set just logged taken back")
+
+        let id = try await core.finish(notes: "Good one", in: try await core.book(today: today))
+        book = try await core.book(today: today)
+        XCTAssertNil(book.activeSession)
+        let finished = try XCTUnwrap(book.sessions.first { $0.id == id })
+        XCTAssertEqual(finished.notes, "Good one")
+        XCTAssertEqual(finished.status, .completed)
+        XCTAssertNotNil(finished.duration)
+    }
+
+    func testLocationsAndTheirEquipment() async throws {
+        let core = try open()
+        try await core.addLocation(name: " Home Gym ", in: try await core.book())
+        try await core.addLocation(name: "home gym!", in: try await core.book())
+        var book = try await core.book()
+        XCTAssertEqual(book.locations.map(\.id).sorted(), ["home_gym", "home_gym_2"])
+        XCTAssertEqual(book.location("home_gym")?.name, "Home Gym")
+        XCTAssertEqual(book.pickedLocationId, "home_gym_2", "where you are from now on")
+
+        try await core.setEquipment(["cable"], in: book)
+        book = try await core.book()
+        XCTAssertEqual(book.location("home_gym_2")?.equipment, ["cable"])
+        try await core.setLocation(nil, in: book)
+        try await core.setEquipment(["band", "bench"], in: try await core.book())
+        book = try await core.book()
+        XCTAssertNil(book.pickedLocationId)
+        XCTAssertEqual(book.equipment, ["band", "bench"])
+        try await core.setEquipment(nil, in: book)
+        book = try await core.book()
+        XCTAssertNil(book.equipment)
+    }
+
+    func testYourOrderSwapsAndHealthOutlastReopening() async throws {
+        let core = try open()
+        let before = await core.generation
+        try await core.setOrder(["e_dip", "e_pullup"], for: "sess_upper")
+        try await core.swap("e_pullup", to: Swap(activityId: "lat_pulldown", reason: "bar taken"), for: "sess_upper")
+        let sample = Sample(source: "apple_health", sourceId: "a1", type: "HKQuantityTypeIdentifierBodyMass",
+                            start: "2026-03-01T07:00:00Z", end: "2026-03-01T07:00:00Z", value: .number(80.5), unit: "kg")
+        var health = HealthState()
+        health.enabled = true
+        health.readAt = "2026-03-01T08:00:00Z"
+        try await core.ingest(samples: [sample], deleted: [], health: health)
+        let after = await core.generation
+        XCTAssertGreaterThan(after, before)
+
+        let book = try await open().book()
+        XCTAssertEqual(book.changes["sess_upper"], WorkoutChanges(order: ["e_dip", "e_pullup"], swaps: [
+            "e_pullup": Swap(activityId: "lat_pulldown", reason: "bar taken"),
+        ]))
+        XCTAssertEqual(book.health, health)
+        try await open().swap("e_pullup", to: nil, for: "sess_upper")
+        let reopened = try await open().book()
+        XCTAssertEqual(reopened.changes["sess_upper"], WorkoutChanges(order: ["e_dip", "e_pullup"]))
+    }
+
+    func testTheCoreSaysWhyItRefused() async throws {
+        do {
+            try await open().run("list", ["kind": "nothing"])
+            XCTFail("listed nothing")
+        } catch let refusal as Refusal {
+            XCTAssertEqual(refusal.code, "invalid")
+        }
+    }
+
+    func testEditsSendOnlyWhatChanged() {
+        let old: JSONValue = .object(["a": "1", "b": .object(["c": "2", "d": "3"]), "gone": "x"])
+        let new: JSONValue = .object(["a": "1", "b": .object(["c": "2", "d": "4"]), "e": "5"])
+        XCTAssertEqual(old.patch(to: new), .object(["b": .object(["d": "4"]), "e": "5", "gone": .null]))
+        XCTAssertEqual(old.patch(to: old), .object([:]))
+    }
+
+    func testThePhonesDataStaysOutOfBackups() throws {
+        let name = "byobot-tests-\(UUID().uuidString)"
+        let made = try Core.directory(name)
+        defer { try? FileManager.default.removeItem(at: made) }
+        XCTAssertEqual(made.lastPathComponent, name)
+        XCTAssertEqual(try made.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+}

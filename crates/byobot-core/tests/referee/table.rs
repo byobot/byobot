@@ -228,7 +228,7 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
     }
     let why = s.refused("list", json!({"kind": "session", "muscle": "lats"}));
     assert!(why.starts_with("muscle doesn't apply to list session; it fits activity"), "{why}");
-    assert!(s.refused("list", json!({"kind": "effort", "detail": "brief"})).starts_with("detail doesn't apply"));
+    assert!(s.refused("list", json!({"kind": "effort", "detail": "brief"})).starts_with("detail brief doesn't apply"));
     let out = s.run("list", json!({"kind": "effort", "limit": 2}));
     assert_eq!((out["count"].clone(), out["truncated"].clone()), (json!(2), json!(true)));
     assert_eq!(out["items"][0]["metrics"]["reps"]["value"], 7.0);
@@ -271,6 +271,17 @@ fn list_activities_by_library_muscle_and_equipment() {
     assert!(keys.len() < 8 && keys.iter().any(|k| *k == "id"), "{keys:?}");
     let full = s.run("list", json!({"kind": "activity", "limit": 1}));
     assert!(full["items"][0].as_object().unwrap().len() > keys.len(), "{full}");
+}
+
+#[test]
+fn list_shows_payloads_as_written() {
+    let mut s = bench();
+    s.log("location", Some("home"), json!({"name": "Home", "equipment": ["band"]}));
+    let out = s.run("list", json!({"kind": "location", "detail": "payload"}));
+    assert_eq!(out["items"], json!([{"id": "home", "payload": {"name": "Home", "equipment": ["band"]}}]));
+    let shipped = s.run("list", json!({"kind": "activity", "id": "barbell_back_squat", "detail": "payload"}));
+    assert!(shipped["items"][0]["payload"]["name"].is_string(), "{shipped}");
+    assert!(s.refused("list", json!({"kind": "workout", "detail": "payload"})).starts_with("detail payload"));
 }
 
 #[test]
@@ -351,6 +362,9 @@ fn effort_history_compares_loads_only_at_one_location() {
     assert!(matches!(s.try_run("effort history", json!({"activity": "x.nothing"})), Err(Error::NotFound(_))));
     let never = history(&mut s, json!({"activity": "ab_wheel"}));
     assert_eq!(never["times"], json!([]));
+    let before = json!({"activity": "barbell_back_squat", "location": "home", "until": "2026-11-20T18:00:00Z"});
+    let before = history(&mut s, before);
+    assert_eq!((&before["elsewhere"], &before["times"][0]["session_id"]), (&json!(true), &json!(sid)));
 }
 
 #[test]
