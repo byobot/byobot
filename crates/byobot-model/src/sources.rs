@@ -90,7 +90,8 @@ impl Replica {
             let content = json!({"payload": raw, "revised_at": revised_at});
             let wid = hashed(&json!([source, source_type, source_id, content]));
             let fresh = !self.writes.contains_key(&wid) && !out.iter().any(|w: &Write| w.id == wid);
-            let buried = self.held(&record).any(|w| w.op == Op::Deletion && w.content.is_null() && !after(&revised_at, w));
+            let buried =
+                self.held(&record).any(|w| w.op == Op::Deletion && w.content.is_null() && !after(&revised_at, w));
             if fresh && !buried {
                 let mut d = Draft::new("source_record", &rid, Op::Revision, content, Prior::All);
                 d.id = Some(wid);
