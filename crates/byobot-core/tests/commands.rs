@@ -633,3 +633,19 @@ fn samples_go_in_one_batch_per_source_with_their_device_names_made_plain() {
     let devices: Vec<Value> = written[0].1.iter().map(|e| e["payload"]["raw"]["device"].clone()).collect();
     assert_eq!(devices, [json!("Example Watch"), Value::Null]);
 }
+
+#[test]
+fn a_changed_sample_without_a_revision_time_is_stamped_after_the_last_one() {
+    let d = Scratch::new("stamps");
+    let mut s = d.open("a");
+    let stamps: Vec<Value> = [100, 200, 300]
+        .map(|value| {
+            let sample = json!({"source": "apple_health", "source_id": "a", "type": "HKQuantityTypeIdentifierStepCount",
+                "start": "2026-03-01T00:00:00-05:00", "end": "2026-03-02T00:00:00-05:00", "value": value,
+                "unit": "count"});
+            let written = sources::ingest_samples(&mut s, &[sample], &[]).unwrap();
+            written[0].1[0]["payload"]["raw"]["modified_at"].clone()
+        })
+        .into();
+    assert_eq!(stamps, [Value::Null, json!("2026-03-02T15:00:00.000Z"), json!("2026-03-02T15:00:00.001Z")]);
+}
