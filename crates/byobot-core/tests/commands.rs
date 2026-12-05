@@ -677,3 +677,21 @@ fn an_erase_leaves_none_of_the_content_on_disk() {
     let bytes = [on_disk("a.db"), on_disk("a.db-wal")].concat();
     assert!(!bytes.windows(20).any(|w| w == b"example_secret_sport"));
 }
+
+#[test]
+fn a_list_marks_a_record_a_newer_byobot_also_wrote() {
+    let d = Scratch::new("newer");
+    let mut a = d.open("a");
+    let b = d.peer(&a, "b");
+    let (edited, kept) = (rid(&log(&mut a, "effort", None, effort(5))), rid(&log(&mut a, "effort", None, effort(6))));
+    drop(b);
+    let mut b = d.reopen_with_effort_v2("b");
+    sync(&mut a, &mut b);
+    commands::edit(&mut b, &me(), "effort", &edited, &json!({"notes": "easy"})).unwrap();
+    sync(&mut a, &mut b);
+    let listed = reads::list(&a, "effort", &Map::new(), true, 10).unwrap();
+    let marked: Vec<(&str, bool)> =
+        listed["items"].as_array().unwrap().iter().map(|e| (e["id"].as_str().unwrap(), e["newer"] == true)).collect();
+    assert_eq!(marked.len(), 2);
+    assert!(marked.contains(&(edited.as_str(), true)) && marked.contains(&(kept.as_str(), false)));
+}
