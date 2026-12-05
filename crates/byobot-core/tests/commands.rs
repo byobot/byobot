@@ -6,10 +6,10 @@ use std::sync::Arc;
 use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::library::Library;
-use byobot_core::sources;
 use byobot_core::store::{Change, Error, Store};
 use byobot_core::time::Moment;
-use serde_json::{Value, json};
+use byobot_core::{reads, sources};
+use serde_json::{Map, Value, json};
 
 const P: &str = "01a2147e-0000-7000-8000-000000000001";
 const NOW: i64 = 1_772_463_600_000_000; // 2026-03-02T15:00:00Z
@@ -486,4 +486,27 @@ fn a_new_registry_rebuilds_what_is_read_from_the_logbook() {
     assert_eq!(s.current("setting", "home_zone").unwrap(), None);
     drop(s);
     assert!(d.open("a").current("setting", "home_zone").unwrap().is_some());
+}
+
+#[test]
+fn a_new_library_rebuilds_its_activities() {
+    let d = Scratch::new("relibrary");
+    drop(d.open("a"));
+    let activities: Vec<Map<String, Value>> = Library::shipped()
+        .by_id()
+        .iter()
+        .filter(|(id, _)| *id != "ab_wheel")
+        .map(|(id, p)| {
+            let mut a = p.as_object().unwrap().clone();
+            a.insert("id".into(), id.clone().into());
+            a
+        })
+        .collect();
+    let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
+    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
+    let library = Arc::new(Library::new(activities));
+    let s = Store::open(&d.0.join("a.db"), contract, library, Some("a"), wall, None).unwrap();
+    assert!(reads::swap_list(&s, "ab_wheel", None, 5).is_err());
+    drop(s);
+    assert!(reads::swap_list(&d.open("a"), "ab_wheel", None, 5).is_ok());
 }
