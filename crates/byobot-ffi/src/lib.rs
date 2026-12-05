@@ -198,13 +198,14 @@ mod tests {
 
     #[test]
     fn writes_after_a_caught_panic_are_kept() {
-        let (s, path) = open();
+        let d = Dir::new();
+        let s = d.phone();
         let panicked =
             std::panic::catch_unwind(|| s.lock().snapshot(|_| -> byobot_core::error::Result<()> { panic!() }));
         assert!(panicked.is_err());
         s.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
         drop(s);
-        let again = Store::open(path.to_string_lossy().into()).unwrap();
+        let again = d.phone();
         assert_eq!(again.lock().records("location").unwrap().len(), 1);
     }
 
@@ -279,7 +280,8 @@ mod tests {
 
     #[test]
     fn a_phone_whose_export_was_imported_joins_without_doubling_anything() {
-        let (phone, _) = open();
+        let d = Dir::new();
+        let phone = d.phone();
         phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
         phone
             .run("edit".into(), r#"{"kind": "location", "id": "home", "patch": {"name": "Home gym"}}"#.into())
@@ -287,7 +289,7 @@ mod tests {
         let weight = json!([{"source": "apple_health", "source_id": "a1", "type": "HKQuantityTypeIdentifierBodyMass",
             "start": "2026-03-01T07:00:00Z", "end": "2026-03-01T07:00:00Z", "value": 80.5, "unit": "kg"}]);
         phone.ingest(weight.to_string(), "[]".into()).unwrap();
-        let mut home = server("export-home");
+        let mut home = d.server("home");
         let me = json!({"kind": "human", "id": "me"});
         let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
         table::command_named("log").unwrap().run(&mut home, &me, gym.as_object().unwrap().clone()).unwrap();
@@ -300,16 +302,6 @@ mod tests {
         assert_eq!(phone.lock().events(0).unwrap().len(), held);
         assert_eq!(home.records("source_record").unwrap().len(), 1);
         assert_eq!(phone.lock().current("location", "home").unwrap().unwrap()["payload"]["name"], "Home gym");
-    }
-
-    #[test]
-    fn an_export_is_what_import_logbook_reads() {
-        let d = Dir::new();
-        let phone = d.phone();
-        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
-        let mut laptop = d.server("laptop");
-        laptop.import(phone.export().unwrap().lines()).unwrap();
-        assert_eq!(laptop.records("location").unwrap(), phone.lock().records("location").unwrap());
     }
 
     #[test]
