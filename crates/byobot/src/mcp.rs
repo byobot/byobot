@@ -56,7 +56,7 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn remote() -> Server {
+    pub fn hosted() -> Server {
         Server { reach: None }
     }
 

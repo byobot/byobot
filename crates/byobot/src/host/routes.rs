@@ -34,7 +34,7 @@ const DEADLINE: Duration = Duration::from_secs(30);
 
 pub fn router(host: Arc<Host>) -> Router {
     let mcp_service = StreamableHttpService::new(
-        || Ok(mcp::Server::remote()),
+        || Ok(mcp::Server::hosted()),
         Arc::new(NeverSessionManager::default()),
         mcp_config(&host),
     );

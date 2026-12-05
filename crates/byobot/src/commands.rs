@@ -13,9 +13,9 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
     table::commands().iter().chain(own())
 }
 
-/// The commands agents may call: MCP's tools and the HTTP API. Over a server, only those that don't act on its machine.
-pub fn for_agents(remote: bool) -> impl Iterator<Item = &'static Command> {
-    all().filter(move |c| c.agents && (c.remote || !remote))
+/// The commands agents may call: MCP's tools and the HTTP API. On a server, only those marked for it.
+pub fn for_agents(on_server: bool) -> impl Iterator<Item = &'static Command> {
+    all().filter(move |c| c.agents && (c.server || !on_server))
 }
 
 pub fn named(name: &str) -> Option<&'static Command> {
@@ -41,8 +41,7 @@ fn own() -> &'static [Command] {
                  picked up, and importing again changes nothing. Every record is kept as WHOOP sent it. Needs \
                  `byobot connect whoop` once, in a terminal.",
             )
-            .writes()
-            .this_machine_only(),
+            .writes(),
             command(
                 "import logbook",
                 "Import another logbook's events from its export file.",
@@ -54,8 +53,7 @@ fn own() -> &'static [Command] {
                  changes nothing. To make a store with nothing in it the one an export came from, use `byobot \
                  restore`.",
             )
-            .writes()
-            .this_machine_only(),
+            .writes(),
         ]
     })
 }

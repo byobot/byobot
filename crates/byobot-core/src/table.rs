@@ -221,8 +221,8 @@ pub struct Command {
     pub destructive: bool,
     /// Agents may call it.
     pub agents: bool,
-    /// Apps signed in to a server may call it; false for one that acts on the machine byobot runs on.
-    pub remote: bool,
+    /// Apps signed in to a server may call it. Off unless marked with `on_server`.
+    pub server: bool,
     handler: Handler,
 }
 
@@ -285,7 +285,7 @@ pub fn command(name: &'static str, summary: &'static str, params: Vec<Param>, ha
         writes: false,
         destructive: false,
         agents: true,
-        remote: true,
+        server: false,
         handler,
     }
 }
@@ -307,8 +307,10 @@ impl Command {
         Command { agents: false, ..self }
     }
 
-    pub fn this_machine_only(self) -> Command {
-        Command { remote: false, ..self }
+    /// Offers it to apps signed in to a server. Only for a command that is safe for any approved app to call
+    /// there: one that touches nothing outside its own account's store.
+    pub fn on_server(self) -> Command {
+        Command { server: true, ..self }
     }
 }
 
@@ -404,7 +406,8 @@ fn table() -> Vec<Command> {
                 out["clock_warnings"] = warnings.into();
             }
             Ok(out)
-        }),
+        })
+        .on_server(),
         command(
             "log",
             "Create a record: an activity, a location, a setting, a plan, a planned session, a session, an effort or \
@@ -427,7 +430,8 @@ fn table() -> Vec<Command> {
             },
         )
         .about(WRITE_HELP)
-        .writes(),
+        .writes()
+        .on_server(),
         command(
             "edit",
             "Change a record you or your agent wrote, by a JSON merge patch over what it says now.",
@@ -448,7 +452,8 @@ fn table() -> Vec<Command> {
              without ids keep the ids at their positions, so sets already logged against them stay linked. To \
              change what a source imported, use `correct`.",
         )
-        .writes(),
+        .writes()
+        .on_server(),
         command(
             "remove",
             "Remove a record you or your agent wrote, or an overlay such as a correction. `undo` brings it back.",
@@ -462,7 +467,8 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![removed]))
             },
         )
-        .destructive(),
+        .destructive()
+        .on_server(),
         command(
             "erase",
             "Destroy a record's content in this store for good. Can't be undone.",
@@ -500,7 +506,8 @@ fn table() -> Vec<Command> {
             |store, actor, args| Ok(events(writes::undo(store, actor, args.need("event_id"))?)),
         )
         .about("An event written in a batch is undone with the rest of its batch.")
-        .destructive(),
+        .destructive()
+        .on_server(),
         command(
             "conflicts",
             "List records two devices or authors changed at once, each version with who wrote it and when.",
@@ -512,7 +519,8 @@ fn table() -> Vec<Command> {
                     found.into_iter().map(|(r, v)| json!({"kind": r.kind, "id": r.id, "versions": v})).collect();
                 Ok(untrusted(json!({"count": items.len(), "items": items}), &["items"]))
             },
-        ),
+        )
+        .on_server(),
         command(
             "resolve",
             "End a conflict: keep one version, remove the record, or write a combined version.",
@@ -537,7 +545,8 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![writes::resolve(store, actor, kind, id, choice, seen)?]))
             },
         )
-        .destructive(),
+        .destructive()
+        .on_server(),
         command(
             "correct",
             "Use your values over what a source imported, whatever the source later says.",
@@ -557,7 +566,8 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![writes::correct(store, actor, args.need("id"), &fields)?]))
             },
         )
-        .writes(),
+        .writes()
+        .on_server(),
         command(
             "exclude",
             "Leave something a source imported out of every read, such as a wrong weigh-in. `undo` brings it back.",
@@ -569,7 +579,8 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![writes::exclude(store, actor, args.need("id"), args.text("reason"))?]))
             },
         )
-        .writes(),
+        .writes()
+        .on_server(),
         command(
             "same_as",
             "Say an imported workout is the same as another workout, so it's counted once.",
@@ -585,7 +596,8 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![writes::same_as(store, actor, id, other_kind, other_id)?]))
             },
         )
-        .writes(),
+        .writes()
+        .on_server(),
         command(
             "versions",
             "Show every version of a record, oldest first, with who wrote each and when.",
@@ -607,7 +619,8 @@ fn table() -> Vec<Command> {
                 let out = json!({"kind": kind, "id": id, "record": record, "versions": found});
                 Ok(untrusted(out, &["record", "versions"]))
             },
-        ),
+        )
+        .on_server(),
         command(
             "import activities",
             "Import your own activities, with the muscles they work and how they are loaded, so the app can suggest \
@@ -640,7 +653,8 @@ fn table() -> Vec<Command> {
             "Your own ids start with x., as in x.cable_fly; one with a library id replaces that activity for you. \
                 One already the same is kept either way.",
         )
-        .writes(),
+        .writes()
+        .on_server(),
         command(
             "list",
             "List records of one kind, newest first where they have a time: sessions you logged (session), sets (effort), measurements \
@@ -711,7 +725,8 @@ fn table() -> Vec<Command> {
             "Muscle, load type and equipment names are in `schema vocabulary`. Dates are local dates, as the record \
                 was written. A filter that doesn't fit the kind is refused. truncated says more records matched than \
                 the limit.",
-        ),
+        )
+        .on_server(),
         command(
             "swap list",
             "Swaps for an activity, ranked as the app ranks them: activities that work the same muscles, the ones you \
@@ -740,7 +755,8 @@ fn table() -> Vec<Command> {
             "A swap scores 3 for each main muscle it shares, 1 for each muscle one works as main and the other as \
                 synergist, 0.5 for each shared synergist, less 1.5 for each main muscle the original doesn't work and \
                 1 for each it leaves out.",
-        ),
+        )
+        .on_server(),
         command(
             "effort history",
             "The sets you did of an activity, the last times you did it, newest first, each time with where it was.",
@@ -762,7 +778,8 @@ fn table() -> Vec<Command> {
         )
         .about(
             "A time is one session's sets, or a set logged without a session. This is the app's last time at the gym.",
-        ),
+        )
+        .on_server(),
         command(
             "query",
             "Run one read-only SQL query against the store.",
@@ -779,7 +796,8 @@ fn table() -> Vec<Command> {
             "Start with the views; `schema guide` says what every table, view and column means, and `describe` what \
                 each holds. Every metric is one row in `metrics`, with std_value in its code's own unit; \
                 `workouts` holds each workout once, across you and your sources.",
-        ),
+        )
+        .on_server(),
         command(
             "describe",
             "Show what data there is: every table and view with its key and row count, or for one of them each column's \
@@ -798,7 +816,8 @@ fn table() -> Vec<Command> {
         .about(
             "Run it before writing SQL, to see which columns are filled, which dates are covered and what values a \
                 column takes. Long text shows no values.",
-        ),
+        )
+        .on_server(),
         command(
             "schema",
             "Show the byobot contract (JSON Schema and the code registry), the store's SQL tables, the data guide to \
@@ -822,7 +841,8 @@ fn table() -> Vec<Command> {
                     Some(name) => schema(name),
                 })
             },
-        ),
+        )
+        .on_server(),
         command(
             "validate",
             "Check what you would write without writing it: a record's payload as `log` takes it, a batch, or a whole \
@@ -855,7 +875,8 @@ fn table() -> Vec<Command> {
                 Ok(out)
             },
         )
-        .about("An invalid document is an answer, not an error: valid is false and errors says why."),
+        .about("An invalid document is an answer, not an error: valid is false and errors says why.")
+        .on_server(),
         command(
             "review",
             "Summarize recent training: workouts done, planned sessions done and missed, the last two \
@@ -874,6 +895,7 @@ fn table() -> Vec<Command> {
             "Sets count once for each muscle an activity works, split into main and synergist. Loads compare only \
                 within one location. Each day's value comes from one source: yours, then sources in source_priority \
                 order.",
-        ),
+        )
+        .on_server(),
     ]
 }
