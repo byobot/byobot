@@ -1,0 +1,17 @@
+# Mutants no test can catch, because the code behaves the same either way.
+exclude_re = [
+    # x is not 0 here, so x < 0 and x <= 0 agree.
+    'canonical\.rs:\d+:21: replace < with <= in es$',
+    # The fields sit in separate bits, so | and ^ give the same id.
+    'replace \| with \^ in Uuid7::make$',
+    # Timing can't tell > from >= at the deadline.
+    'replace > with >= in limit_time$',
+    # The open flags are separate bits.
+    'replace \| with \^ in reader$',
+    # "10 min" either way at 600 s; the 60 s check shares the name and the column.
+    'replace < with <= in readable_seconds$',
+    # Rewrites the clock with the value it already holds.
+    'replace > with >= in Store::insert$',
+    # Only rebuilds a source_priority projection that comes out the same.
+    'replace && with \|\| in Store::project$',
+]

@@ -219,10 +219,10 @@ fn shape(
             *v = parsed(v);
         }
     }
-    if kind == "events" {
-        if let Some(v) = row.get_mut("payload") {
-            *v = parsed(v);
-        }
+    if kind == "events"
+        && let Some(v) = row.get_mut("payload")
+    {
+        *v = parsed(v);
     }
     if kind == "activity" && brief {
         row.retain(|k, v| BRIEF_ACTIVITY.contains(&k.as_str()) && !v.is_null());
@@ -347,14 +347,14 @@ pub fn effort_history(store: &Store, activity: &str, location: Option<&str>, lim
         set.insert("metrics".into(), metrics(store, "effort", &id, "")?.into());
     }
     let mut elsewhere = false;
-    if let Some(location) = location {
-        if sets.iter().any(|s| s["metrics"].get("load").is_some()) {
-            let here: Vec<_> = sets.iter().filter(|s| s["location_id"] == location).cloned().collect();
-            if here.is_empty() {
-                elsewhere = !sets.is_empty();
-            } else {
-                sets = here;
-            }
+    if let Some(location) = location
+        && sets.iter().any(|s| s["metrics"].get("load").is_some())
+    {
+        let here: Vec<_> = sets.iter().filter(|s| s["location_id"] == location).cloned().collect();
+        if here.is_empty() {
+            elsewhere = !sets.is_empty();
+        } else {
+            sets = here;
         }
     }
     let mut times: BTreeMap<String, Vec<Map<String, Value>>> = BTreeMap::new();

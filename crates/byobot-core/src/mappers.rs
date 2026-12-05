@@ -334,13 +334,13 @@ fn spaced(s: &str) -> String {
 /// `ts` as an instant written in `offset` (such as -05:00), so its local date is the source's.
 fn at(ts: &Value, offset: &Value) -> Read<String> {
     let mut m = moment(ts)?;
-    if truthy(offset) {
-        if let Some(minutes) = offset_minutes(offset.as_str().ok_or(Unreadable)?) {
-            if minutes.abs() >= 24 * 60 {
-                return Err(Unreadable);
-            }
-            m.offset_minutes = minutes;
+    if truthy(offset)
+        && let Some(minutes) = offset_minutes(offset.as_str().ok_or(Unreadable)?)
+    {
+        if minutes.abs() >= 24 * 60 {
+            return Err(Unreadable);
         }
+        m.offset_minutes = minutes;
     }
     Ok(m.stamp())
 }

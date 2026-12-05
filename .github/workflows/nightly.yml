@@ -1,6 +1,6 @@
 name: Nightly
 
-# The referee's soak, every mutant of the core and every state of the sync model.
+# The referee's soak, scale alone, every mutant of the core and every state of the sync model.
 # GitHub runs schedules late or drops them under load, so there are two a day.
 on:
   schedule:
@@ -24,8 +24,21 @@ jobs:
       BYOBOT_SOAK: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Soak
         run: cargo test --locked --release -p byobot-core --test referee -- --include-ignored
+
+  scale:
+    name: Cost doesn't grow with history
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: scale alone, in release
+        run: cargo test --locked --release -p byobot-core --test referee scale
 
   mutants:
     name: Every mutant of the core, shard ${{ matrix.shard }}
@@ -37,12 +50,13 @@ jobs:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: cargo-mutants
         run: cargo install --locked cargo-mutants@27.1.0
       - name: The tests catch every mutant
-        run: >
-          cargo mutants -p byobot-core --shard ${{ matrix.shard }}/16 -j 2 --timeout 300
-          -- -- --skip scale --skip crash --skip every_workout_counts_once
+        # scale's timings are noise beside other builds; it runs alone in its own job.
+        run: cargo mutants -p byobot-core --shard ${{ matrix.shard }}/16 -j 2 --timeout 300 -- -- --skip scale
 
   model:
     name: Sync model, every state
@@ -53,6 +67,8 @@ jobs:
         working-directory: spec
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Quint
         run: npm install -g @informalsystems/quint@0.35.0
       - name: Check every state of the small model
