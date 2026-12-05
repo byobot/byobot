@@ -484,4 +484,11 @@ mod tests {
         assert_eq!(words("weightlifting_msk"), "weightlifting msk");
         assert_eq!(words("_a-_b-"), " a b ");
     }
+
+    #[test]
+    fn snake_and_spaced_split_health_words_at_capitals() {
+        let snaked = ["asleepREM", "inBed", "ABc", "aBCd", "Élan"].map(snake);
+        assert_eq!(snaked, ["asleep_rem", "in_bed", "a_bc", "a_bcd", "élan"]);
+        assert_eq!(["crossTraining", "x9Yz", "ABc"].map(spaced), ["cross Training", "x9 Yz", "ABc"]);
+    }
 }
