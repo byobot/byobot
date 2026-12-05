@@ -307,6 +307,14 @@ fn errors_on_stderr_are_parseable_even_for_usage() {
 }
 
 #[test]
+fn an_unknown_flag_gets_the_cores_answer_for_every_command() {
+    let home = Home::new();
+    home.ok(&["init"]);
+    let e = home.err(&["same_as", "a", "b", "--bogus"]);
+    assert!(e["message"].as_str().unwrap().starts_with("same_as doesn't take bogus"), "{e}");
+}
+
+#[test]
 fn connect_needs_a_terminal_and_disconnect_without_a_sign_in_changes_nothing() {
     let home = Home::new();
     home.ok(&["init"]);

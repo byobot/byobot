@@ -434,7 +434,8 @@ fn new_password() -> Result<String, Error> {
 fn usage_error(e: &clap::Error) -> Value {
     let text = e.render().to_string();
     let usage = text.lines().find_map(|l| l.strip_prefix("Usage: ")).unwrap_or_default();
-    let name: Vec<&str> = usage.split(' ').skip(1).take_while(|w| w.chars().all(|c| c.is_ascii_lowercase())).collect();
+    let name: Vec<&str> =
+        usage.split(' ').skip(1).take_while(|w| w.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
     let flag = e.get(ContextKind::InvalidArg).map(|a| a.to_string()).unwrap_or_default();
     if let (ErrorKind::UnknownArgument, Some(c), Some(arg)) =
         (e.kind(), commands::named(&name.join(" ")), flag.strip_prefix("--"))
