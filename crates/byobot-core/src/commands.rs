@@ -106,11 +106,11 @@ fn times(store: &Store, mut fields: Map<String, Value>) -> Result<Map<String, Va
     Ok(fields)
 }
 
-/// The payload as a command writes it: times filled in, and held to the registry, except where it keeps what
-/// `before` already held.
-fn written(store: &mut Store, kind: &str, payload: Value, before: Option<&Value>) -> Result<Value> {
+/// The payload as a command writes it: times filled in, and held to the contract and the registry, except for
+/// registry refusals `before` already held.
+fn written(store: &mut Store, kind: &str, rid: &str, payload: Value, before: Option<&Value>) -> Result<Value> {
     let payload = timed(store, kind, payload)?;
-    let mut refused = store.contract.refusals(kind, &payload);
+    let mut refused = store.contract.payload_errors(kind, &payload, Some(rid));
     if let Some(before) = before.filter(|b| truthy(b)) {
         let held = store.contract.refusals(kind, before);
         refused.retain(|r| !held.contains(r));
@@ -146,25 +146,35 @@ fn one(mut written: Vec<Value>) -> Value {
     written.swap_remove(0)
 }
 
-/// A planned session must name activities, a location and a plan that exist, or written in the same log, or the app
-/// can't show it.
-fn check_references(store: &Store, records: &[(&str, Option<&str>, &Value)]) -> Result<()> {
-    let pending: BTreeSet<(&str, &str)> = records.iter().filter_map(|(kind, id, _)| Some((*kind, (*id)?))).collect();
-    let mut wanted: [(&str, &str, BTreeSet<&str>); 3] = [
-        ("activity", "activities", BTreeSet::new()),
-        ("location", "locations", BTreeSet::new()),
-        ("plan", "plans", BTreeSet::new()),
-    ];
-    for (_, _, p) in records.iter().filter(|(kind, _, _)| *kind == "planned_session") {
-        let blocks = p["blocks"].as_array().into_iter().flatten();
-        let efforts = blocks.flat_map(|b| b["efforts"].as_array().into_iter().flatten());
-        wanted[0].2.extend(efforts.filter_map(|e| e["activity_id"].as_str()));
-        wanted[1].2.extend(p["location_id"].as_str());
-        wanted[2].2.extend(p["links"]["part_of"]["id"].as_str());
+/// What a planned session may name, and the table each is in.
+const REFERENCED: [(&str, &str); 3] = [("activity", "activities"), ("location", "locations"), ("plan", "plans")];
+
+/// The ids a planned session names, of each kind in `REFERENCED`.
+fn named(p: &Value) -> [BTreeSet<&str>; 3] {
+    let blocks = p["blocks"].as_array().into_iter().flatten();
+    let efforts = blocks.flat_map(|b| b["efforts"].as_array().into_iter().flatten());
+    [
+        efforts.filter_map(|e| e["activity_id"].as_str()).collect(),
+        p["location_id"].as_str().into_iter().collect(),
+        p["links"]["part_of"]["id"].as_str().into_iter().collect(),
+    ]
+}
+
+/// The activities, location and plan a planned session names must exist, or be written with it, or the app can't
+/// show it. Those `before` already named are kept as they are.
+fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -> Result<()> {
+    let pending: BTreeSet<(&str, &str)> = changes.iter().map(|c| (c.kind.as_str(), c.id.as_str())).collect();
+    let kept = before.map(named).unwrap_or_default();
+    let mut wanted: [BTreeSet<&str>; 3] = Default::default();
+    for p in changes.iter().filter(|c| c.kind == "planned_session").filter_map(|c| c.payload.as_ref()) {
+        for (w, found) in wanted.iter_mut().zip(named(p)) {
+            w.extend(found);
+        }
     }
     let mut errors = vec![];
-    for (kind, table, ids) in wanted {
-        let ids: Vec<&str> = ids.into_iter().filter(|i| !pending.contains(&(kind, *i))).collect();
+    for (((kind, table), wanted), kept) in REFERENCED.into_iter().zip(wanted).zip(kept) {
+        let ids: Vec<&str> =
+            wanted.into_iter().filter(|i| !kept.contains(i) && !pending.contains(&(kind, *i))).collect();
         if ids.is_empty() {
             continue;
         }
@@ -192,28 +202,37 @@ fn check_references(store: &Store, records: &[(&str, Option<&str>, &Value)]) -> 
     Err(Error::Hinted("the planned session names records that don't exist".into(), errors.into()))
 }
 
-/// Create records, all or none. An id already in use is refused, never overwritten.
-pub fn log(store: &mut Store, actor: &Value, records: &[New]) -> Result<Vec<Value>> {
-    let named: Vec<_> = records.iter().map(|r| (r.kind.as_str(), r.id.as_deref(), &r.payload)).collect();
-    check_references(store, &named)?;
-    let mut changes = vec![];
-    for r in records {
-        authored(&r.kind)?;
+/// What `log` writes for `records`, checked as `log` checks them: ids, times and a planned session's part ids filled
+/// in, each payload held to the contract and the registry, then what planned sessions name.
+pub fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
+    let (mut changes, mut seen) = (vec![], BTreeSet::new());
+    for (i, r) in records.iter().enumerate() {
+        let at = |e| match e {
+            Error::Invalid(m) if records.len() > 1 => invalid(format!("record {i}: {m}")),
+            e => e,
+        };
+        authored(&r.kind).map_err(at)?;
         let rid = match r.id.as_deref().filter(|i| !i.is_empty()) {
             Some(rid) => rid.to_string(),
-            None => store.new_record_id(&r.kind)?,
+            None => store.new_record_id(&r.kind).map_err(at)?,
         };
+        if !seen.insert((r.kind.clone(), rid.clone())) {
+            return Err(invalid("one record twice in one log"));
+        }
         if r.kind == "activity" {
-            check_activity_id(&store.library, &rid)?;
+            check_activity_id(&store.library, &rid).map_err(at)?;
         }
         let payload = if r.kind == "planned_session" { parts(&rid, r.payload.clone(), &[]) } else { r.payload.clone() };
-        let payload = written(store, &r.kind, payload, None)?;
+        let payload = written(store, &r.kind, &rid, payload, None).map_err(at)?;
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
     }
-    let mut seen = BTreeSet::new();
-    if !changes.iter().all(|c| seen.insert((&c.kind, &c.id))) {
-        return Err(invalid("one record twice in one log"));
-    }
+    check_references(store, &changes, None)?;
+    Ok(changes)
+}
+
+/// Create records, all or none. An id already in use is refused, never overwritten.
+pub fn log(store: &mut Store, actor: &Value, records: &[New]) -> Result<Vec<Value>> {
+    let changes = prepared(store, records)?;
     store.write(actor, &changes)
 }
 
@@ -313,19 +332,20 @@ pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Val
     if kind == "planned_session" {
         return replan(store, actor, rid, merged);
     }
-    let payload = written(store, kind, merged, Some(&found["payload"]))?;
+    let payload = written(store, kind, rid, merged, Some(&found["payload"]))?;
     Ok(one(store.write(actor, &[put(kind, rid, payload, Some(&found))])?))
 }
 
 /// Write a planned session's new version. Blocks and planned efforts given without ids keep their old ids (see
 /// `parts`), so efforts already logged against them stay linked.
 pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Result<Value> {
-    check_references(store, &[("planned_session", Some(rid), &payload)])?;
     let current = store.current("planned_session", rid)?;
     let old = current.as_ref().and_then(|e| e["payload"]["blocks"].as_array().cloned()).unwrap_or_default();
     let payload = parts(rid, payload, &old);
-    let payload = written(store, "planned_session", payload, current.as_ref().map(|e| &e["payload"]))?;
-    Ok(one(store.write(actor, &[put("planned_session", rid, payload, current.as_ref())])?))
+    let payload = written(store, "planned_session", rid, payload, current.as_ref().map(|e| &e["payload"]))?;
+    let change = put("planned_session", rid, payload, current.as_ref());
+    check_references(store, std::slice::from_ref(&change), None)?;
+    Ok(one(store.write(actor, &[change])?))
 }
 
 fn efforts(block: &Value) -> &[Value] {
@@ -585,7 +605,7 @@ pub fn resolve(
         None => versions.iter().map(|v| text(&v["id"])).collect(),
     };
     let change = match choice {
-        Value::Object(_) => put(kind, rid, written(store, kind, choice.clone(), None)?, None),
+        Value::Object(_) => put(kind, rid, written(store, kind, rid, choice.clone(), None)?, None),
         Value::String(c) if c == "remove" => Change { op: "retract".into(), ..put(kind, rid, json!({}), None) },
         Value::String(c) => {
             let Some(picked) = versions.iter().find(|v| v["id"] == *c) else {

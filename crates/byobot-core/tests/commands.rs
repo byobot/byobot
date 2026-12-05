@@ -926,3 +926,14 @@ fn each_new_store_gets_its_own_key_and_device_name() {
     assert_ne!(a.device_id(), b.device_id());
     assert!(a.device_id().starts_with("device-"));
 }
+
+#[test]
+fn a_planned_session_is_checked_whole_before_what_it_names() {
+    let d = Scratch::new("refs_last");
+    let mut s = d.open("a");
+    let long = "a".repeat(200_000);
+    let efforts: Vec<Value> = (0..5).map(|i| json!({"activity_id": format!("{long}{i}")})).collect();
+    let plan = json!({"scheduled_on": "2026-11-25", "name": "Legs", "blocks": [{"efforts": efforts}]});
+    let m = invalid(commands::log(&mut s, &me(), &[new("planned_session", None, plan)]));
+    assert!(m.starts_with("blocks/0/efforts/0/activity_id: "), "the schema refuses it before any id is looked up");
+}

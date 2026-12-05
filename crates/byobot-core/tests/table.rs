@@ -405,14 +405,33 @@ fn schema_names_every_schema_and_serves_each() {
 }
 
 #[test]
-fn validate_answers_whether_a_document_would_be_taken() {
+fn validate_answers_as_log_would() {
     let mut s = scratch("validate");
-    let ok = s.run("validate", json!({"kind": "location", "document": {"name": "Example gym"}}));
-    assert_eq!(ok, json!({"valid": true, "kind": "location", "errors": []}));
-    let bad = s.run("validate", json!({"kind": "location", "document": {"name": 3}}));
-    assert_eq!(bad["valid"], false);
-    let batch = s.run("validate", json!({"kind": "batch", "document": [{"kind": "location", "payload": {}}]}));
-    assert!(batch["errors"][0].as_str().unwrap().starts_with("0: "), "{batch}");
+    let legs = json!({"scheduled_on": "2026-11-25", "name": "Legs",
+        "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]});
+    let mut typo = legs.clone();
+    typo["blocks"][0]["efforts"][0]["activity_id"] = "back_squat".into();
+    let set = json!({"activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 5}}});
+    let cases = [
+        ("location", Some("example_gym"), json!({"name": "Example gym"}), true),
+        ("location", None, json!({"name": "Example gym"}), false),
+        ("location", Some("home"), json!({"name": 3}), false),
+        ("planned_session", None, legs, true),
+        ("planned_session", None, typo.clone(), false),
+        ("effort", None, set, true),
+    ];
+    for (kind, id, document, valid) in cases {
+        let checked = s.run("validate", json!({"kind": kind, "id": id, "document": document}));
+        let logged = s.try_run("log", json!({"kind": kind, "id": id, "payload": document}));
+        assert_eq!((checked["valid"].clone(), logged.is_ok()), (json!(valid), valid), "{checked} {logged:?}");
+    }
+    let checked = s.run("validate", json!({"kind": "planned_session", "document": typo}));
+    assert_eq!(checked["errors"], json!(["the planned session names records that don't exist"]));
+    assert!(checked["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));
+    let batch = json!([{"kind": "location", "id": "a", "payload": {"name": "A"}},
+        {"kind": "location", "id": "b", "payload": {}}]);
+    let checked = s.run("validate", json!({"kind": "batch", "document": batch}));
+    assert!(checked["errors"][0].as_str().unwrap().starts_with("record 1: "), "{checked}");
     let not = s.run("validate", json!({"kind": "batch", "document": {}}));
     assert_eq!(not["errors"], json!(["a batch is a list of {kind, id?, payload}"]));
     assert_eq!(
@@ -877,7 +896,8 @@ fn every_failure_has_one_code() {
     let code = |r: Result<Value, Error>| r.unwrap_err().to_json();
     let missing = code(s.try_run("versions", json!({"kind": "plan", "id": PLAN})));
     assert_eq!(missing, json!({"error": "not_found", "message": format!("no plan {PLAN}")}));
-    let plan = json!({"scheduled_on": "2026-11-25", "blocks": [{"efforts": [{"activity_id": "back_squat"}]}]});
+    let plan = json!({"scheduled_on": "2026-11-25", "name": "Legs",
+        "blocks": [{"efforts": [{"activity_id": "back_squat"}]}]});
     let hinted = code(s.try_run("log", json!({"kind": "planned_session", "payload": plan})));
     assert_eq!(hinted["error"], "invalid");
     assert!(hinted["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));

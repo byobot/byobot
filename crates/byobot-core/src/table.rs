@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use serde_json::{Map, Value, json};
 
 use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
-use crate::contract::{Contract, REGISTRY, SCHEMA_VERSION, SCHEMAS};
+use crate::contract::{REGISTRY, SCHEMA_VERSION, SCHEMAS};
 use crate::query;
 use crate::reads;
 use crate::review;
@@ -296,8 +296,15 @@ fn source_record(store: &Store, rid: &str) -> Result<()> {
     }
 }
 
-fn kinds() -> Vec<&'static str> {
-    Contract::shipped().kind_versions().keys().map(String::as_str).collect()
+/// What `log` creates from `kind`, `payload` and `id`.
+fn records(kind: &str, payload: &Value, id: Option<&str>) -> Result<Vec<New>> {
+    if kind == "batch" {
+        return batch(payload).ok_or_else(|| invalid(NOT_A_BATCH));
+    }
+    if !payload.is_object() {
+        return Err(invalid("payload must be an object; a list is a batch"));
+    }
+    Ok(vec![New { kind: kind.into(), id: id.map(String::from), payload: payload.clone() }])
 }
 
 const SCHEMA_NAMES: [&str; 8] = ["common", "records", "event", "registry", "sync", "sql", "guide", "vocabulary"];
@@ -331,7 +338,7 @@ fn table() -> Vec<Command> {
     use Type::{Boolean, Integer, Json, Text};
     let loggable: Vec<&str> = AUTHORED.iter().copied().chain(["batch"]).collect();
     let versioned: Vec<&str> = AUTHORED.iter().copied().chain(["source_record", "overlay"]).collect();
-    let validated: Vec<&str> = ["event", "batch"].into_iter().chain(kinds()).collect();
+    let validated: Vec<&str> = loggable.iter().copied().chain(["event"]).collect();
     let list_kinds = reads::list_kinds();
     vec![
         command("status", "Show how much the store holds.", vec![], |store, _, _| {
@@ -364,17 +371,7 @@ fn table() -> Vec<Command> {
                 param("id", Text, "The record's id. Made up if left out; activities, locations and settings need one."),
             ],
             |store, actor, args| {
-                let records = if args.need("kind") == "batch" {
-                    batch(args.json("payload")).ok_or_else(|| invalid(NOT_A_BATCH))?
-                } else if args.json("payload").is_object() {
-                    vec![New {
-                        kind: args.need("kind").into(),
-                        id: args.text("id").map(String::from),
-                        payload: args.json("payload").clone(),
-                    }]
-                } else {
-                    return Err(invalid("payload must be an object; a list is a batch"));
-                };
+                let records = records(args.need("kind"), args.json("payload"), args.text("id"))?;
                 Ok(events(commands::log(store, actor, &records)?))
             },
         )
@@ -784,27 +781,27 @@ fn table() -> Vec<Command> {
                     .required()
                     .choices(&validated),
                 param("document", Json, "The JSON document to check.").required(),
+                param("id", Text, "The record's id, as `log` takes it."),
             ],
-            |_, _, args| {
-                let (kind, document) = (args.need("kind"), args.json("document"));
-                let contract = Contract::shipped();
-                let errors: Vec<String> = match kind {
-                    "batch" => match batch(document) {
-                        None => vec![NOT_A_BATCH.into()],
-                        Some(records) => records
-                            .iter()
-                            .enumerate()
-                            .flat_map(|(i, r)| {
-                                let errors = contract.payload_errors(&r.kind, &r.payload, r.id.as_deref());
-                                errors.into_iter().map(move |e| format!("{i}: {e}"))
-                            })
-                            .collect(),
-                    },
-                    "event" if !document.is_object() => vec!["an event is a JSON object".into()],
-                    "event" => contract.check(document).err().map(|r| r.0).into_iter().collect(),
-                    _ => contract.payload_errors(kind, document, None),
+            |store, _, args| {
+                let (kind, document, id) = (args.need("kind"), args.json("document"), args.text("id"));
+                let checked = match kind {
+                    "event" if id.is_some() => Err(invalid("an event has its own id")),
+                    "event" if !document.is_object() => Err(invalid("an event is a JSON object")),
+                    "event" => store.contract.check(document).map_err(|r| invalid(r.0)),
+                    _ => records(kind, document, id).and_then(|r| commands::prepared(store, &r).map(drop)),
                 };
-                Ok(json!({"valid": errors.is_empty(), "kind": kind, "errors": errors}))
+                let mut out = json!({"valid": checked.is_ok(), "kind": kind, "errors": []});
+                match checked {
+                    Ok(()) => {}
+                    Err(Error::Invalid(m)) => out["errors"] = json!([m]),
+                    Err(Error::Hinted(m, details)) => {
+                        out["errors"] = json!([m]);
+                        out["details"] = details;
+                    }
+                    Err(e) => return Err(e),
+                }
+                Ok(out)
             },
         )
         .about("An invalid document is an answer, not an error: valid is false and errors says why."),
