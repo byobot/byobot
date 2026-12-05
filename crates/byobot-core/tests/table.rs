@@ -490,6 +490,29 @@ fn query_and_describe_read_the_store() {
 }
 
 #[test]
+fn a_query_past_its_limit_counts_the_rest_up_to_a_cap() {
+    let s = scratch("query_limit");
+    let path = s.0.join("s.db");
+    let numbers = |n: usize| {
+        format!("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n}) SELECT i FROM n")
+    };
+    let all = query::query(&path, &numbers(10), 10, 5.0).unwrap();
+    assert_eq!((all["rows"].as_array().unwrap().len(), &all["truncated"]), (10, &json!(false)));
+    assert!(all.get("total_rows").is_none());
+    let some = query::query(&path, &numbers(10), 3, 5.0).unwrap();
+    assert_eq!(some["rows"], json!([{"i": 1}, {"i": 2}, {"i": 3}]));
+    assert_eq!(
+        (&some["truncated"], &some["total_rows"], &some["total_rows_exact"]),
+        (&json!(true), &json!(10), &json!(true))
+    );
+    let many = query::query(&path, &numbers(query::COUNT_CAP + 10), 3, 5.0).unwrap();
+    assert_eq!((&many["total_rows"], &many["total_rows_exact"]), (&json!(query::COUNT_CAP + 3), &json!(false)));
+    let slow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n WHERE i % 100000 = 0";
+    let stopped = query::query(&path, slow, 1, 0.5).unwrap();
+    assert_eq!((&stopped["truncated"], &stopped["total_rows_exact"]), (&json!(true), &json!(false)));
+}
+
+#[test]
 fn review_summarizes_recent_training() {
     let mut s = scratch("review");
     s.log(
