@@ -66,6 +66,14 @@ jobs:
           persist-credentials: false
       - name: Quint
         run: npm install -g @informalsystems/quint@0.35.0
+      # Quint fetches its evaluator anonymously, which GitHub's rate limit can refuse.
+      - name: Quint's Rust evaluator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir=~/.quint/rust-evaluator-v0.8.0
+          mkdir -p $dir
+          gh release download evaluator/v0.8.0 --repo quint-co/quint --pattern quint_evaluator-x86_64-unknown-linux-gnu.tar.gz --output - | tar -xz -C $dir
       - name: The rules hold
         run: quint run sync.qnt --main=protocol --invariant=rules --max-steps=16 --max-samples=50000 --seed=1 --backend=rust
       - name: Each planted bug breaks a rule
