@@ -243,7 +243,7 @@ fn two_erases_of_one_record_name_the_first_everywhere() {
             .unwrap()
             .into_iter()
             .filter(|e| e["op"] != "erase")
-            .map(|e| e["redacted_by"].clone())
+            .map(|e| e["erased_by"].clone())
             .collect();
         assert!(!named.is_empty() && named.iter().all(|n| *n == first), "{name}: {named:?}");
     }

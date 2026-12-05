@@ -29,7 +29,7 @@ pub const MAX_PREV: usize = 64;
 /// Per device, newest kept.
 const MAX_REJECTIONS: i64 = 1000;
 const BUSY: Duration = Duration::from_secs(5);
-const SELECT_EVENTS: &str = "SELECT header, payload, redacted_by FROM events";
+const SELECT_EVENTS: &str = "SELECT header, payload, erased_by FROM events";
 const COUNTED: [&str; 12] = [
     "events",
     "records",
@@ -62,13 +62,13 @@ CREATE TABLE IF NOT EXISTS events (
   actor_kind TEXT AS (json_extract(header, '$.actor.kind')), actor_id TEXT AS (json_extract(header, '$.actor.id')),
   actor_model TEXT AS (json_extract(header, '$.actor.model')), prev TEXT AS (json_extract(header, '$.prev')),
   batch TEXT AS (json_extract(header, '$.batch')), reverts TEXT AS (json_extract(header, '$.reverts')),
-  redacted_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL);
+  erased_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_record ON events (kind, record_id);
 CREATE INDEX IF NOT EXISTS events_batch ON events (batch) WHERE batch IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_device ON events (device_id, hlc);
 CREATE INDEX IF NOT EXISTS events_erase ON events (kind, record_id) WHERE op = 'erase';
-CREATE TRIGGER IF NOT EXISTS events_redact_only BEFORE UPDATE ON events
-  WHEN OLD.op = 'erase' OR NEW.payload != '{}' OR NEW.redacted_by IS NULL OR NEW.seq IS NOT OLD.seq
+CREATE TRIGGER IF NOT EXISTS events_erase_only BEFORE UPDATE ON events
+  WHEN OLD.op = 'erase' OR NEW.payload != '{}' OR NEW.erased_by IS NULL OR NEW.seq IS NOT OLD.seq
     OR NEW.id IS NOT OLD.id OR NEW.header IS NOT OLD.header
   BEGIN SELECT RAISE(ABORT, 'events are append-only; erase only blanks payloads'); END;
 CREATE TRIGGER IF NOT EXISTS events_append_only_delete BEFORE DELETE ON events
@@ -411,7 +411,7 @@ impl Store {
             Err(e) => return rejected(&e.to_string()),
         };
         if let Some(held) = self.event(id)? {
-            let blank = held.get("redacted_by").is_some() || event.get("redacted_by").is_some();
+            let blank = held.get("erased_by").is_some() || event.get("erased_by").is_some();
             let same = if held["record"]["kind"] == "source_record" {
                 content(&held, blank) == content(event, blank)
             } else if blank {
@@ -435,7 +435,7 @@ impl Store {
             (event["record"]["kind"].as_str().unwrap_or_default(), event["record"]["id"].as_str().unwrap_or_default());
         if kind == "source_record"
             && event["op"] != "erase"
-            && event.get("redacted_by").is_none()
+            && event.get("erased_by").is_none()
             && !later(event)
             && self.source_event_id(event).as_deref() != Some(id)
         {
@@ -443,7 +443,7 @@ impl Store {
         }
         self.insert(event)?;
         if let Some(erase) = self.erase_of(kind, rid)? {
-            self.redact(kind, rid, &erase)?;
+            self.blank(kind, rid, &erase)?;
         }
         let understood = self.contract.understands(event);
         if !understood {
@@ -460,10 +460,10 @@ impl Store {
     }
 
     /// Blank every other event of an erased record, keeping ids and order so the logbook still replays.
-    fn redact(&self, kind: &str, rid: &str, erase: &str) -> Result<()> {
+    fn blank(&self, kind: &str, rid: &str, erase: &str) -> Result<()> {
         let changed = self.conn.execute(
-            "UPDATE events SET payload = '{}', redacted_by = ? WHERE kind = ? AND record_id = ? AND op != 'erase' \
-             AND (redacted_by IS NULL OR redacted_by != ?)",
+            "UPDATE events SET payload = '{}', erased_by = ? WHERE kind = ? AND record_id = ? AND op != 'erase' \
+             AND (erased_by IS NULL OR erased_by != ?)",
             [erase, kind, rid, erase],
         )?;
         if changed > 0 {
@@ -490,11 +490,11 @@ impl Store {
     }
 
     fn insert(&mut self, e: &Value) -> Result<()> {
-        let redacted_by = e["redacted_by"].as_str();
+        let erased_by = e["erased_by"].as_str();
         let payload = jcs(&e["payload"]).map_err(|_| invalid("not JSON"))?;
         self.conn.execute(
-            "INSERT INTO events (id, redacted_by, payload, header) VALUES (?, ?, ?, ?)",
-            params![e["id"].as_str(), redacted_by, payload, header(e)],
+            "INSERT INTO events (id, erased_by, payload, header) VALUES (?, ?, ?, ?)",
+            params![e["id"].as_str(), erased_by, payload, header(e)],
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
         let seen = Reading::parse(hlc).unwrap_or(Reading::new(0, 0));
@@ -687,7 +687,7 @@ impl Store {
 
     /// Every live record of `kind` (every kind when empty) with its current version, in kind then id order.
     pub fn records(&self, kind: &str) -> Result<Vec<(Record, Value)>> {
-        let sql = "SELECT e.header, e.payload, e.redacted_by, r.kind, r.id, r.current, r.live, r.conflict, r.erased, \
+        let sql = "SELECT e.header, e.payload, e.erased_by, r.kind, r.id, r.current, r.live, r.conflict, r.erased, \
                    r.heads, r.tips FROM records r JOIN events e ON e.id = r.current \
                    WHERE r.live = 1 AND (?1 = '' OR r.kind = ?1) ORDER BY r.kind, r.id";
         let mut stmt = self.conn.prepare(sql)?;
@@ -1028,7 +1028,7 @@ fn shape(contract: &Contract, library: &Library) -> String {
 fn header(event: &Value) -> String {
     let mut out = event.as_object().cloned().unwrap_or_default();
     out.shift_remove("payload");
-    out.shift_remove("redacted_by");
+    out.shift_remove("erased_by");
     jcs(&Value::Object(out)).unwrap_or_default()
 }
 
@@ -1048,7 +1048,7 @@ fn envelope(row: &Row) -> rusqlite::Result<Value> {
     let mut event = parse(0)?;
     event["payload"] = parse(1)?;
     if let Some(by) = row.get::<_, Option<String>>(2)? {
-        event["redacted_by"] = by.into();
+        event["erased_by"] = by.into();
     }
     Ok(event)
 }

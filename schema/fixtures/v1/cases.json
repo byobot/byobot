@@ -1241,7 +1241,7 @@
    }
   },
   {
-   "name": "effort/redacted",
+   "name": "effort/blanked",
    "outcome": "accepted",
    "description": "An event of an erased record, blanked and pointing at the erase.",
    "data": {
@@ -1261,7 +1261,7 @@
      "id": "me"
     },
     "prev": [],
-    "redacted_by": "019aa000-0000-7000-8000-000000000017",
+    "erased_by": "019aa000-0000-7000-8000-000000000017",
     "payload": {}
    }
   },
@@ -3393,7 +3393,7 @@
    }
   },
   {
-   "name": "redacted/with_payload",
+   "name": "blanked/with_payload",
    "outcome": "rejected",
    "description": "A blanked event keeps nothing of its payload.",
    "data": {
@@ -3448,7 +3448,7 @@
       }
      }
     },
-    "redacted_by": "019aa000-0000-7000-8000-000000000017"
+    "erased_by": "019aa000-0000-7000-8000-000000000017"
    }
   },
   {

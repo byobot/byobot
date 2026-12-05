@@ -24,15 +24,15 @@ pub(crate) struct Index {
 }
 
 impl Index {
-    /// One record's events as held (redacted ones with `redacted_by`), and which of them this build understands.
+    /// One record's events as held (blanked ones with `erased_by`), and which of them this build understands.
     pub(crate) fn of(kind: &str, events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, BadNumber> {
         let held: BTreeMap<&str, &Value> = events.iter().map(|e| (id(e), e)).collect();
         let erased = events.iter().any(|e| e["op"] == "erase");
-        // a redacted event whose erase isn't held yet takes no part, so a forged one can't blank a live record
+        // a blanked event whose erase isn't held yet takes no part, so a forged one can't blank a live record
         let versions: Vec<&Value> = held
             .values()
             .filter(|e| {
-                !erased && (e["op"] == "put" || e["op"] == "retract" || later(e)) && e.get("redacted_by").is_none()
+                !erased && (e["op"] == "put" || e["op"] == "retract" || later(e)) && e.get("erased_by").is_none()
             })
             .copied()
             .collect();

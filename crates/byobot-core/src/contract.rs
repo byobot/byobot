@@ -204,7 +204,7 @@ impl Contract {
         if !real_day("timestamp", &event["ts"])? {
             broken.insert("real_date");
         }
-        if event["op"] != "put" || event.get("redacted_by").is_some() {
+        if event["op"] != "put" || event.get("erased_by").is_some() {
             return Ok(broken);
         }
         let (kind, rid, p) =

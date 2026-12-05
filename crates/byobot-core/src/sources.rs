@@ -213,7 +213,7 @@ pub fn history(store: &Store, rid: &str) -> Result<Vec<Value>> {
     let mut puts: Vec<Value> = store
         .history("source_record", rid)?
         .into_iter()
-        .filter(|e| e["op"] == "put" && e.get("redacted_by").is_none())
+        .filter(|e| e["op"] == "put" && e.get("erased_by").is_none())
         .collect();
     puts.sort_by(|a, b| RevisionOrder::of(a).cmp(&RevisionOrder::of(b)));
     Ok(puts)

@@ -711,10 +711,10 @@ public struct Event: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// Set by undo: the event this one takes back.
     public var reverts: String?
     /// Set when the record was erased: the erase event. The payload is then empty.
-    public var redactedBy: String?
+    public var erasedBy: String?
     public var payload: JSONValue
 
-    public init(id: String, schemaVersion: Int, record: RecordRef, op: Op, kindVersion: Int? = nil, hlc: String, ts: String, deviceId: String, actor: Actor, prev: [String], batch: String? = nil, reverts: String? = nil, redactedBy: String? = nil, payload: JSONValue) {
+    public init(id: String, schemaVersion: Int, record: RecordRef, op: Op, kindVersion: Int? = nil, hlc: String, ts: String, deviceId: String, actor: Actor, prev: [String], batch: String? = nil, reverts: String? = nil, erasedBy: String? = nil, payload: JSONValue) {
         self.id = id
         self.schemaVersion = schemaVersion
         self.record = record
@@ -727,7 +727,7 @@ public struct Event: Codable, Equatable, Hashable, Sendable, Identifiable {
         self.prev = prev
         self.batch = batch
         self.reverts = reverts
-        self.redactedBy = redactedBy
+        self.erasedBy = erasedBy
         self.payload = payload
     }
 
@@ -744,7 +744,7 @@ public struct Event: Codable, Equatable, Hashable, Sendable, Identifiable {
         case prev
         case batch
         case reverts
-        case redactedBy = "redacted_by"
+        case erasedBy = "erased_by"
         case payload
     }
 }

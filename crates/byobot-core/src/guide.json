@@ -340,7 +340,7 @@
     "prev": "JSON array of the events it follows.",
     "batch": "The batch it was written in.",
     "reverts": "The event it undoes, if any.",
-    "redacted_by": "The erase that blanked it, if any.",
+    "erased_by": "The erase that blanked it, if any.",
     "payload": "The record as written, as JSON.",
     "header": "The event less its payload, as JSON."
    }

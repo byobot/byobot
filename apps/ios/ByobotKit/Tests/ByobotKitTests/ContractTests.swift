@@ -37,7 +37,7 @@ final class ContractTests: XCTestCase {
         var checked = Set<String>()
         for (name, data) in try kept() {
             let event = try JSONDecoder().decode(Event.self, from: Fixtures.data(data))
-            guard event.op == .put, event.redactedBy == nil, event.kindVersion == KindVersion.all[event.record.kind] else {
+            guard event.op == .put, event.erasedBy == nil, event.kindVersion == KindVersion.all[event.record.kind] else {
                 continue
             }
             switch event.record.kind {

@@ -97,7 +97,7 @@ fn resolving_with_a_combined_version_clears_the_conflict_everywhere() {
 }
 
 #[test]
-fn erase_wins_and_redacts_later_writes() {
+fn erase_wins_and_blanks_later_writes() {
     let mut w = pair();
     let late = w.author("laptop", edit("e1", 9));
     w.author("phone", erase("e1"));
