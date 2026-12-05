@@ -438,6 +438,19 @@ fn undoing_a_log_retracts_the_record() {
 }
 
 #[test]
+fn undoing_the_undo_of_a_remove_removes_it_again() {
+    let d = Scratch::new();
+    let mut s = open(&d, "a");
+    let r = rid(&log(&mut s, "effort", None, effort(5)));
+    let removed = writes::remove(&mut s, &me(), "effort", &r, None).unwrap();
+    let back = writes::undo(&mut s, &me(), removed["id"].as_str().unwrap()).unwrap();
+    assert!(s.current("effort", &r).unwrap().is_some());
+    let again = writes::undo(&mut s, &me(), back[0]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(again[0]["op"], "retract");
+    assert!(s.current("effort", &r).unwrap().is_none());
+}
+
+#[test]
 fn a_resolve_keeps_the_kind_version_of_the_version_it_picks() {
     let d = Scratch::new();
     let mut a = open(&d, "a");
