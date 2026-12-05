@@ -102,7 +102,7 @@ fn code(row: &Map<String, Value>) -> String {
 }
 
 /// A record's metrics by code, for the record itself or one part of it.
-pub fn metrics(store: &Store, kind: &str, rid: &str, part: &str) -> Result<Map<String, Value>> {
+pub(crate) fn metrics(store: &Store, kind: &str, rid: &str, part: &str) -> Result<Map<String, Value>> {
     let sql = "SELECT code, value, min, max, unit, text FROM metrics \
                WHERE owner_kind = ? AND owner_id = ? AND part_id = ? ORDER BY code";
     let rows = objects(store, sql, &[text(kind), text(rid), text(part)])?;
@@ -110,7 +110,7 @@ pub fn metrics(store: &Store, kind: &str, rid: &str, part: &str) -> Result<Map<S
 }
 
 /// A workout's metrics by code, each with the record it came from.
-pub fn workout_metrics(store: &Store, workout: &str) -> Result<Map<String, Value>> {
+pub(crate) fn workout_metrics(store: &Store, workout: &str) -> Result<Map<String, Value>> {
     let sql = "SELECT * FROM workout_metrics WHERE workout_id = ? ORDER BY code";
     let mut out = Map::new();
     for r in objects(store, sql, &[text(workout)])? {
@@ -312,7 +312,7 @@ fn shape(
 }
 
 /// The sessions and source records one workout is made of, each with its source.
-pub fn workout_items(store: &Store, workout: &str) -> Result<Vec<Value>> {
+pub(crate) fn workout_items(store: &Store, workout: &str) -> Result<Vec<Value>> {
     let sql = "SELECT i.kind, i.id, s.source FROM workout_items i LEFT JOIN source_records s \
                ON i.kind = 'source_record' AND s.id = i.id WHERE workout_id = ? ORDER BY i.kind, i.id";
     Ok(objects(store, sql, &[text(workout)])?.into_iter().map(Value::Object).collect())

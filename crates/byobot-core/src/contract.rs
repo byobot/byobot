@@ -109,7 +109,7 @@ impl Contract {
         Ok(Contract { events: Some(events), ..Contract::new(registry)? })
     }
 
-    pub fn registry(&self) -> &Value {
+    pub(crate) fn registry(&self) -> &Value {
         &self.registry
     }
 
@@ -359,7 +359,7 @@ impl Contract {
     }
 
     /// `m[key]` in the code's own unit, or None when it can't be converted.
-    pub fn canonical(&self, code: &str, m: &Map<String, Value>, key: &str) -> Read<Option<f64>> {
+    pub(crate) fn canonical(&self, code: &str, m: &Map<String, Value>, key: &str) -> Read<Option<f64>> {
         let (Some(spec), Some(x)) = (self.codes.get(code), m.get(key).and_then(Value::as_f64)) else {
             return Ok(None);
         };
@@ -414,7 +414,7 @@ impl Code {
 }
 
 /// Whether the event is of a later schema_version: kept and relayed, never applied (except an erase).
-pub fn later(event: &Value) -> bool {
+pub(crate) fn later(event: &Value) -> bool {
     event.get("schema_version").and_then(Value::as_f64).is_some_and(|v| v > SCHEMA_VERSION as f64)
 }
 

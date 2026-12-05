@@ -23,7 +23,7 @@ impl Moment {
         Moment { micros: now.as_microsecond(), offset_minutes: minutes(TimeZone::system().to_offset(now).seconds()) }
     }
 
-    pub fn millis(self) -> i64 {
+    pub(crate) fn millis(self) -> i64 {
         self.micros.div_euclid(1000)
     }
 
@@ -61,8 +61,8 @@ impl Moment {
 /// A time as written: microseconds since 1970-01-01 on its own clock, and its offset in minutes if it gives one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Written {
-    pub wall: i64,
-    pub offset: Option<i32>,
+    pub(crate) wall: i64,
+    pub(crate) offset: Option<i32>,
 }
 
 impl Written {
@@ -135,7 +135,7 @@ fn number(b: &[u8], max: i64) -> Option<i64> {
 pub(crate) struct OutOfRange;
 
 /// A time zone by its exact IANA name.
-pub fn zone(name: &str) -> Option<TimeZone> {
+pub(crate) fn zone(name: &str) -> Option<TimeZone> {
     TimeZone::get(name).ok().filter(|z| z.iana_name() == Some(name))
 }
 

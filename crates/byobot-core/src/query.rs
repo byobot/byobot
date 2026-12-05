@@ -26,7 +26,7 @@ const ANSWER_BYTES: usize = 16 << 20;
 pub const COUNT_CAP: usize = 100_000;
 
 /// The store's SQL tables, for people and agents writing queries.
-pub fn ddl() -> &'static str {
+pub(crate) fn ddl() -> &'static str {
     static TEXT: OnceLock<String> = OnceLock::new();
     TEXT.get_or_init(|| {
         let (mut out, mut pending) = (String::new(), String::new());
