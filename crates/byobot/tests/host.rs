@@ -29,11 +29,13 @@ impl Server {
     fn start(home: &Home) -> Server {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let url = format!("http://127.0.0.1:{port}");
+        std::fs::create_dir_all(&home.0).unwrap();
+        let log = std::fs::File::create(home.0.join("host.log")).unwrap();
         let child = home
             .command()
             .args(["host", "--url", &url, "--listen", &format!("127.0.0.1:{port}")])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(log)
             .spawn()
             .unwrap();
         let agent: ureq::Agent =
@@ -487,4 +489,19 @@ fn password_checks_a_client_gives_up_on_dont_pile_up() {
     }
     let during = threads();
     assert!(during < before + 20, "{before} threads, then {during}: each check holds a thread and its memory");
+}
+
+#[test]
+fn the_log_says_what_failed_in_plain_text() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let token = sign_in(&server, "guest", "read");
+    std::fs::write(home.0.join("profiles/guest/byobot.db"), [7u8; 4096]).unwrap();
+    let (status, answer) = server.post("/api/status", Some(self::token(&token)), &json!({}));
+    assert_eq!(status, 500, "{answer}");
+    let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
+    let line = log.lines().find(|l| l.contains("not a database")).expect("the fault is logged");
+    assert!(!line.contains('\u{1b}'), "{line}");
+    assert!(!log.contains(self::token(&token)));
 }
