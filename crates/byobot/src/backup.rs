@@ -36,7 +36,7 @@ pub fn export(store: &mut Store, path: &Path) -> Result<Value, Error> {
     Ok(json!({
         "path": tilde(path),
         "events": lines.len() - 1,
-        "note": "The file holds the store's key: anyone with it can read the whole logbook. Keep it private.",
+        "note": "The file holds the whole logbook and the store's key. Keep it private.",
     }))
 }
 
