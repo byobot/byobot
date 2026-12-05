@@ -466,7 +466,7 @@ fn why(body: &str) -> String {
         let parts: Vec<String> = ["error", "error_description", "message"]
             .iter()
             .filter_map(|k| match &m.get(*k)? {
-                Value::String(s) if !s.is_empty() => Some(s.clone()),
+                Value::String(s) => Some(s.clone()),
                 Value::Number(n) => Some(n.to_string()),
                 _ => None,
             })
