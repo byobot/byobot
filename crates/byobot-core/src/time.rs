@@ -31,13 +31,23 @@ impl Moment {
 
     /// RFC 3339 to the millisecond in the moment's own offset, `Z` for UTC.
     pub fn stamp(self) -> String {
+        self.written(3)
+    }
+
+    /// As `stamp`, but to the microsecond when the moment falls between milliseconds.
+    fn exact(self) -> String {
+        self.written(if self.micros % 1000 == 0 { 3 } else { 6 })
+    }
+
+    fn written(self, digits: u32) -> String {
         let t = self.wall().rem_euclid(DAY);
-        let (s, ms) = (t / SECOND, t / 1000 % 1000);
+        let (s, fraction) = (t / SECOND, t % SECOND / 10_i64.pow(6 - digits));
         let offset = match self.offset_minutes {
             0 => "Z".to_string(),
             o => format!("{}{:02}:{:02}", if o < 0 { '-' } else { '+' }, o.abs() / 60, o.abs() % 60),
         };
-        format!("{}T{:02}:{:02}:{:02}.{ms:03}{offset}", self.date(), s / 3600, s / 60 % 60, s % 60)
+        let width = digits as usize;
+        format!("{}T{:02}:{:02}:{:02}.{fraction:0width$}{offset}", self.date(), s / 3600, s / 60 % 60, s % 60)
     }
 }
 
@@ -142,7 +152,7 @@ pub fn zone(name: &str) -> Option<TimeZone> {
 
 /// A time without an offset is local: in `zone`, else this machine's, written with the offset in force then (in a
 /// gap or an overlap, the one before the change). A time in UTC (`Z`) is the same instant in `zone`, if there is
-/// one. Anything else stays as it is.
+/// one. Anything else stays as it is. The microseconds given are kept.
 pub fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>, OutOfRange> {
     let Some(at) = parse(ts) else { return Ok(None) };
     let moment = match (at.offset, zone) {
@@ -158,7 +168,7 @@ pub fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>, OutOfR
         }
     };
     let year = civil(moment.wall().div_euclid(DAY)).0;
-    if (0..=9999).contains(&year) { Ok(Some(moment.stamp())) } else { Err(OutOfRange) }
+    if (0..=9999).contains(&year) { Ok(Some(moment.exact())) } else { Err(OutOfRange) }
 }
 
 /// An offset in whole minutes, as RFC 3339 writes one.
@@ -262,6 +272,8 @@ mod tests {
         let local = |s| local(s, Some(&ny)).unwrap();
         assert_eq!(local("2026-03-02T10:00:00").as_deref(), Some("2026-03-02T10:00:00.000-05:00"));
         assert_eq!(local("2026-03-02T15:00:00Z").as_deref(), Some("2026-03-02T10:00:00.000-05:00"));
+        assert_eq!(local("2026-03-02T15:00:00.123456Z").as_deref(), Some("2026-03-02T10:00:00.123456-05:00"));
+        assert_eq!(local("2026-03-02T10:00:00.12").as_deref(), Some("2026-03-02T10:00:00.120-05:00"));
         assert_eq!(local("2026-03-08T02:30:00").as_deref(), Some("2026-03-08T02:30:00.000-05:00"));
         assert_eq!(local("2026-11-01T01:30:00").as_deref(), Some("2026-11-01T01:30:00.000-04:00"));
         assert_eq!(local("1850-01-01T00:00:00").as_deref(), Some("1850-01-01T00:00:00.000-04:56"));
