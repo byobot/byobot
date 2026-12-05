@@ -450,6 +450,11 @@ fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
     };
     assert_eq!(workouts(&mut s, "whoop"), [json!("2026-11-20T20:00:00Z")]);
     assert!(workouts(&mut s, "garmin").is_empty());
+    let from = json!({"kind": "source_record", "id": id});
+    assert_eq!(
+        s.run("list", json!({"kind": "workouts", "source": "whoop"}))["items"][0]["metrics"],
+        json!({"duration": {"value": 2700, "unit": "s", "from": from}, "whoop_strain": {"value": 8.1, "from": from}})
+    );
 }
 
 #[test]
