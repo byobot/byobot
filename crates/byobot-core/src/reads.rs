@@ -34,7 +34,7 @@ const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
 const JSON_COLUMNS: [&str; 8] =
     ["tags", "equipment", "targets", "default_metrics", "resistance_curve", "value", "raw", "fields"];
 const BRIEF_ACTIVITY: [&str; 9] =
-    ["id", "name", "targets", "load_type", "equipment", "movement_type", "fatigue", "default_metrics", "source"];
+    ["id", "name", "targets", "load_type", "equipment", "movement_type", "fatigue", "default_metrics", "library"];
 
 /// Every kind `list` takes.
 pub(crate) fn list_kinds() -> Vec<&'static str> {
@@ -48,7 +48,8 @@ pub(crate) fn filters() -> Vec<(&'static str, Vec<&'static str>)> {
         ("id", list_kinds().into_iter().filter(|k| *k != "workout").collect()),
         ("type", vec!["event", "observation", "source_record"]),
         ("activity", vec!["effort"]),
-        ("source", vec!["activity", "observation", "source_record", "workout"]),
+        ("source", vec!["observation", "source_record", "workout"]),
+        ("library", vec!["activity"]),
         ("muscle", vec!["activity"]),
         ("equipment", vec!["activity"]),
         ("since", timed.clone()),
@@ -174,8 +175,12 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool
             "effort" => w.add("activity_id = ?", f("activity"), 1),
             _ => {}
         }
-        if ["observation", "source_record", "activity"].contains(&kind) {
+        if ["observation", "source_record"].contains(&kind) {
             w.add("source = ?", f("source"), 1);
+        }
+        if let Some(library) = filters.get("library").and_then(Value::as_bool) {
+            w.clauses.push("library = ?".into());
+            w.args.push(SqlValue::Integer(library.into()));
         }
         if kind == "workout" {
             let theirs = "id IN (SELECT workout_id FROM workout_items i JOIN source_records s ON s.id = i.id \

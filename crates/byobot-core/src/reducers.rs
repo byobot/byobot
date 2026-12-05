@@ -17,7 +17,7 @@ use crate::{views, workouts};
 const TABLES_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS activities (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, movement_type TEXT, fatigue INTEGER, tags TEXT, load_type TEXT,
-  equipment TEXT, targets TEXT, default_metrics TEXT, resistance_curve TEXT, source TEXT NOT NULL);
+  equipment TEXT, targets TEXT, default_metrics TEXT, resistance_curve TEXT, library INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS plans (
@@ -149,7 +149,7 @@ pub(crate) fn project(
     conn.execute("DELETE FROM metrics WHERE owner_kind = ? AND owner_id = ?", [kind, rid])?;
     match payload.filter(|p| !p.is_null()) {
         Some(p) => match kind {
-            "activity" => activity(conn, rid, p, "store"),
+            "activity" => activity(conn, rid, p, false),
             "location" => insert(conn, "locations", [text(rid), sql(need(p, "name")?)?]),
             "setting" => {
                 let value = jcs(need(p, "value")?).map_err(Unreadable::from)?;
@@ -165,7 +165,7 @@ pub(crate) fn project(
             _ => Ok(()),
         },
         None => match library.by_id().get(rid) {
-            Some(p) if kind == "activity" => activity(conn, rid, p, "library"),
+            Some(p) if kind == "activity" => activity(conn, rid, p, true),
             _ => Ok(()),
         },
     }
@@ -181,11 +181,11 @@ pub(crate) fn clear(conn: &Connection, library: &Library) -> Out {
 
 /// The library's activities, less those you've written yourself.
 pub(crate) fn seed_library(conn: &Connection, library: &Library) -> Out {
-    conn.execute("DELETE FROM activities WHERE source = 'library'", [])?;
+    conn.execute("DELETE FROM activities WHERE library = 1", [])?;
     let mut stmt = conn.prepare("SELECT id FROM activities")?;
     let mine: HashSet<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for (rid, p) in library.by_id().iter().filter(|(rid, _)| !mine.contains(*rid)) {
-        activity(conn, rid, p, "library")?;
+        activity(conn, rid, p, true)?;
     }
     Ok(())
 }
@@ -316,7 +316,7 @@ fn metrics(
     Ok(())
 }
 
-fn activity(conn: &Connection, rid: &str, p: &Value, source: &str) -> Out {
+fn activity(conn: &Connection, rid: &str, p: &Value, library: bool) -> Out {
     let as_json = |key| json(get(p, key)?);
     insert(
         conn,
@@ -332,7 +332,7 @@ fn activity(conn: &Connection, rid: &str, p: &Value, source: &str) -> Out {
             as_json("targets")?,
             as_json("default_metrics")?,
             as_json("resistance_curve")?,
-            text(source),
+            Sql::Integer(library.into()),
         ],
     )
 }

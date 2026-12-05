@@ -95,7 +95,7 @@
     "targets": "JSON object: main and synergists arrays of muscle names.",
     "default_metrics": "JSON array of the codes it is usually logged with.",
     "resistance_curve": "JSON object: where in the range it is hardest.",
-    "source": "library (shipped with byobot) or store (yours)."
+    "library": "1 if it ships with byobot, 0 if it is yours."
    }
   },
   "locations": {

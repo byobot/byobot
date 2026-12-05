@@ -100,9 +100,9 @@ fn an_activity_is_the_librarys_or_your_own() {
     log(&mut s, "location", Some("ab_wheel"), json!({"name": "Same id, other kind"}));
     writes::remove(&mut s, &me(), "location", "ab_wheel", None).unwrap();
     writes::remove(&mut s, &me(), "activity", "ab_wheel", None).unwrap();
-    let source = "SELECT source FROM activities WHERE id = 'ab_wheel'";
+    let library = "SELECT library FROM activities WHERE id = 'ab_wheel'";
     let conn = rusqlite::Connection::open(d.0.join("a.db")).unwrap();
-    assert_eq!(conn.query_row(source, [], |r| r.get::<_, String>(0)).unwrap(), "library");
+    assert_eq!(conn.query_row(library, [], |r| r.get::<_, i64>(0)).unwrap(), 1);
 }
 
 #[test]

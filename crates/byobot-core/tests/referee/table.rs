@@ -247,16 +247,16 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
 }
 
 #[test]
-fn list_activities_by_source_muscle_and_equipment() {
+fn list_activities_by_library_muscle_and_equipment() {
     let mut s = bench();
     s.run(
         "import activities",
         json!({"activities": [{"id": "x.fly", "name": "Fly", "load_type": "cable",
         "targets": {"main": ["chest"]}}]}),
     );
-    let mine = s.run("list", json!({"kind": "activity", "source": "store"}));
+    let mine = s.run("list", json!({"kind": "activity", "library": false}));
     assert_eq!(mine["count"], 1);
-    let library = s.run("list", json!({"kind": "activity", "source": "library", "limit": 1000}))["count"].clone();
+    let library = s.run("list", json!({"kind": "activity", "library": true, "limit": 1000}))["count"].clone();
     assert!(library.as_i64().unwrap() > 100);
     let cable = s.run("list", json!({"kind": "activity", "equipment": "cable", "muscle": "chest", "limit": 1000}));
     let ids: Vec<&str> = cable["items"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();

@@ -632,9 +632,9 @@ fn table() -> Vec<Command> {
                 param(
                     "source",
                     Text,
-                    "Only this source, such as whoop (observation, source_record, workout), or for \
-                       activities `library` (shipped with byobot) or `store` (yours).",
+                    "Only this source, such as whoop (observation, source_record, workout).",
                 ),
+                param("library", Boolean, "Only activities shipped with byobot (true) or only yours (false) (activity)."),
                 param("muscle", Text, "Only activities that work this muscle, as main or synergist (activity)."),
                 param(
                     "equipment",
@@ -652,7 +652,7 @@ fn table() -> Vec<Command> {
             |store, _, args| {
                 let kind = args.need("kind");
                 for (name, fits) in reads::filters() {
-                    if args.text(name).is_some() && !fits.contains(&kind) {
+                    if args.0.contains_key(name) && !fits.contains(&kind) {
                         return Err(invalid(format!(
                             "{name} doesn't apply to list {kind}; it fits {}",
                             fits.join(", ")
