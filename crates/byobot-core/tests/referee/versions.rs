@@ -81,6 +81,7 @@ fn derived_tables_rebuild_when_the_rules_change() {
     conn.execute("UPDATE meta SET value = 'older' WHERE key = 'shape'", []).unwrap();
     conn.execute("DELETE FROM efforts", []).unwrap();
     drop(conn);
-    let store = Store::open(&path, Options { device_id: Some("laptop".into()), ..Options::default() }).unwrap();
+    let store =
+        Store::open(&path, Options { device_id: Some(crate::world::device("laptop")), ..Options::default() }).unwrap();
     assert_eq!(tables(&store), want);
 }

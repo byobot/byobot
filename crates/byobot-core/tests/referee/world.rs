@@ -107,9 +107,9 @@ impl Scratch {
         Scratch(dir)
     }
 
-    /// The store `name` in this directory, its device named `name` too.
+    /// The store `name` in this directory, on the device named `name` too.
     pub fn open(&self, name: &str, options: Options) -> Store {
-        Store::open(&self.0.join(format!("{name}.db")), Options { device_id: Some(name.into()), ..options }).unwrap()
+        Store::open(&self.0.join(format!("{name}.db")), Options { device_id: Some(device(name)), ..options }).unwrap()
     }
 }
 
@@ -122,6 +122,11 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// The device id a test's device name stands for.
+pub fn device(name: &str) -> String {
+    rid("device", name)
 }
 
 /// The id a test's short name stands for: itself for kinds named by slug, else a UUID made from it.
@@ -222,11 +227,11 @@ impl World {
             Box::new(move || at.get())
         };
         let new_id = device_ids(name, counter.clone());
-        let options = Options { contract, device_id: Some(name.into()), wall, new_id, ..Options::default() };
+        let options = Options { contract, device_id: Some(device(name)), wall, new_id, ..Options::default() };
         let store = Store::open(&path, options).unwrap();
         let mut rep = Rep {
             store,
-            shadow: Replica::new(name),
+            shadow: Replica::new(&device(name)),
             held: BTreeSet::new(),
             clock: Clock::default(),
             path,
@@ -373,7 +378,7 @@ impl World {
         let at = rep.at.clone();
         let options = Options {
             contract: upgraded(version),
-            device_id: Some(name.into()),
+            device_id: Some(device(name)),
             wall: Box::new(move || at.get()),
             new_id: device_ids(name, rep.counter.clone()),
             ..Options::default()
@@ -464,7 +469,7 @@ impl World {
                 .then(|| u64::from_be_bytes([0, 0, b[10], b[11], b[12], b[13], b[14], b[15]]))
         });
         rep.counter.set(own.max().unwrap_or(0));
-        rep.shadow = Replica::restore(name, &backup.writes);
+        rep.shadow = Replica::restore(&device(name), &backup.writes);
         rep.held = backup.held.clone();
         self.replicas.insert(name.into(), rep);
     }

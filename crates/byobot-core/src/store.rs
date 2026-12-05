@@ -241,7 +241,7 @@ impl Store {
             if version == 0 {
                 s.set("store_id", &uuid7())?;
                 s.set("store_key", &hex(&random::<32>()))?;
-                let device = device_id.map_or_else(|| format!("device-{}", hex(&random::<4>())), String::from);
+                let device = device_id.map_or_else(uuid7, String::from);
                 s.set("device_id", &device)?;
                 s.set("hlc", &Reading::new(0, 0).format().expect("zero is in range"))?;
                 reducers::seed_library(&s.conn, &s.library)?;
@@ -1079,7 +1079,11 @@ mod tests {
             at.micros += 1_000_000;
             at
         });
-        Store::open(path, Options { device_id: Some("example-laptop".into()), wall, ..Options::default() }).unwrap()
+        Store::open(
+            path,
+            Options { device_id: Some("0193a0b0-0000-7000-8000-00000000aa01".into()), wall, ..Options::default() },
+        )
+        .unwrap()
     }
 
     #[test]

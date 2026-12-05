@@ -890,7 +890,7 @@ fn a_device_whose_clock_runs_days_ahead_is_named() {
     let written = log(&mut b, "effort", None, effort(5));
     a.accept(&written).unwrap();
     let hlc = written["hlc"].as_str().unwrap().to_string();
-    let warned = [("b".into(), hlc, "2026-03-02T10:00:00.000-05:00".into())];
+    let warned = [(crate::world::device("b"), hlc, "2026-03-02T10:00:00.000-05:00".into())];
     assert_eq!(a.clock_warnings().unwrap(), warned);
     let dragged = log(&mut a, "effort", None, effort(6));
     let mut c = peer(&d, &a, "c");
@@ -958,14 +958,14 @@ fn a_store_is_readable_by_its_owner_alone() {
 }
 
 #[test]
-fn each_new_store_gets_its_own_key_and_device_name() {
+fn each_new_store_gets_its_own_key_and_device_id() {
     let d = Scratch::new();
     let open = |name: &str| Store::open(&d.0.join(name), Options::default()).unwrap();
     let (a, b) = (open("a.db"), open("b.db"));
     assert_ne!(a.store_key(), b.store_key());
     assert_eq!(a.store_key().len(), 32);
     assert_ne!(a.device_id(), b.device_id());
-    assert!(a.device_id().starts_with("device-"));
+    assert_eq!(uuid::Uuid::parse_str(&a.device_id()).unwrap().get_version_num(), 7);
 }
 
 #[test]
