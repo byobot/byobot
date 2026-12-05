@@ -133,7 +133,7 @@ fn health_samples_touch_no_other_sources_records() {
     let gone = json!({"source": "whoop", "source_id": WID, "type": "HKWorkoutTypeIdentifier"});
     for (samples, deleted) in [(vec![forged], vec![]), (vec![], vec![gone])] {
         let refused = byobot_core::sources::ingest_samples(w.store("laptop"), &samples, &deleted);
-        assert!(matches!(refused, Err(byobot_core::store::Error::Invalid(_))), "{refused:?}");
+        assert!(matches!(refused, Err(byobot_core::error::Error::Invalid(_))), "{refused:?}");
     }
     assert_eq!(workouts(&w, "laptop").len(), 1);
 }

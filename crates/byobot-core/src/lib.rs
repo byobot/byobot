@@ -5,6 +5,7 @@
 pub mod canonical;
 pub mod commands;
 pub mod contract;
+pub mod error;
 pub mod hlc;
 pub mod ids;
 pub mod index;

@@ -57,7 +57,7 @@ fn an_older_install_sees_no_conflict_through_a_newer_edit() {
     assert_eq!(w.snapshot("old")["conflicts"], json!({}));
 }
 
-fn open(scratch: &Scratch) -> byobot_core::store::Result<Store> {
+fn open(scratch: &Scratch) -> byobot_core::error::Result<Store> {
     let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
     Store::open(&scratch.0.join("byobot.db"), shipped(), Library::shipped(), Some("laptop"), wall, None)
 }

@@ -6,10 +6,11 @@ use std::sync::OnceLock;
 use serde_json::{Map, Value, json};
 
 use crate::contract;
+use crate::error::{Error, Result, invalid};
 use crate::ids::mac;
 use crate::index::revised_after;
 use crate::mappers::{self, RevisionOrder};
-use crate::store::{Change, Error, Result, Store, invalid};
+use crate::store::{Change, Store};
 use crate::time::Moment;
 
 pub const ACTOR_KIND: &str = "connector";

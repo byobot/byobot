@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
+use byobot_core::error::Error;
 use byobot_core::library::Library;
-use byobot_core::store::{Change, Error, MAX_PREV, Outcome, Store};
+use byobot_core::store::{Change, MAX_PREV, Outcome, Store};
 use byobot_core::table::command_named;
 use byobot_core::time::Moment;
 use byobot_core::{reads, sources};

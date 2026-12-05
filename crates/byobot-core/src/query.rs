@@ -12,8 +12,9 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row};
 use serde_json::{Map, Value, json};
 
+use crate::error::{Error, Result, invalid};
 use crate::reducers;
-use crate::store::{DDL, Error, Result, invalid};
+use crate::store::DDL;
 
 /// SQLite steps between deadline checks.
 pub const PROGRESS_INTERVAL: i32 = 1_000;

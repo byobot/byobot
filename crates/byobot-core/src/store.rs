@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::canonical::jcs;
 use crate::contract::{Contract, SCHEMA_VERSION, SLUG_KINDS, later, moment, truthy};
+use crate::error::{Error, Result, invalid};
 use crate::hlc::Reading;
 use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
@@ -86,77 +87,6 @@ CREATE TABLE IF NOT EXISTS rejections (
   device_id TEXT NOT NULL, event_id TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL,
   PRIMARY KEY (device_id, event_id));
 ";
-
-#[derive(Debug)]
-pub enum Error {
-    Sqlite(rusqlite::Error),
-    /// The store can't be used, such as one written by a newer byobot.
-    Store(String),
-    Conflict(String),
-    NotFound(String),
-    /// The actor may not run it, such as an agent running a command for people only.
-    Forbidden(String),
-    Invalid(String),
-    /// Invalid, with details for the caller, such as the names closest to one that doesn't exist.
-    Hinted(String, Value),
-}
-
-impl Error {
-    /// What every caller is told: `{error, message, details?}`, `error` being one code per kind of failure.
-    pub fn to_json(&self) -> Value {
-        let code = match self {
-            Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => "busy",
-            Error::Sqlite(_) => "internal",
-            Error::Store(_) => "store",
-            Error::Conflict(_) => "conflict",
-            Error::NotFound(_) => "not_found",
-            Error::Forbidden(_) => "forbidden",
-            Error::Invalid(_) | Error::Hinted(..) => "invalid",
-        };
-        let mut out = json!({"error": code, "message": self.to_string()});
-        if let Error::Hinted(_, d) = self {
-            out["details"] = d.clone();
-        }
-        out
-    }
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Error::Sqlite(e) => e.fmt(f),
-            Error::Store(m)
-            | Error::Conflict(m)
-            | Error::NotFound(m)
-            | Error::Forbidden(m)
-            | Error::Invalid(m)
-            | Error::Hinted(m, _) => f.write_str(m),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<rusqlite::Error> for Error {
-    fn from(e: rusqlite::Error) -> Error {
-        Error::Sqlite(e)
-    }
-}
-
-impl From<Fault> for Error {
-    fn from(f: Fault) -> Error {
-        match f {
-            Fault::Sqlite(e) => Error::Sqlite(e),
-            Fault::Unreadable => invalid("payload can't be read"),
-        }
-    }
-}
-
-pub type Result<T> = std::result::Result<T, Error>;
-
-pub(crate) fn invalid(m: impl Into<String>) -> Error {
-    Error::Invalid(m.into())
-}
 
 /// What became of an event offered to the store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

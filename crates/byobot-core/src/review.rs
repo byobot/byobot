@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
+use crate::error::{Result, invalid};
 use crate::reads::{metrics, objects, occurrence_items, occurrence_metrics};
-use crate::store::{Result, Store, invalid, text};
+use crate::store::{Store, text};
 use crate::time;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.

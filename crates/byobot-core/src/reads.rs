@@ -6,7 +6,8 @@ use std::sync::OnceLock;
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Map, Value, json};
 
-use crate::store::{Error, Result, Store, invalid, text};
+use crate::error::{Error, Result, invalid};
+use crate::store::{Store, text};
 use crate::swaps;
 use crate::time;
 

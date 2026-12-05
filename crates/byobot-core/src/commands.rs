@@ -8,10 +8,11 @@ use serde_json::{Map, Value, json};
 
 use crate::canonical::same;
 use crate::contract::{instant, text, truthy};
+use crate::error::{Error, Result, invalid};
 use crate::library::Library;
 use crate::mappers;
 use crate::query;
-use crate::store::{Change, Error, Result, Store, invalid};
+use crate::store::{Change, Store};
 use crate::time;
 
 pub const AUTHORED: [&str; 8] =

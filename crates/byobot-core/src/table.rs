@@ -7,11 +7,12 @@ use serde_json::{Map, Value, json};
 
 use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
+use crate::error::{Error, Result, invalid};
 use crate::query;
 use crate::reads;
 use crate::review;
 use crate::sources;
-use crate::store::{Error, Result, Store, invalid};
+use crate::store::Store;
 
 /// How long `query` and `describe` may run.
 const SECONDS: f64 = 10.0;

@@ -4,12 +4,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use byobot_core::contract::{Contract, REGISTRY};
+use byobot_core::error::Error;
 use byobot_core::library::Library;
 use byobot_core::query;
 use byobot_core::reads;
 use byobot_core::review::readable_seconds;
 use byobot_core::sources;
-use byobot_core::store::{Error, Store};
+use byobot_core::store::Store;
 use byobot_core::table::{command_named, commands};
 use byobot_core::time::Moment;
 use serde_json::{Value, json};
