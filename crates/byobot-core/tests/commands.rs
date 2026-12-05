@@ -117,6 +117,12 @@ fn an_activity_is_the_librarys_or_your_own() {
     assert!(m.contains("x.rowing_thing"), "{m}");
     log(&mut s, "activity", Some("x.rowing_thing"), json!({"name": "Thing"}));
     log(&mut s, "activity", Some("ab_wheel"), json!({"name": "Ab wheel, mine"}));
+    log(&mut s, "location", Some("ab_wheel"), json!({"name": "Same id, other kind"}));
+    commands::remove(&mut s, &me(), "location", "ab_wheel", None).unwrap();
+    commands::remove(&mut s, &me(), "activity", "ab_wheel", None).unwrap();
+    let source = "SELECT source FROM activities WHERE id = 'ab_wheel'";
+    let conn = rusqlite::Connection::open(d.0.join("a.db")).unwrap();
+    assert_eq!(conn.query_row(source, [], |r| r.get::<_, String>(0)).unwrap(), "library");
 }
 
 #[test]
