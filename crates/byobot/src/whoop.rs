@@ -334,6 +334,9 @@ impl Whoop {
             {
                 return Err(Error::NotFound(format!("WHOOP signed byobot out; {CONNECT} to sign in again")));
             }
+            Answer::Refused(code @ (429 | 500..), ..) => {
+                return Err(upstream(format!("WHOOP's sign-in answered {code}; try again later")));
+            }
             Answer::Refused(code, _, body) => {
                 return Err(upstream(format!("WHOOP refused the sign-in ({code}{}); {CONNECT} again", because(&body))));
             }
@@ -775,6 +778,16 @@ mod tests {
         let e = whoop(&dir, &signed_out).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert_eq!(e.to_json()["error"], "not_found");
         assert!(e.to_string().contains("byobot connect whoop"), "{e}");
+    }
+
+    #[test]
+    fn a_busy_sign_in_says_to_try_again_not_to_connect_again() {
+        let dir = Temp::new();
+        signed_in(&dir, now() - 10);
+        let w = StandIn::new(|_, _, _| (503, "", String::new()));
+        let e = whoop(&dir, &w).call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert_eq!(e.to_string(), "WHOOP's sign-in answered 503; try again later");
+        assert_eq!(saved(&dir)["refresh_token"], "r1");
     }
 
     #[test]
