@@ -817,21 +817,27 @@ impl Store {
         let (Some(store_id), Some(store_key)) = (head["store_id"].as_str(), head["store_key"].as_str()) else {
             return Err(invalid("not a byobot export: the header has no store_id or store_key"));
         };
+        let Some(expected) = head["events"].as_u64() else {
+            return Err(invalid("not a byobot export: the header has no events count"));
+        };
         let outcomes = self.transaction(|s| {
             s.adopt(store_id, store_key)?;
             let mut outcomes = Map::new();
-            for line in lines.filter(|l| !l.trim().is_empty()) {
+            for (n, line) in (2..).zip(lines).filter(|(_, l)| !l.trim().is_empty()) {
                 let event = serde_json::from_str(line).unwrap_or(Value::Null);
-                let (outcome, _) = s.take(&event)?;
-                let n = outcomes.get(outcome.as_str()).and_then(Value::as_i64).unwrap_or(0);
-                outcomes.insert(outcome.as_str().into(), (n + 1).into());
+                let why = match s.take(&event)? {
+                    (Outcome::Rejected, reason) => reason,
+                    (Outcome::Duplicate, _) => "the same event as an earlier line".into(),
+                    (outcome, _) => {
+                        let count = outcomes.entry(outcome.as_str()).or_insert(json!(0));
+                        *count = (count.as_u64().unwrap_or(0) + 1).into();
+                        continue;
+                    }
+                };
+                return Err(invalid(&format!("line {n} of the export was refused ({why}); nothing restored")));
             }
-            if let Some(n) = outcomes.get("rejected") {
-                return Err(invalid(&format!("{n} events in the export were refused; nothing restored")));
-            }
-            let total: i64 = outcomes.values().filter_map(Value::as_i64).sum();
-            if Some(&json!(total)) != head.get("events") {
-                let expected = head.get("events").map_or("None".into(), Value::to_string);
+            let total: u64 = outcomes.values().filter_map(Value::as_u64).sum();
+            if total != expected {
                 return Err(invalid(&format!("the export is cut short: {total} of {expected} events")));
             }
             Ok(outcomes)
