@@ -20,46 +20,6 @@ cd byobot && cargo test
 
 To build the app, see [`apps/ios`](apps/ios).
 
-## More than one person on a computer
-
-Each person uses their own profile, with its own store, WHOOP sign-in, phone pairing and agent:
-
-```bash
-byobot --profile alex init
-byobot --profile alex serve
-claude mcp add byobot-alex -- byobot --profile alex mcp
-```
-
-Or set `BYOBOT_PROFILE=alex`. Without a profile, byobot uses the default one.
-
-## Use it from an assistant on your phone
-
-`byobot remote serve` serves the same tools over the internet, with sign-in, to assistants that take a remote MCP server (such as custom connectors in Claude). It listens on this computer only, so give it an https address with a tunnel, for example [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). The computer must be awake.
-
-```bash
-tailscale funnel --bg 8780    # shows your address, such as https://example-laptop.example.ts.net
-byobot remote serve --url https://example-laptop.example.ts.net
-```
-
-Add `https://example-laptop.example.ts.net/mcp` as a custom connector, and enter the code `byobot remote serve` shows when it asks. Approval lets the assistant read; tick Also let it make changes to let it write. An assistant approved before this change keeps read and write until you remove it with `byobot device remove` and approve it again. Each profile gets its own port and address: the next one is 8781, behind `tailscale funnel --bg --https=8443 8781`. `byobot device list` shows every connected assistant, and `byobot device remove` disconnects one.
-
-For an assistant that calls an API instead, run `byobot remote key NAME` and point it at `https://example-laptop.example.ts.net/api/v1/openapi.json`.
-
-## Pair the iPhone app
-
-Run `byobot serve` (port 8765 by default) and scan the QR code it shows with the iPhone's Camera app, or enter the address, port and code by hand and check the fingerprint matches. To build the app, see [`apps/ios`](apps/ios).
-
-The app and byobot work together when they share a release line (app 0.1 with byobot 0.1.x), which speaks sync protocol 1 and schema version 1; `byobot status` shows the version and schema version.
-
-## Import from WHOOP
-
-byobot talks to WHOOP's API directly, through your own app. Create one at [developer.whoop.com](https://developer.whoop.com) with the scopes `read:recovery`, `read:cycles`, `read:sleep` and `read:workout`, and the redirect URL `http://localhost:8766/whoop/callback`. Then:
-
-```bash
-byobot connect whoop    # once; asks for the app's client id and secret
-byobot import whoop     # first run goes back 90 days, then picks up where it left off
-```
-
 ## More
 
 - [`schema/`](schema): the data contract
