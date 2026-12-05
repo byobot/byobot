@@ -329,3 +329,16 @@ fn a_refusal_outlives_a_join_back_to_the_store_that_refused() {
     let refused = phone.rows("SELECT event_id FROM refused", &[]).unwrap();
     assert_eq!(refused.len(), 1, "the phone still shows its refused event");
 }
+
+#[test]
+fn a_phone_whose_logbook_was_imported_then_joins_and_adds_nothing_twice() {
+    let d = Scratch::new();
+    let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
+    logbook(&mut server, "9a1b0000-0000-4000-8000-0000000000e1", 1..3);
+    logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e2", 3..6);
+    server.import(phone.export().unwrap().iter().map(String::as_str)).unwrap();
+    let imported = ids(&server);
+    settle(&mut phone, &mut server);
+    assert_eq!(ids(&server), imported, "every event the phone brings is one the import brought");
+    same(&phone, &server);
+}
