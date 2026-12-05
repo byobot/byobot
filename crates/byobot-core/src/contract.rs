@@ -223,10 +223,10 @@ impl Contract {
             }
         }
         for k in ["starts_on", "ends_on", "scheduled_on"] {
-            if let Some(day) = get(p, k)? {
-                if !real_day("date", day)? {
-                    broken.insert("real_date");
-                }
+            if let Some(day) = get(p, k)?
+                && !real_day("date", day)?
+            {
+                broken.insert("real_date");
             }
         }
         if kind == "plan" && get(p, "ends_on")?.is_some() && p["ends_on"].as_str() < index(p, "starts_on")?.as_str() {
@@ -326,10 +326,11 @@ impl Contract {
     pub fn refusals(&self, kind: &str, p: &Value) -> Vec<String> {
         let mut out = vec![];
         // Only home_zone's value is written as a zone.
-        if let (true, Some(Value::String(name))) = (kind == "setting", p.get("value")) {
-            if shaped("zone", name) && time::zone(name).is_none() {
-                out.push(format!("{name} isn't a time zone; use an IANA name such as America/New_York"));
-            }
+        if let (true, Some(Value::String(name))) = (kind == "setting", p.get("value"))
+            && shaped("zone", name)
+            && time::zone(name).is_none()
+        {
+            out.push(format!("{name} isn't a time zone; use an IANA name such as America/New_York"));
         }
         for (code, m) in measures(kind, p).unwrap_or_default() {
             let Some(code) = code.as_str() else { continue };
