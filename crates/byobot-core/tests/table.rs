@@ -106,6 +106,23 @@ fn names_are_lowercase_and_unique() {
 }
 
 #[test]
+fn each_argument_says_its_type_and_limits_to_agents() {
+    let props = |name: &str| command_named(name).unwrap().input_schema()["properties"].clone();
+    let describe = props("describe");
+    assert_eq!(describe["table"]["type"], "string");
+    assert_eq!(
+        describe["values"],
+        json!({"type": "integer", "description": "At most this many commonest values per column.",
+            "minimum": 0, "maximum": 100, "default": 10})
+    );
+    assert_eq!(props("erase")["efforts"]["type"], "boolean");
+    assert_eq!(props("resolve")["choice"]["type"], json!(["string", "object"]));
+    assert!(props("validate")["document"].get("type").is_none(), "any JSON");
+    assert!(props("log")["kind"]["enum"].as_array().unwrap().contains(&json!("effort")));
+    assert_eq!(command_named("resolve").unwrap().input_schema()["required"], json!(["kind", "id", "choice"]));
+}
+
+#[test]
 fn arguments_are_checked_before_a_command_runs() {
     let mut s = scratch("args");
     assert!(s.refused("status", json!({"x": 1})).contains("status doesn't take x; it takes none"));
