@@ -100,7 +100,15 @@ fn names_are_lowercase_and_unique() {
         assert!(c.params.is_sorted_by_key(|p| !p.positional), "{}: arguments given in order come first", c.name);
         assert!(!c.destructive || c.writes, "{}", c.name);
     }
-    assert!(!command_named("erase").unwrap().agents);
+    let named = |f: fn(&byobot_core::table::Command) -> bool| -> Vec<&str> {
+        commands().iter().filter(|c| f(c)).map(|c| c.name).collect()
+    };
+    assert_eq!(named(|c| c.destructive), ["remove", "erase", "undo", "resolve"]);
+    assert_eq!(
+        named(|c| c.writes && !c.destructive),
+        ["log", "edit", "correct", "exclude", "same_as", "import activities"]
+    );
+    assert_eq!(named(|c| !c.agents), ["erase"]);
     assert!(command_named("describe").unwrap().description.starts_with("Run it before writing SQL"));
     assert!(command_named("status").unwrap().description.is_empty());
     let table = &command_named("describe").unwrap().params[0];
