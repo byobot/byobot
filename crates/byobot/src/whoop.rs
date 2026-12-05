@@ -801,7 +801,7 @@ mod tests {
         assert!(seen[0].ends_with("scope=offline"), "{seen:?}");
         let kept = saved(&dir);
         assert_eq!((kept["access_token"].clone(), kept["refresh_token"].clone()), (json!("a2"), json!("r1")));
-        assert!(kept["expires_at"].as_i64().unwrap() > now() + 3000);
+        assert!((now() + 3000..=now() + 3600).contains(&kept["expires_at"].as_i64().unwrap()), "{kept}");
     }
 
     #[test]
