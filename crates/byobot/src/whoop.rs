@@ -794,6 +794,9 @@ mod tests {
         let e = whoop(&dir, &refused).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert_eq!(e.to_string(), "WHOOP answered 400 for /v2/cycle: bad start");
         assert_eq!(refused.seen().len(), 1);
+        let silent = StandIn::new(|_, _, _| (403, "", String::new()));
+        let e = whoop(&dir, &silent).call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert_eq!(e.to_string(), "WHOOP answered 403 for /v2/cycle");
 
         let busy = StandIn::new(|_, _, _| (502, "", String::new()));
         let mut slow = whoop(&dir, &busy);
