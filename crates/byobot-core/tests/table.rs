@@ -510,6 +510,8 @@ fn a_query_past_its_limit_counts_the_rest_up_to_a_cap() {
     let slow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n WHERE i % 100000 = 0";
     let stopped = query::query(&path, slow, 1, 0.5).unwrap();
     assert_eq!((&stopped["truncated"], &stopped["total_rows_exact"]), (&json!(true), &json!(false)));
+    let fails_later = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9) SELECT CASE WHEN i < 5 THEN i ELSE json('bad') END FROM n";
+    assert!(query::query(&path, fails_later, 2, 5.0).unwrap_err().to_string().contains("malformed JSON"));
 }
 
 #[test]
