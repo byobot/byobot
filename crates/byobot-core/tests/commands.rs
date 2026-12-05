@@ -762,3 +762,20 @@ fn a_store_knows_the_latest_reading_it_holds_from_each_device() {
     sync(&mut a, &mut b);
     assert_eq!(a.received("b").unwrap().as_deref(), last["hlc"].as_str());
 }
+
+#[test]
+fn an_erased_event_sent_again_whole_is_a_duplicate() {
+    let d = Scratch::new("erased_again");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let target = workout(&mut a);
+    let effort = log(&mut a, "effort", None, effort(5));
+    sync(&mut a, &mut b);
+    let whole = b.events(0).unwrap();
+    commands::erase(&mut a, &me(), "source_record", &target, false).unwrap();
+    let taken: Vec<Outcome> = whole.iter().map(|e| a.accept(e).unwrap().0).collect();
+    assert!(taken.iter().all(|o| *o == Outcome::Duplicate), "{taken:?}");
+    let mut changed = effort.clone();
+    changed["payload"]["notes"] = json!("other");
+    assert_eq!(a.accept(&changed).unwrap().0, Outcome::Rejected);
+}
