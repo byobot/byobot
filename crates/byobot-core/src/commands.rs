@@ -341,12 +341,20 @@ pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Val
 /// `parts`), so efforts already logged against them stay linked.
 pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Result<Value> {
     let current = store.current("planned_session", rid)?;
-    let old = current.as_ref().and_then(|e| e["payload"]["blocks"].as_array().cloned()).unwrap_or_default();
-    let payload = parts(rid, payload, &old);
-    let payload = written(store, "planned_session", rid, payload, current.as_ref().map(|e| &e["payload"]))?;
-    let change = put("planned_session", rid, payload, current.as_ref());
-    check_references(store, std::slice::from_ref(&change), None)?;
+    let change = planned(store, rid, payload, current.as_ref())?;
     Ok(one(store.write(actor, &[change])?))
+}
+
+/// A planned session's version made from `current` (an event): parts keep their ids, and only what it names that
+/// `current` didn't must exist.
+fn planned(store: &mut Store, rid: &str, payload: Value, current: Option<&Value>) -> Result<Change> {
+    let before = current.map(|e| &e["payload"]);
+    let old = before.and_then(|p| p["blocks"].as_array()).map_or(&[][..], Vec::as_slice);
+    let payload = parts(rid, payload, old);
+    let payload = written(store, "planned_session", rid, payload, before)?;
+    let change = put("planned_session", rid, payload, current);
+    check_references(store, std::slice::from_ref(&change), before)?;
+    Ok(change)
 }
 
 fn efforts(block: &Value) -> &[Value] {

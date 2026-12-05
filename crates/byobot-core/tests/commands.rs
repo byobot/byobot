@@ -339,6 +339,19 @@ fn a_removal_keeps_its_reason_only_when_there_is_one() {
 }
 
 #[test]
+fn an_edit_checks_only_what_it_newly_names() {
+    let d = Scratch::new("kept_refs");
+    let mut s = d.open("a");
+    log(&mut s, "activity", Some("x.cable_fly"), json!({"name": "Cable fly"}));
+    let push = json!({"scheduled_on": "2026-03-04", "name": "Push", "blocks": [{"efforts": [{"activity_id": "x.cable_fly"}]}]});
+    log(&mut s, "planned_session", Some(P), push);
+    commands::remove(&mut s, &me(), "activity", "x.cable_fly", None).unwrap();
+    commands::edit(&mut s, &me(), "planned_session", P, &json!({"name": "Push A"})).unwrap();
+    let moved = commands::edit(&mut s, &me(), "planned_session", P, &json!({"location_id": "nowhere"}));
+    assert!(matches!(moved, Err(Error::Hinted(m, d)) if m.contains("don't exist") && d[0]["id"] == "nowhere"));
+}
+
+#[test]
 fn a_new_planned_effort_takes_the_next_unused_id() {
     let d = Scratch::new("unused");
     let mut s = d.open("a");
