@@ -12,7 +12,7 @@ use crate::hlc::Reading;
 use crate::mappers::RevisionOrder;
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Index {
+pub(crate) struct Index {
     pub current: Option<String>,
     pub live: bool,
     pub conflict: bool,
@@ -24,15 +24,15 @@ pub struct Index {
 }
 
 impl Index {
-    /// One record's events as held (redacted ones with `redacted_by`), and which of them this build understands.
-    pub fn of(kind: &str, events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, BadNumber> {
+    /// One record's events as held (blanked ones with `erased_by`), and which of them this build understands.
+    pub(crate) fn of(kind: &str, events: &[Value], understands: impl Fn(&Value) -> bool) -> Result<Index, BadNumber> {
         let held: BTreeMap<&str, &Value> = events.iter().map(|e| (id(e), e)).collect();
         let erased = events.iter().any(|e| e["op"] == "erase");
-        // a redacted event whose erase isn't held yet takes no part, so a forged one can't blank a live record
+        // a blanked event whose erase isn't held yet takes no part, so a forged one can't blank a live record
         let versions: Vec<&Value> = held
             .values()
             .filter(|e| {
-                !erased && (e["op"] == "put" || e["op"] == "retract" || later(e)) && e.get("redacted_by").is_none()
+                !erased && (e["op"] == "put" || e["op"] == "retract" || later(e)) && e.get("erased_by").is_none()
             })
             .copied()
             .collect();
@@ -79,7 +79,7 @@ impl Index {
 }
 
 /// Whether the source made a revision after a deletion was written, by its own revision time.
-pub fn revised_after(revision: &Value, deletion: &Value) -> bool {
+pub(crate) fn revised_after(revision: &Value, deletion: &Value) -> bool {
     let written = deletion["hlc"].as_str().and_then(|h| Reading::parse(h).ok()).map_or(0, |r| r.ms);
     RevisionOrder::of(revision).micros.is_some_and(|m| u64::try_from(m).is_ok_and(|m| m > written * 1000))
 }

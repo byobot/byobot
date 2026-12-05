@@ -1,4 +1,4 @@
-//! The authoring commands over the store. Each write names the version it was made from as `prev`, so a version
+//! The writes behind the authoring commands. Each names the version it was made from as `prev`, so a version
 //! written meanwhile stays a visible conflict.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,10 +8,11 @@ use serde_json::{Map, Value, json};
 
 use crate::canonical::same;
 use crate::contract::{instant, text, truthy};
+use crate::error::{Error, Result, invalid};
 use crate::library::Library;
 use crate::mappers;
 use crate::query;
-use crate::store::{Change, Error, Result, Store};
+use crate::store::{Change, Store};
 use crate::time;
 
 pub const AUTHORED: [&str; 8] =
@@ -19,10 +20,10 @@ pub const AUTHORED: [&str; 8] =
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
 
 /// What remove, undo and resolve work on: every kind written by hand.
-pub const TAKEN_BACK: [&str; 9] =
+pub(crate) const TAKEN_BACK: [&str; 9] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation", "overlay"];
 /// An erased id can't be written again, so a setting never is.
-pub const ERASABLE: [&str; 8] =
+pub(crate) const ERASABLE: [&str; 8] =
     ["activity", "location", "plan", "planned_session", "session", "effort", "observation", "source_record"];
 
 fn taken_back(kind: &str) -> bool {
@@ -33,12 +34,8 @@ fn erasable(kind: &str) -> bool {
     ERASABLE.contains(&kind)
 }
 
-pub(crate) fn invalid(m: impl Into<String>) -> Error {
-    Error::Invalid(m.into())
-}
-
 /// RFC 7386: objects merge key by key, null removes a key, anything else replaces.
-pub fn merge_patch(target: &Value, patch: &Value) -> Value {
+fn merge_patch(target: &Value, patch: &Value) -> Value {
     let Value::Object(patch) = patch else { return patch.clone() };
     let mut out = target.as_object().cloned().unwrap_or_else(Map::new);
     for (k, v) in patch {
@@ -57,7 +54,7 @@ fn authored(kind: &str) -> Result<()> {
 }
 
 /// Your own activities are `x.` ids; a plain id is the library's, which yours may replace.
-pub fn check_activity_id(library: &Library, rid: &str) -> Result<()> {
+fn check_activity_id(library: &Library, rid: &str) -> Result<()> {
     if rid.starts_with("x.") || library.by_id().contains_key(rid) {
         return Ok(());
     }
@@ -207,7 +204,7 @@ fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -
 /// What `log` writes for `records`, checked as `log` checks them: ids, times and a planned session's part ids filled
 /// in, each payload held to the contract and the registry, then what planned sessions name, then that no id is in
 /// use.
-pub fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
+pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
     let (mut changes, mut seen) = (vec![], BTreeSet::new());
     for (i, r) in records.iter().enumerate() {
         let at = |e| match e {
@@ -647,7 +644,7 @@ pub fn resolve(store: &mut Store, actor: &Value, kind: &str, rid: &str, choice: 
 }
 
 /// Import your own activities, each with its id: added if new; one you already have is kept unless `replace`.
-pub fn import_activities(store: &mut Store, actor: &Value, items: &[Value], replace: bool) -> Result<Value> {
+pub(crate) fn import_activities(store: &mut Store, actor: &Value, items: &[Value], replace: bool) -> Result<Value> {
     let mut seen = BTreeSet::new();
     for (i, item) in items.iter().enumerate() {
         let (rid, payload) = split_id(item);
@@ -694,17 +691,16 @@ fn split_id(item: &Value) -> (Option<&str>, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contract::Contract;
+    use crate::store::Options;
     use crate::time::Moment;
-    use std::sync::Arc;
 
     #[test]
     fn a_write_made_from_an_older_read_is_a_conflict() {
         let path = std::env::temp_dir().join(crate::ids::uuid7()).join("byobot.db");
         let open = || {
             let wall = Box::new(|| Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 });
-            let contract = Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap());
-            Store::open(&path, contract, Library::shipped(), Some("example-laptop"), wall, None).unwrap()
+            Store::open(&path, Options { device_id: Some("example-laptop".into()), wall, ..Options::default() })
+                .unwrap()
         };
         let (mut cli, mut host) = (open(), open());
         let me = json!({"kind": "human", "id": "me"});

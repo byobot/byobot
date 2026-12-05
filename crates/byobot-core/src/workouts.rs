@@ -12,39 +12,39 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde_json::Value;
 
-pub const DDL: &str = r#"
-CREATE TABLE IF NOT EXISTS occurrences (
+pub(crate) const DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS workouts (
   id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER,
   offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, name TEXT);
-CREATE INDEX IF NOT EXISTS occurrences_start ON occurrences (start_ms);
-CREATE INDEX IF NOT EXISTS occurrences_day ON occurrences (local_date);
-CREATE TABLE IF NOT EXISTS occurrence_items (
-  occurrence_id TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id));
-CREATE INDEX IF NOT EXISTS occurrence_items_occurrence ON occurrence_items (occurrence_id);
-CREATE TABLE IF NOT EXISTS occurrence_metrics (
-  occurrence_id TEXT NOT NULL, code TEXT NOT NULL, value REAL, text TEXT, unit TEXT, std_value REAL, std_unit TEXT,
-  from_kind TEXT NOT NULL, from_id TEXT NOT NULL, overlay_id TEXT, PRIMARY KEY (occurrence_id, code));
+CREATE INDEX IF NOT EXISTS workouts_start ON workouts (start_ms);
+CREATE INDEX IF NOT EXISTS workouts_day ON workouts (local_date);
+CREATE TABLE IF NOT EXISTS workout_items (
+  workout_id TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id));
+CREATE INDEX IF NOT EXISTS workout_items_workout ON workout_items (workout_id);
+CREATE TABLE IF NOT EXISTS workout_metrics (
+  workout_id TEXT NOT NULL, code TEXT NOT NULL, value REAL, text TEXT, unit TEXT, std_value REAL, std_unit TEXT,
+  from_kind TEXT NOT NULL, from_id TEXT NOT NULL, overlay_id TEXT, PRIMARY KEY (workout_id, code));
 CREATE INDEX IF NOT EXISTS sessions_span ON sessions (coalesce(end_ms, start_ms) - start_ms);
 CREATE INDEX IF NOT EXISTS source_sessions_span ON source_sessions (coalesce(end_ms, start_ms) - start_ms);
 "#;
 
-pub const TABLES: [&str; 3] = ["occurrences", "occurrence_items", "occurrence_metrics"];
+pub(crate) const TABLES: [&str; 3] = ["workouts", "workout_items", "workout_metrics"];
 const DEFAULT_PRIORITY: [&str; 2] = ["whoop", "apple_health"];
 const SAME: f64 = 0.5;
 /// Each kind with workouts: its table, and whether they're yours.
 const ITEMS: [(&str, &str, bool); 2] = [("session", "sessions", true), ("source_record", "source_sessions", false)];
 
-pub type Key = (String, String);
+pub(crate) type Key = (String, String);
 
 /// The time a record's workout covers, as it now reads.
-pub fn span(conn: &Connection, kind: &str, rid: &str) -> Result<Option<(i64, i64)>> {
+pub(crate) fn span(conn: &Connection, kind: &str, rid: &str) -> Result<Option<(i64, i64)>> {
     let Some((_, table, _)) = ITEMS.iter().find(|(k, ..)| *k == kind) else { return Ok(None) };
     let sql = format!("SELECT start_ms, coalesce(end_ms, start_ms) FROM {table} WHERE id = ?");
     conn.query_row(&sql, [rid], |r| Ok((r.get(0)?, r.get(1)?))).optional()
 }
 
 /// Records a `same_as` ties to this one, either way round.
-pub fn links(conn: &Connection, kind: &str, rid: &str) -> Result<BTreeSet<Key>> {
+pub(crate) fn links(conn: &Connection, kind: &str, rid: &str) -> Result<BTreeSet<Key>> {
     let mut stmt = conn.prepare_cached(
         "SELECT target_kind, target_id FROM overlays WHERE effect = 'same_as' AND with_kind = ? AND with_id = ? \
          UNION SELECT with_kind, with_id FROM overlays WHERE effect = 'same_as' AND target_kind = ? AND target_id = ?",
@@ -154,7 +154,7 @@ fn overlap(a: &Item, b: &Item) -> bool {
 }
 
 /// Recompute the merged workouts around `touched` records and the `spans` they covered or cover now.
-pub fn resolve(conn: &Connection, touched: BTreeSet<Key>, spans: Vec<(i64, i64)>) -> Result<()> {
+pub(crate) fn resolve(conn: &Connection, touched: BTreeSet<Key>, spans: Vec<(i64, i64)>) -> Result<()> {
     let mut items = touched;
     let mut windows = spans;
     let held = loop {
@@ -167,14 +167,13 @@ pub fn resolve(conn: &Connection, touched: BTreeSet<Key>, spans: Vec<(i64, i64)>
         }
         let mut held = BTreeSet::new();
         for (kind, rid) in &grown {
-            let mut stmt =
-                conn.prepare_cached("SELECT occurrence_id FROM occurrence_items WHERE kind = ? AND id = ?")?;
+            let mut stmt = conn.prepare_cached("SELECT workout_id FROM workout_items WHERE kind = ? AND id = ?")?;
             for oid in stmt.query_map([kind, rid], |r| r.get::<_, String>(0))? {
                 held.insert(oid?);
             }
         }
         for oid in &held {
-            let mut stmt = conn.prepare_cached("SELECT kind, id FROM occurrence_items WHERE occurrence_id = ?")?;
+            let mut stmt = conn.prepare_cached("SELECT kind, id FROM workout_items WHERE workout_id = ?")?;
             for key in stmt.query_map([oid], |r| Ok((r.get(0)?, r.get(1)?)))? {
                 grown.insert(key?);
             }
@@ -189,7 +188,7 @@ pub fn resolve(conn: &Connection, touched: BTreeSet<Key>, spans: Vec<(i64, i64)>
     };
     for oid in &held {
         for table in TABLES {
-            let column = if table == "occurrences" { "id" } else { "occurrence_id" };
+            let column = if table == "workouts" { "id" } else { "workout_id" };
             conn.execute(&format!("DELETE FROM {table} WHERE {column} = ?"), [oid])?;
         }
     }
@@ -216,7 +215,7 @@ fn clusters(conn: &Connection, live: &[Item]) -> Result<Vec<Vec<usize>>> {
     let mut tied_to = vec![BTreeSet::new(); live.len()];
     let mut overlaps = vec![BTreeSet::new(); live.len()];
     for (i, a) in live.iter().enumerate() {
-        let later = (i + 1..live.len()).take_while(|&j| live[j].start < a.end || live[j].start == a.start);
+        let later = (i + 1..live.len()).take_while(|&j| live[j].start <= a.end);
         let near = later.filter(|&j| overlap(a, &live[j]));
         let tied = links(conn, &a.kind, &a.id)?.into_iter().filter_map(|k| index.get(&k).copied());
         for (j, by_link) in near.map(|j| (j, false)).chain(tied.map(|j| (j, true))) {
@@ -268,11 +267,11 @@ fn write(conn: &Connection, ranked: &[&Item], codes: &BTreeMap<String, Vec<Strin
     let best = ranked[0];
     let r = &best.row;
     conn.execute(
-        "INSERT INTO occurrences VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO workouts VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         params![best.id, r[0], r[1], r[2], best.end, r[4], r[5], r[6]],
     )?;
     for it in ranked {
-        conn.execute("INSERT INTO occurrence_items VALUES (?, ?, ?)", params![best.id, it.kind, it.id])?;
+        conn.execute("INSERT INTO workout_items VALUES (?, ?, ?)", params![best.id, it.kind, it.id])?;
     }
     let all: BTreeSet<&String> = ranked.iter().flat_map(|it| it.metrics.keys()).collect();
     for code in all {
@@ -283,7 +282,7 @@ fn write(conn: &Connection, ranked: &[&Item], codes: &BTreeMap<String, Vec<Strin
         let it = by.iter().find(|x| x.metrics.contains_key(code)).expect("some item has each code");
         let m = &it.metrics[code];
         conn.execute(
-            "INSERT INTO occurrence_metrics VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO workout_metrics VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![best.id, code, m[0], m[1], m[2], m[3], m[4], it.kind, it.id, m[5]],
         )?;
     }
@@ -291,7 +290,7 @@ fn write(conn: &Connection, ranked: &[&Item], codes: &BTreeMap<String, Vec<Strin
 }
 
 /// Recompute every merged workout.
-pub fn rebuild(conn: &Connection) -> Result<()> {
+pub(crate) fn rebuild(conn: &Connection) -> Result<()> {
     for table in TABLES {
         conn.execute(&format!("DELETE FROM {table}"), [])?;
     }
@@ -338,5 +337,14 @@ mod tests {
                 && !joins((1000, 1100), (1051, 1300))
                 && !joins((1000, 1100), (1100, 1200))
         );
+    }
+
+    #[test]
+    fn a_point_joins_a_workout_that_starts_with_it() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE overlays (effect, with_kind, with_id, target_kind, target_id)").unwrap();
+        let point = Item { id: "a".into(), ..at(100, 100) };
+        let session = Item { id: "b".into(), you: true, ..at(100, 200) };
+        assert_eq!(clusters(&conn, &[point, session]).unwrap(), [vec![1, 0]]);
     }
 }

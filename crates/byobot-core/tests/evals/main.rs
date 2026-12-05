@@ -8,11 +8,9 @@
 
 use std::path::Path;
 
-use byobot_core::commands::{self, New};
-use byobot_core::contract::Contract;
-use byobot_core::library::Library;
-use byobot_core::store::Store;
+use byobot_core::store::{Options, Store};
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use byobot_core::{query, sources};
 use serde_json::{Value, json};
 
@@ -66,9 +64,7 @@ fn sample(
 fn build(path: &Path) {
     let me = json!({"kind": "human", "id": "me"});
     let wall = Box::new(|| Moment { micros: 1_795_500_000_000_000, offset_minutes: 0 });
-    let contract =
-        std::sync::Arc::new(Contract::new(serde_json::from_str(byobot_core::contract::REGISTRY).unwrap()).unwrap());
-    let mut s = Store::open(path, contract, Library::shipped(), None, wall, None).unwrap();
+    let mut s = Store::open(path, Options { wall, ..Options::default() }).unwrap();
     let plan = uid(1);
     let mut records = vec![
         new("activity", Some("x.squat".into()), json!({"name": "Squat", "targets": {"main": ["quads", "glutes"]}})),
@@ -98,7 +94,7 @@ fn build(path: &Path) {
                 {"id": "row", "activity_id": "x.row", "metrics": {"reps": {"value": 10}}}]}]}),
         ));
     }
-    commands::log(&mut s, &me, &records).unwrap();
+    writes::log(&mut s, &me, &records).unwrap();
     for (i, &day) in TRAINING[..TRAINING.len() - 1].iter().enumerate() {
         let sid = uid(200 + day);
         let planned = json!({"kind": "planned_session", "id": uid(100 + day)});
@@ -126,7 +122,7 @@ fn build(path: &Path) {
                 "links": {"part_of": {"kind": "session", "id": sid}, "answers": answers}}),
             ));
         }
-        commands::log(&mut s, &me, &batch).unwrap();
+        writes::log(&mut s, &me, &batch).unwrap();
     }
     let mut health = vec![];
     for (d, day) in (2..=20u32).enumerate() {
@@ -198,7 +194,7 @@ fn build(path: &Path) {
     sources::ingest_samples(&mut s, &health, &[]).unwrap();
     let observed = json!({"code": "body_mass", "value": 80.9, "unit": "kg", "time": {"start": at(20, "07:30:00")},
         "modality": "self_reported"});
-    commands::log(&mut s, &me, &[new("observation", None, observed)]).unwrap();
+    writes::log(&mut s, &me, &[new("observation", None, observed)]).unwrap();
     let scored = |mut v: Value| {
         v["updated_at"] = "2026-11-18T14:00:00Z".into();
         v["score_state"] = "SCORED".into();

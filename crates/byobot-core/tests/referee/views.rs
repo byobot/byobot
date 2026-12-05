@@ -1,20 +1,14 @@
 //! The analysis views, read as an agent reads them: through `query`.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use byobot_core::commands::{self, New};
-use byobot_core::contract::{Contract, REGISTRY};
-use byobot_core::library::Library;
 use byobot_core::store::Store;
-use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use byobot_core::{query, sources};
 use serde_json::{Value, json};
 
-fn open(path: &Path) -> Store {
-    let wall = Box::new(|| Moment { micros: 1_772_000_000_000_000, offset_minutes: 0 });
-    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
-    Store::open(path, contract, Library::shipped(), None, wall, None).unwrap()
+use crate::world::{Scratch, at};
+
+fn open(d: &Scratch) -> Store {
+    d.open("a", at(1_772_000_000_000_000, 0))
 }
 
 fn me() -> Value {
@@ -34,25 +28,16 @@ fn lift(activity: &str, start: &str, reps: i64, kg: Option<f64>, rpe: Option<f64
     New { kind: "effort".into(), id: None, payload }
 }
 
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
-    }
-}
-
-fn fixture(name: &str) -> Fixture {
-    let dir = std::env::temp_dir().join(format!("byobot-views-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("s.db");
-    let mut s = open(&path);
+/// A store with sets of one row.
+fn fixture() -> Scratch {
+    let d = Scratch::new();
+    let mut s = open(&d);
     let row = New {
         kind: "activity".into(),
         id: Some("x.row".into()),
         payload: json!({"name": "Row", "targets": {"main": ["lats"], "synergists": ["biceps", "rear_delts"]}}),
     };
-    commands::log(
+    writes::log(
         &mut s,
         &me(),
         &[
@@ -65,11 +50,11 @@ fn fixture(name: &str) -> Fixture {
         ],
     )
     .unwrap();
-    Fixture(path)
+    d
 }
 
-fn rows(path: &Path, sql: &str) -> Value {
-    query::query(path, sql, 1000, 10.0).unwrap()["rows"].clone()
+fn rows(d: &Scratch, sql: &str) -> Value {
+    query::query(&d.0.join("a.db"), sql, 1000, 10.0).unwrap()["rows"].clone()
 }
 
 /// Equal as an agent reads them: 6 and 6.0 are one number.
@@ -90,28 +75,28 @@ fn assert_rows(got: Value, want: Value) {
 
 #[test]
 fn exercise_progress_is_one_row_per_activity_location_and_day() {
-    let f = fixture("progress");
+    let f = fixture();
     assert_rows(
-        rows(&f.0, "SELECT * FROM exercise_progress WHERE date = '2026-03-04'"),
-        json!([{"date": "2026-03-04", "activity_id": "x.row", "activity_name": "Row", "location_id": "example_gym",
-            "sets": 3, "total_reps": 34, "max_reps": 20, "top_load_kg": 70.0, "volume_kg": 900.0,
-            "best_e1rm_kg": 84.0, "avg_rpe": 8.0}]),
+        rows(&f, "SELECT * FROM exercise_progress WHERE local_date = '2026-03-04'"),
+        json!([{"local_date": "2026-03-04", "activity_id": "x.row", "activity_name": "Row", "location_id": "example_gym",
+            "sets": 3, "total_reps": 34, "max_reps": 20, "max_load_kg": 70.0, "volume_kg": 900.0,
+            "max_e1rm_kg": 84.0, "avg_rpe": 8.0}]),
     );
     assert_rows(
-        rows(&f.0, "SELECT location_id FROM exercise_progress ORDER BY date"),
+        rows(&f, "SELECT location_id FROM exercise_progress ORDER BY local_date"),
         json!([{"location_id": "example_gym"}, {"location_id": "home"}, {"location_id": "example_gym"}]),
     );
 }
 
 #[test]
 fn weekly_volume_counts_each_set_for_every_muscle_it_works() {
-    let f = fixture("volume");
+    let f = fixture();
     let week = |start: &str, muscle: &str, main: i64, synergist: i64, kg: Option<f64>| {
         json!({"week_start": start, "muscle": muscle, "main_sets": main, "synergist_sets": synergist,
             "main_volume_kg": kg})
     };
     assert_rows(
-        rows(&f.0, "SELECT * FROM weekly_volume_by_muscle ORDER BY week_start, muscle"),
+        rows(&f, "SELECT * FROM weekly_volume_by_muscle ORDER BY week_start, muscle"),
         json!([
             week("2026-03-02", "biceps", 0, 4, None),
             week("2026-03-02", "lats", 4, 0, Some(1300.0)),
@@ -125,8 +110,8 @@ fn weekly_volume_counts_each_set_for_every_muscle_it_works() {
 
 #[test]
 fn daily_takes_each_value_from_one_source_yours_first() {
-    let f = fixture("daily");
-    let mut s = open(&f.0);
+    let f = fixture();
+    let mut s = open(&f);
     let sample = |id: &str, kind: &str, at: &str, value: f64, unit: &str| {
         json!({"source": "apple_health", "source_id": id, "type": format!("HKQuantityTypeIdentifier{kind}"),
             "start": at, "end": at, "value": value, "unit": unit})
@@ -140,10 +125,10 @@ fn daily_takes_each_value_from_one_source_yours_first() {
     sources::ingest_samples(&mut s, &samples, &[]).unwrap();
     let observed = json!({"code": "body_mass", "value": 81.5, "unit": "kg",
         "time": {"start": "2026-03-04T08:00:00-05:00"}, "modality": "self_reported"});
-    commands::log(&mut s, &me(), &[New { kind: "observation".into(), id: None, payload: observed }]).unwrap();
+    writes::log(&mut s, &me(), &[New { kind: "observation".into(), id: None, payload: observed }]).unwrap();
     drop(s);
     assert_rows(
-        rows(&f.0, "SELECT date, code, round(value, 2) AS value, unit, source FROM daily ORDER BY date, code"),
+        rows(&f, "SELECT date, code, round(value, 2) AS value, unit, source FROM daily ORDER BY date, code"),
         json!([
             {"date": "2026-03-04", "code": "body_mass", "value": 81.5, "unit": "kg", "source": null},
             {"date": "2026-03-05", "code": "body_mass", "value": 81.6, "unit": "kg", "source": "apple_health"},
@@ -154,8 +139,8 @@ fn daily_takes_each_value_from_one_source_yours_first() {
 
 #[test]
 fn a_whoop_night_and_the_day_it_starts_count_toward_the_morning_you_woke() {
-    let f = fixture("woke");
-    let mut s = open(&f.0);
+    let f = fixture();
+    let mut s = open(&f);
     // The cycle starts at sleep onset, 23:00 on Mar 1 local; you woke at 07:00 on Mar 2.
     let sleep = json!({"id": "s1", "start": "2026-03-02T04:00:00.000Z", "end": "2026-03-02T12:00:00.000Z",
         "timezone_offset": "-05:00", "nap": false, "updated_at": "2026-03-02T12:30:00.000Z", "score_state": "SCORED",
@@ -174,7 +159,7 @@ fn a_whoop_night_and_the_day_it_starts_count_toward_the_morning_you_woke() {
     drop(s);
     let day = |code: &str| json!({"code": code, "date": "2026-03-02"});
     assert_rows(
-        rows(&f.0, "SELECT code, date FROM daily ORDER BY code"),
+        rows(&f, "SELECT code, date FROM daily ORDER BY code"),
         json!([
             day("asleep"),
             day("sleep_awake_duration"),
@@ -187,8 +172,8 @@ fn a_whoop_night_and_the_day_it_starts_count_toward_the_morning_you_woke() {
 
 #[test]
 fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
-    let f = fixture("plan");
-    let mut s = open(&f.0);
+    let f = fixture();
+    let mut s = open(&f);
     let plan = "01a2147e-0000-7000-8000-000000000001";
     let target = json!({"reps": {"min": 8, "max": 12}, "load": {"min": 100, "max": 110, "unit": "[lb_av]"}});
     let payload = json!({"scheduled_on": "2026-03-11", "name": "Pull",
@@ -198,11 +183,11 @@ fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
     set.payload["round"] = json!(1);
     set.payload["links"] = json!({"answers": {"kind": "planned_session", "id": plan, "part": "row"}});
     let planned = New { kind: "planned_session".into(), id: Some(plan.into()), payload };
-    let logged = commands::log(&mut s, &me(), &[planned, set]).unwrap();
+    let logged = writes::log(&mut s, &me(), &[planned, set]).unwrap();
     drop(s);
     let lb = 0.45359237;
     assert_rows(
-        rows(&f.0, "SELECT * FROM plan_vs_actual"),
+        rows(&f, "SELECT * FROM plan_vs_actual"),
         json!([{"effort_id": logged[1]["record"]["id"], "planned_session_id": plan, "planned_effort_id": "row", "activity_id": "x.row", "round": 1,
             "local_date": "2026-03-11", "target_reps": null, "target_reps_min": 8.0, "target_reps_max": 12.0,
             "target_load_kg": null, "target_load_kg_min": 100.0 * lb, "target_load_kg_max": 110.0 * lb,

@@ -2,7 +2,7 @@
 //! exercise's progress, and weekly volume per muscle.
 
 /// Each view by name; one reads only those before it.
-pub const VIEWS: [(&str, &str); 5] = [
+pub(crate) const VIEWS: [(&str, &str); 5] = [
     ("strength_sets", STRENGTH_SETS),
     ("plan_vs_actual", PLAN_VS_ACTUAL),
     ("daily", DAILY),
@@ -12,7 +12,7 @@ pub const VIEWS: [(&str, &str); 5] = [
 
 const STRENGTH_SETS: &str = r#"
 CREATE VIEW IF NOT EXISTS strength_sets AS
-SELECT e.id, e.activity_id, e.session_id, e.local_date, e.performed_at, e.round, e.side,
+SELECT e.id, e.activity_id, e.session_id, e.local_date, e.started_at, e.round, e.side,
   coalesce(e.location_id, s.location_id) AS location_id,
   (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'reps') AS reps,
   (SELECT std_value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'load')
@@ -86,10 +86,10 @@ FROM ranked WHERE pick = best;"#;
 
 const EXERCISE_PROGRESS: &str = r#"
 CREATE VIEW IF NOT EXISTS exercise_progress AS
-SELECT s.local_date AS date, s.activity_id, a.name AS activity_name, s.location_id, count(*) AS sets,
-  sum(s.reps) AS total_reps, max(s.reps) AS max_reps, max(s.load_kg) AS top_load_kg,
+SELECT s.local_date, s.activity_id, a.name AS activity_name, s.location_id, count(*) AS sets,
+  sum(s.reps) AS total_reps, max(s.reps) AS max_reps, max(s.load_kg) AS max_load_kg,
   sum(s.reps * s.load_kg) AS volume_kg,
-  max(CASE WHEN s.reps BETWEEN 1 AND 12 THEN s.load_kg * (1 + s.reps / 30.0) END) AS best_e1rm_kg,
+  max(CASE WHEN s.reps BETWEEN 1 AND 12 THEN s.load_kg * (1 + s.reps / 30.0) END) AS max_e1rm_kg,
   avg(s.rpe) AS avg_rpe
 FROM strength_sets s LEFT JOIN activities a ON a.id = s.activity_id
 WHERE s.reps IS NOT NULL OR s.load_kg IS NOT NULL

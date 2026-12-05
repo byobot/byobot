@@ -81,3 +81,17 @@ fn every_activity_is_valid_and_uses_the_vocabulary() {
         assert!(seen.insert(a["name"].as_str().unwrap().to_lowercase()), "{id}: its name is taken");
     }
 }
+
+#[test]
+fn names_spell_an_ids_terms_one_way() {
+    let terms =
+        [("ez_bar", "EZ Bar"), ("one_arm", "One Arm"), ("plate_loaded", "Plate-Loaded"), ("trap_bar", "Trap Bar")];
+    for (id, a) in activities() {
+        let name = format!(" {} ", a["name"].as_str().unwrap().replace(['(', ')'], " "));
+        for (term, spelled) in terms {
+            if format!("_{id}_").contains(&format!("_{term}_")) {
+                assert!(name.contains(&format!(" {spelled} ")), "{id}: write {term} as {spelled}");
+            }
+        }
+    }
+}

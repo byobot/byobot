@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use byobot_core::canonical::{BadNumber, jcs};
 use byobot_core::contract::{Contract, Rejected, sync_errors};
 use byobot_core::ids::{derived, mac};
-use byobot_core::{swaps, time};
+use byobot_core::{reads, time};
 use regex::Regex;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -182,7 +182,7 @@ fn swaps_rank_as_the_fixtures_say() {
         let have: Option<BTreeSet<String>> = serde_json::from_value(case["equipment"].clone()).unwrap();
         let limit = case["limit"].as_u64().unwrap_or(8) as usize;
         let got: Vec<Value> =
-            swaps::alternatives(case["activity_id"].as_str().unwrap(), &library, have.as_ref(), limit)
+            reads::alternatives(case["activity_id"].as_str().unwrap(), &library, have.as_ref(), limit)
                 .iter()
                 .map(|s| json!({"id": s.id, "score": s.score, "missing_equipment": s.missing_equipment}))
                 .collect();

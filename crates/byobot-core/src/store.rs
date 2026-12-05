@@ -14,21 +14,22 @@ use uuid::Uuid;
 
 use crate::canonical::jcs;
 use crate::contract::{Contract, SCHEMA_VERSION, SLUG_KINDS, later, moment, truthy};
+use crate::error::{Error, Result, invalid};
 use crate::hlc::Reading;
 use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
 use crate::library::Library;
-use crate::occurrences::{self, Key};
 use crate::reducers::{self, Fault};
 use crate::time::Moment;
+use crate::workouts::{self, Key};
 
 pub const EXPORT_VERSION: i64 = 1;
 pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
 /// Per device, newest kept.
-pub const MAX_REJECTIONS: i64 = 1000;
+const MAX_REJECTIONS: i64 = 1000;
 const BUSY: Duration = Duration::from_secs(5);
-const SELECT_EVENTS: &str = "SELECT header, payload, redacted_by FROM events";
+const SELECT_EVENTS: &str = "SELECT header, payload, erased_by FROM events";
 const COUNTED: [&str; 12] = [
     "events",
     "records",
@@ -41,7 +42,7 @@ const COUNTED: [&str; 12] = [
     "observations",
     "source_records",
     "overlays",
-    "occurrences",
+    "workouts",
 ];
 const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revoked_at";
 
@@ -50,7 +51,7 @@ const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revo
 const INDEX: [&str; 2] = ["records", "unprojected"];
 
 /// Each event is kept once: `header` is the event as received less its payload; the other columns are read from it.
-pub const DDL: &str = "
+pub(crate) const DDL: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
@@ -61,13 +62,13 @@ CREATE TABLE IF NOT EXISTS events (
   actor_kind TEXT AS (json_extract(header, '$.actor.kind')), actor_id TEXT AS (json_extract(header, '$.actor.id')),
   actor_model TEXT AS (json_extract(header, '$.actor.model')), prev TEXT AS (json_extract(header, '$.prev')),
   batch TEXT AS (json_extract(header, '$.batch')), reverts TEXT AS (json_extract(header, '$.reverts')),
-  redacted_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL);
+  erased_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_record ON events (kind, record_id);
 CREATE INDEX IF NOT EXISTS events_batch ON events (batch) WHERE batch IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_device ON events (device_id, hlc);
 CREATE INDEX IF NOT EXISTS events_erase ON events (kind, record_id) WHERE op = 'erase';
-CREATE TRIGGER IF NOT EXISTS events_redact_only BEFORE UPDATE ON events
-  WHEN OLD.op = 'erase' OR NEW.payload != '{}' OR NEW.redacted_by IS NULL OR NEW.seq IS NOT OLD.seq
+CREATE TRIGGER IF NOT EXISTS events_erase_only BEFORE UPDATE ON events
+  WHEN OLD.op = 'erase' OR NEW.payload != '{}' OR NEW.erased_by IS NULL OR NEW.seq IS NOT OLD.seq
     OR NEW.id IS NOT OLD.id OR NEW.header IS NOT OLD.header
   BEGIN SELECT RAISE(ABORT, 'events are append-only; erase only blanks payloads'); END;
 CREATE TRIGGER IF NOT EXISTS events_append_only_delete BEFORE DELETE ON events
@@ -86,73 +87,6 @@ CREATE TABLE IF NOT EXISTS rejections (
   device_id TEXT NOT NULL, event_id TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL,
   PRIMARY KEY (device_id, event_id));
 ";
-
-#[derive(Debug)]
-pub enum Error {
-    Sqlite(rusqlite::Error),
-    /// The store can't be used, such as one written by a newer byobot.
-    Store(String),
-    Conflict(String),
-    NotFound(String),
-    /// The actor may not run it, such as an agent running a command for people only.
-    Forbidden(String),
-    Invalid(String),
-    /// Invalid, with details for the caller, such as the names closest to one that doesn't exist.
-    Hinted(String, Value),
-}
-
-impl Error {
-    /// What every caller is told: `{error, message, details?}`, `error` being one code per kind of failure.
-    pub fn to_json(&self) -> Value {
-        let code = match self {
-            Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => "busy",
-            Error::Sqlite(_) => "internal",
-            Error::Store(_) => "store",
-            Error::Conflict(_) => "conflict",
-            Error::NotFound(_) => "not_found",
-            Error::Forbidden(_) => "forbidden",
-            Error::Invalid(_) | Error::Hinted(..) => "invalid",
-        };
-        let mut out = json!({"error": code, "message": self.to_string()});
-        if let Error::Hinted(_, d) = self {
-            out["details"] = d.clone();
-        }
-        out
-    }
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Error::Sqlite(e) => e.fmt(f),
-            Error::Store(m)
-            | Error::Conflict(m)
-            | Error::NotFound(m)
-            | Error::Forbidden(m)
-            | Error::Invalid(m)
-            | Error::Hinted(m, _) => f.write_str(m),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<rusqlite::Error> for Error {
-    fn from(e: rusqlite::Error) -> Error {
-        Error::Sqlite(e)
-    }
-}
-
-impl From<Fault> for Error {
-    fn from(f: Fault) -> Error {
-        match f {
-            Fault::Sqlite(e) => Error::Sqlite(e),
-            Fault::Unreadable => Error::Invalid("payload can't be read".into()),
-        }
-    }
-}
-
-pub type Result<T> = std::result::Result<T, Error>;
 
 /// What became of an event offered to the store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,6 +139,32 @@ pub struct Change {
 /// What sees each statement's SQL as it starts.
 pub type Trace = Box<dyn FnMut(&str) + Send>;
 
+/// How a store is opened. The default is what byobot ships: its contract and library, this machine's clock and
+/// UUIDv7 ids; tests change the rest.
+pub struct Options {
+    pub contract: Arc<Contract>,
+    pub library: Arc<Library>,
+    /// This install's id, set on open; a new store makes one up if None.
+    pub device_id: Option<String>,
+    pub wall: Box<dyn FnMut() -> Moment>,
+    pub new_id: Box<dyn FnMut() -> String>,
+    /// Gets each statement's SQL as it starts, as the tests that stop byobot mid-write need.
+    pub trace: Option<Trace>,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            contract: Contract::shipped(),
+            library: Library::shipped(),
+            device_id: None,
+            wall: Box::new(Moment::now),
+            new_id: Box::new(uuid7),
+            trace: None,
+        }
+    }
+}
+
 pub struct Store {
     conn: Connection,
     pub contract: Arc<Contract>,
@@ -215,15 +175,8 @@ pub struct Store {
 
 impl Store {
     /// Open the store at `path`, making it if there is none, and rebuild its derived tables if their shape changed.
-    /// `trace` gets each statement's SQL as it starts, as the tests that stop byobot mid-write need.
-    pub fn open(
-        path: &Path,
-        contract: Arc<Contract>,
-        library: Arc<Library>,
-        device_id: Option<&str>,
-        wall: Box<dyn FnMut() -> Moment>,
-        trace: Option<Trace>,
-    ) -> Result<Store> {
+    pub fn open(path: &Path, options: Options) -> Result<Store> {
+        let Options { contract, library, device_id, wall, new_id, trace } = options;
         let unusable = |e: std::io::Error| Error::Store(format!("{}: {e}", path.display()));
         create(path).map_err(unusable)?;
         let mut conn = Connection::open(path)?;
@@ -257,16 +210,10 @@ impl Store {
         }
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        let mut store = Store { conn, contract, library, wall, new_id: Box::new(uuid7) };
-        store.prepare(device_id)?;
+        let mut store = Store { conn, contract, library, wall, new_id };
+        store.prepare(device_id.as_deref())?;
         store.compact()?;
         Ok(store)
-    }
-
-    /// Make new ids with `new_id` instead of UUIDv7, as tests do.
-    pub fn with_ids(mut self, new_id: Box<dyn FnMut() -> String>) -> Store {
-        self.new_id = new_id;
-        self
     }
 
     fn prepare(&mut self, device_id: Option<&str>) -> Result<()> {
@@ -315,7 +262,7 @@ impl Store {
     }
 
     /// Writes inside commit together; nested, they roll back on their own.
-    pub fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+    fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let owner = self.conn.is_autocommit();
         self.conn.execute_batch(if owner { "BEGIN IMMEDIATE" } else { "SAVEPOINT tx" })?;
         let out = f(self).and_then(|out| {
@@ -464,7 +411,7 @@ impl Store {
             Err(e) => return rejected(&e.to_string()),
         };
         if let Some(held) = self.event(id)? {
-            let blank = held.get("redacted_by").is_some() || event.get("redacted_by").is_some();
+            let blank = held.get("erased_by").is_some() || event.get("erased_by").is_some();
             let same = if held["record"]["kind"] == "source_record" {
                 content(&held, blank) == content(event, blank)
             } else if blank {
@@ -488,7 +435,7 @@ impl Store {
             (event["record"]["kind"].as_str().unwrap_or_default(), event["record"]["id"].as_str().unwrap_or_default());
         if kind == "source_record"
             && event["op"] != "erase"
-            && event.get("redacted_by").is_none()
+            && event.get("erased_by").is_none()
             && !later(event)
             && self.source_event_id(event).as_deref() != Some(id)
         {
@@ -496,7 +443,7 @@ impl Store {
         }
         self.insert(event)?;
         if let Some(erase) = self.erase_of(kind, rid)? {
-            self.redact(kind, rid, &erase)?;
+            self.blank(kind, rid, &erase)?;
         }
         let understood = self.contract.understands(event);
         if !understood {
@@ -513,10 +460,10 @@ impl Store {
     }
 
     /// Blank every other event of an erased record, keeping ids and order so the logbook still replays.
-    fn redact(&self, kind: &str, rid: &str, erase: &str) -> Result<()> {
+    fn blank(&self, kind: &str, rid: &str, erase: &str) -> Result<()> {
         let changed = self.conn.execute(
-            "UPDATE events SET payload = '{}', redacted_by = ? WHERE kind = ? AND record_id = ? AND op != 'erase' \
-             AND (redacted_by IS NULL OR redacted_by != ?)",
+            "UPDATE events SET payload = '{}', erased_by = ? WHERE kind = ? AND record_id = ? AND op != 'erase' \
+             AND (erased_by IS NULL OR erased_by != ?)",
             [erase, kind, rid, erase],
         )?;
         if changed > 0 {
@@ -543,11 +490,11 @@ impl Store {
     }
 
     fn insert(&mut self, e: &Value) -> Result<()> {
-        let redacted_by = e["redacted_by"].as_str();
-        let payload = jcs(&e["payload"]).map_err(|_| Error::Invalid("not JSON".into()))?;
+        let erased_by = e["erased_by"].as_str();
+        let payload = jcs(&e["payload"]).map_err(|_| invalid("not JSON"))?;
         self.conn.execute(
-            "INSERT INTO events (id, redacted_by, payload, header) VALUES (?, ?, ?, ?)",
-            params![e["id"].as_str(), redacted_by, payload, header(e)],
+            "INSERT INTO events (id, erased_by, payload, header) VALUES (?, ?, ?, ?)",
+            params![e["id"].as_str(), erased_by, payload, header(e)],
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
         let seen = Reading::parse(hlc).unwrap_or(Reading::new(0, 0));
@@ -569,8 +516,7 @@ impl Store {
 
     fn reindex(&self, kind: &str, rid: &str) -> Result<()> {
         let events = self.select(&format!("{SELECT_EVENTS} WHERE kind = ? AND record_id = ?"), [kind, rid])?;
-        let index = Index::of(kind, &events, |e| self.contract.understands(e))
-            .map_err(|_| Error::Invalid("not JSON".into()))?;
+        let index = Index::of(kind, &events, |e| self.contract.understands(e)).map_err(|_| invalid("not JSON"))?;
         let ids = |v: &[String]| Value::from(v.to_vec()).to_string();
         self.conn.execute(
             "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET \
@@ -599,7 +545,7 @@ impl Store {
     /// around it.
     fn project(&self, kind: &str, rid: &str, payload: Option<&Value>) -> Result<()> {
         let conn = &self.conn;
-        let mut touched = occurrences::links(conn, kind, rid)?;
+        let mut touched = workouts::links(conn, kind, rid)?;
         touched.insert((kind.into(), rid.into()));
         let before = self.overlay_target(kind, rid)?;
         let mut spans = self.spans(touched.union(&before))?;
@@ -631,18 +577,18 @@ impl Store {
                 self.reproject(dependent)?;
             }
         }
-        touched.extend(before.into_iter().chain(after).chain(occurrences::links(conn, kind, rid)?));
+        touched.extend(before.into_iter().chain(after).chain(workouts::links(conn, kind, rid)?));
         spans.extend(self.spans(touched.iter())?);
         if ["session", "source_record", "overlay"].contains(&kind) {
-            occurrences::resolve(conn, touched, spans)?;
+            workouts::resolve(conn, touched, spans)?;
         } else if kind == "setting" && rid == "source_priority" {
-            occurrences::rebuild(conn)?;
+            workouts::rebuild(conn)?;
         }
         Ok(())
     }
 
     fn spans<'a>(&self, keys: impl Iterator<Item = &'a Key>) -> Result<Vec<(i64, i64)>> {
-        let spans = keys.map(|(k, i)| occurrences::span(&self.conn, k, i));
+        let spans = keys.map(|(k, i)| workouts::span(&self.conn, k, i));
         Ok(spans.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
     }
 
@@ -672,7 +618,7 @@ impl Store {
         let headers: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         drop(stmt);
         for header in headers {
-            let event: Value = serde_json::from_str(&header).map_err(|_| Error::Invalid("not JSON".into()))?;
+            let event: Value = serde_json::from_str(&header).map_err(|_| invalid("not JSON"))?;
             if !self.contract.understands(&event) {
                 let row = [&event["id"], &event["record"]["kind"], &event["record"]["id"]].map(|v| v.as_str());
                 self.conn.execute("INSERT INTO unprojected VALUES (?, ?, ?)", row)?;
@@ -693,7 +639,7 @@ impl Store {
             for (kind, rid) in records {
                 s.reindex(&kind, &rid)?;
             }
-            Ok(occurrences::rebuild(&s.conn)?)
+            Ok(workouts::rebuild(&s.conn)?)
         })
     }
 
@@ -703,7 +649,7 @@ impl Store {
         let id = Uuid::try_parse(store_id).is_ok_and(|u| u.hyphenated().to_string() == store_id);
         let key = store_key.len() == 64 && store_key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
         if !id || !key {
-            return Err(Error::Invalid("a store id is a UUID and its key 64 lowercase hex digits".into()));
+            return Err(invalid("a store id is a UUID and its key 64 lowercase hex digits"));
         }
         self.transaction(|s| {
             if !s.is_empty()? {
@@ -741,7 +687,7 @@ impl Store {
 
     /// Every live record of `kind` (every kind when empty) with its current version, in kind then id order.
     pub fn records(&self, kind: &str) -> Result<Vec<(Record, Value)>> {
-        let sql = "SELECT e.header, e.payload, e.redacted_by, r.kind, r.id, r.current, r.live, r.conflict, r.erased, \
+        let sql = "SELECT e.header, e.payload, e.erased_by, r.kind, r.id, r.current, r.live, r.conflict, r.erased, \
                    r.heads, r.tips FROM records r JOIN events e ON e.id = r.current \
                    WHERE r.live = 1 AND (?1 = '' OR r.kind = ?1) ORDER BY r.kind, r.id";
         let mut stmt = self.conn.prepare(sql)?;
@@ -810,12 +756,11 @@ impl Store {
         let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": SCHEMA_VERSION,
             "store_id": self.store_id(), "store_key": key, "exported_at": at, "events": events.len()});
         let lines = std::iter::once(head).chain(events).map(|v| jcs(&v).map(|t| t + "\n"));
-        lines.collect::<std::result::Result<_, _>>().map_err(|_| Error::Invalid("not JSON".into()))
+        lines.collect::<std::result::Result<_, _>>().map_err(|_| invalid("not JSON"))
     }
 
     /// Become the store an export came from: its id, its key and every event. Only an empty store can.
     pub fn restore<'a>(&mut self, mut lines: impl Iterator<Item = &'a str>) -> Result<Map<String, Value>> {
-        let invalid = |m: &str| Error::Invalid(m.into());
         let head: Value =
             lines.next().and_then(|l| serde_json::from_str(l).ok()).ok_or_else(|| invalid("not a byobot export"))?;
         if head.get("byobot_export") != Some(&json!(EXPORT_VERSION)) {
@@ -841,11 +786,11 @@ impl Store {
                         continue;
                     }
                 };
-                return Err(invalid(&format!("line {n} of the export was refused ({why}); nothing restored")));
+                return Err(invalid(format!("line {n} of the export was refused ({why}); nothing restored")));
             }
             let total: u64 = outcomes.values().filter_map(Value::as_u64).sum();
             if total != expected {
-                return Err(invalid(&format!("the export is cut short: {total} of {expected} events")));
+                return Err(invalid(format!("the export is cut short: {total} of {expected} events")));
             }
             Ok(outcomes)
         })?;
@@ -983,7 +928,7 @@ impl Store {
                 }
                 if outcome != Outcome::Accepted {
                     let why = if reason.is_empty() { outcome.as_str().to_string() } else { reason };
-                    return Err(Error::Invalid(format!("{} {}: {why}", change.kind, change.id)));
+                    return Err(invalid(format!("{} {}: {why}", change.kind, change.id)));
                 }
                 written.push(event);
             }
@@ -1016,7 +961,7 @@ impl Store {
         }
         let wall = (self.wall)();
         let reading = self.clock().tick(u64::try_from(wall.millis()).unwrap_or(0));
-        let hlc = reading.format().map_err(|e| Error::Invalid(e.to_string()))?;
+        let hlc = reading.format().map_err(|e| invalid(e.to_string()))?;
         let actor: Map<String, Value> = actor
             .as_object()
             .into_iter()
@@ -1043,7 +988,7 @@ impl Store {
     }
 
     /// Refuse an id a record already has, live or erased, for a write that would create it.
-    pub fn unused(&self, kind: &str, rid: &str) -> Result<()> {
+    pub(crate) fn unused(&self, kind: &str, rid: &str) -> Result<()> {
         match self.record(kind, rid)? {
             Some(f) if f.erased => Err(Error::Conflict(format!("{kind} {rid} was erased"))),
             Some(f) if f.live => Err(Error::Conflict(format!("{kind} {rid} already exists"))),
@@ -1060,9 +1005,9 @@ impl Store {
         &self.conn
     }
 
-    pub fn new_record_id(&mut self, kind: &str) -> Result<String> {
+    pub(crate) fn new_record_id(&mut self, kind: &str) -> Result<String> {
         if SLUG_KINDS.contains(&kind) {
-            return Err(Error::Invalid(format!("every {kind} needs an id")));
+            return Err(invalid(format!("every {kind} needs an id")));
         }
         Ok((self.new_id)())
     }
@@ -1070,6 +1015,10 @@ impl Store {
 
 /// Everything derived tables are computed from besides the logbook: their DDL and rules, the contract and the
 /// library, plus the store's own DDL so a new table is made. Any change rebuilds them.
+pub(crate) fn text(s: &str) -> SqlValue {
+    SqlValue::Text(s.into())
+}
+
 fn shape(contract: &Contract, library: &Library) -> String {
     let parts = json!([DDL, reducers::ddl(), reducers::RULES, contract.fingerprint(), library.fingerprint()]);
     sha256_hex(&jcs(&parts).expect("text is finite"))
@@ -1079,7 +1028,7 @@ fn shape(contract: &Contract, library: &Library) -> String {
 fn header(event: &Value) -> String {
     let mut out = event.as_object().cloned().unwrap_or_default();
     out.shift_remove("payload");
-    out.shift_remove("redacted_by");
+    out.shift_remove("erased_by");
     jcs(&Value::Object(out)).unwrap_or_default()
 }
 
@@ -1099,7 +1048,7 @@ fn envelope(row: &Row) -> rusqlite::Result<Value> {
     let mut event = parse(0)?;
     event["payload"] = parse(1)?;
     if let Some(by) = row.get::<_, Option<String>>(2)? {
-        event["redacted_by"] = by.into();
+        event["erased_by"] = by.into();
     }
     Ok(event)
 }
@@ -1228,15 +1177,7 @@ mod tests {
             at.micros += 1_000_000;
             at
         });
-        Store::open(
-            path,
-            Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap()),
-            Library::shipped(),
-            Some("example-laptop"),
-            wall,
-            None,
-        )
-        .unwrap()
+        Store::open(path, Options { device_id: Some("example-laptop".into()), wall, ..Options::default() }).unwrap()
     }
 
     #[test]
@@ -1313,9 +1254,7 @@ mod tests {
             other.execute_batch("CREATE TABLE notes (text TEXT)").unwrap();
             other.pragma_update(None, "user_version", version).unwrap();
             drop(other);
-            let contract = Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap());
-            let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
-            let open = Store::open(&path, contract, Library::shipped(), None, wall, None);
+            let open = Store::open(&path, Options::default());
             assert!(matches!(open, Err(Error::Store(_))), "{name}");
             let other = Connection::open(&path).unwrap();
             let mode: String = other.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();

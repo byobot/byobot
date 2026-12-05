@@ -6,15 +6,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use byobot_core::commands::{self, New};
-use byobot_core::library::Library;
 use byobot_core::sources;
-use byobot_core::store::Store;
+use byobot_core::store::{Options, Store};
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::world::{Scratch, ms, shipped, tables};
+use crate::world::{Scratch, ms, tables};
 
 const WRITES: [&str; 10] =
     ["INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER", "COMMIT", "RELEASE", "PRAGMA USER"];
@@ -37,15 +36,16 @@ fn open(db: &Path, kill_at: u64) -> Store {
         }
     });
     let wall = Box::new(|| Moment { micros: ms("2026-11-27T09:00:00Z") * 1000, offset_minutes: 0 });
-    let store = Store::open(db, shipped(), Library::shipped(), Some("laptop"), wall, Some(trace)).unwrap();
     let path = db.to_path_buf();
     let mut last = (-1, 0);
-    store.with_ids(Box::new(move || {
+    let new_id = Box::new(move || {
         let reader = rusqlite::Connection::open(&path).unwrap();
         let at: i64 = reader.query_row("SELECT coalesce(max(seq), 0) FROM events", [], |r| r.get(0)).unwrap();
         last = if last.0 == at { (at, last.1 + 1) } else { (at, 0) };
         Uuid::new_v5(&Uuid::NAMESPACE_URL, format!("byobot-crash:{at}:{}", last.1).as_bytes()).to_string()
-    }))
+    });
+    let options = Options { device_id: Some("laptop".into()), wall, new_id, trace: Some(trace), ..Options::default() };
+    Store::open(db, options).unwrap()
 }
 
 fn workouts(n: usize, revision: u32) -> Vec<(String, String, Value)> {
@@ -88,7 +88,7 @@ fn work(op: &str, root: &Path, kill_at: u64) {
         "reshape" => {} // opening rebuilt it
         "erase" => {
             if !store.record("session", SESSION).unwrap().unwrap().erased {
-                commands::erase(&mut store, &me(), "session", SESSION, true).unwrap();
+                writes::erase(&mut store, &me(), "session", SESSION, true).unwrap();
             }
         }
         "sync" => _ = store.accept_many(&phone_events(20, 100)).unwrap(),
@@ -119,7 +119,7 @@ fn seed(root: &Path, op: &str) {
             "notes": "example-secret-note", "links": {"part_of": {"kind": "session", "id": SESSION}},
             "metrics": {"reps": {"value": 5}, "load": {"value": 100 + i, "unit": "kg"}}}),
     }));
-    commands::log(&mut store, &me(), &news).unwrap();
+    writes::log(&mut store, &me(), &news).unwrap();
     store.accept_many(&phone_events(5, 0)).unwrap();
     let export = store.export().unwrap();
     drop(store);

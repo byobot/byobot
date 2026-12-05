@@ -1,4 +1,4 @@
-//! The referee: the core checked against the naive model in byobot-model.
+//! The referee: the core checked against the naive model in byobot-model, and each part against its own rules.
 
 mod scale;
 mod scenarios;
@@ -7,10 +7,15 @@ mod world;
 mod convergence;
 mod crash;
 mod durability;
+mod fixtures;
+mod library;
 mod machine;
 mod model;
 mod sources;
 mod sync;
 mod synth;
+mod table;
 mod versions;
+mod views;
+mod writes;
 mod year;

@@ -2,8 +2,6 @@
 exclude_re = [
     # x is not 0 here, so x < 0 and x <= 0 agree.
     'canonical\.rs:\d+:21: replace < with <= in es$',
-    # The fields sit in separate bits, so | and ^ give the same id.
-    'replace \| with \^ in Uuid7::make$',
     # Timing can't tell > from >= at the deadline.
     'replace > with >= in limit_time$',
     # The open flags are separate bits.
@@ -14,4 +12,6 @@ exclude_re = [
     'replace > with >= in Store::insert$',
     # Only rebuilds a source_priority projection that comes out the same.
     'replace && with \|\| in Store::project$',
+    # Starting the window at a workout itself pairs it with itself, which joins nothing.
+    'replace \+ with \* in clusters$',
 ]

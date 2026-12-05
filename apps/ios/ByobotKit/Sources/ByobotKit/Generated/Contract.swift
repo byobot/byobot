@@ -711,10 +711,10 @@ public struct Event: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// Set by undo: the event this one takes back.
     public var reverts: String?
     /// Set when the record was erased: the erase event. The payload is then empty.
-    public var redactedBy: String?
+    public var erasedBy: String?
     public var payload: JSONValue
 
-    public init(id: String, schemaVersion: Int, record: RecordRef, op: Op, kindVersion: Int? = nil, hlc: String, ts: String, deviceId: String, actor: Actor, prev: [String], batch: String? = nil, reverts: String? = nil, redactedBy: String? = nil, payload: JSONValue) {
+    public init(id: String, schemaVersion: Int, record: RecordRef, op: Op, kindVersion: Int? = nil, hlc: String, ts: String, deviceId: String, actor: Actor, prev: [String], batch: String? = nil, reverts: String? = nil, erasedBy: String? = nil, payload: JSONValue) {
         self.id = id
         self.schemaVersion = schemaVersion
         self.record = record
@@ -727,7 +727,7 @@ public struct Event: Codable, Equatable, Hashable, Sendable, Identifiable {
         self.prev = prev
         self.batch = batch
         self.reverts = reverts
-        self.redactedBy = redactedBy
+        self.erasedBy = erasedBy
         self.payload = payload
     }
 
@@ -744,7 +744,7 @@ public struct Event: Codable, Equatable, Hashable, Sendable, Identifiable {
         case prev
         case batch
         case reverts
-        case redactedBy = "redacted_by"
+        case erasedBy = "erased_by"
         case payload
     }
 }
@@ -1195,33 +1195,24 @@ public struct Attachment: Codable, Equatable, Hashable, Sendable, Identifiable {
 public struct CorrectedFields: Codable, Equatable, Hashable, Sendable {
     public var name: String?
     public var time: RecordTime?
-    public var activityId: String?
-    public var locationId: String?
     public var metrics: Metrics?
     public var value: Scalar?
     public var unit: String?
-    public var notes: String?
 
-    public init(name: String? = nil, time: RecordTime? = nil, activityId: String? = nil, locationId: String? = nil, metrics: Metrics? = nil, value: Scalar? = nil, unit: String? = nil, notes: String? = nil) {
+    public init(name: String? = nil, time: RecordTime? = nil, metrics: Metrics? = nil, value: Scalar? = nil, unit: String? = nil) {
         self.name = name
         self.time = time
-        self.activityId = activityId
-        self.locationId = locationId
         self.metrics = metrics
         self.value = value
         self.unit = unit
-        self.notes = notes
     }
 
     enum CodingKeys: String, CodingKey {
         case name
         case time
-        case activityId = "activity_id"
-        case locationId = "location_id"
         case metrics
         case value
         case unit
-        case notes
     }
 }
 

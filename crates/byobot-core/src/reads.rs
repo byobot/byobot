@@ -6,8 +6,8 @@ use std::sync::OnceLock;
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Map, Value, json};
 
-use crate::store::{Error, Result, Store};
-use crate::swaps;
+use crate::error::{Error, Result, invalid};
+use crate::store::{Store, text};
 use crate::time;
 
 /// What each table, view and column means, for agents writing SQL.
@@ -16,7 +16,7 @@ pub fn guide() -> &'static Value {
     GUIDE.get_or_init(|| serde_json::from_str(include_str!("guide.json")).expect("the guide is JSON"))
 }
 
-/// What `list` lists: (kind, table, the time column `since` and `until` bound, order). `workouts` is each workout
+/// What `list` lists: (kind, table, the time column `since` and `until` bound, order). `workout` is each workout
 /// once across you and your sources.
 const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
     ("activity", "activities", None, "name, id"),
@@ -29,26 +29,27 @@ const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
     ("observation", "observations", Some("start_ms"), "start_ms DESC, id"),
     ("source_record", "source_records", None, "unixepoch(revised_at, 'subsec') DESC, id"),
     ("overlay", "overlays", None, "id"),
-    ("workouts", "occurrences", Some("start_ms"), "start_ms DESC, id"),
+    ("workout", "workouts", Some("start_ms"), "start_ms DESC, id"),
 ];
 const JSON_COLUMNS: [&str; 8] =
     ["tags", "equipment", "targets", "default_metrics", "resistance_curve", "value", "raw", "fields"];
 const BRIEF_ACTIVITY: [&str; 9] =
-    ["id", "name", "targets", "load_type", "equipment", "movement_type", "fatigue", "default_metrics", "source"];
+    ["id", "name", "targets", "load_type", "equipment", "movement_type", "fatigue", "default_metrics", "library"];
 
 /// Every kind `list` takes.
-pub fn list_kinds() -> Vec<&'static str> {
-    std::iter::once("events").chain(LISTS.iter().map(|l| l.0)).collect()
+pub(crate) fn list_kinds() -> Vec<&'static str> {
+    std::iter::once("event").chain(LISTS.iter().map(|l| l.0)).collect()
 }
 
 /// Each `list` filter and the kinds it fits.
-pub fn filters() -> Vec<(&'static str, Vec<&'static str>)> {
-    let timed: Vec<_> = LISTS.iter().filter(|l| l.2.is_some()).map(|l| l.0).chain(["events"]).collect();
+pub(crate) fn filters() -> Vec<(&'static str, Vec<&'static str>)> {
+    let timed: Vec<_> = LISTS.iter().filter(|l| l.2.is_some()).map(|l| l.0).chain(["event"]).collect();
     vec![
-        ("id", list_kinds().into_iter().filter(|k| *k != "workouts").collect()),
-        ("type", vec!["events", "observation", "source_record"]),
+        ("id", list_kinds().into_iter().filter(|k| *k != "workout").collect()),
+        ("type", vec!["event", "observation", "source_record"]),
         ("activity", vec!["effort"]),
-        ("source", vec!["activity", "observation", "source_record", "workouts"]),
+        ("source", vec!["observation", "source_record", "workout"]),
+        ("library", vec!["activity"]),
         ("muscle", vec!["activity"]),
         ("equipment", vec!["activity"]),
         ("since", timed.clone()),
@@ -70,10 +71,6 @@ pub(crate) fn objects(store: &Store, sql: &str, args: &[SqlValue]) -> Result<Vec
     Ok(store.rows(sql, args)?.into_iter().map(|r| r.into_iter().map(|(k, v)| (k, json(v))).collect()).collect())
 }
 
-fn text(s: &str) -> SqlValue {
-    SqlValue::Text(s.into())
-}
-
 /// A date bounds a local date; a timestamp bounds an instant, in Unix milliseconds.
 fn bound(at: &str) -> Result<SqlValue> {
     if time::date(at).is_some() {
@@ -81,7 +78,7 @@ fn bound(at: &str) -> Result<SqlValue> {
     }
     match time::parse(at).and_then(time::Written::moment) {
         Some(m) => Ok(SqlValue::Integer(m.millis())),
-        None => Err(Error::Invalid(format!("{} is not a date (YYYY-MM-DD) or a timestamp", Value::from(at)))),
+        None => Err(invalid(format!("{} is not a date (YYYY-MM-DD) or a timestamp", Value::from(at)))),
     }
 }
 
@@ -109,10 +106,10 @@ pub fn metrics(store: &Store, kind: &str, rid: &str, part: &str) -> Result<Map<S
 }
 
 /// A workout's metrics by code, each with the record it came from.
-pub fn occurrence_metrics(store: &Store, occurrence: &str) -> Result<Map<String, Value>> {
-    let sql = "SELECT * FROM occurrence_metrics WHERE occurrence_id = ? ORDER BY code";
+pub fn workout_metrics(store: &Store, workout: &str) -> Result<Map<String, Value>> {
+    let sql = "SELECT * FROM workout_metrics WHERE workout_id = ? ORDER BY code";
     let mut out = Map::new();
-    for r in objects(store, sql, &[text(occurrence)])? {
+    for r in objects(store, sql, &[text(workout)])? {
         let mut m = metric(&r);
         m.insert("from".into(), json!({"kind": r["from_kind"], "id": r["from_id"]}));
         out.insert(code(&r), m.into());
@@ -160,7 +157,7 @@ impl Where {
 pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool, limit: usize) -> Result<Value> {
     let f = |name| arg(filters, name);
     let mut w = Where { clauses: vec![], args: vec![] };
-    let (sql, order) = if kind == "events" {
+    let (sql, order) = if kind == "event" {
         w.add("kind = ?", f("type"), 1);
         w.add("id = ?", f("id"), 1);
         // ts keeps its writer's offset
@@ -178,11 +175,15 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool
             "effort" => w.add("activity_id = ?", f("activity"), 1),
             _ => {}
         }
-        if ["observation", "source_record", "activity"].contains(&kind) {
+        if ["observation", "source_record"].contains(&kind) {
             w.add("source = ?", f("source"), 1);
         }
-        if kind == "workouts" {
-            let theirs = "id IN (SELECT occurrence_id FROM occurrence_items i JOIN source_records s ON s.id = i.id \
+        if let Some(library) = filters.get("library").and_then(Value::as_bool) {
+            w.clauses.push("library = ?".into());
+            w.args.push(SqlValue::Integer(library.into()));
+        }
+        if kind == "workout" {
+            let theirs = "id IN (SELECT workout_id FROM workout_items i JOIN source_records s ON s.id = i.id \
                           WHERE s.source = ?)";
             w.add(theirs, f("source"), 1);
         }
@@ -211,7 +212,7 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool
 }
 
 fn unknown(kind: &str) -> Error {
-    Error::Invalid(format!("can't list {}", Value::from(kind)))
+    invalid(format!("can't list {}", Value::from(kind)))
 }
 
 fn parsed(v: &Value) -> Value {
@@ -234,7 +235,7 @@ fn shape(
             *v = parsed(v);
         }
     }
-    if kind == "events"
+    if kind == "event"
         && let Some(v) = row.get_mut("payload")
     {
         *v = parsed(v);
@@ -269,19 +270,19 @@ fn shape(
         }
         row.insert("blocks".into(), blocks.into_iter().map(Value::Object).collect());
     }
-    if kind == "workouts" {
+    if kind == "workout" {
         row.remove("id");
-        row.insert("items".into(), occurrence_items(store, &id)?.into());
-        row.insert("metrics".into(), occurrence_metrics(store, &id)?.into());
+        row.insert("items".into(), workout_items(store, &id)?.into());
+        row.insert("metrics".into(), workout_metrics(store, &id)?.into());
     }
     Ok(row.into())
 }
 
 /// The sessions and source records one workout is made of, each with its source.
-pub fn occurrence_items(store: &Store, occurrence: &str) -> Result<Vec<Value>> {
-    let sql = "SELECT i.kind, i.id, s.source FROM occurrence_items i LEFT JOIN source_records s \
-               ON i.kind = 'source_record' AND s.id = i.id WHERE occurrence_id = ? ORDER BY i.kind, i.id";
-    Ok(objects(store, sql, &[text(occurrence)])?.into_iter().map(Value::Object).collect())
+pub fn workout_items(store: &Store, workout: &str) -> Result<Vec<Value>> {
+    let sql = "SELECT i.kind, i.id, s.source FROM workout_items i LEFT JOIN source_records s \
+               ON i.kind = 'source_record' AND s.id = i.id WHERE workout_id = ? ORDER BY i.kind, i.id";
+    Ok(objects(store, sql, &[text(workout)])?.into_iter().map(Value::Object).collect())
 }
 
 /// The equipment you have at a location, else your default; None means everything counts.
@@ -315,7 +316,7 @@ pub fn swap_list(store: &Store, activity: &str, location: Option<&str>, limit: u
     }
     let have = equipment(store, location)?;
     let set: Option<BTreeSet<String>> = have.clone().map(BTreeSet::from_iter);
-    let items: Vec<Value> = swaps::alternatives(activity, &library, set.as_ref(), limit)
+    let items: Vec<Value> = alternatives(activity, &library, set.as_ref(), limit)
         .into_iter()
         .map(|s| {
             let mut item: Map<String, Value> = ["id", "name", "targets", "load_type", "equipment"]
@@ -332,11 +333,73 @@ pub fn swap_list(store: &Store, activity: &str, location: Option<&str>, limit: u
         "items": items}))
 }
 
+/// Swaps of a kind tagged on the original stay that kind.
+const SWAP_KINDS: [&str; 5] = ["strength", "cardio", "conditioning", "mobility", "core"];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Swap<'a> {
+    pub id: &'a str,
+    pub activity: &'a Value,
+    pub score: f64,
+    pub missing_equipment: Vec<String>,
+}
+
+fn names<'a>(v: &'a Value, key: &str) -> BTreeSet<&'a str> {
+    v[key].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+/// Its load type and the kit it needs; your own body you always have.
+fn needs(activity: &Value) -> Vec<String> {
+    let load = activity["load_type"].as_str().filter(|l| *l != "bodyweight");
+    let kit = activity["equipment"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    load.into_iter().chain(kit).map(String::from).collect()
+}
+
+/// Swaps ranked by the muscles they share and the equipment you have, as the app ranks them: activities that work
+/// the same muscles as `original`, the ones you have the equipment for first. `equipment` None
+/// means you have everything.
+pub fn alternatives<'a>(
+    original: &str,
+    library: &'a [(String, Value)],
+    equipment: Option<&BTreeSet<String>>,
+    limit: usize,
+) -> Vec<Swap<'a>> {
+    let Some((_, o)) = library.iter().find(|(id, _)| id == original) else { return vec![] };
+    let (p, s) = (names(&o["targets"], "main"), names(&o["targets"], "synergists"));
+    let kinds: BTreeSet<&str> = names(o, "tags").into_iter().filter(|t| SWAP_KINDS.contains(t)).collect();
+    let mut out = vec![];
+    for (id, c) in library {
+        let (cp, cs) = (names(&c["targets"], "main"), names(&c["targets"], "synergists"));
+        if id == original || p.is_disjoint(&cp) || !kinds.is_empty() && kinds.is_disjoint(&names(c, "tags")) {
+            continue;
+        }
+        let shared = 3 * p.intersection(&cp).count();
+        let support = p.intersection(&cs).count() + s.intersection(&cp).count();
+        let penalty = 1.5 * cp.difference(&p).count() as f64 + p.difference(&cp).count() as f64;
+        let score = (shared + support) as f64 + 0.5 * s.intersection(&cs).count() as f64 - penalty;
+        if score <= 0.0 {
+            continue;
+        }
+        let missing =
+            equipment.map_or_else(Vec::new, |have| needs(c).into_iter().filter(|n| !have.contains(n)).collect());
+        out.push(Swap { id, activity: c, score, missing_equipment: missing });
+    }
+    let name = |a: &Swap| a.activity["name"].as_str().unwrap_or_default().to_string();
+    out.sort_by(|a, b| {
+        (!a.missing_equipment.is_empty())
+            .cmp(&!b.missing_equipment.is_empty())
+            .then(b.score.total_cmp(&a.score))
+            .then_with(|| name(a).cmp(&name(b)))
+    });
+    out.truncate(limit);
+    out
+}
+
 /// The last `limit` times you did `activity`, newest first: one session's sets, or a set logged without one. Sets with
 /// a load compare only within one location, so with `location` only sets there come back; with none there, the
 /// latest anywhere, marked elsewhere.
-pub fn effort_history(store: &Store, activity: &str, location: Option<&str>, limit: usize) -> Result<Value> {
-    let sql = "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.performed_at, \
+pub(crate) fn effort_history(store: &Store, activity: &str, location: Option<&str>, limit: usize) -> Result<Value> {
+    let sql = "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
                e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
                LEFT JOIN sessions s ON s.id = e.session_id WHERE e.activity_id = ? ORDER BY e.start_ms, e.id";
     let mut sets = objects(store, sql, &[text(activity)])?;

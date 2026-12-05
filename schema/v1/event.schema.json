@@ -88,7 +88,7 @@
       "$ref": "common.schema.json#/$defs/uuid",
       "description": "Set by undo: the event this one takes back."
     },
-    "redacted_by": {
+    "erased_by": {
       "$ref": "common.schema.json#/$defs/uuid",
       "description": "Set when the record was erased: the erase event. The payload is then empty."
     },
@@ -174,7 +174,7 @@
             },
             {
               "required": [
-                "redacted_by"
+                "erased_by"
               ]
             }
           ]
@@ -184,7 +184,7 @@
     {
       "if": {
         "required": [
-          "redacted_by"
+          "erased_by"
         ]
       },
       "then": {
@@ -416,7 +416,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -450,7 +450,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -484,7 +484,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -518,7 +518,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -552,7 +552,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -586,7 +586,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -620,7 +620,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -654,7 +654,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -688,7 +688,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -722,7 +722,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -759,7 +759,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -800,7 +800,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -841,7 +841,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },
@@ -882,7 +882,7 @@
         ],
         "not": {
           "required": [
-            "redacted_by"
+            "erased_by"
           ]
         }
       },

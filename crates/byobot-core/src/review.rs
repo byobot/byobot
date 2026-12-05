@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::types::Value as SqlValue;
+use jiff::Span;
 use serde_json::{Map, Value, json};
 
-use crate::reads::{metrics, objects, occurrence_items, occurrence_metrics};
-use crate::store::{Error, Result, Store};
+use crate::error::{Result, invalid};
+use crate::reads::{metrics, objects, workout_items, workout_metrics};
+use crate::store::{Store, text};
 use crate::time;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
@@ -110,10 +111,6 @@ const VITALS: [Shown; 4] = [
 /// Time asleep in a night, from its stages, shown in hours.
 const ASLEEP: Shown = ("asleep", Some("h"), 1.0 / 3600.0);
 
-fn text(s: &str) -> SqlValue {
-    SqlValue::Text(s.into())
-}
-
 fn groups() -> impl Iterator<Item = &'static Shown> {
     RECOVERY.iter().chain(&BODY).chain(&ACTIVITY).chain(&MOBILITY).chain(&VITALS).chain([&ASLEEP])
 }
@@ -153,8 +150,9 @@ fn by_day(days: &BTreeMap<String, BTreeMap<&str, f64>>, shown: &[Shown]) -> Vec<
 
 /// The Monday a day's week starts on.
 fn monday(day: &str) -> String {
-    let days = time::date(day).unwrap_or_default();
-    time::day(days - (days + 3).rem_euclid(7))
+    let monday =
+        time::date(day).and_then(|d| d.checked_sub(Span::new().days(d.weekday().to_monday_zero_offset())).ok());
+    monday.map(|d| d.to_string()).unwrap_or_default()
 }
 
 type Weekly = BTreeMap<String, BTreeMap<String, (u64, u64)>>;
@@ -211,10 +209,10 @@ fn exercises(store: &Store, first: &str, last: &str) -> Result<(Vec<Value>, Week
 }
 
 fn workouts(store: &Store, first: &str, last: &str) -> Result<Vec<Value>> {
-    let sql = "SELECT * FROM occurrences WHERE local_date >= ? AND local_date <= ? ORDER BY start_ms, id";
+    let sql = "SELECT * FROM workouts WHERE local_date >= ? AND local_date <= ? ORDER BY start_ms, id";
     let mut out = vec![];
     for o in objects(store, sql, &[text(first), text(last)])? {
-        let items = occurrence_items(store, o["id"].as_str().unwrap_or_default())?;
+        let items = workout_items(store, o["id"].as_str().unwrap_or_default())?;
         let mine = items.iter().find(|i| i["kind"] == "session").and_then(|i| i["id"].as_str());
         let mut entry =
             Map::from_iter([("date".to_string(), o["local_date"].clone()), ("name".into(), o["name"].clone())]);
@@ -224,7 +222,7 @@ fn workouts(store: &Store, first: &str, last: &str) -> Result<Vec<Value>> {
             let sets = objects(store, "SELECT count(*) AS n FROM efforts WHERE session_id = ?", &[text(session)])?;
             entry.insert("sets".into(), sets[0]["n"].clone());
         }
-        let found = compact(occurrence_metrics(store, o["id"].as_str().unwrap_or_default())?);
+        let found = compact(workout_metrics(store, o["id"].as_str().unwrap_or_default())?);
         if !found.is_empty() {
             entry.insert("metrics".into(), found.into());
         }
@@ -265,12 +263,15 @@ fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<S
 /// The `weeks` up to `until` (a date; today if None).
 pub fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
     let last = match until {
-        Some(day) => time::date(day).map(|_| day.to_string()).ok_or_else(|| {
-            Error::Invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day)))
-        })?,
+        Some(day) => time::date(day)
+            .ok_or_else(|| invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day))))?,
         None => store.now().date(),
     };
-    let first = time::day(time::date(&last).unwrap_or_default() - 7 * i64::from(weeks));
+    let first = Span::new()
+        .try_weeks(weeks)
+        .and_then(|w| last.checked_sub(w))
+        .map_err(|_| invalid("until is too early for so many weeks"))?;
+    let (first, last) = (first.to_string(), last.to_string());
     let (exercises, weekly) = exercises(store, &first, &last)?;
     let (adherence, planned) = adherence(store, &first, &last)?;
     let days = daily(store, &first, &last)?;
@@ -285,7 +286,7 @@ pub fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Valu
     Ok(json!({
         "from": first,
         "to": last,
-        "sessions": workouts(store, &first, &last)?,
+        "workouts": workouts(store, &first, &last)?,
         "plan_adherence": adherence,
         "exercises": exercises,
         "weekly_sets_per_muscle": weekly,

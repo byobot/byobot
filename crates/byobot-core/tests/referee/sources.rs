@@ -133,7 +133,7 @@ fn health_samples_touch_no_other_sources_records() {
     let gone = json!({"source": "whoop", "source_id": WID, "type": "HKWorkoutTypeIdentifier"});
     for (samples, deleted) in [(vec![forged], vec![]), (vec![], vec![gone])] {
         let refused = byobot_core::sources::ingest_samples(w.store("laptop"), &samples, &deleted);
-        assert!(matches!(refused, Err(byobot_core::store::Error::Invalid(_))), "{refused:?}");
+        assert!(matches!(refused, Err(byobot_core::error::Error::Invalid(_))), "{refused:?}");
     }
     assert_eq!(workouts(&w, "laptop").len(), 1);
 }
@@ -168,7 +168,7 @@ const ORDERS: [[&str; 3]; 6] = [
 ];
 
 #[test]
-fn one_workout_from_three_sources_is_one_occurrence_whatever_the_order() {
+fn one_workout_from_three_sources_is_one_workout_whatever_the_order() {
     let mut digests = std::collections::BTreeSet::new();
     for order in ORDERS {
         let mut w = World::new();
@@ -228,7 +228,7 @@ fn two_of_your_own_overlapping_sessions_stay_two() {
 
 #[test]
 fn a_workout_between_two_of_your_sessions_joins_the_one_it_shares_most_time_with() {
-    for (start, end, home) in [("10:35", "11:25", "10:30"), ("10:30", "11:00", "10:00")] {
+    for (start, end, home) in [("10:35", "11:25", "10:30"), ("10:05", "10:55", "10:00"), ("10:30", "11:00", "10:00")] {
         let mut w = World::new();
         w.replica("laptop");
         w.author("laptop", session("a", &t("10:00"), &t("11:00")));

@@ -12,7 +12,7 @@
 //!   resolve too, may keep those its current version already names, and its parts keep their ids.
 //! * Erase wins over everything: the record and every write to it, earlier or later, are gone.
 //! * Source revisions are writes keyed by their content; the latest is current, and a deletion hides the one it
-//!   names. Workouts seen by several sources are one occurrence, each field from the best source that has it.
+//!   names. A workout seen by several sources is one workout, each field from the best source that has it.
 //! * An overlay needs its source record there now, and a same_as its session; an erased or deleted one isn't.
 //! * Commands write a time left without an offset, or in UTC, in the home zone.
 
@@ -372,7 +372,7 @@ impl Replica {
         let overlay_conflicts =
             self.by_record.keys().filter(|r| r.starts_with("overlay/") && self.versions(r).len() > 1).count();
         json!({"records": records, "conflicts": conflicts, "overlay_conflicts": overlay_conflicts, "erased": erased,
-               "derived": derived, "workouts": self.occurrences()})
+               "derived": derived, "workouts": self.workouts()})
     }
 
     /// Each timed record's local date, in the offset its time was written in.

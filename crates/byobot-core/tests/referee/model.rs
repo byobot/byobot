@@ -97,7 +97,7 @@ fn resolving_with_a_combined_version_clears_the_conflict_everywhere() {
 }
 
 #[test]
-fn erase_wins_and_redacts_later_writes() {
+fn erase_wins_and_blanks_later_writes() {
     let mut w = pair();
     let late = w.author("laptop", edit("e1", 9));
     w.author("phone", erase("e1"));
@@ -152,7 +152,7 @@ fn replanning_keeps_planned_effort_ids_by_position() {
 }
 
 #[test]
-fn one_workout_from_three_sources_is_one_occurrence_with_gaps_filled() {
+fn one_workout_from_three_sources_is_one_workout_with_gaps_filled() {
     let mut w = World::new();
     w.replica("phone");
     let session = json!({"time": {"start": "2026-03-02T10:00:00.000Z", "end": "2026-03-02T11:00:00.000Z"}});

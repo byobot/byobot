@@ -5,13 +5,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use byobot_core::commands::{self, New};
-use byobot_core::library::Library;
-use byobot_core::store::Store;
+use byobot_core::store::{Options, Store};
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use serde_json::{Value, json};
 
-use crate::world::{Scratch, ms, shipped};
+use crate::world::{Scratch, ms};
 
 const BASE: usize = 50;
 const N: usize = 1000;
@@ -36,8 +35,7 @@ impl Install {
         let now = Rc::new(Cell::new(ms("2026-03-01T00:00:00Z")));
         let clock = now.clone();
         let wall = Box::new(move || Moment { micros: (clock.get() + skew_ms) * 1000, offset_minutes: 0 });
-        let path = dir.0.join(format!("{name}.db"));
-        let mut store = Store::open(&path, shipped(), Library::shipped(), Some(name), wall, None).unwrap();
+        let mut store = dir.open(name, Options { wall, ..Options::default() });
         if let Some(of) = of {
             let key: String = of.store_key().iter().map(|b| format!("{b:02x}")).collect();
             store.adopt(&of.store_id(), &key).unwrap();
@@ -52,7 +50,7 @@ impl Install {
         let id = crate::world::rid("effort", &format!("{}-{}", self.store.device_id(), self.n));
         let payload = json!({"activity_id": "x.row", "time": {"start": "2026-03-02T10:00:00.000Z"},
             "metrics": {"reps": {"value": 5}}});
-        commands::log(&mut self.store, &me(), &[New { kind: "effort".into(), id: Some(id), payload }]).unwrap()
+        writes::log(&mut self.store, &me(), &[New { kind: "effort".into(), id: Some(id), payload }]).unwrap()
     }
 }
 
@@ -88,7 +86,7 @@ fn late_event(h: &mut History) -> f64 {
 
 fn undo(h: &mut History) -> f64 {
     let picks: Vec<String> = (0..TRIES).filter_map(|_| h.logged.pop()).collect();
-    picks.iter().map(|id| timed(|| _ = commands::undo(&mut h.hub.store, &me(), id).unwrap())).fold(f64::MAX, f64::min)
+    picks.iter().map(|id| timed(|| _ = writes::undo(&mut h.hub.store, &me(), id).unwrap())).fold(f64::MAX, f64::min)
 }
 
 fn offline_sync(h: &mut History) -> f64 {

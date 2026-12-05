@@ -12,11 +12,12 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row};
 use serde_json::{Map, Value, json};
 
+use crate::error::{Error, Result, invalid};
 use crate::reducers;
-use crate::store::{DDL, Error, Result};
+use crate::store::DDL;
 
 /// SQLite steps between deadline checks.
-pub const PROGRESS_INTERVAL: i32 = 1_000;
+const PROGRESS_INTERVAL: i32 = 1_000;
 /// The longest text a query may make, in bytes, so one call can't build a huge one.
 const LONGEST_TEXT: i32 = 1_000_000;
 /// The most cell bytes an answer holds; a number counts as 8.
@@ -52,7 +53,7 @@ pub struct Object {
 /// A view has no key of its own; these columns pick out one row.
 const VIEW_KEYS: [(&str, &[&str]); 5] = [
     ("daily", &["date", "code"]),
-    ("exercise_progress", &["date", "activity_id", "location_id"]),
+    ("exercise_progress", &["local_date", "activity_id", "location_id"]),
     ("plan_vs_actual", &["effort_id"]),
     ("strength_sets", &["id"]),
     ("weekly_volume_by_muscle", &["week_start", "muscle"]),
@@ -146,7 +147,7 @@ fn missing(error: &str) -> Option<(&str, &str)> {
 }
 
 /// For a table or column that doesn't exist, the closest real names.
-pub fn hint(error: &str) -> Option<Value> {
+fn hint(error: &str) -> Option<Value> {
     let (kind, name) = missing(error)?;
     let tables: Vec<&str> = objects().keys().map(String::as_str).collect();
     let known: Vec<&str> = if kind == "table" {
@@ -258,7 +259,7 @@ fn said(e: &rusqlite::Error) -> String {
 fn refused(message: String, hint: Option<Value>) -> Error {
     match hint {
         Some(h) => Error::Hinted(message, h),
-        None => Error::Invalid(message),
+        None => invalid(message),
     }
 }
 
@@ -276,11 +277,11 @@ pub fn query(path: &Path, sql: &str, limit: usize, seconds: f64) -> Result<Value
     let conn = reader(path, seconds)?;
     run(&conn, sql, limit).map_err(|stop| match stop {
         Stop::Sqlite(e) if interrupted(&e) => {
-            Error::Invalid(format!("query stopped after {seconds} s; narrow it or add a LIMIT"))
+            invalid(format!("query stopped after {seconds} s; narrow it or add a LIMIT"))
         }
         Stop::Sqlite(e) => query_refused(&said(&e)),
         Stop::Refused(message) => query_refused(&message),
-        Stop::Blob(column) => Error::Invalid(format!(
+        Stop::Blob(column) => invalid(format!(
             "query refused: column {} is a BLOB, which JSON can't hold; select hex() of it",
             Value::from(column)
         )),
@@ -373,10 +374,10 @@ pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> 
     let conn = reader(path, seconds)?;
     tables(&conn, table, values).map_err(|stop| match stop {
         Stop::Sqlite(e) if interrupted(&e) => {
-            Error::Invalid(format!("describe stopped after {seconds} s; query the table instead"))
+            invalid(format!("describe stopped after {seconds} s; query the table instead"))
         }
         Stop::Sqlite(e) => Error::Sqlite(e),
-        Stop::Refused(m) | Stop::Blob(m) => Error::Invalid(m),
+        Stop::Refused(m) | Stop::Blob(m) => invalid(m),
     })
 }
 
@@ -444,6 +445,8 @@ mod tests {
     fn a_long_name_gets_no_hint_and_is_cut_short() {
         let long = "session".repeat(100_000);
         assert!(closest(&long, &["session"]).is_empty());
+        let longest = "s".repeat(LONGEST_NAME);
+        assert_eq!(closest(&longest, &[&longest[1..]]), [&longest[1..]]);
         let hinted = hint(&format!("no such column: {long}")).unwrap();
         assert_eq!(hinted["column"], format!("{}...", &long[..64]));
         assert!(hinted.get("did_you_mean").is_none());
@@ -466,5 +469,8 @@ mod tests {
         assert!(refused("SELECT 1; x").contains("syntax error"));
         assert_eq!(run(&conn, " ;; SELECT 1 AS n; -- done", 10).ok().unwrap()["rows"], json!([{"n": 1}]));
         assert_eq!(run(&conn, "-- nothing", 10).ok().unwrap()["rows"], json!([]));
+        let text = |bytes: usize| format!("SELECT printf('%.*c', {bytes}, 'x') AS x");
+        assert!(run(&conn, &text(ANSWER_BYTES), 10).is_ok());
+        assert!(refused(&text(ANSWER_BYTES + 1)).starts_with("the answer is over 16 MiB"));
     }
 }

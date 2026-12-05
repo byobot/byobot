@@ -11,12 +11,13 @@ use crate::canonical::jcs;
 use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
 use crate::library::Library;
 use crate::mappers::{self, dict, get, hashable, need};
-use crate::{occurrences, views};
+use crate::store::text;
+use crate::{views, workouts};
 
 const TABLES_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS activities (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, movement_type TEXT, fatigue INTEGER, tags TEXT, load_type TEXT,
-  equipment TEXT, targets TEXT, default_metrics TEXT, resistance_curve TEXT, source TEXT NOT NULL);
+  equipment TEXT, targets TEXT, default_metrics TEXT, resistance_curve TEXT, library INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS plans (
@@ -39,7 +40,7 @@ CREATE INDEX IF NOT EXISTS sessions_start ON sessions (start_ms);
 CREATE INDEX IF NOT EXISTS sessions_day ON sessions (local_date);
 CREATE TABLE IF NOT EXISTS efforts (
   id TEXT PRIMARY KEY, session_id TEXT, activity_id TEXT NOT NULL, planned_session_id TEXT,
-  planned_effort_id TEXT, round INTEGER, side TEXT, location_id TEXT, performed_at TEXT NOT NULL, ended_at TEXT,
+  planned_effort_id TEXT, round INTEGER, side TEXT, location_id TEXT, started_at TEXT NOT NULL, ended_at TEXT,
   start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, zone TEXT,
   status TEXT);
 CREATE INDEX IF NOT EXISTS efforts_start ON efforts (start_ms);
@@ -77,7 +78,7 @@ CREATE INDEX IF NOT EXISTS overlays_with ON overlays (with_kind, with_id) WHERE 
 "#;
 
 /// Raise when records are derived differently, so stores rebuild on open.
-pub const RULES: u32 = 1;
+pub(crate) const RULES: u32 = 1;
 /// The tables each kind writes; its rows are those whose owner column (`id` unless named here) is the record's id.
 const TABLES: [(&str, &[&str]); 10] = [
     ("activity", &["activities"]),
@@ -99,7 +100,7 @@ const OWNER_COLUMN: [(&str, &str, &str); 3] = [
 
 /// Why a record's rows couldn't be written: a payload its reducer can't read, or the database.
 #[derive(Debug)]
-pub enum Fault {
+pub(crate) enum Fault {
     Unreadable,
     Sqlite(rusqlite::Error),
 }
@@ -119,21 +120,21 @@ impl From<rusqlite::Error> for Fault {
 type Out = Result<(), Fault>;
 
 /// Every derived table, index and view.
-pub fn ddl() -> &'static str {
+pub(crate) fn ddl() -> &'static str {
     static DDL: OnceLock<String> = OnceLock::new();
     DDL.get_or_init(|| {
         let views: String = views::VIEWS.map(|(_, view)| view).concat();
-        format!("{TABLES_DDL}{}{views}\n", occurrences::DDL)
+        format!("{TABLES_DDL}{}{views}\n", workouts::DDL)
     })
 }
 
 fn derived() -> BTreeSet<&'static str> {
     let tables = TABLES.iter().flat_map(|(_, tables)| tables.iter().copied());
-    tables.chain(["metrics"]).chain(occurrences::TABLES).collect()
+    tables.chain(["metrics"]).chain(workouts::TABLES).collect()
 }
 
 /// Rewrite one record's rows from its payload, or remove them when it has none.
-pub fn project(
+pub(crate) fn project(
     conn: &Connection,
     c: &Contract,
     library: &Library,
@@ -148,7 +149,7 @@ pub fn project(
     conn.execute("DELETE FROM metrics WHERE owner_kind = ? AND owner_id = ?", [kind, rid])?;
     match payload.filter(|p| !p.is_null()) {
         Some(p) => match kind {
-            "activity" => activity(conn, rid, p, "store"),
+            "activity" => activity(conn, rid, p, false),
             "location" => insert(conn, "locations", [text(rid), sql(need(p, "name")?)?]),
             "setting" => {
                 let value = jcs(need(p, "value")?).map_err(Unreadable::from)?;
@@ -164,14 +165,14 @@ pub fn project(
             _ => Ok(()),
         },
         None => match library.by_id().get(rid) {
-            Some(p) if kind == "activity" => activity(conn, rid, p, "library"),
+            Some(p) if kind == "activity" => activity(conn, rid, p, true),
             _ => Ok(()),
         },
     }
 }
 
 /// Empty every derived table but the library's activities.
-pub fn clear(conn: &Connection, library: &Library) -> Out {
+pub(crate) fn clear(conn: &Connection, library: &Library) -> Out {
     for table in derived() {
         conn.execute(&format!("DELETE FROM {table}"), [])?;
     }
@@ -179,17 +180,17 @@ pub fn clear(conn: &Connection, library: &Library) -> Out {
 }
 
 /// The library's activities, less those you've written yourself.
-pub fn seed_library(conn: &Connection, library: &Library) -> Out {
-    conn.execute("DELETE FROM activities WHERE source = 'library'", [])?;
+pub(crate) fn seed_library(conn: &Connection, library: &Library) -> Out {
+    conn.execute("DELETE FROM activities WHERE library = 1", [])?;
     let mut stmt = conn.prepare("SELECT id FROM activities")?;
     let mine: HashSet<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for (rid, p) in library.by_id().iter().filter(|(rid, _)| !mine.contains(*rid)) {
-        activity(conn, rid, p, "library")?;
+        activity(conn, rid, p, true)?;
     }
     Ok(())
 }
 
-pub fn drop(conn: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn drop(conn: &Connection) -> rusqlite::Result<()> {
     for (view, _) in views::VIEWS {
         conn.execute(&format!("DROP VIEW IF EXISTS {view}"), [])?;
     }
@@ -229,10 +230,6 @@ fn split(v: &Value) -> Read<[Sql; 2]> {
     })
 }
 
-fn text(s: &str) -> Sql {
-    Sql::Text(s.into())
-}
-
 fn opt(s: Option<&str>) -> Sql {
     s.map_or(Sql::Null, text)
 }
@@ -263,7 +260,7 @@ fn when(t: &Value) -> Read<[Sql; 7]> {
         Sql::Integer(at.millis()),
         end_ms,
         Sql::Integer(at.offset_minutes.into()),
-        Sql::Text(at.date()),
+        Sql::Text(at.date().to_string()),
         sql(get(t, "zone")?)?,
     ])
 }
@@ -319,7 +316,7 @@ fn metrics(
     Ok(())
 }
 
-fn activity(conn: &Connection, rid: &str, p: &Value, source: &str) -> Out {
+fn activity(conn: &Connection, rid: &str, p: &Value, library: bool) -> Out {
     let as_json = |key| json(get(p, key)?);
     insert(
         conn,
@@ -335,7 +332,7 @@ fn activity(conn: &Connection, rid: &str, p: &Value, source: &str) -> Out {
             as_json("targets")?,
             as_json("default_metrics")?,
             as_json("resistance_curve")?,
-            text(source),
+            Sql::Integer(library.into()),
         ],
     )
 }
@@ -621,7 +618,7 @@ mod tests {
         conn.execute_batch(ddl()).unwrap();
         let project = |rid: &str, source: &str, source_type: &str, raw: Value| {
             let p = json!({"source": source, "source_type": source_type, "source_id": rid, "raw": raw});
-            super::project(&conn, Contract::shipped(), &Library::shipped(), "source_record", rid, Some(&p)).unwrap();
+            super::project(&conn, &Contract::shipped(), &Library::shipped(), "source_record", rid, Some(&p)).unwrap();
         };
         let score = json!({"average_heart_rate": 140, "strain": 30});
         project(

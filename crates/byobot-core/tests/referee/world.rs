@@ -10,12 +10,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
-use byobot_core::library::Library;
+use byobot_core::error::Error;
 use byobot_core::sources;
-use byobot_core::store::{Error, Outcome, Store};
+use byobot_core::store::{Options, Outcome, Store};
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use byobot_model::{AUTHORED, Choice, Replica, Source, Write, canonical, instant_key, num, time};
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
@@ -28,7 +28,7 @@ pub const START: &str = "2026-03-02T09:00:00Z";
 pub const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 /// Tables that hold what one device received or noticed, not what the logbook says.
 const DEVICE_TABLES: [&str; 5] = ["events", "meta", "clocks", "devices", "rejections"];
-/// Occurrence metrics and their codes.
+/// Workout metrics and their codes.
 const FIELDS: [(&str, &str); 3] =
     [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
 
@@ -106,6 +106,16 @@ impl Scratch {
         std::fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
     }
+
+    /// The store `name` in this directory, its device named `name` too.
+    pub fn open(&self, name: &str, options: Options) -> Store {
+        Store::open(&self.0.join(format!("{name}.db")), Options { device_id: Some(name.into()), ..options }).unwrap()
+    }
+}
+
+/// A store whose clock stands still at `micros`, in `offset_minutes`.
+pub fn at(micros: i64, offset_minutes: i32) -> Options {
+    Options { wall: Box::new(move || Moment { micros, offset_minutes }), ..Options::default() }
 }
 
 impl Drop for Scratch {
@@ -121,10 +131,6 @@ pub fn rid(kind: &str, name: &str) -> String {
     }
     let ns = Uuid::from_u128(0x6f1d3c52_8a27_4f0e_9b61_2d7c0e5a9f14);
     Uuid::new_v5(&ns, format!("{kind}:{name}").as_bytes()).to_string()
-}
-
-pub fn shipped() -> Arc<Contract> {
-    Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap())
 }
 
 /// The contract of an install that knows `version` of efforts, meals and the field a newer effort has.
@@ -189,7 +195,7 @@ impl World {
             replicas: BTreeMap::new(),
             changes: vec![],
             identity: None,
-            contract: shipped(),
+            contract: Contract::shipped(),
             opened: 0,
         }
     }
@@ -215,9 +221,9 @@ impl World {
             let at = at.clone();
             Box::new(move || at.get())
         };
-        let store = Store::open(&path, contract, Library::shipped(), Some(name), wall, None)
-            .unwrap()
-            .with_ids(device_ids(name, counter.clone()));
+        let new_id = device_ids(name, counter.clone());
+        let options = Options { contract, device_id: Some(name.into()), wall, new_id, ..Options::default() };
+        let store = Store::open(&path, options).unwrap();
         let mut rep = Rep {
             store,
             shadow: Replica::new(name),
@@ -365,10 +371,14 @@ impl World {
     pub fn upgrade(&mut self, name: &str, version: u32) {
         let rep = self.rep(name);
         let at = rep.at.clone();
-        rep.store =
-            Store::open(&rep.path, upgraded(version), Library::shipped(), Some(name), Box::new(move || at.get()), None)
-                .unwrap()
-                .with_ids(device_ids(name, rep.counter.clone()));
+        let options = Options {
+            contract: upgraded(version),
+            device_id: Some(name.into()),
+            wall: Box::new(move || at.get()),
+            new_id: device_ids(name, rep.counter.clone()),
+            ..Options::default()
+        };
+        rep.store = Store::open(&rep.path, options).unwrap();
         rep.shadow.upgrade(version);
     }
 
@@ -581,14 +591,14 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
                 .iter()
                 .map(|(kind, id, payload)| New { kind: kind.clone(), id: Some(id.clone()), payload: payload.clone() })
                 .collect();
-            commands::log(store, actor, &records)
+            writes::log(store, actor, &records)
         }
-        Intent::Replan(rid, payload) => commands::replan(store, actor, rid, payload.clone()).map(|e| vec![e]),
-        Intent::Edit(kind, rid, patch) => commands::edit(store, actor, kind, rid, patch).map(|e| vec![e]),
-        Intent::Remove(kind, rid) => commands::remove(store, actor, kind, rid, None).map(|e| vec![e]),
+        Intent::Replan(rid, payload) => writes::replan(store, actor, rid, payload.clone()).map(|e| vec![e]),
+        Intent::Edit(kind, rid, patch) => writes::edit(store, actor, kind, rid, patch).map(|e| vec![e]),
+        Intent::Remove(kind, rid) => writes::remove(store, actor, kind, rid, None).map(|e| vec![e]),
         Intent::Undo(_) => {
             let last = targets.last().ok_or_else(|| Error::NotFound("nothing to undo".into()))?;
-            commands::undo(store, actor, last["id"].as_str().unwrap())
+            writes::undo(store, actor, last["id"].as_str().unwrap())
         }
         Intent::Resolve(kind, rid, choice) => {
             let rid = &if kind == "overlay" { overlay_id(store, rid)? } else { rid.clone() };
@@ -611,24 +621,24 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
             };
             let found = store.conflicts(kind, rid)?;
             let seen: Value = found.iter().flat_map(|(_, versions)| versions.iter().map(|v| v["id"].clone())).collect();
-            commands::resolve(store, actor, kind, rid, &choice, &seen).map(|e| vec![e])
+            writes::resolve(store, actor, kind, rid, &choice, &seen).map(|e| vec![e])
         }
-        Intent::Erase(kind, rid) => commands::erase(store, actor, kind, rid, false),
+        Intent::Erase(kind, rid) => writes::erase(store, actor, kind, rid, false),
         Intent::EraseSource(s) => {
             let rid = source(store, s)?;
-            commands::erase(store, actor, "source_record", &rid, false)
+            writes::erase(store, actor, "source_record", &rid, false)
         }
         Intent::Correct(s, patch) => {
             let rid = source(store, s)?;
-            commands::correct(store, actor, &rid, patch.as_object().unwrap()).map(|e| vec![e])
+            writes::correct(store, actor, &rid, patch.as_object().unwrap()).map(|e| vec![e])
         }
         Intent::Exclude(s) => {
             let rid = source(store, s)?;
-            commands::exclude(store, actor, &rid, None).map(|e| vec![e])
+            writes::exclude(store, actor, &rid, None).map(|e| vec![e])
         }
         Intent::SameAs(s, session) => {
             let rid = source(store, s)?;
-            commands::same_as(store, actor, &rid, "session", session).map(|e| vec![e])
+            writes::same_as(store, actor, &rid, "session", session).map(|e| vec![e])
         }
     }
 }
@@ -714,13 +724,13 @@ pub fn snapshot(store: &Store) -> Value {
         "derived": derived, "workouts": workouts(store)})
 }
 
-/// Occurrences with the provenance of each metric: you, or the source it came from.
+/// Workouts with the provenance of each metric: you, or the source it came from.
 pub fn workouts(store: &Store) -> Vec<Value> {
     let mut out = vec![];
-    for o in rows(store, "SELECT id, started_at, ended_at FROM occurrences", &[]) {
+    for o in rows(store, "SELECT id, started_at, ended_at FROM workouts", &[]) {
         let (mut got, mut by) = (Map::new(), Map::new());
-        let sql = "SELECT m.code, m.std_value, m.from_kind, m.overlay_id, s.source FROM occurrence_metrics m \
-                   LEFT JOIN source_records s ON s.id = m.from_id WHERE m.occurrence_id = ?";
+        let sql = "SELECT m.code, m.std_value, m.from_kind, m.overlay_id, s.source FROM workout_metrics m \
+                   LEFT JOIN source_records s ON s.id = m.from_id WHERE m.workout_id = ?";
         let metrics: BTreeMap<String, Vec<Value>> =
             rows(store, sql, &[Sql::Text(text(&o[0]))]).into_iter().map(|r| (text(&r[0]), r)).collect();
         for (name, code) in FIELDS {
