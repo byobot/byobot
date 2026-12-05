@@ -343,10 +343,6 @@ fn metrics(
     Ok(())
 }
 
-fn none() -> BTreeMap<&'static str, &'static str> {
-    BTreeMap::new()
-}
-
 fn activity(conn: &Connection, rid: &str, p: &Value, source: &str) -> Out {
     let as_json = |key| json(get(p, key)?);
     insert(
@@ -396,13 +392,13 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
         ],
     )?;
     let owner = ["planned_session", rid];
-    metrics(conn, c, owner, get(p, "metrics")?, text(""), &none())?;
+    metrics(conn, c, owner, get(p, "metrics")?, text(""), &BTreeMap::new())?;
     for (bi, block) in each(p, "blocks")?.iter().enumerate() {
         let id = sql(need(block, "id")?)?;
         let row =
             [text(rid), id.clone(), Sql::Integer(bi as i64), sql(get(block, "name")?)?, sql(get(block, "rounds")?)?];
         insert(conn, "planned_blocks", row)?;
-        metrics(conn, c, owner, get(block, "metrics")?, id.clone(), &none())?;
+        metrics(conn, c, owner, get(block, "metrics")?, id.clone(), &BTreeMap::new())?;
         for (ei, effort) in each(block, "efforts")?.iter().enumerate() {
             let effort_id = sql(need(effort, "id")?)?;
             insert(
@@ -417,7 +413,7 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
                     sql(get(effort, "side")?)?,
                 ],
             )?;
-            metrics(conn, c, owner, get(effort, "metrics")?, effort_id, &none())?;
+            metrics(conn, c, owner, get(effort, "metrics")?, effort_id, &BTreeMap::new())?;
         }
     }
     Ok(())
@@ -444,7 +440,7 @@ fn session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             sql(get(p, "status")?)?,
         ],
     )?;
-    metrics(conn, c, ["session", rid], get(p, "metrics")?, text(""), &none())
+    metrics(conn, c, ["session", rid], get(p, "metrics")?, text(""), &BTreeMap::new())
 }
 
 fn effort(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
@@ -471,7 +467,7 @@ fn effort(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             sql(get(p, "status")?)?,
         ],
     )?;
-    metrics(conn, c, ["effort", rid], get(p, "metrics")?, text(""), &none())
+    metrics(conn, c, ["effort", rid], get(p, "metrics")?, text(""), &BTreeMap::new())
 }
 
 /// An observation's row; `from` is the source, source record and overlay it was read from, if any.
