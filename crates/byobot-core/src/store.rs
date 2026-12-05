@@ -786,12 +786,6 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Stop statements on this store's connection that run past `seconds` from now, checking every `steps` SQLite
-    /// steps.
-    pub fn limit_time(&mut self, seconds: f64, steps: i32) -> Result<()> {
-        Ok(crate::query::limit_time(&mut self.conn, seconds, steps)?)
-    }
-
     // -- backup ------------------------------------------------------------------------
 
     /// The whole logbook as JSON lines: a header with the store's id and key, then every event in arrival order.
