@@ -16,6 +16,7 @@ mod sources;
 mod sync;
 mod synth;
 mod table;
+mod traces;
 mod versions;
 mod views;
 mod writes;
