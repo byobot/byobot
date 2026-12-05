@@ -41,6 +41,7 @@ Each marker guards one boundary. Most changes move none of them.
 | `RULES` | `reducers.rs` | how records are derived | derivation changes; derived tables rebuild on open |
 | `STORE_VERSION` | `store.rs` | the SQLite file | its tables change in a way a rebuild cannot fix; a store from a newer byobot is refused |
 | `EXPORT_VERSION` | `store.rs` | the export file | the export file changes |
+| `sync::VERSION` | `sync/mod.rs`, each request's and answer's `sync` | the sync messages | a request or answer changes; a message of another version is refused |
 
 ## Privacy
 
