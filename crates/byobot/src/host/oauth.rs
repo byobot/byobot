@@ -672,9 +672,10 @@ mod tests {
             token(State(host.clone()), headers, Bytes::from(form(fields)))
         };
         let grant = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", VERIFIER)];
-        let (status, refused) =
-            json_of(trade(HeaderMap::new(), &[&grant[..], &[("client_id", id)]].concat()).await).await;
-        assert_eq!((status, refused["error"].as_str()), (StatusCode::UNAUTHORIZED, Some("invalid_client")));
+        let (status, headers, text) =
+            read(trade(HeaderMap::new(), &[&grant[..], &[("client_id", id)]].concat()).await).await;
+        assert_eq!((status, headers[header::WWW_AUTHENTICATE].to_str().unwrap()), (StatusCode::UNAUTHORIZED, "Basic"));
+        assert!(text.contains("invalid_client"), "{text}");
         let (status, _) = json_of(
             trade(HeaderMap::new(), &[&grant[..], &[("client_id", id), ("client_secret", "wrong")]].concat()).await,
         )
