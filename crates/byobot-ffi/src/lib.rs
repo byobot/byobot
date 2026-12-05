@@ -250,6 +250,13 @@ mod tests {
         assert_eq!(home.records("location").unwrap().len(), 2);
         assert_eq!(phone.lock().records("location").unwrap().len(), 2);
         assert!(phone.sync_apply("{}".into()).is_err(), "not an answer");
+
+        let generation = phone.generation();
+        let reset = json!({"sync": 1, "status": "reset", "store_id": home.store_id()});
+        assert_eq!(phone.sync_apply(reset.to_string()).unwrap(), Applied::Reset);
+        let request: Value = serde_json::from_str(&phone.sync_request().unwrap()).unwrap();
+        assert_eq!((&request["pulled"], request.get("head")), (&json!(0), None));
+        assert_eq!(phone.generation(), generation);
     }
 
     #[test]
@@ -285,5 +292,7 @@ mod tests {
         let out: Value = serde_json::from_str(&s.ingest(sample.to_string(), "[]".into()).unwrap()).unwrap();
         assert_eq!(out["events"].as_array().unwrap().len(), 1, "{out}");
         assert_eq!(s.generation(), 1);
+        assert!(s.ingest("{}".into(), "[]".into()).is_err());
+        assert!(s.ingest("[]".into(), "{}".into()).is_err());
     }
 }
