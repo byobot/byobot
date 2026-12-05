@@ -391,6 +391,7 @@ mod tests {
         assert_eq!(closest("sesion", &names), ["session", "sessions"]);
         assert_eq!(closest("ession", &names), ["session", "sessions", "planned_session"]);
         assert_eq!(closest("EFORT", &names), ["effort"]);
+        assert_eq!(closest("observashun", &names), ["observation"]);
         assert!(closest("zzz", &names).is_empty());
         assert_eq!(edits("kitten", "sitting"), 3);
         let hinted = hint("no such column: sesion_id").unwrap();
