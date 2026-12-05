@@ -447,7 +447,7 @@ fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
     };
     let both_in = |o: &str| json!([{"occurrence_id": o}, {"occurrence_id": o}]);
     assert_eq!(joined(&mut s), both_in(&overlapping));
-    s.run("same_as", json!({"id": id, "other_id": later}));
+    let said = s.run("same_as", json!({"id": id, "other_id": later}));
     assert_eq!(joined(&mut s), both_in(&later));
     let workouts = |s: &mut Scratch, source: &str| {
         let out = s.run("list", json!({"kind": "workouts", "source": source}));
@@ -460,6 +460,8 @@ fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
         s.run("list", json!({"kind": "workouts", "source": "whoop"}))["items"][0]["metrics"],
         json!({"duration": {"value": 2700, "unit": "s", "from": from}, "whoop_strain": {"value": 8.1, "from": from}})
     );
+    s.run("undo", json!({"event_id": said["events"][0]["id"]}));
+    assert_eq!(joined(&mut s), both_in(&overlapping));
 }
 
 #[test]
