@@ -828,3 +828,18 @@ fn a_store_is_readable_by_its_owner_alone() {
     let _second = Store::open(&path, contract(), Library::shipped(), Some("a"), wall(), None).unwrap();
     assert_eq!((mode(&path), mode(&wal)), (0o600, 0o600));
 }
+
+#[test]
+fn each_new_store_gets_its_own_key_and_device_name() {
+    let d = Scratch::new("fresh");
+    let open = |name: &str| {
+        let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
+        let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
+        Store::open(&d.0.join(name), contract, Library::shipped(), None, wall, None).unwrap()
+    };
+    let (a, b) = (open("a.db"), open("b.db"));
+    assert_ne!(a.store_key(), b.store_key());
+    assert_eq!(a.store_key().len(), 32);
+    assert_ne!(a.device_id(), b.device_id());
+    assert!(a.device_id().starts_with("device-"));
+}
