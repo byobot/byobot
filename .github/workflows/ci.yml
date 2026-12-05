@@ -78,7 +78,9 @@ jobs:
         run: quint run sync.qnt --main=protocol --invariant=rules --max-steps=16 --max-samples=50000 --seed=1 --backend=rust
       - name: Each planted bug breaks a rule
         run: |
-          for bug in seq cut forget unblank mix head orphan refuse skip drop; do
+          bugs=$(sed -n 's/^module \([a-z]*\) { import sync(.*/\1/p' bugs.qnt)
+          test -n "$bugs"
+          for bug in $bugs; do
             out=$(quint run bugs.qnt --main=$bug --invariant=rules --max-steps=16 --max-samples=200000 --seed=1 --backend=rust 2>&1 || true)
             grep -q "Found an issue" <<<"$out" || { echo "$out"; echo "no rule broke for the planted bug: $bug"; exit 1; }
           done
@@ -102,7 +104,9 @@ jobs:
         run: quint run access.qnt --main=server --invariant=rules --max-steps=12 --max-samples=50000 --seed=1 --backend=rust
       - name: Each planted bug breaks a rule
         run: |
-          for bug in invite password reuse app verifier replay store reach revoked; do
+          bugs=$(sed -n 's/^module \([a-z]*\) { import access(.*/\1/p' bugs.qnt)
+          test -n "$bugs"
+          for bug in $bugs; do
             out=$(quint run bugs.qnt --main=$bug --invariant=rules --max-steps=12 --max-samples=200000 --seed=1 --backend=rust 2>&1 || true)
             grep -q "Found an issue" <<<"$out" || { echo "$out"; echo "no rule broke for the planted bug: $bug"; exit 1; }
           done
