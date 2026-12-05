@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/byobot/byobot/v0.1.0/schema/v1/sync.schema.json",
   "title": "byobot sync, v1",
-  "description": "A phone and its server are replicas of one store. The phone sends a `request` and applies the server's `answer`; each carries the events the other lacks.",
+  "description": "A phone and its server are replicas of one store. The phone sends a `request` and applies the server's `answer`; each carries the events the other lacks. A phone of another store joins the server's.",
   "$defs": {
     "head": {
       "description": "A server's log as a replica last saw it: its last event's arrival position and chain.",
@@ -35,10 +35,11 @@
       }
     },
     "request": {
-      "description": "What a phone sends its server. Without a store_id the phone joins the server's store and sends no events; a phone that has never synced sends its store_key too, so an empty server can take up its store.",
+      "description": "What a phone sends its server.",
       "type": "object",
       "required": [
         "sync",
+        "store_id",
         "pulled",
         "pushed",
         "events"
@@ -49,10 +50,6 @@
         },
         "store_id": {
           "$ref": "common.schema.json#/$defs/uuid"
-        },
-        "store_key": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
         },
         "head": {
           "$ref": "#/$defs/head"
@@ -76,11 +73,6 @@
           "description": "Up to 500 events in arrival order, each blank one after its record's erase."
         }
       },
-      "dependentRequired": {
-        "store_key": [
-          "store_id"
-        ]
-      },
       "additionalProperties": false
     },
     "refusal": {
@@ -101,7 +93,7 @@
       "additionalProperties": false
     },
     "answer": {
-      "description": "What the server sends back. `reset`: its log no longer starts with the head the phone sent, so the phone starts over by event id. `other_store`: the phone belongs to another store.",
+      "description": "What the server sends back. `reset`: its log no longer starts with the head the phone sent, so the phone starts over by event id. `join`: the phone holds another store, so it takes this one's id and key, signs its own events again with that key and starts over.",
       "type": "object",
       "required": [
         "sync",
@@ -116,7 +108,7 @@
           "enum": [
             "ok",
             "reset",
-            "other_store"
+            "join"
           ]
         },
         "store_id": {
@@ -125,7 +117,7 @@
         "store_key": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$",
-          "description": "Sent to a phone joining the store."
+          "description": "Sent with `join`."
         },
         "head": {
           "$ref": "#/$defs/head"
@@ -153,21 +145,39 @@
           }
         }
       },
-      "if": {
-        "properties": {
-          "status": {
-            "const": "ok"
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ok"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "pulled",
+              "pushed",
+              "events",
+              "refused"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "join"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "store_key"
+            ]
           }
         }
-      },
-      "then": {
-        "required": [
-          "pulled",
-          "pushed",
-          "events",
-          "refused"
-        ]
-      },
+      ],
       "additionalProperties": false
     },
     "hash": {

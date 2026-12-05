@@ -2,12 +2,14 @@
 //! cut short, and a server restored from an older backup.
 
 use byobot_core::error::Error;
+use byobot_core::sources;
 use byobot_core::store::Store;
 use byobot_core::sync::{self, Applied};
 use byobot_core::writes::{self, New};
 use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
 
+use crate::scenarios::whoop_workout;
 use crate::world::{Scratch, at, snapshot};
 
 const NOW: i64 = 1_772_463_600_000_000; // 2026-03-02T15:00:00Z
@@ -82,53 +84,96 @@ fn events_a_phone_pulled_are_not_sent_back() {
     let d = Scratch::new();
     let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
     effort(&mut server, 5);
+    assert_eq!(exchange(&mut phone, &mut server), Applied::Joined);
     assert_eq!(exchange(&mut phone, &mut server), Applied::Synced { more: false });
     assert_eq!(ask(&phone)["events"], json!([]));
 }
 
+/// A WHOOP workout and an erased effort beside `reps` efforts, so a logbook holds signed and blank events.
+fn logbook(s: &mut Store, workout: &str, reps: std::ops::Range<i64>) {
+    let raw = whoop_workout(workout, "2026-03-02T10:00:00Z", "2026-03-02T10:50:00Z", "2026-03-02T11:00:00Z", 9.0, None);
+    sources::ingest(s, "whoop", &[("workout".into(), workout.into(), raw)], &[]).unwrap();
+    let gone = effort(s, 99);
+    writes::erase(s, &json!({"kind": "human", "id": "me"}), "effort", gone["record"]["id"].as_str().unwrap(), false)
+        .unwrap();
+    for n in reps {
+        effort(s, n);
+    }
+}
+
 #[test]
-fn a_phone_brings_its_logbook_to_an_empty_server_and_others_join_it() {
+fn a_phone_with_a_logbook_joins_a_server_with_one_and_both_end_with_everything() {
+    let d = Scratch::new();
+    let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
+    logbook(&mut server, "9a1b0000-0000-4000-8000-0000000000e1", 1..4);
+    logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e2", 4..8);
+    let (id, mine) = (server.store_id(), snapshot(&phone)["records"].clone());
+    assert_eq!(exchange(&mut phone, &mut server), Applied::Joined);
+    assert_eq!((phone.store_id(), phone.store_key()), (id.clone(), server.store_key()));
+    assert_eq!(snapshot(&phone)["records"], mine, "the phone keeps what it holds");
+    settle(&mut phone, &mut server);
+    assert_eq!(server.store_id(), id);
+    same(&phone, &server);
+    assert_eq!(server.records("effort").unwrap().len(), 7);
+    assert_eq!(server.records("source_record").unwrap().len(), 2);
+    let mut empty = open(&d, "empty");
+    settle(&mut empty, &mut server);
+    same(&empty, &server);
+}
+
+#[test]
+fn a_phone_brings_its_logbook_to_an_empty_server_and_others_share_it() {
     let d = Scratch::new();
     let (mut server, mut early, mut phone) = (open(&d, "server"), open(&d, "early"), open(&d, "phone"));
     settle(&mut early, &mut server);
-    for reps in 1..8 {
-        effort(&mut phone, reps);
-    }
-    let id = phone.store_id();
+    logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e1", 1..8);
     settle(&mut phone, &mut server);
-    assert_eq!((server.store_id(), server.store_key()), (id.clone(), phone.store_key()));
+    assert_eq!(phone.store_id(), early.store_id());
     same(&phone, &server);
-    assert_eq!(ask(&phone).get("store_key"), None);
     settle(&mut early, &mut server);
-    assert_eq!(early.store_id(), id);
     same(&early, &server);
 }
 
 #[test]
-fn a_server_with_a_logbook_of_its_own_takes_up_no_other() {
+fn a_phone_that_moves_to_another_server_brings_everything_it_holds() {
     let d = Scratch::new();
-    let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
-    effort(&mut server, 5);
-    effort(&mut phone, 6);
-    let before = (server.store_id(), ids(&server), ids(&phone));
-    assert_eq!(exchange(&mut phone, &mut server), Applied::OtherStore);
-    assert_eq!((server.store_id(), ids(&server), ids(&phone)), before);
-    assert!(ask(&phone).get("store_key").is_some());
+    let (mut old, mut new) = (open(&d, "old"), open(&d, "new"));
+    effort(&mut old, 5);
+    effort(&mut new, 6);
+    let mut phone = phone_of(&d, &mut old, "phone");
+    effort(&mut phone, 7);
+    let stray = answer(&mut old, &ask(&phone));
+    settle(&mut phone, &mut new);
+    assert!(matches!(sync::apply(&mut phone, &stray), Err(Error::Invalid(_))), "an answer from the old server");
+    assert_eq!(ids(&new).len(), 3);
+    same(&phone, &new);
 }
 
 #[test]
-fn a_phone_of_another_store_is_told_so_and_nothing_changes() {
-    let d = Scratch::new();
-    let (mut server, mut other, mut phone) = (open(&d, "server"), open(&d, "other"), open(&d, "phone"));
-    effort(&mut other, 5);
-    settle(&mut phone, &mut other);
-    effort(&mut phone, 6);
-    let before = (ids(&server), ids(&phone));
-    assert_eq!(exchange(&mut phone, &mut server), Applied::OtherStore);
-    let stray = answer(&mut other, &ask(&phone));
-    let mut wrong = phone_of(&d, &mut server, "wrong");
-    assert_eq!(sync::apply(&mut wrong, &stray).unwrap(), Applied::OtherStore);
-    assert_eq!((ids(&server), ids(&phone)), before);
+fn interrupting_a_join_at_any_exchange_loses_nothing() {
+    for cut in 0..8 {
+        let d = Scratch::new();
+        let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
+        logbook(&mut server, "9a1b0000-0000-4000-8000-0000000000e1", 1..4);
+        logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e2", 4..8);
+        let mut late = vec![];
+        for n in 0..8 {
+            let a = answer(&mut server, &ask(&phone));
+            if n == cut {
+                late.push(a);
+                effort(&mut phone, 50 + n);
+            } else {
+                sync::apply(&mut phone, &a).unwrap();
+            }
+        }
+        for a in late {
+            sync::apply(&mut phone, &a).unwrap();
+        }
+        settle(&mut phone, &mut server);
+        same(&phone, &server);
+        assert_eq!(server.records("effort").unwrap().len(), 8, "cut at exchange {cut}");
+        assert_eq!(server.records("source_record").unwrap().len(), 2, "cut at exchange {cut}");
+    }
 }
 
 #[test]

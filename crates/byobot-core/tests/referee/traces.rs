@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use byobot_core::contract::{Contract, REGISTRY, SCHEMAS};
+use byobot_core::error::Error;
 use byobot_core::store::{Options, Outcome, Store};
 use byobot_core::sync;
 use byobot_core::writes::{self, New};
@@ -156,11 +157,7 @@ impl Replay {
     /// echoes the phone's own place, `head` in the model's terms.
     fn as_model(&self, to: &str, answer: &Value, head: &Value) -> Value {
         let n = |e: &Value| self.n(e.as_str().unwrap());
-        let kind = match answer["status"].as_str().unwrap() {
-            "ok" => "ok",
-            "reset" => "reset",
-            _ => "other store",
-        };
+        let kind = answer["status"].as_str().unwrap();
         let mut model = json!({"to": to, "kind": kind, "store": self.names[answer["store_id"].as_str().unwrap()],
             "events": [], "refused": []});
         if kind != "ok" {
@@ -219,7 +216,10 @@ impl Replay {
             "answerAny" => {
                 let a = pick("a");
                 let (_, answer) = self.inflight.iter().find(|(m, _)| m == a).expect("an answer in flight").clone();
-                sync::apply(self.store(a["to"].as_str().unwrap()), &answer).unwrap();
+                // one from another store is refused, as the model ignores it
+                if let Err(e) = sync::apply(self.store(a["to"].as_str().unwrap()), &answer) {
+                    assert!(matches!(e, Error::Invalid(_)), "{e}");
+                }
             }
             "loseAny" => {}
             "backUp" => self.backup = self.store("server").export().unwrap(),
@@ -246,7 +246,6 @@ impl Replay {
         assert_eq!(self.names[&self.stores["server"].store_id()], model["store"]["server"], "the server's store");
         for p in PHONES {
             assert_eq!(self.names[&self.stores[p].store_id()], model["store"][p], "{p}'s store");
-            assert_eq!(json!(self.cursors(p).is_some()), model["joined"][p], "whether {p} has synced");
             let cursors = self.cursors(p).unwrap_or(json!({"head": null, "pulled": 0, "pushed": 0}));
             let head: Vec<String> = model["head"][p]
                 .as_array()
