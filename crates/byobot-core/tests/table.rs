@@ -880,3 +880,21 @@ fn a_recovery_is_dated_by_its_sleep_once_the_sleep_arrives() {
     let (created, woke) = (1_795_176_000_000_i64, 1_795_172_400_000_i64);
     assert_eq!(dated, [json!({"start_ms": created, "offset_min": 0}), json!({"start_ms": woke, "offset_min": -300})]);
 }
+
+#[test]
+fn a_deleted_recovery_stays_gone_when_its_sleep_arrives() {
+    let mut s = scratch("gone_recovery");
+    let recovery = scored(
+        json!({"cycle_id": 7, "sleep_id": "n1", "created_at": "2026-11-20T12:00:00Z"}),
+        json!({"recovery_score": 68}),
+    );
+    let sleep = scored(
+        json!({"id": "n1", "start": "2026-11-20T03:00:00Z", "end": "2026-11-20T11:00:00Z", "timezone_offset": "-05:00"}),
+        json!({}),
+    );
+    sources::ingest(&mut s.1, "whoop", &[("recovery".into(), "7".into(), recovery)], &[]).unwrap();
+    sources::ingest(&mut s.1, "whoop", &[], &[("recovery".into(), "7".into())]).unwrap();
+    sources::ingest(&mut s.1, "whoop", &[("sleep".into(), "n1".into(), sleep)], &[]).unwrap();
+    let sql = "SELECT count(*) AS n FROM observations WHERE code = 'whoop_recovery_score'";
+    assert_eq!(s.run("query", json!({"sql": sql}))["rows"], json!([{"n": 0}]));
+}
