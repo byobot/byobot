@@ -27,6 +27,8 @@ exclude_re = [
     'replace && with \|\| in Store::project$',
     # Starting the window at a workout itself pairs it with itself, which joins nothing.
     'replace \+ with \* in clusters$',
+    # No boolean argument is positional.
+    'replace match guard !p.positional with true in values$',
     # Loops forever, so only a timeout can end it.
     'workouts\.rs:\d+:18: replace == with != in resolve$',
     'replace != with == in root$',
