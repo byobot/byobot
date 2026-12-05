@@ -535,6 +535,14 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_reads_back_what_was_set() {
+        let kept = db();
+        assert_eq!(kept.0.setting("url").unwrap(), None);
+        kept.0.set_setting("url", "https://byobot.example.com").unwrap();
+        assert_eq!(kept.0.setting("url").unwrap().as_deref(), Some("https://byobot.example.com"));
+    }
+
+    #[test]
     fn a_host_db_from_a_newer_byobot_is_left_alone() {
         let kept = db();
         let path = kept.1.join("host.db");
