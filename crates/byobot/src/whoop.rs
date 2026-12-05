@@ -693,7 +693,9 @@ mod tests {
         assert_eq!(again["written"], 0);
         assert_eq!(again["since"], "2026-02-23T01:00:00.000Z");
         let days = whoop(&dir, &w).import(&mut store, Some(3)).unwrap();
-        assert_ne!(days["since"], again["since"]);
+        let back = |d: i64| Moment { micros: Moment::now().micros - d * 86_400_000_000, offset_minutes: 0 }.stamp();
+        let since = days["since"].as_str().unwrap();
+        assert!(back(4).as_str() < since && since <= back(3).as_str(), "{since}");
     }
 
     #[test]
