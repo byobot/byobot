@@ -226,6 +226,8 @@ fn list_activities_by_source_muscle_and_equipment() {
     let brief = s.run("list", json!({"kind": "activity", "detail": "brief", "limit": 1}));
     let keys: Vec<&String> = brief["items"][0].as_object().unwrap().keys().collect();
     assert!(keys.len() < 8 && keys.iter().any(|k| *k == "id"), "{keys:?}");
+    let full = s.run("list", json!({"kind": "activity", "limit": 1}));
+    assert!(full["items"][0].as_object().unwrap().len() > keys.len(), "{full}");
 }
 
 #[test]
@@ -780,6 +782,8 @@ fn list_filters_by_type_and_source() {
     assert_eq!(count(&mut s, json!({"kind": "source_record", "type": "workout"})), 0);
     assert_eq!(count(&mut s, json!({"kind": "source_record", "source": "whoop"})), 0);
     assert_eq!(count(&mut s, json!({"kind": "events", "type": "observation"})), 1);
+    let event = s.run("list", json!({"kind": "events", "type": "observation"}));
+    assert_eq!(event["items"][0]["payload"]["code"], "body_mass");
     let truncated = |s: &mut Scratch, limit: i64| {
         s.run("list", json!({"kind": "observation", "type": "body_mass", "limit": limit}))["truncated"].clone()
     };
