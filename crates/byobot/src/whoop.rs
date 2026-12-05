@@ -819,6 +819,12 @@ mod tests {
     }
 
     #[test]
+    fn the_snapshot_pins_an_api_version() {
+        let parts: Vec<&str> = version().split('.').collect();
+        assert!(parts.len() == 3 && parts.iter().all(|n| n.parse::<u32>().is_ok()), "{}", version());
+    }
+
+    #[test]
     fn calls_are_paced() {
         let dir = Temp::new();
         signed_in(&dir, now() + 3600);
