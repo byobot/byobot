@@ -193,7 +193,7 @@ fn interrupted(e: &rusqlite::Error) -> bool {
 }
 
 /// Stop statements on `conn` that run past `seconds` from now, checking every `steps` SQLite steps.
-pub fn limit_time(conn: &mut Connection, seconds: f64, steps: i32) -> rusqlite::Result<()> {
+fn limit_time(conn: &mut Connection, seconds: f64, steps: i32) -> rusqlite::Result<()> {
     let deadline = Duration::try_from_secs_f64(seconds).ok().and_then(|d| Instant::now().checked_add(d));
     conn.progress_handler(steps, Some(move || deadline.is_some_and(|d| Instant::now() > d)))
 }
