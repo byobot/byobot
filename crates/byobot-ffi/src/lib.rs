@@ -174,6 +174,18 @@ mod tests {
         assert!(s.run("list".into(), "[]".into()).is_err());
     }
 
+    #[test]
+    fn writes_after_a_caught_panic_are_kept() {
+        let (s, path) = open();
+        let panicked =
+            std::panic::catch_unwind(|| s.lock().snapshot(|_| -> byobot_core::error::Result<()> { panic!() }));
+        assert!(panicked.is_err());
+        s.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+        drop(s);
+        let again = Store::open(path.to_string_lossy().into()).unwrap();
+        assert_eq!(again.lock().records("location").unwrap().len(), 1);
+    }
+
     /// A server in the same process: exchanges until the phone has nothing more, returning the last outcome.
     fn sync_with(phone: &Store, server: &mut store::Store) -> Applied {
         loop {
