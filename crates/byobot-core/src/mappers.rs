@@ -430,4 +430,15 @@ mod tests {
         assert_eq!(unstamped(&raw), json!({"id": 1, "raw": {"x": 2}}));
         assert_eq!(unstamped(&json!(5)), json!(5));
     }
+
+    #[test]
+    fn only_a_health_sample_is_stamped() {
+        let payload =
+            |source: &str, source_type: &str| json!({"source": source, "source_type": source_type, "raw": {}});
+        let at = "2026-03-02T15:00:00Z";
+        assert_eq!(stamped(payload("apple_health", "workout"), at)["raw"], json!({"modified_at": at}));
+        for (source, source_type) in [("whoop", "workout"), ("apple_health", "characteristic")] {
+            assert_eq!(stamped(payload(source, source_type), at), payload(source, source_type));
+        }
+    }
 }
