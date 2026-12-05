@@ -51,4 +51,5 @@ schemes:
           settingsTarget: Byobot
           script: |
             cd "$SRCROOT/../.." && mkdir -p target
-            env -i HOME="$HOME" PATH="$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin" cargo xtask ios > target/xtask-ios.log 2>&1
+            env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" cargo xtask ios > target/xtask-ios.log 2>&1 \
+              || { cat target/xtask-ios.log; exit 1; }
