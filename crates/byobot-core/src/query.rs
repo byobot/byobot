@@ -135,14 +135,19 @@ fn authorize(ctx: AuthContext<'_>) -> Authorization {
     }
 }
 
-/// For a table or column that doesn't exist, the closest real names.
-pub fn hint(error: &str) -> Option<Value> {
+/// The kind (table or column) and name in SQLite's message about one that doesn't exist.
+fn missing(error: &str) -> Option<(&str, &str)> {
     static MISSING: OnceLock<Regex> = OnceLock::new();
     let missing = MISSING.get_or_init(|| {
         Regex::new(r"no such (table|column): (?:[\p{L}\p{N}_]+\.)?([\p{L}\p{N}_]+)").expect("a valid pattern")
     });
     let found = missing.captures(error)?;
-    let (kind, name) = (&found[1], &found[2]);
+    Some((found.get(1)?.as_str(), found.get(2)?.as_str()))
+}
+
+/// For a table or column that doesn't exist, the closest real names.
+pub fn hint(error: &str) -> Option<Value> {
+    let (kind, name) = missing(error)?;
     let tables: Vec<&str> = objects().keys().map(String::as_str).collect();
     let known: Vec<&str> = if kind == "table" {
         tables.clone()
@@ -152,7 +157,7 @@ pub fn hint(error: &str) -> Option<Value> {
     };
     let close = closest(name, &known);
     let mut out = Map::new();
-    out.insert(kind.into(), name.into());
+    out.insert(kind.into(), shown(name).into());
     if close.is_empty() {
         out.insert("tables".into(), json!(tables));
     } else {
@@ -161,8 +166,22 @@ pub fn hint(error: &str) -> Option<Value> {
     Some(Value::Object(out))
 }
 
+/// Longer than any real name: such a name gets no hint and is cut short where it is echoed.
+const LONGEST_NAME: usize = 64;
+
+/// `name`, cut short if it is longer than any real one.
+pub(crate) fn shown(name: &str) -> String {
+    match name.char_indices().nth(LONGEST_NAME) {
+        Some((at, _)) => format!("{}...", &name[..at]),
+        None => name.into(),
+    }
+}
+
 /// Up to five of `names` that contain `word` or are a few edits from it, nearest first, ignoring case.
 pub(crate) fn closest<'a>(word: &str, names: &[&'a str]) -> Vec<&'a str> {
+    if word.chars().count() > LONGEST_NAME {
+        return vec![];
+    }
     let word = word.to_lowercase();
     let near = (word.chars().count() / 3).max(2);
     let mut found: Vec<(usize, &str)> = names
@@ -243,6 +262,15 @@ fn refused(message: String, hint: Option<Value>) -> Error {
     }
 }
 
+/// A query refused for SQLite's `message`, with a name that doesn't exist cut short if it is long.
+fn query_refused(message: &str) -> Error {
+    let cut = match missing(message) {
+        Some((_, name)) => message.replace(name, &shown(name)),
+        None => message.into(),
+    };
+    refused(format!("query refused: {cut}"), hint(message))
+}
+
 /// Run one read-only SQL statement, stopped after `seconds`. Writes, ATTACH and PRAGMA are refused.
 pub fn query(path: &Path, sql: &str, limit: usize, seconds: f64) -> Result<Value> {
     let conn = reader(path, seconds)?;
@@ -250,11 +278,8 @@ pub fn query(path: &Path, sql: &str, limit: usize, seconds: f64) -> Result<Value
         Stop::Sqlite(e) if interrupted(&e) => {
             Error::Invalid(format!("query stopped after {seconds} s; narrow it or add a LIMIT"))
         }
-        Stop::Sqlite(e) => {
-            let message = said(&e);
-            refused(format!("query refused: {message}"), hint(&message))
-        }
-        Stop::Refused(message) => refused(format!("query refused: {message}"), hint(&message)),
+        Stop::Sqlite(e) => query_refused(&said(&e)),
+        Stop::Refused(message) => query_refused(&message),
         Stop::Blob(column) => Error::Invalid(format!(
             "query refused: column {} is a BLOB, which JSON can't hold; select hex() of it",
             Value::from(column)
@@ -341,7 +366,7 @@ fn held(row: &Row<'_>, i: usize, column: &str) -> std::result::Result<Value, Sto
 pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> Result<Value> {
     if let Some(t) = table.filter(|t| !objects().contains_key(*t)) {
         return Err(refused(
-            format!("no table or view named {}", Value::from(t)),
+            format!("no table or view named {}", Value::from(shown(t))),
             hint(&format!("no such table: {t}")),
         ));
     }
@@ -413,6 +438,17 @@ mod tests {
         assert_eq!(hinted["column"], "sesion_id");
         assert!(hinted["did_you_mean"].as_array().unwrap().contains(&json!("session_id")));
         assert!(hint("no such table: zzzzzz").unwrap()["tables"].is_array());
+    }
+
+    #[test]
+    fn a_long_name_gets_no_hint_and_is_cut_short() {
+        let long = "session".repeat(100_000);
+        assert!(closest(&long, &["session"]).is_empty());
+        let hinted = hint(&format!("no such column: {long}")).unwrap();
+        assert_eq!(hinted["column"], format!("{}...", &long[..64]));
+        assert!(hinted.get("did_you_mean").is_none());
+        let Error::Hinted(message, _) = query_refused(&format!("no such column: {long}")) else { panic!() };
+        assert_eq!(message, format!("query refused: no such column: {}...", &long[..64]));
     }
 
     #[test]

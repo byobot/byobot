@@ -10,6 +10,7 @@ use crate::canonical::same;
 use crate::contract::{instant, text, truthy};
 use crate::library::Library;
 use crate::mappers;
+use crate::query;
 use crate::store::{Change, Error, Result, Store};
 use crate::time;
 
@@ -188,8 +189,8 @@ fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -
             .collect();
         let names: Vec<&str> = known.iter().map(String::as_str).collect();
         for missing in ids.into_iter().filter(|i| !names.contains(i)) {
-            let mut error = json!({"kind": kind, "id": missing});
-            let close: Vec<&str> = crate::query::closest(missing, &names).into_iter().take(3).collect();
+            let mut error = json!({"kind": kind, "id": query::shown(missing)});
+            let close: Vec<&str> = query::closest(missing, &names).into_iter().take(3).collect();
             if !close.is_empty() {
                 error["did_you_mean"] = json!(close);
             }
