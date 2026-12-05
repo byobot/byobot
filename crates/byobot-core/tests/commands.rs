@@ -371,6 +371,7 @@ fn undoing_a_log_retracts_the_record() {
     let d = Scratch::new("undo-log");
     let mut s = d.open("a");
     let first = log(&mut s, "effort", None, effort(5));
+    assert!(first.get("batch").is_none(), "a write of one event is no batch");
     let undone = commands::undo(&mut s, &me(), first["id"].as_str().unwrap()).unwrap();
     assert_eq!((undone[0]["op"].as_str(), &undone[0]["payload"]), (Some("retract"), &json!({})));
     assert!(s.current("effort", &rid(&first)).unwrap().is_none());

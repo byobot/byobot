@@ -143,6 +143,8 @@ fn a_planned_session_must_name_records_that_exist() {
 fn batch_ok(s: &mut Scratch, mut batch: Value) {
     batch[1]["payload"]["location_id"] = "example_gym".into();
     let out = s.log("batch", None, batch);
+    let batches: Vec<&Value> = out["events"].as_array().unwrap().iter().map(|e| &e["batch"]).collect();
+    assert!(batches[0].is_string() && batches.iter().all(|b| *b == batches[0]), "one batch: {batches:?}");
     let ps = out["events"][1]["record"]["id"].as_str().unwrap().to_string();
     let why = s.refused("edit", json!({"kind": "planned_session", "id": ps, "patch": {"location_id": "nowhere"}}));
     assert!(why.contains("nowhere"), "{why}");
