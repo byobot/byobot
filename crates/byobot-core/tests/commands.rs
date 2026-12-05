@@ -6,7 +6,7 @@ use std::sync::Arc;
 use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::library::Library;
-use byobot_core::store::{Change, Error, Store};
+use byobot_core::store::{Change, Error, Outcome, Store};
 use byobot_core::time::Moment;
 use byobot_core::{reads, sources};
 use serde_json::{Map, Value, json};
@@ -648,4 +648,16 @@ fn a_changed_sample_without_a_revision_time_is_stamped_after_the_last_one() {
         })
         .into();
     assert_eq!(stamps, [Value::Null, json!("2026-03-02T15:00:00.000Z"), json!("2026-03-02T15:00:00.001Z")]);
+}
+
+#[test]
+fn only_an_install_with_the_store_key_takes_an_import() {
+    let d = Scratch::new("store_key");
+    let mut a = d.open("a");
+    workout(&mut a);
+    let import = a.events(0).unwrap().pop().unwrap();
+    let mut forged = d.open("forged");
+    forged.adopt(&a.store_id(), &"0".repeat(64)).unwrap();
+    let taken = [d.peer(&a, "b"), forged].map(|mut s| s.accept(&import).unwrap().0);
+    assert_eq!(taken, [Outcome::Accepted, Outcome::Rejected]);
 }
