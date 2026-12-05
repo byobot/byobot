@@ -394,7 +394,7 @@ mod tests {
         assert_eq!(closest("observashun", &names), ["observation"]);
         assert!(closest("zzz", &names).is_empty());
         assert_eq!(edits("kitten", "sitting"), 3);
-        assert_eq!((edits("abc", ""), edits("", "ab")), (3, 2));
+        assert_eq!((edits("abc", ""), edits("", "ab"), edits("ab", "a"), edits("a", "ab")), (3, 2, 1, 1));
         let hinted = hint("no such column: sesion_id").unwrap();
         assert_eq!(hinted["column"], "sesion_id");
         assert!(hinted["did_you_mean"].as_array().unwrap().contains(&json!("session_id")));
