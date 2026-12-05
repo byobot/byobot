@@ -63,13 +63,15 @@ module sync {
   pure def min(a: int, b: int): int = if (a < b) a else b
 
   // A replica takes one event. An erase blanks every payload it holds, now and later; a blank is never undone.
+  // Any other copy of an event it holds changes nothing, so a blank copy can't blank a live one.
   pure def take(st: State, r: str, e: int, blank: bool): State =
+    val had = st.held.get(r).contains(e)
     val held = st.held.get(r).union(Set(e))
-    val log = if (st.held.get(r).contains(e)) st.log.get(r) else st.log.get(r).append(e)
+    val log = if (had) st.log.get(r) else st.log.get(r).append(e)
     val erased = held.exists(x => st.kind.get(x) == "erase")
     val b = st.blank.get(r)
-    val replaced = BUG == "unblank" and not(blank) and st.held.get(r).contains(e)
-    val nb = if (replaced) b.exclude(Set(e)) else if (erased) b.union(writes(st, held)) else if (blank) b.union(Set(e)) else b
+    val replaced = BUG == "unblank" and not(blank) and had
+    val nb = if (replaced) b.exclude(Set(e)) else if (erased) b.union(writes(st, held)) else if (blank and not(had)) b.union(Set(e)) else b
     { ...st, held: st.held.set(r, held), log: st.log.set(r, log), blank: st.blank.set(r, nb) }
 
   pure def takeAll(st: State, r: str, events: List[(int, bool)]): State =
