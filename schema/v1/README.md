@@ -58,6 +58,14 @@ A writer stamps a `put` with the kind version it writes. Sync servers and apps e
 
 Codes are open too. A code, unit or category value this replica's registry doesn't list is kept as written and not converted. Commands refuse them when writing; writers use registry codes or their own `x.` ones.
 
+## Planned session parts
+
+Writing a planned session gives each block and planned effort without an `id` one, so a replan keeps the ids that logged efforts answer. Positions count from 0, and an id is taken once the new payload gives it or a part here has been given it.
+
+- A block takes the id of the block at its position before, else `<record id>.<block>`.
+- First, each planned effort takes the id of the one at its position before, if that has the same `activity_id` and its id isn't taken.
+- Then each one still without an id takes the id of the first planned effort before with the same `activity_id` whose id isn't taken, else `<record id>.<block>.<effort>`, with `.2`, `.3`, … added until no planned effort before has it and it isn't taken.
+
 ## Rules beyond the schemas
 
 Fixture cases that break one of these name it in `rule`, and must be rejected:
