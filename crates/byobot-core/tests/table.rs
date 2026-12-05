@@ -784,6 +784,9 @@ fn list_filters_by_type_and_source() {
         s.run("list", json!({"kind": "observation", "type": "body_mass", "limit": limit}))["truncated"].clone()
     };
     assert_eq!((truncated(&mut s, 2), truncated(&mut s, 1)), (json!(false), json!(true)));
+    s.log("setting", Some("source_priority"), json!({"value": {"default": ["whoop"]}}));
+    let settings = s.run("list", json!({"kind": "setting"}));
+    assert_eq!(settings["items"][0]["value"], json!({"default": ["whoop"]}));
 }
 
 #[test]
