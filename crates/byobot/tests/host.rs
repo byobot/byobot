@@ -116,17 +116,45 @@ fn account(home: &Home, server: &Server, name: &str) {
     assert_eq!(server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]).status(), 404, "used once");
 }
 
-/// An app registered, approved by `account` for `scope` and signed in; its token answer.
-fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
+const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-long";
+
+/// A public app registered; its id.
+fn register(server: &Server) -> String {
     let (status, app) = server.post(
         "/oauth/register",
         None,
         &json!({"client_name": "Example coach", "redirect_uris": [RETURN], "token_endpoint_auth_method": "none"}),
     );
     assert_eq!(status, 201, "{app}");
-    let id = app["client_id"].as_str().unwrap();
-    let verifier = "a-verifier-of-at-least-forty-three-characters-long";
-    let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
+    app["client_id"].as_str().unwrap().into()
+}
+
+fn challenge() -> String {
+    BASE64URL_NOPAD.encode(&Sha256::digest(VERIFIER.as_bytes()))
+}
+
+/// The approval page's answer for app `id` signing in as `account`.
+fn approval(id: &str, account: &str, password: &str) -> String {
+    let challenge = challenge();
+    let fields = [
+        ("client_id", id),
+        ("redirect_uri", RETURN),
+        ("response_type", "code"),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+        ("account", account),
+        ("password", password),
+        ("decision", "allow"),
+    ];
+    fields.iter().map(|(k, v)| format!("{k}={}", v.replace(' ', "+"))).collect::<Vec<_>>().join("&")
+}
+
+/// An app registered, approved by `account` for `scope` and signed in; its token answer.
+fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
+    let id = register(server);
+    let id = id.as_str();
+    let verifier = VERIFIER;
+    let challenge = challenge();
     let mut fields = vec![
         ("client_id", id),
         ("redirect_uri", RETURN),
@@ -331,39 +359,93 @@ fn strangers_are_refused_before_their_body_is_read() {
 }
 
 #[test]
+fn commands_that_read_the_server_s_own_files_stay_off_the_server() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let writer = sign_in(&server, "guest", "read write");
+    let other = sign_in(&server, "guest_2", "read write");
+    let secret = json!({"kind": "location", "payload": {"name": "Another account's home"}, "id": "home"});
+    assert_eq!(server.post("/api/log", Some(token(&other)), &secret).0, 200);
+    let left = home.0.join("guest_2.jsonl");
+    home.ok(&["--profile", "guest_2", "export", left.to_str().unwrap()]);
+
+    let path = json!({"path": left.to_str().unwrap()});
+    let none =
+        |(status, answer): (u16, Value)| status == 404 && answer["message"].as_str().unwrap().starts_with("no command");
+    assert!(none(server.post("/api/import_logbook", Some(token(&writer)), &path)));
+    let called = server.mcp(token(&writer), "import_logbook", path);
+    assert!(called["error"]["message"].as_str().unwrap().starts_with("unknown tool"), "{called}");
+    let listed = server.post("/api/list", Some(token(&writer)), &json!({"kind": "location"})).1;
+    assert_eq!(listed["items"], json!([]), "{listed}");
+    assert!(none(server.post("/api/import_whoop", Some(token(&writer)), &json!({}))));
+    let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
+    assert!(api["paths"]["/api/import_logbook"].is_null() && api["paths"]["/api/import_whoop"].is_null());
+}
+
+#[test]
+fn a_code_works_once_for_its_own_app_and_verifier() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let (id, other) = (register(&server), register(&server));
+    let plain = format!(
+        "/oauth/authorize?client_id={id}&redirect_uri={RETURN}&response_type=code&code_challenge_method=plain\
+         &code_challenge={}",
+        challenge()
+    );
+    let refused = server.agent.get(format!("{}{plain}", server.url)).call().unwrap();
+    assert!(refused.headers()["location"].to_str().unwrap().contains("error=invalid_request"), "S256 only");
+    let code = || {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let back = request.content_type("application/x-www-form-urlencoded").send(approval(&id, "guest", PASSWORD));
+        let to = back.unwrap().headers()["location"].to_str().unwrap().to_string();
+        to.split(['?', '&']).find_map(|p| p.strip_prefix("code=")).unwrap().to_string()
+    };
+    let trade = |fields: &[(&str, &str)]| {
+        let mut r = server.form("/oauth/token", fields);
+        (r.status().as_u16(), serde_json::from_str::<Value>(&r.body_mut().read_to_string().unwrap()).unwrap())
+    };
+    let exchange = |code: &str, app: &str, verifier: &str| {
+        trade(&[("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier), ("client_id", app)])
+    };
+
+    let wrong = code();
+    assert_eq!(exchange(&wrong, &id, "another-verifier-of-at-least-forty-three-characters").0, 400);
+    assert_eq!(exchange(&wrong, &id, VERIFIER).0, 400, "a code goes with its first use");
+    assert_eq!(exchange(&code(), &other, VERIFIER).0, 400, "only its own app trades a code");
+    let right = code();
+    let (status, tokens) = exchange(&right, &id, VERIFIER);
+    assert_eq!(status, 200, "{tokens}");
+    assert_eq!(exchange(&right, &id, VERIFIER).0, 400, "a code works once");
+    let refresh = tokens["refresh_token"].as_str().unwrap();
+    let by = |app: &str| trade(&[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", app)]).0;
+    assert_eq!(by(&other), 400, "only its own app spends a refresh token");
+    assert_eq!(by(&id), 200);
+}
+
+#[test]
 fn ten_wrong_passwords_close_an_account_for_a_while() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    let (_, app) = server.post(
-        "/oauth/register",
-        None,
-        &json!({"client_name": "Example coach", "redirect_uris": [RETURN], "token_endpoint_auth_method": "none"}),
-    );
-    let id = app["client_id"].as_str().unwrap();
-    let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(b"a-verifier-of-at-least-forty-three-characters-long"));
-    let attempt = |password: &str| {
-        server
-            .form(
-                "/oauth/authorize",
-                &[
-                    ("client_id", id),
-                    ("redirect_uri", RETURN),
-                    ("response_type", "code"),
-                    ("code_challenge", challenge.as_str()),
-                    ("code_challenge_method", "S256"),
-                    ("account", "guest"),
-                    ("password", password),
-                    ("decision", "allow"),
-                ],
-            )
-            .status()
-            .as_u16()
+    let id = register(&server);
+    let attempt = |account: &str, password: &str| {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, account, password);
+        request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
     };
+    let wrong: Vec<u16> = std::thread::scope(|s| {
+        let tries: Vec<_> = (0..30).map(|_| s.spawn(|| attempt("guest", "not the password"))).collect();
+        tries.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(wrong.iter().filter(|&&s| s == 401).count(), 10, "tries at once count as tries: {wrong:?}");
+    assert_eq!(attempt("guest", PASSWORD), 429, "closed, even to the right password");
     for _ in 0..10 {
-        assert_eq!(attempt("not the password"), 401);
+        assert_eq!(attempt("nobody", "not the password"), 401);
     }
-    assert_eq!(attempt(PASSWORD), 429, "closed, even to the right password");
+    assert_eq!(attempt("nobody", "not the password"), 429, "an account that isn't there closes the same way");
 }
 
 #[test]
@@ -379,4 +461,30 @@ fn the_server_describes_itself_to_apps() {
     let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
     assert!(api["paths"]["/api/log"]["post"]["requestBody"].is_object());
     assert!(home.err(&["account", "invite"])["message"].as_str().unwrap().contains("--profile"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn password_checks_a_client_gives_up_on_dont_pile_up() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let threads = || {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", server.child.id())).unwrap();
+        status.lines().find_map(|l| l.strip_prefix("Threads:")).unwrap().trim().parse::<usize>().unwrap()
+    };
+    let id = register(&server);
+    let before = threads();
+    for n in 0..100 {
+        let body = approval(&id, &format!("guest_{n}"), "not the password");
+        let request = format!(
+            "POST /oauth/authorize HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let mut stream = TcpStream::connect(server.url.trim_start_matches("http://")).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let during = threads();
+    assert!(during < before + 20, "{before} threads, then {during}: each check holds a thread and its memory");
 }

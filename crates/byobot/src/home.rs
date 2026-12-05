@@ -54,7 +54,7 @@ impl Home {
     }
 }
 
-fn valid_profile(name: &str) -> bool {
+pub fn valid_profile(name: &str) -> bool {
     (1..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 

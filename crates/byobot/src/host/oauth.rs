@@ -224,7 +224,10 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         _ if given.get("changes").is_some_and(|v| v == "on") => Access::Write,
         _ => Access::Read,
     };
-    if !host.tries.open(&account) {
+    if !crate::home::valid_profile(&account) {
+        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", access);
+    }
+    if !host.tries.start(&account) {
         return sign_in(
             &a,
             StatusCode::TOO_MANY_REQUESTS,
@@ -236,8 +239,7 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         Ok(kept) => kept,
         Err(e) => return refusal(&e),
     };
-    let known = kept.is_some();
-    let right = tokio::task::spawn_blocking(move || match kept {
+    let right = signin::hashing(move || match kept {
         Some(hash) => signin::matches(&hash, &password),
         None => {
             let _ = signin::matches(stand_in(), &password);
@@ -247,9 +249,6 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     .await
     .unwrap_or(false);
     if !right {
-        if known {
-            host.tries.wrong(&account);
-        }
         return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", access);
     }
     host.tries.right(&account);
@@ -399,10 +398,10 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
     if Some(&password) != again {
         return password_form(&account, "The two passwords aren't the same.");
     }
-    let hashed = match tokio::task::spawn_blocking(move || signin::hash(&password)).await {
-        Ok(Ok(h)) => h,
-        Ok(Err(e)) => return password_form(&account, &e.to_string()),
-        Err(_) => return refusal(&Error::Store("can't hash the password".into())),
+    let hashed = match signin::hashing(move || signin::hash(&password)).await {
+        Some(Ok(h)) => h,
+        Some(Err(e)) => return password_form(&account, &e.to_string()),
+        None => return refusal(&Error::Store("can't hash the password".into())),
     };
     match host.accounts(|a| a.accept(&code, &hashed)) {
         Ok(account) => {
