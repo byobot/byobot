@@ -804,8 +804,8 @@ fn list_filters_by_type_and_source() {
 
 #[test]
 fn durations_read_as_people_say_them() {
-    let shown: Vec<String> = [45.0, 90.0, 120.0, 2295.5, 3600.0, 4320.0].map(readable_seconds).into();
-    assert_eq!(shown, ["45 s", "1 min 30 s", "2 min", "38 min", "1 h", "1 h 12 min"]);
+    let shown: Vec<String> = [45.0, 60.0, 90.0, 120.0, 600.0, 2295.5, 3600.0, 4320.0].map(readable_seconds).into();
+    assert_eq!(shown, ["45 s", "1 min", "1 min 30 s", "2 min", "10 min", "38 min", "1 h", "1 h 12 min"]);
 }
 
 #[test]
