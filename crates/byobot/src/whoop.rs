@@ -637,30 +637,32 @@ mod tests {
             "score_state": "PENDING_SCORE"})
     }
 
-    /// One page of every collection, the sleeps on two.
     fn whoop_with_records(token_twice: bool) -> StandIn {
-        StandIn::new(move |_, target, _| {
-            let path = target.split('?').next().unwrap();
-            match path {
-                "/v2/activity/sleep" if target.contains("nextToken=t1") => {
-                    page(json!([sleep("s2", &at("01:00"))]), token_twice.then_some("t1"))
-                }
-                "/v2/activity/sleep" => page(json!([sleep("s1", &at("00:00"))]), Some("t1")),
-                "/v2/recovery" => page(
-                    json!([{"cycle_id": 7, "sleep_id": "s2", "user_id": 1, "created_at": at("08:00"),
-                        "updated_at": at("08:00"), "score_state": "PENDING_SCORE"}]),
-                    None,
-                ),
-                "/v2/cycle" => page(
-                    json!([{"id": 7, "user_id": 1, "created_at": at("08:00"), "updated_at": at("08:00"),
-                        "start": at("00:00"), "end": null, "timezone_offset": "+00:00",
-                        "score_state": "PENDING_SCORE"}]),
-                    None,
-                ),
-                "/v2/activity/workout" => page(json!(null), None),
-                _ => (404, "", String::new()),
+        StandIn::new(move |_, target, _| records(target, token_twice))
+    }
+
+    /// One page of every collection, the sleeps on two.
+    fn records(target: &str, token_twice: bool) -> Reply {
+        let path = target.split('?').next().unwrap();
+        match path {
+            "/v2/activity/sleep" if target.contains("nextToken=t1") => {
+                page(json!([sleep("s2", &at("01:00"))]), token_twice.then_some("t1"))
             }
-        })
+            "/v2/activity/sleep" => page(json!([sleep("s1", &at("00:00"))]), Some("t1")),
+            "/v2/recovery" => page(
+                json!([{"cycle_id": 7, "sleep_id": "s2", "user_id": 1, "created_at": at("08:00"),
+                    "updated_at": at("08:00"), "score_state": "PENDING_SCORE"}]),
+                None,
+            ),
+            "/v2/cycle" => page(
+                json!([{"id": 7, "user_id": 1, "created_at": at("08:00"), "updated_at": at("08:00"),
+                    "start": at("00:00"), "end": null, "timezone_offset": "+00:00",
+                    "score_state": "PENDING_SCORE"}]),
+                None,
+            ),
+            "/v2/activity/workout" => page(json!(null), None),
+            _ => (404, "", String::new()),
+        }
     }
 
     fn open(dir: &Path) -> Store {
@@ -710,6 +712,22 @@ mod tests {
         let big = StandIn::new(move |_, _, _| ok(json!({"records": records, "next_token": null})));
         let e = whoop(&dir, &big).import(&mut store, None).unwrap_err();
         assert!(e.to_string().len() < 400, "{e}");
+    }
+
+    #[test]
+    fn an_import_cut_short_writes_nothing_so_the_next_starts_where_it_did() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let cut = StandIn::new(|_, target, _| match target.starts_with("/v2/activity/workout") {
+            true => (502, "", String::new()),
+            false => records(target, false),
+        });
+        let mut store = open(&dir);
+        assert!(whoop(&dir, &cut).import(&mut store, None).is_err());
+        assert!(cut.seen().iter().any(|r| r.starts_with("GET /v2/cycle")), "{:?}", cut.seen());
+        assert_eq!(held(&mut store), 0);
+        let again = whoop(&dir, &whoop_with_records(false)).import(&mut store, None).unwrap();
+        assert_eq!(again["written"], 4);
     }
 
     #[test]
