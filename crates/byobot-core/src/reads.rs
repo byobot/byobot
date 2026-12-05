@@ -215,10 +215,8 @@ fn shape(
         row.insert("newer".into(), true.into());
     }
     for col in JSON_COLUMNS {
-        if kind != "observation" || col != "value" {
-            if let Some(v) = row.get_mut(col) {
-                *v = parsed(v);
-            }
+        if let Some(v) = row.get_mut(col) {
+            *v = parsed(v);
         }
     }
     if kind == "events" {
