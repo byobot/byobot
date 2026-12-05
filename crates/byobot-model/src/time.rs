@@ -50,6 +50,16 @@ pub fn parse(text: &str) -> Option<Written> {
     Some(Written { micros: (local - i64::from(offset_minutes) * 60) * 1_000_000 + micros, offset_minutes })
 }
 
+/// The time as written in a zone `offset_minutes` from UTC: one without an offset is read there, and one in UTC
+/// (`Z`) is the same moment written there. Anything else stays as it is: `None`.
+pub fn in_zone(text: &str, offset_minutes: i32) -> Option<String> {
+    if let Some(t) = parse(text) {
+        return text.ends_with(['Z', 'z']).then(|| format(t.micros, offset_minutes));
+    }
+    let wall = parse(&format!("{text}Z"))?.micros;
+    Some(format(wall - i64::from(offset_minutes) * 60_000_000, offset_minutes))
+}
+
 pub fn millis(text: &str) -> Option<i64> {
     parse(text).map(|t| t.micros.div_euclid(1000))
 }
@@ -119,6 +129,9 @@ mod tests {
         assert_eq!(format(t.micros, t.offset_minutes), "2026-03-02T23:30:00.500-05:00");
         assert_eq!(parse("2024-02-29T00:00:00Z").map(|t| format(t.micros, 0)).unwrap(), "2024-02-29T00:00:00.000Z");
         assert_eq!(format(-1000, 0), "1969-12-31T23:59:59.999Z");
+        assert_eq!(in_zone("2026-03-02T23:30:00", 540).unwrap(), "2026-03-02T23:30:00.000+09:00");
+        assert_eq!(in_zone("2026-03-02T23:30:00Z", 540).unwrap(), "2026-03-03T08:30:00.000+09:00");
+        assert_eq!(in_zone("2026-03-02T23:30:00-05:00", 540), None);
         for bad in ["2026-02-29T00:00:00Z", "2026-03-02T10:00:00", "2026-03-02 10:00Z", "2026-03-02T24:00:00Z"] {
             assert_eq!(parse(bad), None, "{bad}");
         }

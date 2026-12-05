@@ -26,6 +26,8 @@ pub const AGENT: &str = "agent:example-agent";
 pub const START: &str = "2026-03-02T09:00:00Z";
 /// Each new copy `newer` makes of an event gets its own id, marked in the counter's top bits.
 pub const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
+/// Tables that hold what one device received or noticed, not what the logbook says.
+const DEVICE_TABLES: [&str; 5] = ["events", "meta", "clocks", "devices", "rejections"];
 /// Occurrence metrics and their codes.
 const FIELDS: [(&str, &str); 3] =
     [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
@@ -44,6 +46,7 @@ pub enum Intent {
     Erase(String, String),
     EraseSource(Source),
     Correct(Source, Value),
+    Exclude(Source),
     SameAs(Source, String),
 }
 
@@ -271,12 +274,6 @@ impl World {
 
     /// Apply an intent on a replica, as the store and as the model. A refusal by both is recorded, not raised.
     pub fn author_as(&mut self, name: &str, intent: Intent, actor: &str) -> usize {
-        if let Intent::Undo(target) = intent {
-            let t = &self.changes[target];
-            if t.events.is_empty() && t.writes.is_empty() {
-                return self.change(name, vec![], vec![], true);
-            }
-        }
         let at = self.at(name);
         let targets = match &intent {
             Intent::Undo(t) => self.changes[*t].clone(),
@@ -315,17 +312,22 @@ impl World {
             records.iter().map(|(t, i, r)| (t.to_string(), i.to_string(), r.clone())).collect();
         let deleted: Vec<(String, String)> = deleted.iter().map(|(t, i)| (t.to_string(), i.to_string())).collect();
         let rep = self.rep(name);
-        let mut writes = rep.shadow.ingest(&at, source, &records, &deleted);
-        let events = sources::ingest(&mut rep.store, source, &records, &deleted).unwrap();
+        let model = rep.shadow.ingest(&at, source, &records, &deleted);
+        let (mut writes, events) = match (model, sources::ingest(&mut rep.store, source, &records, &deleted)) {
+            (Ok(writes), Ok(events)) => (writes, events),
+            (Err(_), Err(_)) => return self.change(name, vec![], vec![], true),
+            (model, core) => panic!("the store and the model disagree on refusing an import: {core:?}, {model:?}"),
+        };
         let puts: Vec<&str> = events.iter().filter(|e| e["op"] == "put").filter_map(|e| e["id"].as_str()).collect();
         let revisions = writes.iter().filter(|w| w.op == byobot_model::Op::Revision).count();
-        if !puts.is_empty() && puts.len() == revisions {
-            let mut order = puts.into_iter();
-            for w in &mut writes {
-                if w.op == byobot_model::Op::Revision {
-                    *w = rep.shadow.stamp(&w.id, order.next().unwrap());
-                }
-            }
+        assert_eq!(
+            (events.len(), puts.len()),
+            (writes.len(), revisions),
+            "the store and the model wrote different imports"
+        );
+        let mut order = puts.into_iter();
+        for w in writes.iter_mut().filter(|w| w.op == byobot_model::Op::Revision) {
+            *w = rep.shadow.stamp(&w.id, order.next().unwrap());
         }
         self.change(name, events, writes, false)
     }
@@ -488,6 +490,13 @@ impl World {
         tables(&self.replicas[name].store)
     }
 
+    /// Every table the logbook decides, which replicas holding the same events must agree on.
+    pub fn derived(&self, name: &str) -> BTreeMap<String, Vec<String>> {
+        let mut all = self.tables(name);
+        all.retain(|t, _| !DEVICE_TABLES.contains(&t.as_str()));
+        all
+    }
+
     pub fn source_history(&self, name: &str, source: &str, source_id: &str) -> Vec<Value> {
         let store = &self.replicas[name].store;
         ["sleep", "recovery", "cycle", "workout", "quantity_sample", "category_sample"]
@@ -558,6 +567,7 @@ fn model_author(
             m.erase(at, actor, "source_record", &format!("{}:{}:{}", s.source, s.source_type, s.source_id))
         }
         Intent::Correct(s, patch) => m.correct(at, actor, s, patch).map(|w| vec![w]),
+        Intent::Exclude(s) => m.exclude(at, actor, s).map(|w| vec![w]),
         Intent::SameAs(s, session) => m.same_as(at, actor, s, session).map(|w| vec![w]),
     };
     r.map_err(|e| e.0)
@@ -611,6 +621,10 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
             let rid = source(store, s)?;
             commands::correct(store, actor, &rid, patch.as_object().unwrap()).map(|e| vec![e])
         }
+        Intent::Exclude(s) => {
+            let rid = source(store, s)?;
+            commands::exclude(store, actor, &rid, None).map(|e| vec![e])
+        }
         Intent::SameAs(s, session) => {
             let rid = source(store, s)?;
             commands::same_as(store, actor, &rid, "session", session).map(|e| vec![e])
@@ -651,8 +665,9 @@ pub fn snapshot(store: &Store) -> Value {
             );
         }
     }
-    let mut conflicts = Map::new();
+    let (mut conflicts, mut overlay_conflicts) = (Map::new(), 0);
     for (r, versions) in store.conflicts("", "").unwrap() {
+        overlay_conflicts += usize::from(r.kind == "overlay");
         if shown_kind(&r.kind) {
             let unique: BTreeMap<String, Value> = versions.iter().map(|v| (canonical(&shown(v)), shown(v))).collect();
             conflicts.insert(format!("{}/{}", r.kind, r.id), Value::Array(unique.into_values().collect()));
@@ -671,6 +686,13 @@ pub fn snapshot(store: &Store) -> Value {
             derived.insert(format!("{kind}/{}", text(&row[0])), json!({"local_date": row[1], "metrics": {}}));
         }
     }
+    for row in rows(store, "SELECT id, local_date, code, std_value FROM observations WHERE source IS NULL", &[]) {
+        let mut metrics = Map::new();
+        if !row[3].is_null() {
+            metrics.insert(text(&row[2]), num(row[3].as_f64().unwrap()).into());
+        }
+        derived.insert(format!("observation/{}", text(&row[0])), json!({"local_date": row[1], "metrics": metrics}));
+    }
     let sql = "SELECT owner_kind, owner_id, code, std_value FROM metrics WHERE owner_kind IN ('session', 'effort') \
                AND part_id = '' AND std_value IS NOT NULL";
     for row in rows(store, sql, &[]) {
@@ -678,7 +700,8 @@ pub fn snapshot(store: &Store) -> Value {
         let entry = derived.entry(k).or_insert_with(|| json!({"metrics": {}}));
         entry["metrics"][text(&row[2])] = num(row[3].as_f64().unwrap()).into();
     }
-    json!({"records": records, "conflicts": conflicts, "erased": erased, "derived": derived, "workouts": workouts(store)})
+    json!({"records": records, "conflicts": conflicts, "overlay_conflicts": overlay_conflicts, "erased": erased,
+        "derived": derived, "workouts": workouts(store)})
 }
 
 /// Occurrences with the provenance of each metric: you, or the source it came from.
@@ -724,7 +747,7 @@ pub fn tables(store: &Store) -> BTreeMap<String, Vec<String>> {
 #[track_caller]
 pub fn assert_same(got: &Value, want: &Value, what: &str) {
     let mut out = vec![];
-    for section in ["records", "conflicts", "erased", "derived", "workouts"] {
+    for section in ["records", "conflicts", "overlay_conflicts", "erased", "derived", "workouts"] {
         let (x, y) = (&got[section], &want[section]);
         match (x.as_object(), y.as_object()) {
             (Some(x), Some(y)) => {

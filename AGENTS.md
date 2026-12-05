@@ -6,7 +6,7 @@
 cargo xtask gen                          # after any change to schema/v1, library/ or brand/mascot.json; --check verifies
 cd apps/ios/ByobotKit && swift test      # macOS only
 cargo test                               # from the repo root
-cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; npm i -g @informalsystems/quint
+cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; npm i -g @informalsystems/quint@0.35.0
 ```
 
 CI runs all of these. A change is done when they pass.

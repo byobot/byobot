@@ -5,9 +5,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde_json::{Map, Value, json};
 
-use crate::{Draft, Op, Prior, Replica, Source, Write, canonical, instant_key, json::float, key, num, time};
+use crate::{Draft, Op, Prior, Replica, Result, Source, Write, canonical, instant_key, json::float, key, num, time};
 
-const RANK: [&str; 3] = ["you", "whoop", "apple_health"];
+/// Which source wins without a `source_priority` setting, best first.
+const PRIORITY: [&str; 2] = ["whoop", "apple_health"];
 /// The share of the shorter workout two items must overlap to be one occurrence.
 const SAME_OCCURRENCE: f64 = 0.5;
 /// Occurrence metrics and the session metric each comes from.
@@ -61,7 +62,7 @@ impl Replica {
         source: &str,
         records: &[(String, String, Value)],
         deleted: &[(String, String)],
-    ) -> Vec<Write> {
+    ) -> Result<Vec<Write>> {
         let actor = format!("connector:{source}");
         let mut out = vec![];
         for (source_type, source_id, raw) in records {
@@ -92,7 +93,7 @@ impl Replica {
             if fresh && !buried {
                 let mut d = Draft::new("source_record", &rid, Op::Revision, content, Prior::All);
                 d.id = Some(wid);
-                out.push(self.commit(at, &actor, d));
+                out.push(self.commit(at, &actor, d)?);
             }
         }
         for (source_type, source_id) in deleted {
@@ -112,10 +113,10 @@ impl Replica {
                 let mut d =
                     Draft::new("source_record", &rid, Op::Deletion, named.map_or(Value::Null, Value::from), Prior::All);
                 d.id = Some(wid);
-                out.push(self.commit(at, &actor, d));
+                out.push(self.commit(at, &actor, d)?);
             }
         }
-        out
+        Ok(out)
     }
 
     /// Order a revision as its store does, by the id the store wrote it under.
@@ -157,7 +158,18 @@ impl Replica {
         records.flat_map(|r| self.revisions(r)).map(|w| w.content["payload"].clone()).collect()
     }
 
-    /// Workouts as reads see them: one per occurrence, your values first, then sources by rank.
+    /// The `source_priority` setting: the order sources win in, and each code's own.
+    fn priority(&self) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
+        let set = self.fields(&key("setting", "source_priority")).map_or(Value::Null, |f| f["value"].clone());
+        let names = |v: &Value| -> Vec<String> {
+            v.as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect()
+        };
+        let default = Some(names(&set["default"])).filter(|d| !d.is_empty());
+        let codes = set["codes"].as_object().into_iter().flatten().map(|(code, o)| (code.clone(), names(o)));
+        (default.unwrap_or_else(|| PRIORITY.map(String::from).to_vec()), codes.collect())
+    }
+
+    /// Workouts as reads see them: one per occurrence, each value from the best item that has it.
     pub fn occurrences(&self) -> Vec<Value> {
         let mut items = vec![];
         for record in self.by_record.keys() {
@@ -167,6 +179,7 @@ impl Replica {
                     items.push(session_item(rid, f));
                 }
             } else if kind == "source_record"
+                && self.fields(&key("overlay", &format!("exclude:{rid}"))).is_none()
                 && let Some(p) = self.source_current(record)
                 && let Some((source, "workout")) = rid.split(':').next().zip(rid.split(':').nth(1))
             {
@@ -190,17 +203,20 @@ impl Replica {
                 item.metrics.extend(metrics(&fields["metrics"]).into_iter().map(|(k, v)| (k, (v, "you".to_string()))));
             }
         }
+        let (default, codes) = self.priority();
         let mut out: Vec<Value> = clusters(items, &links)
             .into_iter()
             .map(|mut cluster| {
-                cluster.sort_by(|a, b| (rank(&a.rank), &a.start, &a.id).cmp(&(rank(&b.rank), &b.start, &b.id)));
+                cluster.sort_by_cached_key(|i| ranked(i, &default));
                 let (mut got, mut by) = (Map::new(), Map::new());
-                for item in &cluster {
-                    for (name, (value, from)) in &item.metrics {
-                        if !got.contains_key(name) {
-                            got.insert(name.clone(), num(*value).into());
-                            by.insert(name.clone(), if from == "you" { from } else { &item.rank }.as_str().into());
-                        }
+                for (name, code) in METRICS {
+                    let mut best: Vec<&Item> = cluster.iter().collect();
+                    if let Some(order) = codes.get(code).filter(|o| !o.is_empty()) {
+                        best.sort_by_cached_key(|i| ranked(i, order));
+                    }
+                    if let Some((item, (value, from))) = best.iter().find_map(|i| Some((i, i.metrics.get(name)?))) {
+                        got.insert(name.into(), num(*value).into());
+                        by.insert(name.into(), if from == "you" { from } else { &item.rank }.as_str().into());
                     }
                 }
                 let key = |t: &str| instant_key(t).unwrap_or_else(|| t.to_string());
@@ -226,8 +242,13 @@ impl Item {
     }
 }
 
-fn rank(name: &str) -> usize {
-    RANK.iter().position(|r| *r == name).unwrap_or(RANK.len())
+/// Yours first, then sources in `order`, then any other source by name; then by start and id.
+fn ranked(item: &Item, order: &[String]) -> (Option<(usize, String)>, i64, String) {
+    let source = (item.rank != "you").then(|| {
+        let place = order.iter().position(|s| *s == item.rank).unwrap_or(order.len());
+        (place, item.rank.clone())
+    });
+    (source, item.span().0, item.id.clone())
 }
 
 /// Occurrence metrics from a session's or a correction's metrics, in standard units.

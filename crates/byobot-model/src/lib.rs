@@ -3,7 +3,7 @@
 //! it.
 //!
 //! * Every write changes one record and names what its author had seen of that record (`prior`), with a hybrid
-//!   logical clock above everything the author held.
+//!   logical clock above everything the author held. No clock reads 2200 or later.
 //! * A record's heads are its writes no other held write had seen. More than one distinct head is a visible
 //!   conflict; reads show the head with the highest clock meanwhile.
 //! * Undo writes the previous content back, only while the undone writes are the record's heads. Remove is a
@@ -11,6 +11,7 @@
 //! * Erase wins over everything: the record and every write to it, earlier or later, are gone.
 //! * Source revisions are writes keyed by their content; the latest is current, and a deletion hides the one it
 //!   names. Workouts seen by several sources are one occurrence, each field from the best source that has it.
+//! * Commands write a time left without an offset, or in UTC, in the home zone.
 
 pub mod json;
 mod sources;
@@ -23,12 +24,17 @@ use serde_json::{Map, Value, json};
 pub use json::{canonical, instant_key, merge_patch, num};
 
 /// The kinds a person writes that reads show.
-pub const AUTHORED: [&str; 6] = ["activity", "location", "plan", "planned_session", "session", "effort"];
-const TIMED: [&str; 2] = ["session", "effort"];
+pub const AUTHORED: [&str; 8] =
+    ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
+const TIMED: [&str; 3] = ["session", "effort", "observation"];
+/// The zones the model knows: ones that keep one UTC offset, in minutes, all year.
+pub const ZONES: [(&str, i32); 4] = [("UTC", 0), ("Asia/Tokyo", 540), ("Asia/Kolkata", 330), ("America/Phoenix", -420)];
 /// A kind a newer install writes, and the version that brought it.
 pub const NEW_KIND: (&str, u32) = ("meal", 2);
 /// The kind whose version an upgrade raises.
 pub const RAISED: &str = "effort";
+/// 2200-01-01: a clock reading from then on is refused, whether written here or delivered.
+pub const CEILING_MS: i64 = 7_258_118_400_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Op {
@@ -197,6 +203,9 @@ impl Replica {
                 if let Some(held) = self.writes.get(&w.id) {
                     return if held.body() == w.body() { Outcome::Duplicate } else { Outcome::Rejected };
                 }
+                if w.hlc.0 >= CEILING_MS {
+                    return Outcome::Rejected;
+                }
                 self.writes.insert(w.id.clone(), w.clone());
                 self.by_record.entry(w.record()).or_default().push(w.id.clone());
                 self.floor = self.floor.max(w.hlc);
@@ -233,7 +242,18 @@ impl Replica {
         self.by_record.get(record).into_iter().flatten().map(|i| &self.writes[i])
     }
 
-    fn commit(&mut self, at: &str, actor: &str, d: Draft) -> Write {
+    fn commit(&mut self, at: &str, actor: &str, d: Draft) -> Result<Write> {
+        Ok(self.commit_all(at, actor, vec![d])?.remove(0))
+    }
+
+    fn commit_all(&mut self, at: &str, actor: &str, drafts: Vec<Draft>) -> Result<Vec<Write>> {
+        if self.clock(at).0 >= CEILING_MS {
+            return refused("clock reading past 2200");
+        }
+        Ok(drafts.into_iter().map(|d| self.write_draft(at, actor, d)).collect())
+    }
+
+    fn write_draft(&mut self, at: &str, actor: &str, d: Draft) -> Write {
         let record = key(&d.kind, &d.rid);
         let prior = match d.prior {
             Prior::These(ids) => ids,
@@ -261,10 +281,6 @@ impl Replica {
         };
         self.deliver(std::slice::from_ref(&w));
         w
-    }
-
-    fn commit_all(&mut self, at: &str, actor: &str, drafts: Vec<Draft>) -> Vec<Write> {
-        drafts.into_iter().map(|d| self.commit(at, actor, d)).collect()
     }
 
     // -- records ----------------------------------------------------------------------------------------------
@@ -341,15 +357,22 @@ impl Replica {
             .local_dates()
             .into_iter()
             .map(|(r, day)| {
-                let metrics = standard(self.fields(&r).and_then(|f| f.get("metrics")));
-                (r, json!({"local_date": day, "metrics": metrics}))
+                let f = self.fields(&r).cloned().unwrap_or_default();
+                let measured = if r.starts_with("observation/") {
+                    json!({f["code"].as_str().unwrap_or(""): f})
+                } else {
+                    f["metrics"].clone()
+                };
+                (r, json!({"local_date": day, "metrics": standard(Some(&measured))}))
             })
             .collect();
-        json!({"records": records, "conflicts": conflicts, "erased": erased, "derived": derived,
-               "workouts": self.occurrences()})
+        let overlay_conflicts =
+            self.by_record.keys().filter(|r| r.starts_with("overlay/") && self.versions(r).len() > 1).count();
+        json!({"records": records, "conflicts": conflicts, "overlay_conflicts": overlay_conflicts, "erased": erased,
+               "derived": derived, "workouts": self.occurrences()})
     }
 
-    /// Each session and effort's local date, in the offset its time was written in.
+    /// Each timed record's local date, in the offset its time was written in.
     pub fn local_dates(&self) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for record in self.by_record.keys() {
@@ -403,6 +426,32 @@ impl Replica {
         Ok(())
     }
 
+    /// The offset of the `home_zone` setting, if it names a zone the model knows.
+    fn home(&self) -> Option<i32> {
+        let name = self.fields(&key("setting", "home_zone"))?["value"].as_str()?;
+        ZONES.iter().find(|(zone, _)| *zone == name).map(|(_, offset)| *offset)
+    }
+
+    /// A timed record as a command writes it: without a time, stamped with when it was written; a time without an
+    /// offset, or in UTC, written in the home zone if there is one.
+    fn timed(&self, kind: &str, payload: Value, at: &str) -> Value {
+        let Value::Object(mut p) = payload else { return payload };
+        if !TIMED.contains(&kind) {
+            return Value::Object(p);
+        }
+        if p.get("time").is_none_or(Value::is_null) {
+            p.insert("time".into(), json!({"start": at}));
+        }
+        if let (Some(home), Some(Value::Object(t))) = (self.home(), p.get_mut("time")) {
+            for end in ["start", "end"] {
+                if let Some(local) = t.get(end).and_then(Value::as_str).and_then(|s| time::in_zone(s, home)) {
+                    t.insert(end.into(), local.into());
+                }
+            }
+        }
+        Value::Object(p)
+    }
+
     /// Create records, all or none; an id already live or erased is refused.
     pub fn log(&mut self, at: &str, actor: &str, records: &[(String, String, Value)]) -> Result<Vec<Write>> {
         let mut seen = BTreeSet::new();
@@ -416,7 +465,7 @@ impl Replica {
                 return refused(format!("{record} already exists or was erased"));
             }
             self.writable(&record)?;
-            let mut payload = timed(kind, payload.clone(), at);
+            let mut payload = self.timed(kind, payload.clone(), at);
             if kind == "planned_session" {
                 payload = parts(rid, payload, &[]);
             }
@@ -425,7 +474,7 @@ impl Replica {
         for d in drafts.iter().filter(|d| d.kind == "planned_session") {
             self.references(&d.content, &seen)?;
         }
-        Ok(self.commit_all(at, actor, drafts))
+        self.commit_all(at, actor, drafts)
     }
 
     /// A planned session's new version; blocks and planned efforts without ids keep the old ones (see `parts`).
@@ -435,7 +484,7 @@ impl Replica {
         self.writable(&record)?;
         let old = self.fields(&record).and_then(|f| f["blocks"].as_array()).cloned().unwrap_or_default();
         let payload = parts(rid, payload.clone(), &old);
-        Ok(self.commit(at, actor, Draft::new("planned_session", rid, Op::Put, payload, Prior::Read)))
+        self.commit(at, actor, Draft::new("planned_session", rid, Op::Put, payload, Prior::Read))
     }
 
     /// Change a live record by a merge patch over its current version.
@@ -446,8 +495,9 @@ impl Replica {
         if kind == "planned_session" {
             return self.replan(at, actor, rid, &merged);
         }
+        let merged = self.timed(kind, merged, at);
         self.writable(&record)?;
-        Ok(self.commit(at, actor, Draft::new(kind, rid, Op::Put, merged, Prior::Read)))
+        self.commit(at, actor, Draft::new(kind, rid, Op::Put, merged, Prior::Read))
     }
 
     pub fn remove(&mut self, at: &str, actor: &str, kind: &str, rid: &str) -> Result<Write> {
@@ -456,7 +506,7 @@ impl Replica {
             return refused(format!("no {record}"));
         }
         self.writable(&record)?;
-        Ok(self.commit(at, actor, Draft::new(kind, rid, Op::Retract, Value::Null, Prior::Read)))
+        self.commit(at, actor, Draft::new(kind, rid, Op::Retract, Value::Null, Prior::Read))
     }
 
     /// Write back, for each record, the version before `targets`, or each version a resolve chose between.
@@ -497,7 +547,7 @@ impl Replica {
                 drafts.push(d);
             }
         }
-        Ok(self.commit_all(at, actor, drafts))
+        self.commit_all(at, actor, drafts)
     }
 
     /// End a conflict with a write that has seen every version it chose between.
@@ -516,7 +566,7 @@ impl Replica {
                 let same = heads.iter().find(|h| &h.shown() == picked).map(|h| h.version);
                 (Some(picked.clone()), same)
             }
-            Choice::Payload(p) => (Some(timed(kind, p.clone(), at)), None),
+            Choice::Payload(p) => (Some(self.timed(kind, p.clone(), at)), None),
         };
         self.writable(&record)?;
         let picked = picked.filter(|p| p.get("_removed").is_none());
@@ -525,13 +575,13 @@ impl Replica {
             None => Draft::new(kind, rid, Op::Retract, Value::Null, Prior::These(seen)),
         };
         d.version = version;
-        Ok(self.commit(at, actor, d))
+        self.commit(at, actor, d)
     }
 
     /// Erase a record with every overlay on it; erased again, it takes overlays the first erase hadn't seen.
     pub fn erase(&mut self, at: &str, actor: &str, kind: &str, rid: &str) -> Result<Vec<Write>> {
-        if kind == "activity" && !rid.starts_with("x.") {
-            return refused("a library activity can't be erased");
+        if kind == "setting" || (kind == "activity" && !rid.starts_with("x.")) {
+            return refused("a setting or a library activity can't be erased");
         }
         let record = key(kind, rid);
         if !self.by_record.contains_key(&record) {
@@ -551,7 +601,7 @@ impl Replica {
             drafts.push(Draft::new(kind, rid, Op::Erase, Value::Null, Prior::All));
         }
         drafts.extend(on.iter().map(|o| Draft::new("overlay", o, Op::Erase, Value::Null, Prior::All)));
-        Ok(self.commit_all(at, actor, drafts))
+        self.commit_all(at, actor, drafts)
     }
 
     /// Your values over a source record's, merged into earlier corrections; a null takes one back.
@@ -567,6 +617,12 @@ impl Replica {
         self.overlay(at, actor, target, &rid, content)
     }
 
+    /// Leave the source record out of every read.
+    pub fn exclude(&mut self, at: &str, actor: &str, target: &Source) -> Result<Write> {
+        let content = json!({"effect": "exclude", "target": target.rid()});
+        self.overlay(at, actor, target, &format!("exclude:{}", target.rid()), content)
+    }
+
     /// The source record is the same workout as the session.
     pub fn same_as(&mut self, at: &str, actor: &str, target: &Source, session: &str) -> Result<Write> {
         let rid = format!("same_as:{}", target.rid());
@@ -578,7 +634,7 @@ impl Replica {
         if self.gone.contains(&key("source_record", &target.rid())) {
             return refused("an erased record takes no overlay");
         }
-        Ok(self.commit(at, actor, Draft::new("overlay", rid, Op::Put, content, Prior::Read)))
+        self.commit(at, actor, Draft::new("overlay", rid, Op::Put, content, Prior::Read))
     }
 
     pub fn upgrade(&mut self, version: u32) {
@@ -586,91 +642,75 @@ impl Replica {
     }
 }
 
-/// A timed record without a time is stamped with when it was written.
-fn timed(kind: &str, payload: Value, at: &str) -> Value {
-    let Value::Object(mut p) = payload else { return payload };
-    if TIMED.contains(&kind) && p.get("time").is_none_or(Value::is_null) {
-        p.insert("time".into(), json!({"start": at}));
-    }
-    Value::Object(p)
-}
-
-/// Ids for blocks and planned efforts given without them. A block keeps the id at its position before; a planned
-/// effort keeps the one at its position if that's the same activity, else the first of that activity not kept yet,
-/// else a new one.
+/// Ids for blocks and planned efforts given without them. Given ids stay. A block takes the old one at its position.
+/// A planned effort takes the old one at its position if it is the same activity, else the first old one of its
+/// activity that nothing has taken, else `{rid}.{block}.{effort}`, numbered on from 2 until unused.
 fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
     let Value::Object(mut p) = payload else { return payload };
     let Some(Value::Array(blocks)) = p.get("blocks").cloned() else { return Value::Object(p) };
-    let efforts = |b: &Value| b["efforts"].as_array().cloned().unwrap_or_default();
-    let used: BTreeSet<String> =
-        old.iter().flat_map(efforts).filter_map(|e| e["id"].as_str().map(String::from)).collect();
-    let mut kept: BTreeSet<String> =
-        blocks.iter().flat_map(efforts).filter_map(|e| e.get("id").and_then(Value::as_str).map(String::from)).collect();
-    let given: Vec<(usize, usize, Value)> = blocks
-        .iter()
-        .enumerate()
-        .flat_map(|(bi, b)| efforts(b).into_iter().enumerate().map(move |(ei, e)| (bi, ei, e)))
-        .filter(|(_, _, e)| e.get("id").is_none())
-        .collect();
-    let mut ids: BTreeMap<(usize, usize), String> = BTreeMap::new();
-    for (bi, ei, e) in &given {
-        let was = old.get(*bi).map(efforts).unwrap_or_default();
-        if let Some(id) =
-            was.get(*ei).filter(|w| w.get("activity_id") == e.get("activity_id")).and_then(|w| w["id"].as_str())
-            && !kept.contains(id)
-        {
-            ids.insert((*bi, *ei), id.to_string());
-            kept.insert(id.to_string());
+    let (before, now) = (placed(old), placed(&blocks));
+    let same = |a: &Value, b: &Value| a["activity_id"] == b["activity_id"];
+    let mut taken: BTreeSet<String> = now.iter().filter_map(|(_, e)| part_id(e)).collect();
+    let missing: Vec<&((usize, usize), Value)> = now.iter().filter(|(_, e)| e.get("id").is_none()).collect();
+    let mut ids = BTreeMap::new();
+    for (place, e) in &missing {
+        let kept = before.iter().find(|(p, o)| p == place && same(o, e)).and_then(|(_, o)| part_id(o));
+        if let Some(kept) = kept.filter(|k| taken.insert(k.clone())) {
+            ids.insert(*place, kept);
         }
     }
-    for (bi, ei, e) in &given {
+    for ((bi, ei), e) in missing {
         if ids.contains_key(&(*bi, *ei)) {
             continue;
         }
-        let same = old.iter().flat_map(efforts).find(|o| {
-            o.get("activity_id") == e.get("activity_id") && o["id"].as_str().is_some_and(|i| !kept.contains(i))
+        let unused = |i: &String| !taken.contains(i) && before.iter().all(|(_, o)| part_id(o).as_ref() != Some(i));
+        let kept =
+            before.iter().filter(|(_, o)| same(o, e)).filter_map(|(_, o)| part_id(o)).find(|o| !taken.contains(o));
+        let id = kept.unwrap_or_else(|| {
+            let mut new =
+                (1..).map(|n| if n == 1 { format!("{rid}.{bi}.{ei}") } else { format!("{rid}.{bi}.{ei}.{n}") });
+            new.find(unused).expect("ids never run out")
         });
-        let id = match same.and_then(|o| o["id"].as_str().map(String::from)) {
-            Some(id) => id.to_string(),
-            None => {
-                let mut n = 1;
-                let mut id = format!("{rid}.{bi}.{ei}");
-                while used.contains(&id) || kept.contains(&id) {
-                    n += 1;
-                    id = format!("{rid}.{bi}.{ei}.{n}");
-                }
-                id
-            }
-        };
-        kept.insert(id.clone());
+        taken.insert(id.clone());
         ids.insert((*bi, *ei), id);
     }
     let blocks: Vec<Value> = blocks
-        .into_iter()
+        .iter()
         .enumerate()
         .map(|(bi, block)| {
-            let mut out = Map::new();
-            let was = old.get(bi).and_then(|b| b.get("id")).cloned();
-            out.insert("id".into(), was.unwrap_or_else(|| format!("{rid}.{bi}").into()));
-            out.extend(block.as_object().cloned().unwrap_or_default());
-            let efforts: Vec<Value> = efforts(&block)
-                .into_iter()
-                .enumerate()
-                .map(|(ei, e)| match ids.get(&(bi, ei)) {
-                    Some(id) => {
-                        let mut with = Map::from_iter([("id".to_string(), Value::from(id.as_str()))]);
-                        with.extend(e.as_object().cloned().unwrap_or_default());
-                        Value::Object(with)
-                    }
-                    None => e,
-                })
-                .collect();
-            out.insert("efforts".into(), Value::Array(efforts));
-            Value::Object(out)
+            let own = old.get(bi).and_then(|b| b.get("id")).cloned().unwrap_or_else(|| format!("{rid}.{bi}").into());
+            let mut block = with_id(own, block);
+            for (ei, e) in block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+                if let Some(id) = ids.get(&(bi, ei)) {
+                    *e = with_id(id.as_str().into(), e);
+                }
+            }
+            block
         })
         .collect();
     p.insert("blocks".into(), Value::Array(blocks));
     Value::Object(p)
+}
+
+/// Each planned effort with its (block, effort) place.
+fn placed(blocks: &[Value]) -> Vec<((usize, usize), Value)> {
+    let efforts = |b: &Value| b["efforts"].as_array().cloned().unwrap_or_default();
+    let each = blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(bi, b)| efforts(b).into_iter().enumerate().map(move |(ei, e)| ((bi, ei), e)));
+    each.collect()
+}
+
+fn part_id(part: &Value) -> Option<String> {
+    part["id"].as_str().map(String::from)
+}
+
+/// The object with `id` added, unless it has its own.
+fn with_id(id: Value, fields: &Value) -> Value {
+    let mut out = Map::from_iter([("id".to_string(), id)]);
+    out.extend(fields.as_object().cloned().unwrap_or_default());
+    Value::Object(out)
 }
 
 /// Each metric's value in its code's standard unit, as reads compare it.
@@ -689,11 +729,11 @@ fn standard(metrics: Option<&Value>) -> Map<String, Value> {
 pub fn factor(unit: &str) -> f64 {
     match unit {
         "g" => 0.001,
-        "lb" => 0.453_592_37,
+        "[lb_av]" => 0.453_592_37,
         "min" => 60.0,
         "h" => 3600.0,
         "km" => 1000.0,
-        "mi" => 1609.344,
+        "[mi_i]" => 1609.344,
         _ => 1.0,
     }
 }

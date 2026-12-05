@@ -7,12 +7,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use byobot_model::{Choice, Op as WriteOp, Source};
+use byobot_model::{Choice, Op as WriteOp, Source, ZONES, time};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use crate::scenarios::{Rng, health_workout, whoop_workout};
-use crate::world::{AGENT, HUMAN, Intent, World, assert_same, day, rid, snapshot};
+use crate::world::{AGENT, HUMAN, Intent, World, assert_same, day, ms, rid, snapshot};
 
 const REPLICAS: [&str; 3] = ["laptop", "phone", "tablet"];
 const ACTIVITIES: [&str; 2] = ["x.row", "x.squat"];
@@ -20,8 +20,9 @@ const EFFORTS: [&str; 3] = ["e1", "e2", "e3"];
 const SESSIONS: [&str; 2] = ["s1", "s2"];
 const WORKOUTS: [&str; 2] = ["9a1b0000-0000-4000-8000-0000000000a1", "9a1b0000-0000-4000-8000-0000000000a2"];
 const HEALTH: [&str; 2] = ["h1", "h2"];
-/// Records the machine edits; the first five can also be removed and erased.
-const EDITABLE: [(&str, &str); 9] = [
+const OBSERVATIONS: [&str; 2] = ["o1", "o2"];
+/// Records the machine edits, removes and erases.
+const EDITABLE: [(&str, &str); 12] = [
     ("effort", "e1"),
     ("effort", "e2"),
     ("effort", "e3"),
@@ -31,7 +32,21 @@ const EDITABLE: [(&str, &str); 9] = [
     ("location", "example_gym"),
     ("plan", "p1"),
     ("planned_session", "ps1"),
+    ("observation", "o1"),
+    ("setting", "home_zone"),
+    ("setting", "source_priority"),
 ];
+/// The orders sources win in, as a person might set them.
+const PRIORITIES: [&str; 4] = [
+    r#"{"default": ["apple_health", "whoop"]}"#,
+    r#"{"default": ["whoop"], "codes": {"distance": ["apple_health"]}}"#,
+    r#"{"default": ["whoop", "apple_health"], "codes": {"heart_rate": ["apple_health"], "duration": ["apple_health"]}}"#,
+    r#"{"default": ["garmin"]}"#,
+];
+/// UTC offsets devices are in, in minutes.
+const OFFSETS: [i32; 5] = [0, -300, 330, 540, -420];
+/// Years a clock jumps ahead; the last lands in 2199, below the 2200 ceiling.
+const JUMPS: [i64; 3] = [1, 60, 173];
 const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 
 #[derive(Debug, Clone)]
@@ -50,6 +65,23 @@ pub enum Step {
         at: i64,
         inline: bool,
         planned: bool,
+        open: bool,
+    },
+    LogObservation {
+        r: usize,
+        o: usize,
+        value: i64,
+        pounds: bool,
+        at: i64,
+    },
+    /// Set the home zone, which times written without an offset, or in UTC, are written in.
+    HomeZone {
+        r: usize,
+        zone: usize,
+    },
+    SourcePriority {
+        r: usize,
+        pick: usize,
     },
     DefineLocation {
         r: usize,
@@ -64,11 +96,12 @@ pub enum Step {
         rounds: i64,
         again: bool,
     },
+    /// Change a field, also write a note, or take fields away with nulls.
     Edit {
         r: usize,
         which: usize,
         reps: i64,
-        renote: bool,
+        how: usize,
     },
     Remove {
         r: usize,
@@ -112,6 +145,15 @@ pub enum Step {
         w: usize,
         distance: Option<i64>,
     },
+    ExcludeImport {
+        r: usize,
+        w: usize,
+    },
+    /// Two replicas holding one workout correct (by a distance) or exclude it before they hear of each other.
+    OverlayOnTwo {
+        w: usize,
+        sides: [Option<i64>; 2],
+    },
     SameAs {
         r: usize,
         w: usize,
@@ -136,9 +178,14 @@ pub enum Step {
         share: usize,
         dupes: usize,
     },
+    /// Set the replica's clock hours off or years ahead, in a UTC offset, and whether its person writes times
+    /// without one.
     Skew {
         r: usize,
         hours: i64,
+        years: Option<usize>,
+        offset: usize,
+        local: bool,
     },
     Rebuild {
         r: usize,
@@ -156,13 +203,17 @@ fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         (r(), 0..3usize, 1..10i64, 0..2usize, prop::option::of(0..2usize), 0..7i64)
             .prop_map(|(r, e, reps, activity, session, at)| LogEffort { r, e, reps, activity, session, at }),
-        (r(), 0..2usize, 0..7i64, any::<bool>(), any::<bool>()).prop_map(|(r, s, at, inline, planned)| LogSession {
+        (r(), 0..2usize, 0..7i64, any::<bool>(), any::<bool>(), prop::bool::weighted(0.2))
+            .prop_map(|(r, s, at, inline, planned, open)| LogSession { r, s, at, inline, planned, open }),
+        (r(), 0..2usize, 40..120i64, any::<bool>(), 0..7i64).prop_map(|(r, o, value, pounds, at)| LogObservation {
             r,
-            s,
-            at,
-            inline,
-            planned
+            o,
+            value,
+            pounds,
+            at
         }),
+        (r(), 0..ZONES.len()).prop_map(|(r, zone)| HomeZone { r, zone }),
+        (r(), 0..PRIORITIES.len()).prop_map(|(r, pick)| SourcePriority { r, pick }),
         (r(), any::<bool>()).prop_map(|(r, gym)| DefineLocation { r, gym }),
         r().prop_map(|r| DefinePlan { r }),
         (r(), any::<bool>(), 1..5i64, any::<bool>()).prop_map(|(r, swap, rounds, again)| PlanSession {
@@ -171,8 +222,8 @@ fn step() -> impl Strategy<Value = Step> {
             rounds,
             again
         }),
-        (r(), 0..9usize, 1..10i64, any::<bool>()).prop_map(|(r, which, reps, renote)| Edit { r, which, reps, renote }),
-        (r(), 0..5usize).prop_map(|(r, which)| Remove { r, which }),
+        (r(), 0..EDITABLE.len(), 1..10i64, 0..3usize).prop_map(|(r, which, reps, how)| Edit { r, which, reps, how }),
+        (r(), 0..EDITABLE.len()).prop_map(|(r, which)| Remove { r, which }),
         (r(), 0..51usize).prop_map(|(r, pick)| Undo { r, pick }),
         (0..5usize, 2..4usize, 1..10i64).prop_map(|(which, sides, reps)| EditOnSeveral { which, sides, reps }),
         (r(), 0..51usize, 0..4usize).prop_map(|(r, pick, choice)| Resolve { r, pick, choice }),
@@ -181,6 +232,9 @@ fn step() -> impl Strategy<Value = Step> {
         (r(), 0..2usize, 1..10i64, 0..7i64, any::<bool>(), any::<bool>())
             .prop_map(|(r, h, distance, at, delete, stamped)| ImportHealth { r, h, distance, at, delete, stamped }),
         (r(), 0..2usize, prop::option::of(1..21i64)).prop_map(|(r, w, distance)| CorrectImport { r, w, distance }),
+        (r(), 0..2usize).prop_map(|(r, w)| ExcludeImport { r, w }),
+        (0..2usize, [prop::option::weighted(0.8, 1..4i64), prop::option::weighted(0.8, 1..4i64)])
+            .prop_map(|(w, sides)| OverlayOnTwo { w, sides }),
         (r(), 0..2usize, 0..2usize).prop_map(|(r, w, s)| SameAs { r, w, s }),
         (r(), 0..2usize).prop_map(|(r, w)| EraseSource { r, w }),
         (r(), 0..3usize, 0..51usize).prop_map(|(r, variant, pick)| WriteAsNewer { r, variant, pick }),
@@ -192,7 +246,8 @@ fn step() -> impl Strategy<Value = Step> {
             share,
             dupes
         }),
-        (r(), -72..73i64).prop_map(|(r, hours)| Skew { r, hours }),
+        (r(), -72..73i64, prop::option::weighted(0.1, 0..JUMPS.len()), 0..OFFSETS.len(), any::<bool>())
+            .prop_map(|(r, hours, years, offset, local)| Skew { r, hours, years, offset, local }),
         r().prop_map(|r| Rebuild { r }),
         (r(), any::<u64>()).prop_map(|(r, seed)| Replay { r, seed }),
     ]
@@ -210,10 +265,16 @@ fn log(kind: &str, id: &str, payload: Value) -> (String, String, Value) {
     (kind.into(), rid(kind, id), payload)
 }
 
+fn priority(pick: usize) -> Value {
+    serde_json::from_str(PRIORITIES[pick % PRIORITIES.len()]).unwrap()
+}
+
 pub struct Machine {
     pub w: World,
     /// Text written into each record, to look for once it is erased.
     marks: BTreeMap<String, BTreeSet<String>>,
+    /// Which replicas' people write times without an offset.
+    local: [bool; 3],
 }
 
 impl Default for Machine {
@@ -234,13 +295,23 @@ impl Machine {
         for name in &REPLICAS[1..] {
             w.sync("laptop", name);
         }
-        Machine { w, marks: BTreeMap::new() }
+        Machine { w, marks: BTreeMap::new(), local: [false; 3] }
     }
 
     fn mark(&mut self, record: &str) -> String {
         let mark = format!("zq-mark-{}-zq", self.marks.values().map(BTreeSet::len).sum::<usize>());
         self.marks.entry(record.into()).or_default().insert(mark.clone());
         mark
+    }
+
+    /// `day(n, hour, minute)` as replica `r`'s person writes it: in its clock's offset, or without an offset where
+    /// they do and the replica has a home zone to read it in.
+    fn when(&self, r: usize, n: i64, hour: i64, minute: i64) -> String {
+        let (rep, utc) = (&self.w.replicas[REPLICAS[r]], day(n, hour, minute));
+        if self.local[r] && rep.shadow.fields(&key("setting", "home_zone")).is_some() {
+            return utc.trim_end_matches('Z').to_string();
+        }
+        time::format(ms(&utc) * 1000, rep.clock.offset_minutes)
     }
 
     fn author(&mut self, r: usize, intent: Intent) -> usize {
@@ -303,13 +374,20 @@ impl Machine {
         shown.into_iter().filter(|(r, _)| named.contains(r)).map(|(r, v)| (r, v.as_array().unwrap().len())).collect()
     }
 
+    /// Log the setting, or edit it if the replica has it.
+    fn set(&mut self, r: usize, id: &str, value: Value) {
+        let value = json!({"value": value});
+        let intent = if self.w.replicas[REPLICAS[r]].shadow.fields(&key("setting", id)).is_some() {
+            Intent::Edit("setting".into(), id.into(), value)
+        } else {
+            Intent::Log(vec![log("setting", id, value)])
+        };
+        self.author(r, intent);
+    }
+
     fn resolve(&mut self, r: usize, record: &str, choice: Choice) {
         let (kind, id) = record.split_once('/').unwrap();
         self.author(r, Intent::Resolve(kind.into(), id.into(), choice));
-    }
-
-    fn removable(record: &str) -> bool {
-        EDITABLE[..5].iter().any(|(k, i)| key(k, i) == record)
     }
 
     fn exchange(&mut self, from: &[&str], to: &[&str]) {
@@ -333,10 +411,11 @@ impl Machine {
     }
 
     fn agree(&mut self) {
-        let first = self.w.snapshot(REPLICAS[0]);
+        let (first, tables) = (self.w.snapshot(REPLICAS[0]), self.w.derived(REPLICAS[0]));
         for name in REPLICAS {
             self.w.check(name);
             assert_same(&self.w.snapshot(name), &first, name);
+            assert_eq!(self.w.derived(name), tables, "{name} and {} derive different tables", REPLICAS[0]);
             self.no_erased_bytes(name);
         }
     }
@@ -350,7 +429,7 @@ impl Machine {
         self.agree();
         let mut rng = Rng(1);
         for (record, n) in self.resolvable(REPLICAS[0]) {
-            let pick = rng.below(n + usize::from(Self::removable(&record)));
+            let pick = rng.below(n + 1);
             let r = rng.below(REPLICAS.len());
             self.resolve(r, &record, if pick == n { Choice::Remove } else { Choice::Version(pick) });
             self.w.check(REPLICAS[r]);
@@ -363,18 +442,22 @@ impl Machine {
         match *s {
             LogEffort { r, e, reps, activity, session, at } => {
                 let notes = self.mark(&key("effort", EFFORTS[e]));
-                let mut payload = json!({"activity_id": ACTIVITIES[activity], "time": {"start": day(at, 10, 0)},
+                let mut payload = json!({"activity_id": ACTIVITIES[activity], "time": {"start": self.when(r, at, 10, 0)},
                     "metrics": {"reps": {"value": reps}}, "notes": notes});
                 if let Some(s) = session {
                     payload["links"] = json!({"part_of": link("session", SESSIONS[s])});
                 }
                 self.author(r, Intent::Log(vec![log("effort", EFFORTS[e], payload)]));
             }
-            LogSession { r, s, at, inline, planned } => {
+            LogSession { r, s, at, inline, planned, open } => {
                 let (id, minute) = (SESSIONS[s], s as i64 * 5);
                 let notes = self.mark(&key("session", id));
-                let start = day(at, 10, minute);
-                let mut payload = json!({"time": {"start": start, "end": day(at, 11, minute)}, "notes": notes});
+                let start = self.when(r, at, 10, minute);
+                let mut payload =
+                    json!({"time": {"start": start, "end": self.when(r, at, 11, minute)}, "notes": notes});
+                if open {
+                    payload["time"].as_object_mut().unwrap().remove("end");
+                }
                 if planned {
                     payload["links"] = json!({"answers": link("planned_session", "ps1")});
                 }
@@ -391,6 +474,16 @@ impl Machine {
                 }
                 self.author(r, Intent::Log(records));
             }
+            LogObservation { r, o, value, pounds, at } => {
+                let id = OBSERVATIONS[o];
+                let notes = self.mark(&key("observation", id));
+                let unit = if pounds { "[lb_av]" } else { "kg" };
+                let payload = json!({"code": "body_mass", "value": value, "unit": unit, "modality": "self_reported",
+                    "time": {"start": self.when(r, at, 7, 0)}, "notes": notes});
+                self.author(r, Intent::Log(vec![log("observation", id, payload)]));
+            }
+            HomeZone { r, zone } => self.set(r, "home_zone", json!(ZONES[zone].0)),
+            SourcePriority { r, pick } => self.set(r, "source_priority", priority(pick)),
             DefineLocation { r, gym } => {
                 let name = if gym { "Gym" } else { "Home" };
                 self.author(r, Intent::Log(vec![log("location", "example_gym", json!({"name": name}))]));
@@ -427,14 +520,29 @@ impl Machine {
                 };
                 self.author_as(r, intent, AGENT);
             }
-            Edit { r, which, reps, renote } => {
+            Edit { r, which, reps, how: 2 } => {
+                let (kind, id) = EDITABLE[which];
+                let patch = match kind {
+                    "effort" => json!({"links": null, "notes": null}),
+                    "session" => json!({"time": {"end": null}, "notes": null}),
+                    "planned_session" => json!({"links": null}),
+                    "setting" if id == "home_zone" => json!({"value": ZONES[reps as usize % ZONES.len()].0}),
+                    "setting" => json!({"value": {"codes": null}}),
+                    _ => json!({"notes": null}),
+                };
+                self.author(r, Intent::Edit(kind.into(), rid(kind, id), patch));
+            }
+            Edit { r, which, reps, how } => {
                 let (kind, id) = EDITABLE[which];
                 let mut patch = match kind {
                     "effort" => json!({"metrics": {"reps": {"value": reps}}}),
                     "activity" | "location" | "planned_session" => json!({"name": format!("name {reps}")}),
+                    "observation" => json!({"value": reps * 10}),
+                    "setting" if id == "home_zone" => json!({"value": ZONES[reps as usize % ZONES.len()].0}),
+                    "setting" => json!({"value": priority(reps as usize)}),
                     _ => json!({}),
                 };
-                if renote || patch == json!({}) {
+                if kind != "setting" && (how == 1 || patch == json!({})) {
                     patch["notes"] = self.mark(&key(kind, id)).into();
                 }
                 self.author(r, Intent::Edit(kind.into(), rid(kind, id), patch));
@@ -468,9 +576,9 @@ impl Machine {
                 let (kind, id) = EDITABLE[which];
                 let notes = self.mark(&key(kind, id));
                 let payload = if kind == "effort" {
-                    json!({"activity_id": "x.row", "time": {"start": day(1, 10, 0)}, "notes": notes})
+                    json!({"activity_id": "x.row", "time": {"start": self.when(0, 1, 10, 0)}, "notes": notes})
                 } else {
-                    json!({"time": {"start": day(1, 10, 30), "end": day(1, 11, 30)}, "notes": notes})
+                    json!({"time": {"start": self.when(0, 1, 10, 30), "end": self.when(0, 1, 11, 30)}, "notes": notes})
                 };
                 self.author(0, Intent::Log(vec![log(kind, id, payload)]));
                 let names = &REPLICAS[..sides];
@@ -490,13 +598,12 @@ impl Machine {
                     return;
                 }
                 let (record, n) = shown[pick % shown.len()].clone();
-                let choice =
-                    if choice == 3 && Self::removable(&record) { Choice::Remove } else { Choice::Version(choice % n) };
+                let choice = if choice == 3 { Choice::Remove } else { Choice::Version(choice % n) };
                 self.resolve(r, &record, choice);
             }
             Erase { r, pick } => {
                 let held: Vec<(&str, &str)> =
-                    EDITABLE[..5].iter().copied().filter(|(k, i)| self.erasable(r, &key(k, i))).collect();
+                    EDITABLE.iter().copied().filter(|(k, i)| self.erasable(r, &key(k, i))).collect();
                 if held.is_empty() {
                     return;
                 }
@@ -532,6 +639,24 @@ impl Machine {
                 let distance = distance.map_or(Value::Null, |d| json!({"value": d * 1000, "unit": "m"}));
                 let s = Source::new("whoop", "workout", WORKOUTS[w]);
                 self.author(r, Intent::Correct(s, json!({"metrics": {"distance": distance}})));
+            }
+            ExcludeImport { r, w } => {
+                self.author(r, Intent::Exclude(Source::new("whoop", "workout", WORKOUTS[w])));
+            }
+            OverlayOnTwo { w, sides } => {
+                let s = Source::new("whoop", "workout", WORKOUTS[w]);
+                if self.w.replicas[REPLICAS[0]].shadow.held(&format!("source_record/{}", s.rid())).next().is_none() {
+                    self.run(&ImportWhoop { r: 0, w, revision: 0, at: 0 });
+                }
+                let names = &REPLICAS[..2];
+                self.exchange(&names[..1], names);
+                for (r, side) in sides.into_iter().enumerate() {
+                    self.run(&match side {
+                        Some(distance) => CorrectImport { r, w, distance: Some(distance) },
+                        None => ExcludeImport { r, w },
+                    });
+                }
+                self.exchange(names, names);
             }
             SameAs { r, w, s } => {
                 let source = Source::new("whoop", "workout", WORKOUTS[w]);
@@ -597,7 +722,12 @@ impl Machine {
                 self.deliver(REPLICAS[dst], &missing);
                 self.no_erased_bytes(REPLICAS[dst]);
             }
-            Skew { r, hours } => self.w.clock(REPLICAS[r]).skew_ms = hours * 3_600_000,
+            Skew { r, hours, years, offset, local } => {
+                let clock = self.w.clock(REPLICAS[r]);
+                clock.skew_ms = years.map_or(hours * 3_600_000, |y| JUMPS[y] * 365 * 86_400_000);
+                clock.offset_minutes = OFFSETS[offset];
+                self.local[r] = local;
+            }
             Rebuild { r } => {
                 let name = REPLICAS[r];
                 let before = self.w.tables(name);

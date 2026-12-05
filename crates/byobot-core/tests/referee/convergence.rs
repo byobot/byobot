@@ -174,6 +174,7 @@ fn i1_converge(program: &[Step], seed: u64) {
     let (w, _) = history(program, seed, false, false);
     for name in &REPLICAS[1..] {
         crate::world::assert_same(&w.snapshot(name), &w.snapshot(REPLICAS[0]), name);
+        assert_eq!(w.derived(name), w.derived(REPLICAS[0]), "{name} and {} derive different tables", REPLICAS[0]);
     }
 }
 
