@@ -110,7 +110,7 @@ fn times(store: &Store, mut fields: Map<String, Value>) -> Result<Map<String, Va
 /// `before` already held.
 fn written(store: &mut Store, kind: &str, payload: Value, before: Option<&Value>) -> Result<Value> {
     let payload = timed(store, kind, payload)?;
-    let mut refused = if payload.is_object() { store.contract.refusals(kind, &payload) } else { vec![] };
+    let mut refused = store.contract.refusals(kind, &payload);
     if let Some(before) = before.filter(|b| truthy(b)) {
         let held = store.contract.refusals(kind, before);
         refused.retain(|r| !held.contains(r));
