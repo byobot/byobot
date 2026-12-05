@@ -845,6 +845,11 @@ mod tests {
     }
 
     #[test]
+    fn now_is_seconds_since_1970() {
+        assert!(now() > 1_772_463_600, "after March 2026");
+    }
+
+    #[test]
     fn calls_are_paced() {
         let dir = Temp::new();
         signed_in(&dir, now() + 3600);
