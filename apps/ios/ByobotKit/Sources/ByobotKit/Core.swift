@@ -333,8 +333,8 @@ public actor Core {
 
     // MARK: Export
 
-    /// The whole logbook in `file`, as `byobot export` writes it, for `byobot import logbook`. It holds the store's
-    /// key, so anyone with the file can read all of it.
+    /// The whole logbook in `file`, as `byobot export` writes it. It holds the store's key, so anyone with the file
+    /// can read all of it.
     public func export(to file: URL) throws {
         let text = try refusing { try store.export() }
         try Data(text.utf8).write(to: file, options: [.withoutOverwriting, .completeFileProtection])
