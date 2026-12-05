@@ -116,8 +116,8 @@ fn account(home: &Home, server: &Server, name: &str) {
     assert_eq!(server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]).status(), 404, "used once");
 }
 
-/// An app registered, approved by `account` and signed in; its token answer.
-fn sign_in(server: &Server, account: &str, changes: bool) -> Value {
+/// An app registered, approved by `account` for `scope` and signed in; its token answer.
+fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
     let (status, app) = server.post(
         "/oauth/register",
         None,
@@ -134,11 +134,12 @@ fn sign_in(server: &Server, account: &str, changes: bool) -> Value {
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
         ("state", "example-state"),
+        ("scope", scope),
         ("account", account),
         ("password", PASSWORD),
         ("decision", "allow"),
     ];
-    if changes {
+    if scope != "read" {
         fields.push(("changes", "on"));
     }
     let back = server.form("/oauth/authorize", &fields);
@@ -189,7 +190,8 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    let token = sign_in(&server, "guest", true);
+    let token = sign_in(&server, "guest", "sync");
+    assert_eq!(token["scope"], "read write sync");
     let mut phone = phone(&home);
     let ask = |phone: &Store| server.post("/sync", Some(self::token(&token)), &sync::request(phone, 2).unwrap()).1;
 
@@ -198,9 +200,9 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     for reps in 1..=5 {
         effort(&mut phone, reps);
     }
-    let reader = sign_in(&server, "guest", false);
-    let pushed = server.post("/sync", Some(self::token(&reader)), &sync::request(&phone, 2).unwrap());
-    assert_eq!(pushed.0, 403, "an app approved only to read can't push");
+    let assistant = sign_in(&server, "guest", "read write");
+    let pushed = server.post("/sync", Some(self::token(&assistant)), &sync::request(&phone, 2).unwrap());
+    assert_eq!(pushed.0, 403, "only an app approved to keep a copy syncs");
     let lost = ask(&phone);
     assert_eq!(lost["status"], "ok");
     let mut settled = false;
@@ -228,9 +230,9 @@ fn an_app_reaches_only_its_own_account_and_writes_only_if_allowed() {
     let server = Server::start(&home);
     account(&home, &server, "guest");
     account(&home, &server, "guest_2");
-    let writer = sign_in(&server, "guest", true);
-    let reader = sign_in(&server, "guest", false);
-    let other = sign_in(&server, "guest_2", true);
+    let writer = sign_in(&server, "guest", "read write");
+    let reader = sign_in(&server, "guest", "read");
+    let other = sign_in(&server, "guest_2", "read write");
     assert_eq!(writer["scope"], "read write");
     assert_eq!(reader["scope"], "read");
 
@@ -249,7 +251,7 @@ fn an_app_reaches_only_its_own_account_and_writes_only_if_allowed() {
 
     let apps = home.ok(&["--profile", "guest", "app", "list"]);
     assert_eq!(apps["apps"].as_array().unwrap().len(), 2);
-    let id = apps["apps"].as_array().unwrap().iter().find(|a| a["changes"] == false).unwrap()["id"].clone();
+    let id = apps["apps"].as_array().unwrap().iter().find(|a| a["access"] == "read").unwrap()["id"].clone();
     home.ok(&["--profile", "guest", "app", "remove", id.as_str().unwrap()]);
     assert_eq!(server.post("/api/list", Some(token(&reader)), &json!({"kind": "location"})).0, 401);
     assert_eq!(home.err(&["--profile", "guest", "app", "remove", id.as_str().unwrap()])["error"], "not_found");
@@ -260,7 +262,7 @@ fn a_spent_refresh_token_used_again_ends_the_approval() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    let first = sign_in(&server, "guest", true);
+    let first = sign_in(&server, "guest", "read write");
     let id = first["client_id"].as_str().unwrap();
     let refresh = |t: &str| {
         let mut r =
@@ -281,7 +283,7 @@ fn strangers_are_refused_before_their_body_is_read() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    let app = sign_in(&server, "guest", true);
+    let app = sign_in(&server, "guest", "read write");
 
     let unsigned = server
         .raw(b"POST /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n");

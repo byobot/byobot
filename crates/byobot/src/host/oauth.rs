@@ -15,7 +15,7 @@ use data_encoding::BASE64;
 use serde_json::{Value, json};
 
 use super::Host;
-use super::accounts::{App, INVITE_SECONDS};
+use super::accounts::{Access, App, INVITE_SECONDS};
 use super::pages::{escape, hidden, message, page};
 use super::routes::refusal;
 use super::signin;
@@ -37,7 +37,7 @@ pub async fn resource(State(host): State<Arc<Host>>) -> Json<Value> {
     Json(json!({
         "resource": format!("{}/mcp", host.url),
         "authorization_servers": [host.url],
-        "scopes_supported": ["read", "write"],
+        "scopes_supported": ["read", "write", "sync"],
         "bearer_methods_supported": ["header"],
     }))
 }
@@ -54,7 +54,7 @@ pub async fn server(State(host): State<Arc<Host>>) -> Json<Value> {
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
-        "scopes_supported": ["read", "write"],
+        "scopes_supported": ["read", "write", "sync"],
         "authorization_response_iss_parameter_supported": true,
     }))
 }
@@ -129,7 +129,7 @@ struct Asked {
     redirect: String,
     state: Option<String>,
     challenge: String,
-    write: bool,
+    access: Access,
     fields: Vec<(String, String)>,
 }
 
@@ -174,11 +174,17 @@ fn asked(host: &Host, given: &HashMap<String, String>) -> Result<Asked, Response
         return back("invalid_target", "the resource isn't this server");
     }
     let scope = field("scope").unwrap_or_default();
-    if !scope.split(' ').filter(|s| !s.is_empty()).all(|s| s == "read" || s == "write") {
-        return back("invalid_scope", "the scopes are read and write");
+    let scopes: Vec<&str> = scope.split(' ').filter(|s| !s.is_empty()).collect();
+    if !scopes.iter().all(|s| ["read", "write", "sync"].contains(s)) {
+        return back("invalid_scope", "the scopes are read, write and sync");
     }
+    let access = match () {
+        _ if scopes.contains(&"sync") => Access::Sync,
+        _ if scopes == ["read"] => Access::Read,
+        _ => Access::Write,
+    };
     let fields = PARAMS.iter().filter_map(|k| field(k).map(|v| (k.to_string(), v))).collect::<Vec<_>>();
-    Ok(Asked { app_id, app, redirect, state, challenge, write: scope != "read", fields })
+    Ok(Asked { app_id, app, redirect, state, challenge, access, fields })
 }
 
 /// The sign-in page, for `GET /oauth/authorize`.
@@ -188,7 +194,7 @@ pub async fn ask(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) -> Re
         Err(why) => return message(StatusCode::BAD_REQUEST, "Can't sign in", &why),
     };
     match asked(&host, &given) {
-        Ok(a) => sign_in(&a, StatusCode::OK, "", a.write),
+        Ok(a) => sign_in(&a, StatusCode::OK, "", a.access),
         Err(response) => response,
     }
 }
@@ -213,13 +219,17 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     }
     let account = given.get("account").map(|s| s.trim().to_string()).unwrap_or_default();
     let password = given.get("password").cloned().unwrap_or_default();
-    let write = given.get("changes").is_some_and(|v| v == "on");
+    let access = match a.access {
+        Access::Sync => Access::Sync,
+        _ if given.get("changes").is_some_and(|v| v == "on") => Access::Write,
+        _ => Access::Read,
+    };
     if !host.tries.open(&account) {
         return sign_in(
             &a,
             StatusCode::TOO_MANY_REQUESTS,
             "Too many wrong passwords for this account. Try again in 15 minutes.",
-            write,
+            access,
         );
     }
     let kept = match host.accounts(|x| x.password(&account)) {
@@ -240,10 +250,10 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         if known {
             host.tries.wrong(&account);
         }
-        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", write);
+        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", access);
     }
     host.tries.right(&account);
-    match host.accounts(|x| x.approve(&account, &a.app_id, write, &a.challenge, &a.redirect)) {
+    match host.accounts(|x| x.approve(&account, &a.app_id, access, &a.challenge, &a.redirect)) {
         Ok(code) => back_to(&host, &a.redirect, &a.state, &[("code", &code)]),
         Err(e) => refusal(&e),
     }
@@ -256,7 +266,7 @@ fn stand_in() -> &'static str {
     HASH.get_or_init(|| signin::hash("no account has this password").expect("long enough"))
 }
 
-fn sign_in(a: &Asked, status: StatusCode, wrong: &str, write: bool) -> Response {
+fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Response {
     let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
     let body = format!(
         "<p>After you sign in, you go back to <strong>{place}</strong>.</p>\
@@ -264,13 +274,21 @@ fn sign_in(a: &Asked, status: StatusCode, wrong: &str, write: bool) -> Response 
          <form method=\"post\" action=\"/oauth/authorize\">{fields}\
          <label>Account<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required></label>\
          <label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>\
-         <p><label><input type=\"checkbox\" name=\"changes\" value=\"on\"{checked}> Let it make changes, not only \
-         read</label></p><p><button name=\"decision\" value=\"allow\">Allow</button>\
+         {reach}<p><button name=\"decision\" value=\"allow\">Allow</button>\
          <button name=\"decision\" value=\"deny\" formnovalidate>Deny</button></p></form>",
         place = escape(&place(&a.redirect)),
         name = escape(&a.app.name),
         fields = hidden(&a.fields),
-        checked = if write { " checked" } else { "" },
+        reach = match access {
+            Access::Sync =>
+                "<p>It keeps a whole copy of your logbook and adds to it as you, as the byobot app does.</p>",
+            Access::Write =>
+                "<p><label><input type=\"checkbox\" name=\"changes\" value=\"on\" checked> Let it make \
+                              changes, not only read</label></p>",
+            Access::Read =>
+                "<p><label><input type=\"checkbox\" name=\"changes\" value=\"on\"> Let it make changes, \
+                             not only read</label></p>",
+        },
     );
     page(status, "Sign in to byobot", &body)
 }

@@ -20,6 +20,7 @@ use rmcp::transport::streamable_http_server::session::never::NeverSessionManager
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use serde_json::{Map, Value, json};
 
+use super::accounts::Access;
 use super::{Host, oauth};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
@@ -110,8 +111,9 @@ async fn sign_in(State(host): State<Arc<Host>>, mut request: Request, next: Next
     request.extensions_mut().insert(Reach {
         owner: host.store(&caller.account),
         actor: Some(actor),
-        write: caller.write,
+        write: caller.access >= Access::Write,
     });
+    request.extensions_mut().insert(caller.access);
     let body = std::mem::take(request.body_mut());
     *request.body_mut() = Body::new(Limited::new(body, BODY));
     next.run(request).await
@@ -128,16 +130,17 @@ async fn deadline(request: Request, next: Next) -> Response {
     }
 }
 
-/// One sync exchange with the phone, as `byobot_core::sync` runs it. An app that may only read can still pull.
+/// One sync exchange with a phone, as `byobot_core::sync` runs it. Only an app approved to keep a copy of the
+/// logbook syncs, since what it pushes can say anyone wrote it.
 async fn sync_with(request: Request) -> Response {
     let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
+    if request.extensions().get::<Access>() != Some(&Access::Sync) {
+        return refusal(&Error::Forbidden("this app wasn't approved to keep a copy of the logbook".into()));
+    }
     let sent = match body_json(request).await {
         Ok(v) => v,
         Err(e) => return refusal(&e),
     };
-    if !reach.write && sent["events"].as_array().is_some_and(|e| !e.is_empty()) {
-        return refusal(&read_only());
-    }
     answer(reach.owner.run(move |store| sync::serve(store, &sent, sync::BATCH)).await)
 }
 

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS invites (hash BLOB PRIMARY KEY, account TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, secret BLOB,
   created_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
-  app TEXT NOT NULL REFERENCES apps ON DELETE CASCADE, write INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  app TEXT NOT NULL REFERENCES apps ON DELETE CASCADE, access TEXT NOT NULL, created_at INTEGER NOT NULL,
   used_at INTEGER) STRICT;
 CREATE TABLE IF NOT EXISTS codes (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
   challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
@@ -47,12 +47,47 @@ pub struct App {
     pub confidential: bool,
 }
 
+/// How far an approval reaches: reading, making changes too, or keeping a whole copy of the logbook and adding
+/// to it as its person, as the byobot app does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Access {
+    Read,
+    Write,
+    Sync,
+}
+
+impl Access {
+    pub fn name(self) -> &'static str {
+        match self {
+            Access::Read => "read",
+            Access::Write => "write",
+            Access::Sync => "sync",
+        }
+    }
+
+    fn named(name: &str) -> rusqlite::Result<Access> {
+        [Access::Read, Access::Write, Access::Sync]
+            .into_iter()
+            .find(|a| a.name() == name)
+            .ok_or_else(|| rusqlite::Error::InvalidColumnType(0, name.into(), rusqlite::types::Type::Text))
+    }
+
+    /// The OAuth scope it answers to: every scope it covers.
+    pub fn scope(self) -> &'static str {
+        match self {
+            Access::Read => "read",
+            Access::Write => "read write",
+            Access::Sync => "read write sync",
+        }
+    }
+}
+
 /// Who an access token speaks for.
 #[derive(Clone, Debug)]
 pub struct Caller {
     pub account: String,
     pub app: String,
-    pub write: bool,
+    pub access: Access,
 }
 
 impl Accounts {
@@ -166,13 +201,16 @@ impl Accounts {
         &mut self,
         account: &str,
         app: &str,
-        write: bool,
+        access: Access,
         challenge: &str,
         redirect_uri: &str,
     ) -> Result<String, Error> {
         let (grant, code) = (secret()?, secret()?);
         let tx = self.conn.transaction()?;
-        tx.execute("INSERT INTO grants VALUES (?, ?, ?, ?, ?, NULL)", params![grant, account, app, write, now()])?;
+        tx.execute(
+            "INSERT INTO grants VALUES (?, ?, ?, ?, ?, NULL)",
+            params![grant, account, app, access.name(), now()],
+        )?;
         tx.execute(
             "INSERT INTO codes VALUES (?, ?, ?, ?, ?)",
             params![hash(&code), grant, challenge, redirect_uri, now() + CODE_SECONDS],
@@ -244,12 +282,15 @@ impl Accounts {
 
     /// Who an unexpired access token speaks for.
     pub fn caller(&self, token: &str) -> Result<Option<Caller>, Error> {
-        let sql = "SELECT g.id, g.account, a.name, g.write FROM tokens t JOIN grants g ON g.id = t.grant_id \
+        let sql = "SELECT g.id, g.account, a.name, g.access FROM tokens t JOIN grants g ON g.id = t.grant_id \
                    JOIN apps a ON a.id = g.app WHERE t.hash = ? AND NOT t.refresh AND t.expires_at > ?";
         let row: Option<(String, Caller)> = self
             .conn
             .query_row(sql, params![hash(token), now()], |r| {
-                Ok((r.get(0)?, Caller { account: r.get(1)?, app: r.get(2)?, write: r.get(3)? }))
+                Ok((
+                    r.get(0)?,
+                    Caller { account: r.get(1)?, app: r.get(2)?, access: Access::named(&r.get::<_, String>(3)?)? },
+                ))
             })
             .optional()?;
         let Some((grant, caller)) = row else { return Ok(None) };
@@ -259,14 +300,14 @@ impl Accounts {
 
     /// The apps an account approved, newest first.
     pub fn grants(&self, account: &str) -> Result<Vec<Value>, Error> {
-        let sql = "SELECT g.id, a.name, g.write, g.created_at, g.used_at FROM grants g JOIN apps a ON a.id = g.app \
+        let sql = "SELECT g.id, a.name, g.access, g.created_at, g.used_at FROM grants g JOIN apps a ON a.id = g.app \
                    WHERE g.account = ? ORDER BY g.created_at DESC, g.id";
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map([account], |r| {
             Ok(json!({
                 "id": short(&r.get::<_, String>(0)?),
                 "name": r.get::<_, String>(1)?,
-                "changes": r.get::<_, bool>(2)?,
+                "access": r.get::<_, String>(2)?,
                 "approved_at": when(r.get(3)?),
                 "used_at": r.get::<_, Option<i64>>(4)?.map(when),
             }))
@@ -318,13 +359,13 @@ fn issue(tx: &Transaction, grant: &str) -> Result<Value, Error> {
     let sql = "INSERT INTO tokens VALUES (?, ?, ?, 0, ?)";
     tx.execute(sql, params![hash(&access), grant, false, now() + ACCESS_SECONDS])?;
     tx.execute(sql, params![hash(&refresh), grant, true, now() + REFRESH_SECONDS])?;
-    let write: bool = tx.query_row("SELECT write FROM grants WHERE id = ?", [grant], |r| r.get(0))?;
+    let reach: String = tx.query_row("SELECT access FROM grants WHERE id = ?", [grant], |r| r.get(0))?;
     Ok(json!({
         "access_token": access,
         "token_type": "Bearer",
         "expires_in": ACCESS_SECONDS,
         "refresh_token": refresh,
-        "scope": if write { "read write" } else { "read" },
+        "scope": Access::named(&reach)?.scope(),
     }))
 }
 
