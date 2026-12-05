@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::canonical::jcs;
 use crate::contract::{Contract, SLUG_KINDS, later, truthy};
 use crate::hlc::Reading;
-use crate::ids::{mac, sha256_hex, uuid7};
+use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
 use crate::library::Library;
 use crate::occurrences::{self, Key};
@@ -1162,10 +1162,6 @@ fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).expect("the system has randomness");
     bytes
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn unhex(text: &str) -> Vec<u8> {
