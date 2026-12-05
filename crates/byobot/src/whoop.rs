@@ -180,6 +180,7 @@ impl Whoop {
             return Ok(json!({"disconnected": false}));
         }
         let revoked = self.call("DELETE", "/v2/user/access", &[]).is_ok();
+        let _lock = self.saved.lock()?;
         self.saved.delete()?;
         Ok(json!({"disconnected": true, "revoked_at_whoop": revoked}))
     }
@@ -888,5 +889,23 @@ mod tests {
         assert_eq!(whoop(&dir, &w).disconnect().unwrap(), json!({"disconnected": false}));
         let e = whoop(&dir, &w).import(&mut open(&dir), None).unwrap_err();
         assert!(e.to_string().contains("run `byobot connect whoop`"), "{e}");
+    }
+
+    #[test]
+    fn disconnect_waits_for_a_refresh_under_way() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let w = StandIn::new(|_, _, _| (500, "", String::new()));
+        let refreshing = Credentials::in_file(&dir, NAME).lock().unwrap();
+        let mut leaving = whoop(&dir, &w);
+        let out = std::thread::spawn(move || leaving.disconnect().unwrap());
+        while w.seen().len() < TRIES as usize {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_ne!(saved(&dir), Value::Null, "forgotten while the refresh held the lock");
+        drop(refreshing);
+        assert_eq!(out.join().unwrap(), json!({"disconnected": true, "revoked_at_whoop": false}));
+        assert_eq!(saved(&dir), Value::Null);
     }
 }
