@@ -541,6 +541,10 @@ mod tests {
         let errors = contract.payload_errors("effort", &effort(json!({"nope": {"value": 5}})), None);
         assert_eq!(errors, ["unknown code nope; use a registry code or your own x. one"]);
         assert_eq!(contract.payload_errors("effort", &json!([]), None).len(), 1);
+        let missing = contract.payload_errors("effort", &json!({"activity_id": "ab_wheel"}), None);
+        assert_eq!(missing, ["\"time\" is a required property"]);
+        let wrong = contract.payload_errors("effort", &json!({"activity_id": "ab_wheel", "time": {"start": 5}}), None);
+        assert!(wrong[0].starts_with("time/start: 5 "), "{wrong:?}");
         let refused = |kind: &str, metrics: Value| contract.refusals(kind, &json!({"metrics": metrics}));
         assert!(refused("effort", json!({"load": {"value": 100, "unit": "kg"}, "x.grip": {"value": 1}})).is_empty());
         assert_eq!(
