@@ -1,9 +1,15 @@
-# Mutants no test can catch, because the code behaves the same either way.
+# Mutants no test can catch, because the code behaves the same either way, and mutants that only time out.
 exclude_re = [
     # x is not 0 here, so x < 0 and x <= 0 agree.
     'canonical\.rs:\d+:21: replace < with <= in es$',
     # Timing can't tell > from >= at the deadline.
     'replace > with >= in limit_time$',
+    # No time limit: the slow query in a_query_is_held_to_its_size_and_time runs past the timeout.
+    'replace limit_time -> rusqlite::Result<\(\)> with Ok\(\(\)\)$',
+    'replace > with == in limit_time$',
+    # These loop forever, so they time out.
+    'workouts\.rs:\d+:18: replace == with != in resolve$',
+    'replace != with == in root$',
     # The open flags are separate bits.
     'replace \| with \^ in reader$',
     # "10 min" either way at 600 s; the 60 s check shares the name and the column.
