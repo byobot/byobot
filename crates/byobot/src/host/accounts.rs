@@ -325,12 +325,17 @@ impl Accounts {
         Ok(n == 1)
     }
 
-    /// Forget what has expired and apps nobody approved.
+    /// Forget what has expired, approvals nothing can use any more and apps nobody approved.
     pub fn prune(&self) -> Result<(), Error> {
         let t = now();
         self.conn.execute("DELETE FROM codes WHERE expires_at <= ?", [t])?;
         self.conn.execute("DELETE FROM tokens WHERE expires_at <= ?", [t])?;
         self.conn.execute("DELETE FROM invites WHERE expires_at <= ?", [t])?;
+        self.conn.execute(
+            "DELETE FROM grants WHERE NOT EXISTS (SELECT 1 FROM codes WHERE grant_id = grants.id) \
+             AND NOT EXISTS (SELECT 1 FROM tokens WHERE grant_id = grants.id)",
+            [],
+        )?;
         self.conn.execute(
             "DELETE FROM apps WHERE created_at <= ? AND NOT EXISTS (SELECT 1 FROM grants WHERE app = apps.id)",
             [t - UNAPPROVED_SECONDS],
@@ -398,4 +403,29 @@ pub fn now() -> i64 {
 
 pub fn when(seconds: i64) -> String {
     byobot_core::time::Moment { micros: seconds * 1_000_000, offset_minutes: 0 }.stamp()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_approval_nothing_can_use_any_more_is_forgotten() {
+        let dir = std::env::temp_dir().join(format!("byobot-accounts-{}", secret().unwrap()));
+        let mut db = Accounts::open(&dir.join("host.db")).unwrap();
+        db.set_password("guest", "a hash").unwrap();
+        let app = App {
+            name: "Example coach".into(),
+            redirect_uris: vec!["http://127.0.0.1:9/cb".into()],
+            confidential: false,
+        };
+        let (id, _) = db.register(&app).unwrap();
+        db.approve("guest", &id, Access::Read, "challenge", "http://127.0.0.1:9/cb").unwrap();
+        db.prune().unwrap();
+        assert_eq!(db.grants("guest").unwrap().len(), 1, "its code still works");
+        db.conn.execute("UPDATE codes SET expires_at = 0", []).unwrap();
+        db.prune().unwrap();
+        assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
