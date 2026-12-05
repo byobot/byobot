@@ -97,10 +97,10 @@ fn ancestors<'a>(starts: &[&'a Value], held: &BTreeMap<&str, &'a Value>) -> BTre
     let mut seen = BTreeSet::new();
     let mut stack: Vec<&str> = starts.iter().flat_map(|e| prev(e)).collect();
     while let Some(i) = stack.pop() {
-        if seen.insert(i) {
-            if let Some(e) = held.get(i) {
-                stack.extend(prev(e));
-            }
+        if seen.insert(i)
+            && let Some(e) = held.get(i)
+        {
+            stack.extend(prev(e));
         }
     }
     seen

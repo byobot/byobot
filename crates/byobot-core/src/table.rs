@@ -122,10 +122,10 @@ impl Param {
         if !self.choices.is_empty() && !v.as_str().is_some_and(|c| self.choices.contains(&c)) {
             return Err(invalid(format!("{name} must be one of {}", self.choices.join(", "))));
         }
-        if let (Some((low, high)), Some(n)) = (self.bounds, v.as_i64()) {
-            if !(low..=high).contains(&n) {
-                return Err(invalid(format!("{name} must be from {low} to {high}")));
-            }
+        if let (Some((low, high)), Some(n)) = (self.bounds, v.as_i64())
+            && !(low..=high).contains(&n)
+        {
+            return Err(invalid(format!("{name} must be from {low} to {high}")));
         }
         Ok(())
     }

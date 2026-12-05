@@ -585,10 +585,10 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
     if let Some(t) = fix.get("time") {
         time.extend(t.as_object().ok_or(Unreadable)?.clone());
     }
-    if let Some(end) = time.get("end") {
-        if moment(end)?.micros < moment(time.get("start").ok_or(Unreadable)?)?.micros {
-            time.remove("end");
-        }
+    if let Some(end) = time.get("end")
+        && moment(end)?.micros < moment(time.get("start").ok_or(Unreadable)?)?.micros
+    {
+        time.remove("end");
     }
     let name = match fix.get("name") {
         Some(name) => name,

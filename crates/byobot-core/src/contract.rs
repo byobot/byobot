@@ -325,12 +325,12 @@ impl Contract {
             if kind != "overlay" && !spec.on.iter().any(|on| on == kind) {
                 out.push(format!("{code} isn't used on {kind}"));
             }
-            if let Some(u) = m.get("unit") {
-                if u.as_str().is_none_or(|u| !spec.units.iter().any(|(k, _)| k == u)) {
-                    let units = spec.units.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ");
-                    let units = if units.is_empty() { "none".into() } else { units };
-                    out.push(format!("{code} has no unit {}; use one of {units}", text(u)));
-                }
+            if let Some(u) = m.get("unit")
+                && u.as_str().is_none_or(|u| !spec.units.iter().any(|(k, _)| k == u))
+            {
+                let units = spec.units.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", ");
+                let units = if units.is_empty() { "none".into() } else { units };
+                out.push(format!("{code} has no unit {}; use one of {units}", text(u)));
             }
             let value = m.get("value").unwrap_or(&Value::Null);
             if spec.value == ValueType::Category && !value.as_str().is_some_and(|v| spec.values.iter().any(|x| x == v))
