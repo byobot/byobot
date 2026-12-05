@@ -467,10 +467,6 @@ fn table() -> Vec<Command> {
                 if !still.is_empty() {
                     out["still_linked"] = still.into();
                 }
-                out["note"] =
-                    "Phones keep their own copy until they sync, and exports made before now still hold this \
-                               record."
-                        .into();
                 Ok(out)
             },
         )

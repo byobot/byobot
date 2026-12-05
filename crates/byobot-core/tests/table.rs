@@ -497,7 +497,6 @@ fn erase_says_what_still_links_to_the_record() {
     let out = s.run("erase", json!({"kind": "session", "id": sid}));
     let still: Vec<_> = out["still_linked"].as_array().unwrap().iter().map(|l| &l["kind"]).collect();
     assert_eq!(still, ["effort"]);
-    assert!(out["note"].as_str().unwrap().starts_with("Phones keep"));
     let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-21T18:00:00Z"}})));
     squat(&mut s, "2026-11-21T18:00:00Z", None, Some(&sid), None);
     let out = s.run("erase", json!({"kind": "session", "id": sid, "efforts": true}));
