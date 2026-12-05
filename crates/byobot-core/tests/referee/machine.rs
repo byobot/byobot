@@ -333,10 +333,11 @@ impl Machine {
     }
 
     fn agree(&mut self) {
-        let first = self.w.snapshot(REPLICAS[0]);
+        let (first, tables) = (self.w.snapshot(REPLICAS[0]), self.w.derived(REPLICAS[0]));
         for name in REPLICAS {
             self.w.check(name);
             assert_same(&self.w.snapshot(name), &first, name);
+            assert_eq!(self.w.derived(name), tables, "{name} and {} derive different tables", REPLICAS[0]);
             self.no_erased_bytes(name);
         }
     }

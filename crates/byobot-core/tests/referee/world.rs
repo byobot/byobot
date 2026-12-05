@@ -26,6 +26,8 @@ pub const AGENT: &str = "agent:example-agent";
 pub const START: &str = "2026-03-02T09:00:00Z";
 /// Each new copy `newer` makes of an event gets its own id, marked in the counter's top bits.
 pub const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
+/// Tables that hold what one device received or noticed, not what the logbook says.
+const DEVICE_TABLES: [&str; 5] = ["events", "meta", "clocks", "devices", "rejections"];
 /// Occurrence metrics and their codes.
 const FIELDS: [(&str, &str); 3] =
     [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
@@ -481,6 +483,13 @@ impl World {
     /// Every row of every table, by table, as text.
     pub fn tables(&self, name: &str) -> BTreeMap<String, Vec<String>> {
         tables(&self.replicas[name].store)
+    }
+
+    /// Every table the logbook decides, which replicas holding the same events must agree on.
+    pub fn derived(&self, name: &str) -> BTreeMap<String, Vec<String>> {
+        let mut all = self.tables(name);
+        all.retain(|t, _| !DEVICE_TABLES.contains(&t.as_str()));
+        all
     }
 
     pub fn source_history(&self, name: &str, source: &str, source_id: &str) -> Vec<Value> {
