@@ -42,9 +42,7 @@ fn compact(rows: Vec<Map<String, Value>>) -> Map<String, Value> {
         let bound = |k: &str| if m[k].is_null() { String::new() } else { number(&m[k]) };
         let value = match (&m["text"], &m["value"]) {
             (Value::String(t), _) => Value::from(t.as_str()),
-            (_, Value::Null) if !m["min"].is_null() || !m["max"].is_null() => {
-                format!("{}-{}", bound("min"), bound("max")).into()
-            }
+            (_, Value::Null) => format!("{}-{}", bound("min"), bound("max")).into(),
             (_, v) => v.clone(),
         };
         let shown = match (m["unit"].as_str(), value.as_f64()) {
