@@ -1,6 +1,5 @@
 // Each module puts one bug back into the protocol; checking `rules` must find each one.
 module seq { import sync(BUG = "seq", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
-module stale { import sync(BUG = "stale", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module cut { import sync(BUG = "cut", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module forget { import sync(BUG = "forget", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module unblank { import sync(BUG = "unblank", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }

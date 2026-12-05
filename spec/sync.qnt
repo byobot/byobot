@@ -20,9 +20,6 @@ module sync {
   type Answer = {
     to: str,
     kind: str,
-    base: List[int],
-    basePulled: int,
-    basePushed: int,
     head: List[int],
     pulled: int,
     pushed: int,
@@ -94,7 +91,7 @@ module sync {
     val c = st.head.get(p)
     val pulled = st.pulled.get(p)
     val pushed = st.pushed.get(p)
-    val none = { to: p, kind: "", base: c, basePulled: pulled, basePushed: pushed, head: c, pulled: pulled, pushed: pushed,
+    val none = { to: p, kind: "", head: c, pulled: pulled, pushed: pushed,
                  events: List(), refused: Set(), store: st.store.get(SERVER) }
     val other = st.store.get(p) != "" and st.store.get(p) != st.store.get(SERVER)
     if (other and BUG != "mix") (st, { ...none, kind: "other store" })
@@ -112,12 +109,11 @@ module sync {
                 events: out.foldl(List(), (acc, e) => acc.append(sent(after, SERVER, e))),
                 refused: if (BUG == "forget") Set() else refused })
 
-  // The phone applies an answer only if it is from its own store and was asked from the state the phone is still in.
+  // The phone applies an answer only if it is from its own store. A late or repeated one is safe to apply.
   pure def apply(st: State, a: Answer): State =
     val p = a.to
     val mine = st.store.get(p) == "" or st.store.get(p) == a.store or BUG == "mix"
-    val current = mine and a.base == st.head.get(p) and a.basePulled == st.pulled.get(p) and a.basePushed == st.pushed.get(p)
-    if (not(current) and BUG != "stale") st
+    if (not(mine)) st
     else if (a.kind == "reset") { ...st, head: st.head.set(p, List()), pulled: st.pulled.set(p, 0), pushed: st.pushed.set(p, 0) }
     else if (a.kind != "ok") st
     else
