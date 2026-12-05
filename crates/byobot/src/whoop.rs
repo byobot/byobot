@@ -776,6 +776,15 @@ mod tests {
         );
         assert_eq!(*tries.lock().unwrap(), 3);
 
+        for after in ["Retry-After: -1\r\n", "Retry-After: inf\r\n", "Retry-After: NaN\r\n"] {
+            let first = Mutex::new(true);
+            let odd = StandIn::new(move |_, _, _| match std::mem::replace(&mut *first.lock().unwrap(), false) {
+                true => (503, after, String::new()),
+                false => page(json!([]), None),
+            });
+            assert!(whoop(&dir, &odd).call("GET", "/v2/cycle", &[]).is_ok(), "{after}");
+        }
+
         let long = StandIn::new(|_, _, _| (429, "Retry-After: 500\r\n", String::new()));
         let e = whoop(&dir, &long).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert!(e.to_string().contains("too many requests"), "{e}");
