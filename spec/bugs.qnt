@@ -17,5 +17,5 @@ module app { import access(BUG = "app", IDS = 9).* from "./access" }
 module verifier { import access(BUG = "verifier", IDS = 9).* from "./access" }
 module replay { import access(BUG = "replay", IDS = 9).* from "./access" }
 module store { import access(BUG = "store", IDS = 9).* from "./access" }
-module write { import access(BUG = "write", IDS = 9).* from "./access" }
+module reach { import access(BUG = "reach", IDS = 9).* from "./access" }
 module revoked { import access(BUG = "revoked", IDS = 9).* from "./access" }

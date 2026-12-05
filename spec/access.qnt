@@ -1,7 +1,8 @@
 // Access: who reaches which store on a server. Each account is one person with one store. A person signs in with
 // their password to approve an app (a phone or an assistant); the approval is a grant, and the app trades a
-// one-time code, with the verifier only it knows, for tokens that reach that account's store alone. Refresh tokens
-// rotate: a spent one presented again revokes the grant, since only a copy of it could be presented again.
+// one-time code, with the verifier only it knows, for tokens that reach that account's store alone, as far as the
+// grant allows: to read (0), to make changes (1), or to sync a whole copy (2). Refresh tokens rotate: a spent one
+// presented again revokes the grant, since only a copy of it could be presented again.
 module access {
   // "none" is the design; any other value puts back one bug, to show the rules catch it.
   const BUG: str
@@ -11,10 +12,12 @@ module access {
   pure val ACCOUNTS = Set("a1", "a2")
   pure val APPS = Set("app1", "app2")
 
-  type Grant = { account: str, app: str, write: bool, live: bool, byOwner: bool }
+  pure val REACH = Set(0, 1, 2)
+
+  type Grant = { account: str, app: str, reach: int, live: bool, byOwner: bool }
   type Code = { grant: int, verifier: int, used: bool }
   type Token = { grant: int, holder: str, proved: bool, refresh: bool, spent: bool }
-  type Use = { account: str, store: str, write: bool, granted: bool, live: bool }
+  type Use = { account: str, store: str, need: int, granted: int, live: bool }
 
   type State = {
     password: Set[str],
@@ -60,12 +63,12 @@ module access {
   }
 
   // Someone approves `app` on account `a`'s sign-in page; `knows` is whether they typed its password.
-  action approve(a: str, app: str, write: bool, knows: bool): bool = all {
+  action approve(a: str, app: str, reach: int, knows: bool): bool = all {
     s.next + 1 <= IDS,
     s.password.contains(a),
     knows or BUG == "password",
     val g = s.next
-    s' = { ...s, grants: s.grants.put(g, { account: a, app: app, write: write, live: true, byOwner: knows }),
+    s' = { ...s, grants: s.grants.put(g, { account: a, app: app, reach: reach, live: true, byOwner: knows }),
            codes: s.codes.put(g + 1, { grant: g, verifier: g + 1, used: false }), next: s.next + 2 },
   }
 
@@ -107,16 +110,16 @@ module access {
     },
   }
 
-  // An access token reaches a store, to read or to write.
-  action use(t: int, store: str, write: bool): bool = all {
+  // An access token reaches a store, as far as `need`.
+  action use(t: int, store: str, need: int): bool = all {
     val tok = s.tokens.get(t)
     val g = s.grants.get(tok.grant)
     all {
       not(tok.refresh),
       g.live or BUG == "revoked",
       store == g.account or BUG == "store",
-      not(write) or g.write or BUG == "write",
-      s' = { ...s, uses: s.uses.union(Set({ account: g.account, store: store, write: write, granted: g.write, live: g.live })) },
+      need <= g.reach or BUG == "reach",
+      s' = { ...s, uses: s.uses.union(Set({ account: g.account, store: store, need: need, granted: g.reach, live: g.live })) },
     },
   }
 
@@ -137,9 +140,9 @@ module access {
   action approveAny = {
     nondet a = ACCOUNTS.oneOf()
     nondet app = APPS.oneOf()
-    nondet write = Set(false, true).oneOf()
+    nondet reach = REACH.oneOf()
     nondet knows = Set(false, true).oneOf()
-    approve(a, app, write, knows)
+    approve(a, app, reach, knows)
   }
   action exchangeAny = {
     nondet c = s.codes.keys().oneOf()
@@ -155,8 +158,8 @@ module access {
   action useAny = {
     nondet t = s.tokens.keys().oneOf()
     nondet store = ACCOUNTS.oneOf()
-    nondet write = Set(false, true).oneOf()
-    all { s.tokens.keys().size() > 0, use(t, store, write) }
+    nondet need = REACH.oneOf()
+    all { s.tokens.keys().size() > 0, use(t, store, need) }
   }
   action revokeAny = {
     nondet g = s.grants.keys().oneOf()
@@ -184,14 +187,14 @@ module access {
   // A spent refresh token presented again ends its grant.
   val replayRevokes = s.replayed.forall(g => not(s.grants.get(g).live))
 
-  // A token reaches its own account's store only, writes only if the approval allowed changes, and nothing once
-  // the app is removed.
+  // A token reaches its own account's store only, only as far as its approval allowed, and nothing once the app
+  // is removed.
   val storesApart = s.uses.forall(u => u.store == u.account)
-  val writesGranted = s.uses.forall(u => u.write implies u.granted)
+  val reachGranted = s.uses.forall(u => u.need <= u.granted)
   val removedStaysOut = s.uses.forall(u => u.live)
 
   val rules = invitesOnce and ownerApproves and codesOnce and tokensStay and replayRevokes and storesApart
-    and writesGranted and removedStaysOut
+    and reachGranted and removedStaysOut
 }
 
 module server {
