@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::canonical::jcs;
-use crate::contract::{Contract, SLUG_KINDS, later, truthy};
+use crate::contract::{Contract, SCHEMA_VERSION, SLUG_KINDS, later, truthy};
 use crate::hlc::Reading;
 use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
@@ -798,18 +798,10 @@ impl Store {
     /// Paired devices stay behind; they pair again with the restored store.
     pub fn export(&mut self) -> Result<Vec<String>> {
         // in one read transaction, so a write meanwhile can't make the count disagree
-        let own = self.conn.is_autocommit();
-        if own {
-            self.conn.execute_batch("BEGIN")?;
-        }
-        let read = self.events(0).map(|events| (events, self.meta("store_key")));
-        if own {
-            self.conn.execute_batch("COMMIT")?;
-        }
-        let (events, key) = read?;
+        let (events, key) = self.snapshot(|s| Ok((s.events(0)?, s.meta("store_key"))))?;
         let at = (self.wall)().stamp();
-        let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": 1, "store_id": self.store_id(),
-            "store_key": key, "exported_at": at, "events": events.len()});
+        let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": SCHEMA_VERSION,
+            "store_id": self.store_id(), "store_key": key, "exported_at": at, "events": events.len()});
         let lines = std::iter::once(head).chain(events).map(|v| jcs(&v).map(|t| t + "\n"));
         lines.collect::<std::result::Result<_, _>>().map_err(|_| Error::Invalid("not JSON".into()))
     }
@@ -1022,8 +1014,8 @@ impl Store {
             .collect();
         let payload = if op == "erase" { json!({}) } else { change.payload.clone().unwrap_or_else(|| json!({})) };
         let id = change.event_id.clone().unwrap_or_else(|| (self.new_id)());
-        let mut event = json!({"id": id, "schema_version": 1, "record": {"kind": kind, "id": rid}, "op": op,
-            "hlc": hlc, "ts": wall.stamp(), "device_id": self.device_id(), "actor": actor, "prev": prev,
+        let mut event = json!({"id": id, "schema_version": SCHEMA_VERSION, "record": {"kind": kind, "id": rid},
+            "op": op, "hlc": hlc, "ts": wall.stamp(), "device_id": self.device_id(), "actor": actor, "prev": prev,
             "payload": payload});
         if op == "put" {
             let shipped = self.contract.version(kind);
