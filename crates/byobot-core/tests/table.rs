@@ -395,6 +395,10 @@ fn schema_names_every_schema_and_serves_each() {
     for name in listed["schemas"].as_array().unwrap() {
         assert!(s.run("schema", json!({"name": name})).is_object(), "{name}");
     }
+    for name in ["common", "records", "event", "sync"] {
+        let id = s.run("schema", json!({"name": name}))["$id"].as_str().unwrap().to_string();
+        assert!(id.ends_with(&format!("/{name}.schema.json")), "{name}: {id}");
+    }
     assert!(s.run("schema", json!({"name": "registry"}))["kinds"].is_object());
     assert!(s.run("schema", json!({"name": "sql"}))["ddl"].as_str().unwrap().contains("CREATE"));
     assert!(s.run("schema", json!({"name": "vocabulary"}))["name"] == "vocabulary");
