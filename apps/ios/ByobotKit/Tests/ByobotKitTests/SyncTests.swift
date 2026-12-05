@@ -60,9 +60,10 @@ final class SyncTests: XCTestCase {
     func testAResetStartsOverOnceAndAnotherStoreStops() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         let reset: JSONValue = .object(["sync": .number(1), "status": "reset", "store_id": .string(Self.storeId)])
-        let script = Script([reset, Self.ok(join: true)])
+        let script = Script([Self.ok(join: true), reset, Self.ok()])
         try await core.sync { try script.exchange($0) }
-        XCTAssertEqual(script.requests.count, 2)
+        try await core.sync { try script.exchange($0) }
+        XCTAssertEqual(script.requests.count, 3)
 
         let again = Script([reset, reset])
         await XCTAssertThrows(SyncError.resetAgain) { try await core.sync { try again.exchange($0) } }
