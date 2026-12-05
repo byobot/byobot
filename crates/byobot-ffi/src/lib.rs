@@ -170,7 +170,8 @@ mod tests {
             panic!("listed nothing")
         };
         assert_eq!(code, "invalid");
-        assert!(s.run("nothing".into(), "{}".into()).is_err());
+        let Err(e) = s.run("nothing".into(), "{}".into()) else { panic!("ran nothing") };
+        assert_eq!(e.to_string(), "no command nothing");
         assert!(s.run("list".into(), "[]".into()).is_err());
     }
 
