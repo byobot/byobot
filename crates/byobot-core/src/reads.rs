@@ -427,11 +427,18 @@ pub fn alternatives<'a>(
 /// The last `limit` times you did `activity`, newest first: one session's sets, or a set logged without one. Sets with
 /// a load compare only within one location, so with `location` only sets there come back; with none there, the
 /// latest anywhere, marked elsewhere.
-pub(crate) fn effort_history(store: &Store, activity: &str, location: Option<&str>, limit: usize) -> Result<Value> {
-    let sql = "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
-               e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
-               LEFT JOIN sessions s ON s.id = e.session_id WHERE e.activity_id = ? ORDER BY e.start_ms, e.id";
-    let mut sets = objects(store, sql, &[text(activity)])?;
+pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit: usize) -> Result<Value> {
+    let activity = arg(filters, "activity").unwrap_or_default();
+    let location = arg(filters, "location");
+    let mut w = Where { clauses: vec!["e.activity_id = ?".into()], args: vec![text(activity)] };
+    w.between(filters, "e.local_date", Some("e.start_ms"))?;
+    let sql = format!(
+        "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
+         e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
+         LEFT JOIN sessions s ON s.id = e.session_id WHERE {} ORDER BY e.start_ms, e.id",
+        w.clauses.join(" AND ")
+    );
+    let mut sets = objects(store, &sql, &w.args)?;
     if sets.is_empty() && objects(store, "SELECT 1 FROM activities WHERE id = ?", &[text(activity)])?.is_empty() {
         return Err(Error::NotFound(format!("no activity {activity}")));
     }

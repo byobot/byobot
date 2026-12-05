@@ -362,6 +362,9 @@ fn effort_history_compares_loads_only_at_one_location() {
     assert!(matches!(s.try_run("effort history", json!({"activity": "x.nothing"})), Err(Error::NotFound(_))));
     let never = history(&mut s, json!({"activity": "ab_wheel"}));
     assert_eq!(never["times"], json!([]));
+    let before = json!({"activity": "barbell_back_squat", "location": "home", "until": "2026-11-20T18:00:00Z"});
+    let before = history(&mut s, before);
+    assert_eq!((&before["elsewhere"], &before["times"][0]["session_id"]), (&json!(true), &json!(sid)));
 }
 
 #[test]

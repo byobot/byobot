@@ -725,15 +725,11 @@ fn table() -> Vec<Command> {
                     "Where you train now. Sets with a load compare only within one location, so \
                        only sets there come back; with none there, the latest anywhere, marked elsewhere.",
                 ),
+                param("until", Text, "Only sets before this date or timestamp, such as when today's session started."),
                 param("limit", Integer, "At most this many times.").default(3.into()).bounds(1, 1000),
             ],
             |store, _, args| {
-                let found = reads::effort_history(
-                    store,
-                    args.need("activity"),
-                    args.text("location"),
-                    args.number("limit") as usize,
-                )?;
+                let found = reads::effort_history(store, &args.0, args.number("limit") as usize)?;
                 Ok(untrusted(found, &["times"]))
             },
         )
