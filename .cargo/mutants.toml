@@ -2,8 +2,6 @@
 exclude_re = [
     # x is not 0 here, so x < 0 and x <= 0 agree.
     'canonical\.rs:\d+:21: replace < with <= in es$',
-    # The fields sit in separate bits, so | and ^ give the same id.
-    'replace \| with \^ in Uuid7::make$',
     # Timing can't tell > from >= at the deadline.
     'replace > with >= in limit_time$',
     # The open flags are separate bits.
