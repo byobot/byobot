@@ -511,6 +511,28 @@ fn an_overlay_conflict_is_listed_and_resolved() {
 }
 
 #[test]
+fn a_combined_planned_session_is_held_to_the_planned_session_rules() {
+    let d = Scratch::new("resolve_planned");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let legs = json!({"scheduled_on": "2026-03-04", "name": "Legs",
+        "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]});
+    log(&mut a, "planned_session", Some(P), legs.clone());
+    sync(&mut a, &mut b);
+    let one = commands::edit(&mut a, &me(), "planned_session", P, &json!({"name": "A"})).unwrap();
+    let two = commands::edit(&mut b, &me(), "planned_session", P, &json!({"name": "B"})).unwrap();
+    sync(&mut a, &mut b);
+    let seen = json!([one["id"], two["id"]]);
+    let mut nowhere = legs.clone();
+    nowhere["location_id"] = "nowhere".into();
+    let refused = commands::resolve(&mut a, &me(), "planned_session", P, &nowhere, &seen);
+    assert!(matches!(&refused, Err(Error::Hinted(_, d)) if d[0]["id"] == "nowhere"), "{refused:?}");
+    let kept = commands::resolve(&mut a, &me(), "planned_session", P, &legs, &seen).unwrap();
+    assert_eq!(kept["payload"]["blocks"][0]["efforts"][0]["id"], format!("{P}.0.0"));
+    assert!(a.conflicts("planned_session", P).unwrap().is_empty());
+}
+
+#[test]
 fn a_session_erased_with_its_efforts_leaves_one_moved_away() {
     let d = Scratch::new("with_efforts");
     let mut s = d.open("a");

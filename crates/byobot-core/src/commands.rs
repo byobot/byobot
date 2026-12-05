@@ -605,6 +605,10 @@ pub fn resolve(store: &mut Store, actor: &Value, kind: &str, rid: &str, choice: 
         Value::Object(_) if kind == "overlay" => {
             return Err(invalid("keep one version of an overlay or remove it; then correct it again"));
         }
+        Value::Object(_) if kind == "planned_session" => {
+            let current = store.current(kind, rid)?;
+            planned(store, rid, choice.clone(), current.as_ref())?
+        }
         Value::Object(_) => put(kind, rid, written(store, kind, rid, choice.clone(), None)?, None),
         Value::String(c) if c == "remove" => Change { op: "retract".into(), ..put(kind, rid, json!({}), None) },
         Value::String(c) => {
