@@ -444,7 +444,7 @@ pub(crate) fn shipped_schema(name: &str) -> Value {
     found.into_iter().find(|s| s["$id"].as_str().is_some_and(|id| id.ends_with(name))).unwrap()
 }
 
-/// Why a sync protocol message (a `$defs` entry of sync.schema.json, such as plan_window) is malformed.
+/// Why a sync message (a `$defs` entry of sync.schema.json, such as request) is malformed.
 pub fn sync_errors(definition: &str, document: &Value) -> Vec<String> {
     let errors = validator(&format!("sync.schema.json#/$defs/{definition}")).iter_errors(document);
     errors.map(|e| format!("{}: {e}", place(&e, "message"))).collect()
