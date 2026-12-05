@@ -41,7 +41,6 @@ pub fn apply(store: &mut Store, answer: &Value) -> Result<Applied> {
         if id != store.store_id() {
             store.transaction(|s| {
                 s.join(id, answer["store_key"].as_str().unwrap_or_default())?;
-                s.conn().execute("DELETE FROM refused", [])?;
                 s.set("sync", &json!({"head": null, "pulled": 0, "pushed": 0}).to_string())
             })?;
         }

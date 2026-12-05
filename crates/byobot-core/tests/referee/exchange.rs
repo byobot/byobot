@@ -304,3 +304,28 @@ fn a_refused_event_is_kept_on_the_phone_with_a_short_reason() {
     sync::apply(&mut phone, &long).unwrap();
     assert_eq!(refused(&phone)[0].1.len(), 200);
 }
+
+#[test]
+fn a_refusal_outlives_a_join_back_to_the_store_that_refused() {
+    let d = Scratch::new();
+    let mut server = open(&d, "server");
+    effort(&mut server, 1);
+    let mut phone = open(&d, "phone");
+    assert_eq!(exchange(&mut phone, &mut server), Applied::Joined);
+    let mine = effort(&mut phone, 5);
+    let mut forged = mine.clone();
+    forged["payload"]["notes"] = json!("other");
+    server.accept(&forged).unwrap();
+    let backup = server.export().unwrap();
+    assert_eq!(exchange(&mut phone, &mut server), Applied::Synced { more: false });
+    let late = answer(&mut server, &sync::request(&phone, 0).unwrap());
+    let mut moved = open(&d, "moved");
+    assert_eq!(exchange(&mut phone, &mut moved), Applied::Joined);
+    let mut restored = open(&d, "restored");
+    restored.restore(backup.iter().map(String::as_str)).unwrap();
+    assert_eq!(exchange(&mut phone, &mut restored), Applied::Joined);
+    sync::apply(&mut phone, &late).unwrap();
+    settle(&mut phone, &mut restored);
+    let refused = phone.rows("SELECT event_id FROM refused", &[]).unwrap();
+    assert_eq!(refused.len(), 1, "the phone still shows its refused event");
+}
