@@ -624,3 +624,23 @@ fn a_server_stopped_mid_sync_loses_and_doubles_nothing() {
     assert_eq!(ids(&kept), ids(&phone));
     assert_eq!(records(&kept), records(&phone));
 }
+
+#[test]
+fn big_events_sync_in_exchanges_the_server_takes() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let app = sign_in(&server, "guest", "sync");
+    let mut mine = phone(&home, "phone");
+    let text = "💪".repeat(3999);
+    let plan = json!({"name": "Example plan", "goal": text, "notes": text, "starts_on": "2026-03-02"});
+    for _ in 0..6 {
+        let plans: Vec<New> = (0..50).map(|_| New { kind: "plan".into(), id: None, payload: plan.clone() }).collect();
+        writes::log(&mut mine, &json!({"kind": "human", "id": "me"}), &plans).unwrap();
+    }
+    settle(&server, token(&app), &mut mine);
+    let mut other = phone(&home, "other");
+    settle(&server, token(&app), &mut other);
+    assert_eq!(ids(&other).len(), 300);
+    assert_eq!(ids(&other), ids(&mine));
+}
