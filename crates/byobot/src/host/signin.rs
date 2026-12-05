@@ -47,24 +47,24 @@ pub fn matches(hash: &str, password: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
 }
 
-/// Wrong tries per account in the current window.
+/// Tries per account in the current window.
 #[derive(Default)]
 pub struct Tries(Mutex<HashMap<String, (u32, i64)>>);
 
 impl Tries {
-    /// Whether `account` may try a password now.
-    pub fn open(&self, account: &str) -> bool {
-        let tries = self.0.lock().expect("not poisoned");
-        tries.get(account).is_none_or(|&(n, since)| n < TRIES || now() - since >= WINDOW_SECONDS)
-    }
-
-    pub fn wrong(&self, account: &str) {
+    /// Count a try at `account`'s password before it's checked, so tries at once can't pass the cap; false if the
+    /// account is closed until its window ends.
+    pub fn start(&self, account: &str) -> bool {
         let mut tries = self.0.lock().expect("not poisoned");
         let entry = tries.entry(account.to_string()).or_insert((0, now()));
         if now() - entry.1 >= WINDOW_SECONDS {
             *entry = (0, now());
         }
+        if entry.0 >= TRIES {
+            return false;
+        }
         entry.0 += 1;
+        true
     }
 
     pub fn right(&self, account: &str) {
@@ -90,12 +90,11 @@ mod tests {
     fn ten_wrong_tries_close_an_account_for_a_while() {
         let tries = Tries::default();
         for _ in 0..TRIES {
-            assert!(tries.open("guest"));
-            tries.wrong("guest");
+            assert!(tries.start("guest"));
         }
-        assert!(!tries.open("guest"));
-        assert!(tries.open("other"));
+        assert!(!tries.start("guest"));
+        assert!(tries.start("other"));
         tries.right("guest");
-        assert!(tries.open("guest"));
+        assert!(tries.start("guest"));
     }
 }

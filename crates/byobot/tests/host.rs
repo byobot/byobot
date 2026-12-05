@@ -369,9 +369,11 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
         request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
     };
-    for _ in 0..10 {
-        assert_eq!(attempt("not the password"), 401);
-    }
+    let wrong: Vec<u16> = std::thread::scope(|s| {
+        let tries: Vec<_> = (0..30).map(|_| s.spawn(|| attempt("not the password"))).collect();
+        tries.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(wrong.iter().filter(|&&s| s == 401).count(), 10, "tries at once count as tries: {wrong:?}");
     assert_eq!(attempt(PASSWORD), 429, "closed, even to the right password");
 }
 
