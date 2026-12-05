@@ -529,3 +529,19 @@ fn a_rebuild_clears_rows_no_record_wrote() {
     let left: i64 = rusqlite::Connection::open(&path).unwrap().query_row(count, [], |r| r.get(0)).unwrap();
     assert_eq!(left, 0);
 }
+
+#[test]
+fn a_new_shape_remakes_the_derived_tables() {
+    let d = Scratch::new("remade");
+    let mut s = d.open("a");
+    log(&mut s, "location", Some("home"), json!({"name": "Home"}));
+    drop(s);
+    let path = d.0.join("a.db");
+    let older = "DROP TABLE locations; CREATE TABLE locations (id TEXT PRIMARY KEY);
+        UPDATE meta SET value = 'older' WHERE key = 'shape'";
+    rusqlite::Connection::open(&path).unwrap().execute_batch(older).unwrap();
+    drop(d.open("a"));
+    let name = "SELECT name FROM locations WHERE id = 'home'";
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(conn.query_row(name, [], |r| r.get::<_, String>(0)).unwrap(), "Home");
+}
