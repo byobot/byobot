@@ -1,0 +1,523 @@
+//! OAuth 2.1 for every app that signs in: phones and assistants alike register (RFC 7591), send the person to the
+//! sign-in page with a PKCE challenge, and trade the code for tokens (RFC 6749, 7636, 8414, 9728).
+
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, RawQuery, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use byobot_core::error::Error;
+use byobot_core::sources::plain_text;
+use data_encoding::BASE64;
+use serde_json::{Value, json};
+
+use super::Host;
+use super::accounts::{App, INVITE_SECONDS};
+use super::pages::{escape, hidden, message, page};
+use super::routes::refusal;
+use super::signin;
+use crate::urlencoded::{decode, form, parse};
+
+const PARAMS: [&str; 8] = [
+    "response_type",
+    "client_id",
+    "redirect_uri",
+    "state",
+    "code_challenge",
+    "code_challenge_method",
+    "scope",
+    "resource",
+];
+
+/// Where an assistant finds how to sign in (RFC 9728).
+pub async fn resource(State(host): State<Arc<Host>>) -> Json<Value> {
+    Json(json!({
+        "resource": format!("{}/mcp", host.url),
+        "authorization_servers": [host.url],
+        "scopes_supported": ["read", "write"],
+        "bearer_methods_supported": ["header"],
+    }))
+}
+
+/// How to sign in (RFC 8414).
+pub async fn server(State(host): State<Arc<Host>>) -> Json<Value> {
+    let url = &host.url;
+    Json(json!({
+        "issuer": url,
+        "authorization_endpoint": format!("{url}/oauth/authorize"),
+        "token_endpoint": format!("{url}/oauth/token"),
+        "registration_endpoint": format!("{url}/oauth/register"),
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "code_challenge_methods_supported": ["S256"],
+        "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
+        "scopes_supported": ["read", "write"],
+        "authorization_response_iss_parameter_supported": true,
+    }))
+}
+
+/// An app registers itself: its name, where to send people back, and whether it keeps a secret.
+pub async fn register(State(host): State<Arc<Host>>, body: Bytes) -> Response {
+    let refuse = |code: &str, why: &str| oauth_error(StatusCode::BAD_REQUEST, code, why);
+    let Ok(Value::Object(asked)) = serde_json::from_slice::<Value>(&body) else {
+        return refuse("invalid_client_metadata", "send the app's metadata as a JSON object");
+    };
+    let strings = |field: &str| -> Option<Result<Vec<String>, ()>> {
+        asked
+            .get(field)
+            .map(|v| v.as_array().ok_or(())?.iter().map(|s| s.as_str().map(str::to_string).ok_or(())).collect())
+    };
+    let uris = match strings("redirect_uris") {
+        Some(Ok(uris)) if (1..=10).contains(&uris.len()) => uris,
+        _ => return refuse("invalid_redirect_uri", "send 1 to 10 redirect_uris"),
+    };
+    if let Some(bad) = uris.iter().find(|u| !redirect_allowed(u)) {
+        let why = format!("{} isn't https, http to this machine, or an app's own scheme", plain_text(bad, 100));
+        return refuse("invalid_redirect_uri", &why);
+    }
+    for (field, allowed) in
+        [("grant_types", &["authorization_code", "refresh_token"][..]), ("response_types", &["code"])]
+    {
+        match strings(field) {
+            None => {}
+            Some(Ok(given)) if given.iter().all(|g| allowed.contains(&g.as_str())) => {}
+            _ => return refuse("invalid_client_metadata", &format!("{field} may only hold {}", allowed.join(" and "))),
+        }
+    }
+    let method = asked.get("token_endpoint_auth_method").map_or(Some("client_secret_basic"), Value::as_str);
+    let confidential = match method {
+        Some("none") => false,
+        Some("client_secret_post" | "client_secret_basic") => true,
+        _ => {
+            return refuse(
+                "invalid_client_metadata",
+                "token_endpoint_auth_method is none, client_secret_post or client_secret_basic",
+            );
+        }
+    };
+    let name = asked.get("client_name").and_then(Value::as_str).map(|n| plain_text(n, 100)).unwrap_or_default();
+    let name = if name.is_empty() { "An app".to_string() } else { name };
+    let app = App { name: name.clone(), redirect_uris: uris.clone(), confidential };
+    match host.accounts(|a| a.register(&app)) {
+        Ok((id, secret)) => {
+            let mut out = json!({
+                "client_id": id,
+                "client_id_issued_at": super::accounts::now(),
+                "client_name": name,
+                "redirect_uris": uris,
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+                "token_endpoint_auth_method": method,
+            });
+            if let Some(secret) = secret {
+                out["client_secret"] = secret.into();
+                out["client_secret_expires_at"] = 0.into();
+            }
+            (StatusCode::CREATED, no_store(), Json(out)).into_response()
+        }
+        Err(e) => refusal(&e),
+    }
+}
+
+/// An authorization request, checked.
+struct Asked {
+    app_id: String,
+    app: App,
+    redirect: String,
+    state: Option<String>,
+    challenge: String,
+    write: bool,
+    fields: Vec<(String, String)>,
+}
+
+/// Check an authorization request. A request from an app that isn't registered, or to a return address it didn't
+/// register, gets a page here; any other mistake goes back to the app.
+fn asked(host: &Host, given: &HashMap<String, String>) -> Result<Asked, Response> {
+    let field = |k: &str| given.get(k).filter(|v| !v.is_empty()).cloned();
+    let app_id = field("client_id").unwrap_or_default();
+    let app = match host.accounts(|a| a.app(&app_id)) {
+        Ok(Some(app)) => app,
+        Ok(None) => {
+            let why = "This app isn't registered with this server. Start connecting it again from the app.";
+            return Err(message(StatusCode::BAD_REQUEST, "Can't sign in", why));
+        }
+        Err(e) => return Err(refusal(&e)),
+    };
+    let redirect = match field("redirect_uri") {
+        Some(r) if app.redirect_uris.contains(&r) => r,
+        None if app.redirect_uris.len() == 1 => app.redirect_uris[0].clone(),
+        _ => {
+            let why = "The address this app asked to return to isn't one it registered, so it isn't sent anywhere.";
+            return Err(message(StatusCode::BAD_REQUEST, "Can't sign in", why));
+        }
+    };
+    let state = field("state");
+    let back =
+        |code: &str, why: &str| Err(back_to(host, &redirect, &state, &[("error", code), ("error_description", why)]));
+    if field("response_type").as_deref() != Some("code") {
+        return back("unsupported_response_type", "only response_type=code is supported");
+    }
+    let challenge = field("code_challenge").unwrap_or_default();
+    let base64url = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    if field("code_challenge_method").as_deref() != Some("S256")
+        || challenge.len() != 43
+        || !challenge.chars().all(base64url)
+    {
+        return back("invalid_request", "send a PKCE code_challenge with code_challenge_method=S256");
+    }
+    if let Some(r) = field("resource")
+        && !ours(host, &r)
+    {
+        return back("invalid_target", "the resource isn't this server");
+    }
+    let scope = field("scope").unwrap_or_default();
+    if !scope.split(' ').filter(|s| !s.is_empty()).all(|s| s == "read" || s == "write") {
+        return back("invalid_scope", "the scopes are read and write");
+    }
+    let fields = PARAMS.iter().filter_map(|k| field(k).map(|v| (k.to_string(), v))).collect::<Vec<_>>();
+    Ok(Asked { app_id, app, redirect, state, challenge, write: scope != "read", fields })
+}
+
+/// The sign-in page, for `GET /oauth/authorize`.
+pub async fn ask(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) -> Response {
+    let given = match unique(&query.unwrap_or_default()) {
+        Ok(g) => g,
+        Err(why) => return message(StatusCode::BAD_REQUEST, "Can't sign in", &why),
+    };
+    match asked(&host, &given) {
+        Ok(a) => sign_in(&a, StatusCode::OK, "", a.write),
+        Err(response) => response,
+    }
+}
+
+/// The sign-in page's answer, for `POST /oauth/authorize`.
+pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
+    let given = match unique(&String::from_utf8_lossy(&body)) {
+        Ok(g) => g,
+        Err(why) => return message(StatusCode::BAD_REQUEST, "Can't sign in", &why),
+    };
+    let a = match asked(&host, &given) {
+        Ok(a) => a,
+        Err(response) => return response,
+    };
+    if given.get("decision").map(String::as_str) != Some("allow") {
+        return back_to(
+            &host,
+            &a.redirect,
+            &a.state,
+            &[("error", "access_denied"), ("error_description", "not allowed")],
+        );
+    }
+    let account = given.get("account").map(|s| s.trim().to_string()).unwrap_or_default();
+    let password = given.get("password").cloned().unwrap_or_default();
+    let write = given.get("changes").is_some_and(|v| v == "on");
+    if !host.tries.open(&account) {
+        return sign_in(
+            &a,
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many wrong passwords for this account. Try again in 15 minutes.",
+            write,
+        );
+    }
+    let kept = match host.accounts(|x| x.password(&account)) {
+        Ok(kept) => kept,
+        Err(e) => return refusal(&e),
+    };
+    let known = kept.is_some();
+    let right = tokio::task::spawn_blocking(move || match kept {
+        Some(hash) => signin::matches(&hash, &password),
+        None => {
+            let _ = signin::matches(stand_in(), &password);
+            false
+        }
+    })
+    .await
+    .unwrap_or(false);
+    if !right {
+        if known {
+            host.tries.wrong(&account);
+        }
+        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", write);
+    }
+    host.tries.right(&account);
+    match host.accounts(|x| x.approve(&account, &a.app_id, write, &a.challenge, &a.redirect)) {
+        Ok(code) => back_to(&host, &a.redirect, &a.state, &[("code", &code)]),
+        Err(e) => refusal(&e),
+    }
+}
+
+/// A hash to check a password against when the account has none, so a wrong account takes as long as a wrong
+/// password.
+fn stand_in() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| signin::hash("no account has this password").expect("long enough"))
+}
+
+fn sign_in(a: &Asked, status: StatusCode, wrong: &str, write: bool) -> Response {
+    let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
+    let body = format!(
+        "<p>After you sign in, you go back to <strong>{place}</strong>.</p>\
+         <p class=\"note\">The app calls itself {name}. Only allow it if you started connecting it just now.</p>{wrong}\
+         <form method=\"post\" action=\"/oauth/authorize\">{fields}\
+         <label>Account<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required></label>\
+         <label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>\
+         <p><label><input type=\"checkbox\" name=\"changes\" value=\"on\"{checked}> Let it make changes, not only \
+         read</label></p><p><button name=\"decision\" value=\"allow\">Allow</button>\
+         <button name=\"decision\" value=\"deny\" formnovalidate>Deny</button></p></form>",
+        place = escape(&place(&a.redirect)),
+        name = escape(&a.app.name),
+        fields = hidden(&a.fields),
+        checked = if write { " checked" } else { "" },
+    );
+    page(status, "Sign in to byobot", &body)
+}
+
+/// Where a return address leads, as a person would recognize it.
+fn place(redirect: &str) -> String {
+    let (scheme, rest) = redirect.split_once(':').unwrap_or(("", redirect));
+    match scheme {
+        "https" | "http" => {
+            let host = rest.trim_start_matches('/').split(['/', '?']).next().unwrap_or_default();
+            if scheme == "http" { format!("an app on this computer ({host})") } else { host.to_string() }
+        }
+        _ => format!("the app {scheme}"),
+    }
+}
+
+/// Send the person back to the app with `fields`, the request's state and who answered (RFC 9207).
+fn back_to(host: &Host, redirect: &str, state: &Option<String>, fields: &[(&str, &str)]) -> Response {
+    let mut all = fields.to_vec();
+    if let Some(s) = state {
+        all.push(("state", s));
+    }
+    all.push(("iss", &host.url));
+    let join = if redirect.contains('?') { '&' } else { '?' };
+    let to = format!("{redirect}{join}{}", form(&all));
+    match HeaderValue::from_str(&to) {
+        Ok(location) => (StatusCode::SEE_OTHER, [(header::LOCATION, location)], no_store()).into_response(),
+        Err(_) => message(StatusCode::BAD_REQUEST, "Can't sign in", "The app's return address can't be used."),
+    }
+}
+
+/// An app trades a code, or a refresh token, for tokens.
+pub async fn token(State(host): State<Arc<Host>>, headers: HeaderMap, body: Bytes) -> Response {
+    let given = match unique(&String::from_utf8_lossy(&body)) {
+        Ok(g) => g,
+        Err(why) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", &why),
+    };
+    let field = |k: &str| given.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    let (id, secret) = match basic(&headers) {
+        Some(pair) => (pair.0, Some(pair.1)),
+        None => (field("client_id").unwrap_or_default().to_string(), field("client_secret").map(str::to_string)),
+    };
+    let unknown =
+        || oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "the app isn't known or its secret is wrong");
+    let app = match host.accounts(|a| a.app(&id)) {
+        Ok(Some(app)) => app,
+        Ok(None) => return unknown(),
+        Err(e) => return refusal(&e),
+    };
+    if app.confidential {
+        match secret.map(|s| host.accounts(|a| a.app_secret_is(&id, &s))) {
+            Some(Ok(true)) => {}
+            Some(Err(e)) => return refusal(&e),
+            _ => return unknown(),
+        }
+    }
+    if let Some(r) = field("resource")
+        && !ours(&host, r)
+    {
+        return oauth_error(StatusCode::BAD_REQUEST, "invalid_target", "the resource isn't this server");
+    }
+    let issued = match field("grant_type") {
+        Some("authorization_code") => match (field("code"), field("code_verifier")) {
+            (Some(code), Some(verifier)) => host.accounts(|a| a.exchange(code, &id, verifier, field("redirect_uri"))),
+            _ => return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "send the code and its code_verifier"),
+        },
+        Some("refresh_token") => match field("refresh_token") {
+            Some(token) => host.accounts(|a| a.refresh(token, &id)),
+            None => return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "send the refresh_token"),
+        },
+        _ => {
+            let why = "grant_type is authorization_code or refresh_token";
+            return oauth_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", why);
+        }
+    };
+    match issued {
+        Ok(tokens) => (no_store(), Json(tokens)).into_response(),
+        Err(Error::Forbidden(m)) => {
+            let why = m.strip_prefix("invalid_grant: ").unwrap_or(&m);
+            oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", why)
+        }
+        Err(e) => refusal(&e),
+    }
+}
+
+/// The invite page: set the password an invite is for.
+pub async fn invite(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Response {
+    match host.accounts(|a| a.invited(&code)) {
+        Ok(Some(account)) => password_form(&account, ""),
+        Ok(None) => message(StatusCode::NOT_FOUND, "Invite", "This invite was used or has expired. Ask for a new one."),
+        Err(e) => refusal(&e),
+    }
+}
+
+pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, body: Bytes) -> Response {
+    let given = match unique(&String::from_utf8_lossy(&body)) {
+        Ok(g) => g,
+        Err(why) => return message(StatusCode::BAD_REQUEST, "Invite", &why),
+    };
+    let account = match host.accounts(|a| a.invited(&code)) {
+        Ok(Some(account)) => account,
+        Ok(None) => {
+            return message(StatusCode::NOT_FOUND, "Invite", "This invite was used or has expired. Ask for a new one.");
+        }
+        Err(e) => return refusal(&e),
+    };
+    let (password, again) = (given.get("password").cloned().unwrap_or_default(), given.get("again"));
+    if Some(&password) != again {
+        return password_form(&account, "The two passwords aren't the same.");
+    }
+    let hashed = match tokio::task::spawn_blocking(move || signin::hash(&password)).await {
+        Ok(Ok(h)) => h,
+        Ok(Err(e)) => return password_form(&account, &e.to_string()),
+        Err(_) => return refusal(&Error::Store("can't hash the password".into())),
+    };
+    match host.accounts(|a| a.accept(&code, &hashed)) {
+        Ok(account) => {
+            let body = format!(
+                "<p>Your password is set. Sign in as <strong>{}</strong> from the byobot app, or connect an assistant \
+                 to <strong>{}/mcp</strong>.</p>",
+                escape(&account),
+                escape(&host.url)
+            );
+            page(StatusCode::OK, "You're in", &body)
+        }
+        Err(Error::NotFound(m)) => message(StatusCode::NOT_FOUND, "Invite", &m),
+        Err(e) => refusal(&e),
+    }
+}
+
+fn password_form(account: &str, wrong: &str) -> Response {
+    let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
+    let body = format!(
+        "<p>Choose a password for <strong>{}</strong>. You'll sign in with it from the byobot app and when you \
+         connect an assistant. This page works once and for {} days.</p>{wrong}<form method=\"post\">\
+         <label>Password<input type=\"password\" name=\"password\" autocomplete=\"new-password\" minlength=\"10\" \
+         required></label><label>Again<input type=\"password\" name=\"again\" autocomplete=\"new-password\" \
+         required></label><p><button>Set password</button></p></form>",
+        escape(account),
+        INVITE_SECONDS / 86400
+    );
+    page(StatusCode::OK, "Set your password", &body)
+}
+
+/// A redirect URI an app may register: https, http to this machine, or the app's own scheme (RFC 8252).
+fn redirect_allowed(uri: &str) -> bool {
+    if uri.len() > 2000 || uri.chars().any(|c| c.is_control() || c.is_whitespace() || c == '#') {
+        return false;
+    }
+    let Some((scheme, rest)) = uri.split_once(':') else { return false };
+    let scheme_ok = scheme.starts_with(|c: char| c.is_ascii_lowercase())
+        && scheme.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "+.-".contains(c));
+    if !scheme_ok || rest.is_empty() {
+        return false;
+    }
+    match scheme {
+        "https" | "http" => {
+            let Ok(parsed) = uri.parse::<axum::http::Uri>() else { return false };
+            let Some(host) = parsed.host().filter(|h| !h.is_empty()) else { return false };
+            let ip_ok = !host.starts_with('[') || host.trim_matches(['[', ']']).parse::<std::net::Ipv6Addr>().is_ok();
+            let authority = parsed.authority().map_or("", |a| a.as_str());
+            let port_ok = authority.rsplit_once(':').is_none_or(|(_, p)| p.contains(']') || p.parse::<u16>().is_ok());
+            !authority.contains('@')
+                && ip_ok
+                && port_ok
+                && (scheme == "https" || ["localhost", "127.0.0.1", "[::1]", "::1"].contains(&host))
+        }
+        _ => scheme.contains('.'),
+    }
+}
+
+fn ours(host: &Host, resource: &str) -> bool {
+    let r = resource.trim_end_matches('/');
+    r == host.url || r == format!("{}/mcp", host.url)
+}
+
+/// A form's fields; a field given twice is refused.
+fn unique(text: &str) -> Result<HashMap<String, String>, String> {
+    let mut out = HashMap::new();
+    for (k, v) in parse(text) {
+        if out.insert(k.clone(), v).is_some() {
+            return Err(format!("{} was given twice", plain_text(&k, 40)));
+        }
+    }
+    Ok(out)
+}
+
+/// The app's id and secret from `Authorization: Basic` (RFC 6749 2.3.1).
+fn basic(headers: &HeaderMap) -> Option<(String, String)> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let encoded = value.strip_prefix("Basic ").or_else(|| value.strip_prefix("basic "))?;
+    let decoded = String::from_utf8(BASE64.decode(encoded.trim().as_bytes()).ok()?).ok()?;
+    let (id, secret) = decoded.split_once(':')?;
+    Some((decode(id), decode(secret)))
+}
+
+fn oauth_error(status: StatusCode, code: &str, why: &str) -> Response {
+    let mut response = (status, no_store(), Json(json!({"error": code, "error_description": why}))).into_response();
+    if status == StatusCode::UNAUTHORIZED {
+        response.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Basic"));
+    }
+    response
+}
+
+fn no_store() -> [(header::HeaderName, HeaderValue); 2] {
+    [
+        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        (header::PRAGMA, HeaderValue::from_static("no-cache")),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apps_return_to_https_this_machine_or_their_own_scheme() {
+        for ok in [
+            "https://assistant.example.com/callback",
+            "http://localhost:33418/callback",
+            "http://127.0.0.1/cb",
+            "http://[::1]:9/cb",
+            "com.example.app:/oauth",
+        ] {
+            assert!(redirect_allowed(ok), "{ok}");
+        }
+        for bad in [
+            "http://assistant.example.com/callback",
+            "https://assistant.example.com/cb#frag",
+            "https://assistant.example.com/c b",
+            "https://assistant.example.com/c\r\nb",
+            "https://[not-an-ip]/cb",
+            "https://assistant.example.com:99999/cb",
+            "https://user:pw@assistant.example.com/cb",
+            "javascript:alert(1)",
+            "app:/oauth",
+            "https:",
+            "no scheme",
+        ] {
+            assert!(!redirect_allowed(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_return_address_is_shown_as_a_person_would_know_it() {
+        assert_eq!(place("https://assistant.example.com/cb?x=1"), "assistant.example.com");
+        assert_eq!(place("http://127.0.0.1:5000/cb"), "an app on this computer (127.0.0.1:5000)");
+        assert_eq!(place("com.example.app:/oauth"), "the app com.example.app");
+    }
+}

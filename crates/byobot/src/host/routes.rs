@@ -1,0 +1,237 @@
+//! What the server answers where. Everything past sign-in needs an access token, which reaches only its own
+//! account's store.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Json;
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use byobot_core::error::Error;
+use byobot_core::sources::plain_text;
+use byobot_core::sync;
+use http_body_util::Limited;
+use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use serde_json::{Map, Value, json};
+
+use super::{Host, oauth};
+use crate::commands;
+use crate::mcp::{self, Reach, read_only};
+
+/// The largest body a signed-in request may send, and one that isn't signed in yet.
+const BODY: usize = 8 << 20;
+const SMALL: usize = 64 << 10;
+/// How long one request may take before it gets an answer. A write already handed to its store still finishes.
+const DEADLINE: Duration = Duration::from_secs(30);
+
+pub fn router(host: Arc<Host>) -> Router {
+    let mcp_service = StreamableHttpService::new(
+        || Ok(mcp::Server::remote()),
+        Arc::new(NeverSessionManager::default()),
+        mcp_config(&host),
+    );
+    let open = Router::new()
+        .route("/", get(front))
+        .route("/.well-known/oauth-protected-resource", get(oauth::resource))
+        .route("/.well-known/oauth-protected-resource/mcp", get(oauth::resource))
+        .route("/.well-known/oauth-authorization-server", get(oauth::server))
+        .route("/oauth/register", post(oauth::register))
+        .route("/oauth/authorize", get(oauth::ask).post(oauth::answer))
+        .route("/oauth/token", post(oauth::token))
+        .route("/invite/{code}", get(oauth::invite).post(oauth::accept))
+        .route("/api/openapi.json", get(openapi))
+        .layer(DefaultBodyLimit::max(SMALL));
+    let signed_in = Router::new()
+        .route("/sync", post(sync_with))
+        .route("/api/{name}", post(api))
+        .route_service("/mcp", mcp_service)
+        .layer(DefaultBodyLimit::disable())
+        .layer(middleware::from_fn_with_state(host.clone(), sign_in));
+    Router::new().merge(open).merge(signed_in).layer(middleware::from_fn(deadline)).with_state(host)
+}
+
+fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
+    let authority = host.origin().split_once("://").map_or("", |(_, a)| a).to_string();
+    let name = authority
+        .rsplit_once(':')
+        .filter(|(_, p)| p.parse::<u16>().is_ok())
+        .map_or(authority.clone(), |(h, _)| h.into());
+    let mut config = StreamableHttpServerConfig::default();
+    config.legacy_session_mode = false;
+    config.json_response = true;
+    config.allowed_hosts = vec![name, authority];
+    config.allowed_origins = vec![host.origin().to_string()];
+    config.enforce_origin_validation()
+}
+
+/// Only a live access token gets past here, and no request from another site, so a page someone visits can't use
+/// a token their browser holds. The body isn't read until both pass.
+async fn sign_in(State(host): State<Arc<Host>>, mut request: Request, next: Next) -> Response {
+    if let Some(origin) = request.headers().get(header::ORIGIN)
+        && origin.as_bytes() != host.origin().as_bytes()
+    {
+        return refusal(&Error::Forbidden("requests from other sites are refused".into()));
+    }
+    let token = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .map(|t| t.trim().to_string());
+    let caller = match token.map(|t| host.accounts(|a| a.caller(&t))).transpose() {
+        Ok(caller) => caller.flatten(),
+        Err(e) => return refusal(&e),
+    };
+    let Some(caller) = caller else {
+        let challenge = format!(
+            "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource\", scope=\"read write\"",
+            host.url
+        );
+        let mut response = refusal(&Error::Forbidden("sign in first".into()));
+        *response.status_mut() = StatusCode::UNAUTHORIZED;
+        if let Ok(value) = HeaderValue::from_str(&challenge) {
+            response.headers_mut().insert(header::WWW_AUTHENTICATE, value);
+        }
+        return response;
+    };
+    let length = request.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
+    if length.is_some_and(|n| n > BODY) {
+        let mut response = refusal(&Error::Invalid(format!("a request body is at most {} MiB", BODY >> 20)));
+        *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
+        return response;
+    }
+    let actor = json!({"kind": "agent", "id": plain_text(&caller.app, 100)});
+    request.extensions_mut().insert(Reach {
+        owner: host.store(&caller.account),
+        actor: Some(actor),
+        write: caller.write,
+    });
+    let body = std::mem::take(request.body_mut());
+    *request.body_mut() = Body::new(Limited::new(body, BODY));
+    next.run(request).await
+}
+
+async fn deadline(request: Request, next: Next) -> Response {
+    match tokio::time::timeout(DEADLINE, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            let mut response = refusal(&Error::Conflict("the server took too long; try again".into()));
+            *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+            response
+        }
+    }
+}
+
+/// One sync exchange with the phone, as `byobot_core::sync` runs it. An app that may only read can still pull.
+async fn sync_with(request: Request) -> Response {
+    let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
+    let sent = match body_json(request).await {
+        Ok(v) => v,
+        Err(e) => return refusal(&e),
+    };
+    if !reach.write && sent["events"].as_array().is_some_and(|e| !e.is_empty()) {
+        return refusal(&read_only());
+    }
+    answer(reach.owner.run(move |store| sync::serve(store, &sent, sync::BATCH)).await)
+}
+
+/// A command from the table, as over MCP: `POST /api/<tool name>` with its arguments as a JSON object.
+async fn api(Path(name): Path<String>, request: Request) -> Response {
+    let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
+    let Some(c) = commands::all().find(|c| c.agents && c.tool() == name) else {
+        return refusal(&Error::NotFound(format!("no command {}", plain_text(&name, 60))));
+    };
+    let args = match body_json(request).await {
+        Ok(Value::Object(args)) => args,
+        Ok(Value::Null) => Map::new(),
+        Ok(_) => return refusal(&Error::Invalid("send the arguments as a JSON object".into())),
+        Err(e) => return refusal(&e),
+    };
+    if c.writes && !reach.write {
+        return refusal(&read_only());
+    }
+    let actor = reach.actor.clone().expect("a signed-in app is an agent");
+    answer(reach.owner.run(move |store| c.run(store, &actor, args)).await)
+}
+
+/// The HTTP API's commands as OpenAPI, for tools that read it.
+async fn openapi(State(host): State<Arc<Host>>) -> Json<Value> {
+    let mut paths = Map::new();
+    for c in commands::all().filter(|c| c.agents) {
+        let mut operation = json!({
+            "operationId": c.tool(),
+            "summary": c.summary,
+            "requestBody": {"content": {"application/json": {"schema": c.input_schema()}}},
+            "responses": {
+                "200": {"description": "The answer", "content": {"application/json": {}}},
+                "default": {"description": "An error: {error, message, details?}"},
+            },
+        });
+        if !c.description.is_empty() {
+            operation["description"] = c.description.into();
+        }
+        paths.insert(format!("/api/{}", c.tool()), json!({"post": operation}));
+    }
+    let url = &host.url;
+    Json(json!({
+        "openapi": "3.1.0",
+        "info": {"title": "byobot", "version": env!("CARGO_PKG_VERSION")},
+        "servers": [{"url": url}],
+        "paths": paths,
+        "components": {"securitySchemes": {"oauth": {"type": "oauth2", "flows": {"authorizationCode": {
+            "authorizationUrl": format!("{url}/oauth/authorize"),
+            "tokenUrl": format!("{url}/oauth/token"),
+            "scopes": {"read": "Read the logbook", "write": "Make changes"},
+        }}}}},
+        "security": [{"oauth": ["read"]}],
+    }))
+}
+
+async fn front(State(host): State<Arc<Host>>) -> Response {
+    let text =
+        format!("This is a byobot server. Connect an assistant to {}/mcp, or sign in from the byobot app.", host.url);
+    super::pages::message(StatusCode::OK, "byobot", &text)
+}
+
+async fn body_json(request: Request) -> Result<Value, Error> {
+    let bytes: Bytes = axum::body::to_bytes(request.into_body(), usize::MAX)
+        .await
+        .map_err(|_| Error::Invalid(format!("a request body is at most {} MiB", BODY >> 20)))?;
+    if bytes.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(&bytes).map_err(|e| Error::Invalid(format!("the body isn't JSON: {e}")))
+}
+
+fn answer(result: Result<Value, Error>) -> Response {
+    match result {
+        Ok(out) => Json(out).into_response(),
+        Err(e) => refusal(&e),
+    }
+}
+
+/// An error as every byobot caller gets it, with its HTTP status. A fault in the server itself keeps its text in
+/// the server's log.
+pub fn refusal(e: &Error) -> Response {
+    let mut body = e.to_json();
+    let status = match body["error"].as_str().unwrap_or_default() {
+        "invalid" => StatusCode::BAD_REQUEST,
+        "forbidden" => StatusCode::FORBIDDEN,
+        "not_found" => StatusCode::NOT_FOUND,
+        "conflict" => StatusCode::CONFLICT,
+        "busy" => StatusCode::SERVICE_UNAVAILABLE,
+        "upstream" => StatusCode::BAD_GATEWAY,
+        _ => {
+            tracing::error!("{}", plain_text(&e.to_string(), 500));
+            body["message"] = "something went wrong on the server; its log says what".into();
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    };
+    (status, Json(body)).into_response()
+}
