@@ -51,8 +51,8 @@ pub enum Applied {
     Synced { more: bool },
     /// The server's log changed under the phone; sync again from the start.
     Reset,
-    /// The server holds another store.
-    OtherStore,
+    /// The phone now holds the server's store, with every event it held; sync again.
+    Joined,
 }
 
 #[derive(uniffi::Object)]
@@ -116,7 +116,7 @@ impl Store {
         Ok(match applied {
             sync::Applied::Synced { more } => Applied::Synced { more },
             sync::Applied::Reset => Applied::Reset,
-            sync::Applied::OtherStore => Applied::OtherStore,
+            sync::Applied::Joined => Applied::Joined,
         })
     }
 
@@ -180,7 +180,7 @@ mod tests {
             let request: Value = serde_json::from_str(&phone.sync_request().unwrap()).unwrap();
             let answer = sync::serve(server, &request, sync::BATCH).unwrap();
             match phone.sync_apply(answer.to_string()).unwrap() {
-                Applied::Synced { more: true } | Applied::Reset => continue,
+                Applied::Synced { more: true } | Applied::Reset | Applied::Joined => continue,
                 done => return done,
             }
         }
@@ -220,27 +220,23 @@ mod tests {
         let mut names: Vec<_> = listed["items"].as_array().unwrap().iter().map(|l| l["name"].clone()).collect();
         names.sort_by_key(|n| n.to_string());
         assert_eq!(names, [json!("Gym"), json!("Home")]);
-        assert_eq!(sync_with(&phone, &mut server("sync-other")), Applied::OtherStore);
+        let mut other = server("sync-other");
+        assert_eq!(sync_with(&phone, &mut other), Applied::Synced { more: false });
+        assert_eq!(phone.lock().store_id(), other.store_id());
     }
 
     #[test]
-    fn a_phone_with_its_own_events_brings_them_to_an_empty_server() {
+    fn a_phone_with_its_own_events_brings_them_to_a_server_with_its_own() {
         let (phone, _) = open();
         phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
-        let mut taken = server("sync-taken");
-        table::command_named("log")
-            .unwrap()
-            .run(
-                &mut taken,
-                &json!({"kind": "human", "id": "me"}),
-                json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}}).as_object().unwrap().clone(),
-            )
-            .unwrap();
-        assert_eq!(sync_with(&phone, &mut taken), Applied::OtherStore);
-
-        let mut empty = server("sync-empty");
-        assert_eq!(sync_with(&phone, &mut empty), Applied::Synced { more: false });
-        assert_eq!(empty.store_id(), phone.lock().store_id());
+        let mut home = server("sync-both");
+        let me = json!({"kind": "human", "id": "me"});
+        let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
+        table::command_named("log").unwrap().run(&mut home, &me, gym.as_object().unwrap().clone()).unwrap();
+        assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
+        assert_eq!(phone.lock().store_id(), home.store_id());
+        assert_eq!(home.records("location").unwrap().len(), 2);
+        assert_eq!(phone.lock().records("location").unwrap().len(), 2);
         assert!(phone.sync_apply("{}".into()).is_err(), "not an answer");
     }
 

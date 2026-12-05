@@ -3,9 +3,9 @@
   "schema_version": 1,
   "cases": [
     {
-      "name": "sync/request_join",
+      "name": "sync/request_without_store",
       "def": "request",
-      "valid": true,
+      "valid": false,
       "data": {
         "sync": 1,
         "pulled": 0,
@@ -31,35 +31,6 @@
             "id": "0193a0b0-0000-7000-8000-0000000000e1"
           }
         ]
-      }
-    },
-    {
-      "name": "sync/request_bring",
-      "def": "request",
-      "valid": true,
-      "data": {
-        "sync": 1,
-        "store_id": "0193a0b0-0000-7000-8000-00000000ac02",
-        "store_key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "pulled": 0,
-        "pushed": 1,
-        "events": [
-          {
-            "id": "0193a0b0-0000-7000-8000-00000000e001"
-          }
-        ]
-      }
-    },
-    {
-      "name": "sync/request_key_without_store",
-      "def": "request",
-      "valid": false,
-      "data": {
-        "sync": 1,
-        "store_key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "pulled": 0,
-        "pushed": 0,
-        "events": []
       }
     },
     {
@@ -96,21 +67,19 @@
       "valid": true,
       "data": {
         "sync": 1,
-        "status": "ok",
+        "status": "join",
         "store_id": "0193a0b0-0000-7000-8000-00000000ac01",
-        "store_key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "head": {
-          "seq": 1,
-          "chain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        },
-        "pulled": 1,
-        "pushed": 0,
-        "events": [
-          {
-            "id": "0193a0b0-0000-7000-8000-0000000000e1"
-          }
-        ],
-        "refused": []
+        "store_key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "name": "sync/answer_join_without_key",
+      "def": "answer",
+      "valid": false,
+      "data": {
+        "sync": 1,
+        "status": "join",
+        "store_id": "0193a0b0-0000-7000-8000-00000000ac01"
       }
     },
     {

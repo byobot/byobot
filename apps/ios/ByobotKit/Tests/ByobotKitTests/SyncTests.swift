@@ -18,11 +18,12 @@ final class SyncTests: XCTestCase {
     static let storeId = "0193b2a0-0000-7000-8000-000000000001"
     static let home: [String: JSONValue] = ["kind": "location", "id": "home", "payload": .object(["name": "Home"])]
 
-    static func ok(join: Bool = false, pushed: Int = 0) -> JSONValue {
-        var answer: [String: JSONValue] = ["sync": .number(1), "status": "ok", "store_id": .string(storeId), "pulled": .number(0),
-                                           "pushed": .number(Double(pushed)), "events": .array([]), "refused": .array([])]
-        if join { answer["store_key"] = .string(String(repeating: "ab", count: 32)) }
-        return .object(answer)
+    static let join: JSONValue = .object(["sync": .number(1), "status": "join", "store_id": .string(storeId),
+                                          "store_key": .string(String(repeating: "ab", count: 32))])
+
+    static func ok(pushed: Int = 0) -> JSONValue {
+        .object(["sync": .number(1), "status": "ok", "store_id": .string(storeId), "pulled": .number(0),
+                 "pushed": .number(Double(pushed)), "events": .array([]), "refused": .array([])])
     }
 
     /// Answers in order, keeping each request it was sent.
@@ -43,41 +44,40 @@ final class SyncTests: XCTestCase {
 
     func testAPhoneJoinsThenSendsWhatItLogs() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
-        let script = Script([Self.ok(join: true), Self.ok(pushed: 1)])
+        let script = Script([Self.join, Self.ok(), Self.ok(pushed: 1)])
         try await core.sync { try script.exchange($0) }
-        XCTAssertNil(script.requests[0]["store_id"], "joining")
+        XCTAssertNotEqual(script.requests[0]["store_id"], .string(Self.storeId), "its own store first")
+        XCTAssertEqual(script.requests[1]["store_id"], .string(Self.storeId))
 
         try await core.run("log", Self.home)
         let before = await core.generation
         try await core.sync { try script.exchange($0) }
-        XCTAssertEqual(script.requests[1]["store_id"], .string(Self.storeId))
-        XCTAssertEqual(script.requests[1]["events"]?.array.count, 1)
-        XCTAssertEqual(script.requests.count, 2, "nothing more to send")
+        XCTAssertEqual(script.requests[2]["events"]?.array.count, 1)
+        XCTAssertEqual(script.requests.count, 3, "nothing more to send")
         let after = await core.generation
         XCTAssertEqual(after, before, "nothing came back")
     }
 
-    func testAResetStartsOverOnceAndAnotherStoreStops() async throws {
+    func testAResetOrJoinStartsOverOnce() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         let reset: JSONValue = .object(["sync": .number(1), "status": "reset", "store_id": .string(Self.storeId)])
-        let script = Script([Self.ok(join: true), reset, Self.ok()])
+        let script = Script([Self.join, Self.ok(), reset, Self.ok()])
         try await core.sync { try script.exchange($0) }
         try await core.sync { try script.exchange($0) }
-        XCTAssertEqual(script.requests.count, 3)
+        XCTAssertEqual(script.requests.count, 4)
 
         let again = Script([reset, reset])
         await XCTAssertThrows(SyncError.resetAgain) { try await core.sync { try again.exchange($0) } }
-        let other = Script([.object(["sync": .number(1), "status": "other_store", "store_id": .string(UUID().uuidString.lowercased())])])
-        await XCTAssertThrows(SyncError.otherStore) { try await core.sync { try other.exchange($0) } }
     }
 
     func testAPhoneWithItsOwnLogbookBringsIt() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.run("log", Self.home)
-        let other = Script([.object(["sync": .number(1), "status": "other_store", "store_id": .string(Self.storeId)])])
-        await XCTAssertThrows(SyncError.otherStore) { try await core.sync { try other.exchange($0) } }
-        XCTAssertNotNil(other.requests[0]["store_key"], "bringing its store")
-        XCTAssertEqual(other.requests[0]["events"]?.array.count, 1)
+        let script = Script([Self.join, Self.ok(pushed: 1)])
+        try await core.sync { try script.exchange($0) }
+        XCTAssertNil(script.requests[0]["store_key"], "the server's store it takes up")
+        XCTAssertEqual(script.requests[1]["store_id"], .string(Self.storeId))
+        XCTAssertEqual(script.requests[1]["events"]?.array.count, 1)
     }
 
     func testTheLogbookExportsForTheServersImport() async throws {

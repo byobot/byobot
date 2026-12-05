@@ -196,7 +196,9 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     let ask = |phone: &Store| server.post("/sync", Some(self::token(&token)), &sync::request(phone, 2).unwrap()).1;
 
     let joined = ask(&phone);
-    assert_eq!(sync::apply(&mut phone, &joined).unwrap(), Applied::Synced { more: false });
+    assert_eq!(sync::apply(&mut phone, &joined).unwrap(), Applied::Joined);
+    let first = ask(&phone);
+    assert_eq!(sync::apply(&mut phone, &first).unwrap(), Applied::Synced { more: false });
     for reps in 1..=5 {
         effort(&mut phone, reps);
     }

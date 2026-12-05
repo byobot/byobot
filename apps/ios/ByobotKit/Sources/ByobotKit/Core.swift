@@ -318,16 +318,15 @@ public actor Core {
         guard !syncing else { return }
         syncing = true
         defer { syncing = false }
-        var reset = false
+        var startedOver = false
         while true {
             let request = try refusing { try store.syncRequest() }
             let answer = String(decoding: try await exchange(Data(request.utf8)), as: UTF8.self)
             switch try refusing({ try store.syncApply(answer: answer) }) {
             case .synced(let more) where !more: return
             case .synced: continue
-            case .reset where reset: throw SyncError.resetAgain
-            case .reset: reset = true
-            case .otherStore: throw SyncError.otherStore
+            case .reset where startedOver, .joined where startedOver: throw SyncError.resetAgain
+            case .reset, .joined: startedOver = true
             }
         }
     }
