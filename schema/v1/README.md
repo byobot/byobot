@@ -8,7 +8,7 @@ Schema 1: the byobot logbook, one append-only log of events, each writing one re
 | `records.schema.json` | The header and each kind's payload at kind version 1 |
 | `common.schema.json` | Ids, times, refs, measures |
 | `registry.schema.json`, `registry.json` | Kinds, settings, derived-id namespaces and codes |
-| `sync.schema.json` | Sync protocol 1, between `byobot serve` and the app |
+| `sync.schema.json` | The sync messages between a phone and its server |
 
 ## Records and ids
 
@@ -35,6 +35,7 @@ The store key is 32 random bytes created with the store. It never enters the log
 - An `hlc` at or past 2200-01-01T00:00:00Z (7258118400000 ms) is rejected, whatever the event's `schema_version`.
 - `ts` is the author's wall time, for display. Neither `ts` nor arrival order decides anything.
 - Instants compare as instants, never as text. A record's local date comes from its own offset (or its `zone`); anything without one uses the `home_zone` setting, never the reading machine's zone. [`times.json`](../fixtures/v1/times.json) has timestamps and dates to read, and the instant each one names.
+- A command writes a time given without an offset, or in UTC (`Z`), in the `home_zone` setting's offset at that instant.
 
 ## Writes and conflicts
 
@@ -65,7 +66,7 @@ Reads show a workout once, however many authors recorded it.
 - Your sessions are a workout each; two never merge.
 - Two source workouts belong together when they overlap by at least half the shorter one (one without an end, when it falls within the other) or a `same_as` overlay ties them, directly or through other source workouts.
 - Such a group joins the session one of its workouts is tied to by `same_as`, or else a session one of them overlaps as above: of several, the one they share the most time with, then the one that starts first, then the lowest id. A group that joins none is a workout of its own.
-- Each value comes from the first record that has it: yours, then sources in `source_priority` order (its `codes` override `default` for those codes), then the earlier start, then the lower id. The workout's time comes from the first record.
+- Each value comes from the first record that has it: yours, then sources in `source_priority` order (its `codes` override `default` for those codes; without it, `whoop` then `apple_health`), then the earlier start, then the lower id. The workout's time comes from the first record.
 
 ## Planned session parts
 
