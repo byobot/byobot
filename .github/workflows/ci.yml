@@ -43,11 +43,10 @@ jobs:
       - name: cargo-mutants
         run: cargo install --locked cargo-mutants@27.1.0
       - name: The tests catch every mutant of a changed line
-        # The slowest tests run in the Rust core job.
+        # scale's timings are noise beside other builds; it runs alone in the nightly.
         run: |
           git diff origin/${{ github.base_ref }}... > changed.diff
-          cargo mutants --in-diff changed.diff -p byobot-core -j 2 --timeout 300 \
-            -- -- --skip scale --skip crash --skip every_workout_counts_once
+          cargo mutants --in-diff changed.diff -p byobot-core -j 2 --timeout 300 -- -- --skip scale
 
   model:
     name: Sync model
