@@ -775,6 +775,7 @@ impl Machine {
                     events.extend(again);
                 }
                 rng.shuffle(&mut events);
+                events.sort_by_key(|e| e["op"] != "erase"); // as any sender does, so blank copies can be taken
                 let version = self.w.replicas[name].shadow.version;
                 let mut fresh =
                     if version > 1 { self.w.fresh_upgraded("replay", version) } else { self.w.fresh("replay") };

@@ -28,6 +28,9 @@ pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
 const BUSY: Duration = Duration::from_secs(5);
 const SELECT_EVENTS: &str = "SELECT header, payload, erased_by FROM events";
+/// Blank events whose record holds no erase.
+const ORPHANS: &str = "SELECT 1 FROM events e WHERE erased_by IS NOT NULL AND NOT EXISTS \
+    (SELECT 1 FROM events x WHERE x.kind = e.kind AND x.record_id = e.record_id AND x.op = 'erase')";
 const COUNTED: [&str; 12] = [
     "events",
     "records",
@@ -414,7 +417,19 @@ impl Store {
         Ok(self.get("compact_pending")?.is_some())
     }
 
+    /// A blank copy of an event not held is taken only with its record's erase, so nothing is blanked without one.
     fn take(&mut self, event: &Value) -> Result<(Outcome, String)> {
+        if event.get("erased_by").is_some() {
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let (kind, rid) = (text(&event["record"]["kind"]), text(&event["record"]["id"]));
+            if self.event(&text(&event["id"]))?.is_none() && self.erase_of(&kind, &rid)?.is_none() {
+                return Ok((Outcome::Rejected, "a blank copy without its erase".into()));
+            }
+        }
+        self.admit(event)
+    }
+
+    fn admit(&mut self, event: &Value) -> Result<(Outcome, String)> {
         let rejected = |reason: &str| Ok((Outcome::Rejected, reason.to_string()));
         let Some(id) = event.as_object().and(event["id"].as_str()) else { return rejected("not an event") };
         let canonical = match jcs(event) {
@@ -790,7 +805,7 @@ impl Store {
             let mut outcomes = Map::new();
             for (n, line) in (2..).zip(lines).filter(|(_, l)| !l.trim().is_empty()) {
                 let event = serde_json::from_str(line).unwrap_or(Value::Null);
-                let why = match s.take(&event)? {
+                let why = match s.admit(&event)? {
                     (Outcome::Rejected, reason) => reason,
                     (Outcome::Duplicate, _) => "the same event as an earlier line".into(),
                     (outcome, _) => {
@@ -800,6 +815,9 @@ impl Store {
                     }
                 };
                 return Err(invalid(format!("line {n} of the export was refused ({why}); nothing restored")));
+            }
+            if s.conn.prepare(ORPHANS)?.exists([])? {
+                return Err(invalid("the export has a blank event without its erase; nothing restored"));
             }
             let total: u64 = outcomes.values().filter_map(Value::as_u64).sum();
             if total != expected {

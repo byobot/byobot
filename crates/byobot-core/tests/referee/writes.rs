@@ -923,6 +923,21 @@ fn an_erased_event_sent_again_whole_is_a_duplicate() {
     assert_eq!(a.accept(&changed).unwrap().0, Outcome::Rejected);
 }
 
+#[test]
+fn a_blank_copy_is_taken_only_with_its_erase() {
+    let d = Scratch::new();
+    let mut a = open(&d, "a");
+    let mut b = peer(&d, &a, "b");
+    let written = log(&mut a, "effort", None, effort(5));
+    writes::erase(&mut a, &me(), "effort", written["record"]["id"].as_str().unwrap(), false).unwrap();
+    let held = a.events(0).unwrap();
+    let (blank, erase) = (&held[0], &held[1]);
+    assert_eq!(b.accept(blank).unwrap().0, Outcome::Rejected, "nothing is blanked without an erase");
+    let taken: Vec<Outcome> =
+        b.accept_many(&[erase.clone(), blank.clone()]).unwrap().into_iter().map(|t| t.0).collect();
+    assert_eq!(taken, [Outcome::Accepted, Outcome::Accepted]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_store_is_readable_by_its_owner_alone() {

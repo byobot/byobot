@@ -161,6 +161,23 @@ fn a_damaged_export_restores_nothing() {
 }
 
 #[test]
+fn an_export_with_a_blank_event_and_no_erase_restores_nothing() {
+    let mut w = World::new();
+    w.replica("a");
+    w.author("a", noted("e1", &mark(1)));
+    w.author("a", erase("e1"));
+    let mut lines = w.store("a").export().unwrap();
+    lines.retain(|l| !l.contains("\"op\":\"erase\""));
+    let mut head: Value = serde_json::from_str(&lines[0]).unwrap();
+    head["events"] = json!(lines.len() - 1);
+    lines[0] = head.to_string();
+    let mut b = World::new().fresh("b");
+    let err = b.restore(lines.iter().map(String::as_str)).unwrap_err();
+    assert!(err.to_string().contains("without its erase"), "{err}");
+    assert!(b.is_empty().unwrap());
+}
+
+#[test]
 fn an_erased_record_with_edits_leaves_nothing_anywhere() {
     let mut w = World::new();
     for name in ["phone", "laptop", "old"] {
