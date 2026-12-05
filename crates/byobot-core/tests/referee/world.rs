@@ -313,13 +313,14 @@ impl World {
         let events = sources::ingest(&mut rep.store, source, &records, &deleted).unwrap();
         let puts: Vec<&str> = events.iter().filter(|e| e["op"] == "put").filter_map(|e| e["id"].as_str()).collect();
         let revisions = writes.iter().filter(|w| w.op == byobot_model::Op::Revision).count();
-        if !puts.is_empty() && puts.len() == revisions {
-            let mut order = puts.into_iter();
-            for w in &mut writes {
-                if w.op == byobot_model::Op::Revision {
-                    *w = rep.shadow.stamp(&w.id, order.next().unwrap());
-                }
-            }
+        assert_eq!(
+            (events.len(), puts.len()),
+            (writes.len(), revisions),
+            "the store and the model wrote different imports"
+        );
+        let mut order = puts.into_iter();
+        for w in writes.iter_mut().filter(|w| w.op == byobot_model::Op::Revision) {
+            *w = rep.shadow.stamp(&w.id, order.next().unwrap());
         }
         self.change(name, events, writes, false)
     }
