@@ -490,6 +490,41 @@ fn query_and_describe_read_the_store() {
 }
 
 #[test]
+fn describe_shows_each_columns_nulls_range_and_commonest_values() {
+    let mut s = scratch("describe");
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    s.log("location", Some("home"), json!({"name": "Home"}));
+    let name = |s: &mut Scratch, values: i64| {
+        s.run("describe", json!({"table": "locations", "values": values}))["columns"][1].clone()
+    };
+    assert_eq!(
+        name(&mut s, 1),
+        json!({"name": "name", "type": "TEXT", "nulls": 0, "distinct": 2, "min": "Example gym", "max": "Home",
+               "top": [{"value": "Example gym", "rows": 1}]})
+    );
+    assert!(name(&mut s, 0).get("top").is_none());
+    assert!(s.run("describe", json!({"table": "devices", "values": 5}))["columns"][0].get("top").is_none());
+    s.log("location", Some("long"), json!({"name": "x".repeat(100)}));
+    assert_eq!(name(&mut s, 1)["max"], json!("x".repeat(100)));
+    for i in 0..97 {
+        s.log("location", Some(&format!("gym_{i}")), json!({"name": format!("Gym {i}")}));
+    }
+    assert!(name(&mut s, 1).get("top").is_some());
+    s.log("location", Some("one_more"), json!({"name": "Gym 97"}));
+    assert!(name(&mut s, 1).get("top").is_none());
+    s.log("location", Some("longer"), json!({"name": "x".repeat(101)}));
+    assert_eq!(name(&mut s, 1), json!({"name": "name", "type": "TEXT", "nulls": 0, "distinct": 102}));
+    assert_eq!(s.run("describe", json!({"table": "daily"}))["columns"][0]["type"], Value::Null);
+    match s.try_run("describe", json!({"table": "location"})) {
+        Err(Error::Hinted(m, h)) => assert_eq!(
+            (m.as_str(), h),
+            ("no table or view named \"location\"", json!({"table": "location", "did_you_mean": ["locations"]}))
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn a_query_past_its_limit_counts_the_rest_up_to_a_cap() {
     let s = scratch("query_limit");
     let path = s.0.join("s.db");
