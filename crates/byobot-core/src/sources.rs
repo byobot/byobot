@@ -32,22 +32,20 @@ pub fn ingest(
     deleted: &[(String, String)],
 ) -> Result<Vec<Value>> {
     let key = store.store_key();
-    let (mut changes, mut seen) = (vec![], BTreeSet::new());
+    let mut changes = vec![];
     for (source_type, source_id, raw) in records {
         let payload = json!({"source": source, "source_type": source_type, "source_id": source_id, "raw": raw});
         let rid = record_id(store, source, source_type, source_id)?;
         let payload = stamped(store, &rid, payload)?;
         let signed = mac(&key, &payload).map_err(|e| Error::Invalid(e.to_string()))?;
         let event_id = derived(store, "source_revision", json!([rid, signed]))?;
-        if seen.contains(&event_id)
-            || store.event(&event_id)?.is_some()
+        if store.event(&event_id)?.is_some()
             || store.record("source_record", &rid)?.is_some_and(|r| r.erased)
             || restamped(store, &rid, raw)?
             || tombstoned(store, &rid, &json!({"id": event_id, "payload": payload}))?
         {
             continue;
         }
-        seen.insert(event_id.clone());
         changes.push(Change {
             kind: "source_record".into(),
             id: rid,
@@ -65,10 +63,9 @@ pub fn ingest(
         let mut parts = vec![json!(rid)];
         parts.extend(prev.iter().map(|p| json!(p)));
         let event_id = derived(store, "source_deletion", Value::Array(parts))?;
-        if seen.contains(&event_id) || store.event(&event_id)?.is_some() || (found.is_some() && prev.is_empty()) {
+        if store.event(&event_id)?.is_some() || (found.is_some() && prev.is_empty()) {
             continue;
         }
-        seen.insert(event_id.clone());
         changes.push(Change {
             kind: "source_record".into(),
             id: rid,
