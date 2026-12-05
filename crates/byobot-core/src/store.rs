@@ -718,11 +718,11 @@ impl Store {
         }
     }
 
-    /// Records of `kind` (every kind when empty) that also hold a version written by a newer byobot.
-    pub fn newer(&self, kind: &str) -> Result<Vec<(String, String)>> {
-        let sql = "SELECT kind, id FROM records WHERE tips != heads AND (?1 = '' OR kind = ?1) ORDER BY kind, id";
+    /// The ids of records of `kind` that also hold a version written by a newer byobot.
+    pub fn newer(&self, kind: &str) -> Result<BTreeSet<String>> {
+        let sql = "SELECT id FROM records WHERE tips != heads AND kind = ?";
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let rows = stmt.query_map([kind], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }
 
