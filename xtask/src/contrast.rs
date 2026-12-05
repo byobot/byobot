@@ -5,6 +5,7 @@
 
 use regex::Regex;
 
+use crate::mascot::rgb;
 use crate::{read_json, root};
 
 type Rgb = [u8; 3];
@@ -25,11 +26,6 @@ fn luminance(c: Rgb) -> f64 {
 fn contrast(a: Rgb, b: Rgb) -> f64 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-fn rgb(hex: &str) -> Rgb {
-    let hex = hex.trim_start_matches('#');
-    [0, 2, 4].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
 }
 
 fn app() -> Vec<(String, String)> {

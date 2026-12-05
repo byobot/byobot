@@ -314,9 +314,10 @@ impl Mascot {
     }
 }
 
-fn rgb(hex: &str) -> [u8; 3] {
-    let n = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
-    [n(1), n(3), n(5)]
+/// `#RRGGBB` or `RRGGBB` as red, green and blue.
+pub fn rgb(hex: &str) -> [u8; 3] {
+    let hex = hex.trim_start_matches('#');
+    [0, 2, 4].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
 }
 
 fn svg_paths(grid: &Grid, x0: usize, y0: usize, size: usize, colors: &[(char, String)]) -> Vec<String> {
@@ -379,8 +380,8 @@ fn asset(mut contents: Value) -> String {
 }
 
 fn srgb(hex: &str, dark: bool) -> Value {
-    let part = |i: usize| format!("0x{}", &hex[i..i + 2]);
-    let color = json!({"color-space": "srgb", "components": {"red": part(1), "green": part(3), "blue": part(5), "alpha": "1.000"}});
+    let [r, g, b] = rgb(hex).map(|c| format!("0x{c:02X}"));
+    let color = json!({"color-space": "srgb", "components": {"red": r, "green": g, "blue": b, "alpha": "1.000"}});
     if dark {
         json!({"appearances": [{"appearance": "luminosity", "value": "dark"}], "idiom": "universal", "color": color})
     } else {
