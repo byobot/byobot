@@ -554,6 +554,20 @@ mod tests {
     }
 
     #[test]
+    fn a_range_runs_low_to_high_with_either_bound() {
+        let contract = Contract::shipped();
+        let errors = |reps: Value| {
+            let effort = json!({"activity_id": "ab_wheel", "time": {"start": "2026-03-02T10:00:00-05:00"},
+                "metrics": {"reps": reps}});
+            contract.payload_errors("effort", &effort, None)
+        };
+        assert!(errors(json!({"min": 8, "value": 8, "max": 8})).is_empty());
+        for reps in [json!({"min": 8, "value": 5}), json!({"value": 9, "max": 8}), json!({"min": 9, "max": 8})] {
+            assert_eq!(errors(reps.clone()), ["broken rule: range_order"], "{reps}");
+        }
+    }
+
+    #[test]
     fn a_newer_payload_is_taken_unread() {
         let event = |version: u64| {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
