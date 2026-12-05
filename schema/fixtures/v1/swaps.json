@@ -19,7 +19,7 @@
     },
     "load_type": "barbell",
     "equipment": [
-     "squat_rack"
+     "rack"
     ]
    },
    "prev": []
@@ -135,7 +135,7 @@
       "glutes"
      ],
      "synergists": [
-      "lower_back"
+      "erector_spinae"
      ]
     },
     "load_type": "barbell"
@@ -228,7 +228,7 @@
     "targets": {
      "main": [
       "lats",
-      "upper_back"
+      "traps"
      ],
      "synergists": [
       "biceps"
