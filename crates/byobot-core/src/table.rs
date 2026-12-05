@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
+use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK, invalid};
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::query;
 use crate::reads;
@@ -180,10 +180,6 @@ fn a(json_type: &str) -> &'static str {
         "string" => "text",
         _ => "a value",
     }
-}
-
-fn invalid(m: impl Into<String>) -> Error {
-    Error::Invalid(m.into())
 }
 
 /// A command's arguments once checked, with defaults filled in.

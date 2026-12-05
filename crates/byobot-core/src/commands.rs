@@ -33,7 +33,7 @@ fn erasable(kind: &str) -> bool {
     ERASABLE.contains(&kind)
 }
 
-fn invalid(m: impl Into<String>) -> Error {
+pub(crate) fn invalid(m: impl Into<String>) -> Error {
     Error::Invalid(m.into())
 }
 
