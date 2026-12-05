@@ -3,7 +3,7 @@
 //! it.
 //!
 //! * Every write changes one record and names what its author had seen of that record (`prior`), with a hybrid
-//!   logical clock above everything the author held.
+//!   logical clock above everything the author held. No clock reads 2200 or later.
 //! * A record's heads are its writes no other held write had seen. More than one distinct head is a visible
 //!   conflict; reads show the head with the highest clock meanwhile.
 //! * Undo writes the previous content back, only while the undone writes are the record's heads. Remove is a
@@ -33,6 +33,8 @@ pub const ZONES: [(&str, i32); 4] = [("UTC", 0), ("Asia/Tokyo", 540), ("Asia/Kol
 pub const NEW_KIND: (&str, u32) = ("meal", 2);
 /// The kind whose version an upgrade raises.
 pub const RAISED: &str = "effort";
+/// 2200-01-01: a clock reading from then on is refused, whether written here or delivered.
+pub const CEILING_MS: i64 = 7_258_118_400_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Op {
@@ -201,6 +203,9 @@ impl Replica {
                 if let Some(held) = self.writes.get(&w.id) {
                     return if held.body() == w.body() { Outcome::Duplicate } else { Outcome::Rejected };
                 }
+                if w.hlc.0 >= CEILING_MS {
+                    return Outcome::Rejected;
+                }
                 self.writes.insert(w.id.clone(), w.clone());
                 self.by_record.entry(w.record()).or_default().push(w.id.clone());
                 self.floor = self.floor.max(w.hlc);
@@ -237,7 +242,18 @@ impl Replica {
         self.by_record.get(record).into_iter().flatten().map(|i| &self.writes[i])
     }
 
-    fn commit(&mut self, at: &str, actor: &str, d: Draft) -> Write {
+    fn commit(&mut self, at: &str, actor: &str, d: Draft) -> Result<Write> {
+        Ok(self.commit_all(at, actor, vec![d])?.remove(0))
+    }
+
+    fn commit_all(&mut self, at: &str, actor: &str, drafts: Vec<Draft>) -> Result<Vec<Write>> {
+        if self.clock(at).0 >= CEILING_MS {
+            return refused("clock reading past 2200");
+        }
+        Ok(drafts.into_iter().map(|d| self.write_draft(at, actor, d)).collect())
+    }
+
+    fn write_draft(&mut self, at: &str, actor: &str, d: Draft) -> Write {
         let record = key(&d.kind, &d.rid);
         let prior = match d.prior {
             Prior::These(ids) => ids,
@@ -265,10 +281,6 @@ impl Replica {
         };
         self.deliver(std::slice::from_ref(&w));
         w
-    }
-
-    fn commit_all(&mut self, at: &str, actor: &str, drafts: Vec<Draft>) -> Vec<Write> {
-        drafts.into_iter().map(|d| self.commit(at, actor, d)).collect()
     }
 
     // -- records ----------------------------------------------------------------------------------------------
@@ -460,7 +472,7 @@ impl Replica {
         for d in drafts.iter().filter(|d| d.kind == "planned_session") {
             self.references(&d.content, &seen)?;
         }
-        Ok(self.commit_all(at, actor, drafts))
+        self.commit_all(at, actor, drafts)
     }
 
     /// A planned session's new version; blocks and planned efforts without ids keep the old ones (see `parts`).
@@ -470,7 +482,7 @@ impl Replica {
         self.writable(&record)?;
         let old = self.fields(&record).and_then(|f| f["blocks"].as_array()).cloned().unwrap_or_default();
         let payload = parts(rid, payload.clone(), &old);
-        Ok(self.commit(at, actor, Draft::new("planned_session", rid, Op::Put, payload, Prior::Read)))
+        self.commit(at, actor, Draft::new("planned_session", rid, Op::Put, payload, Prior::Read))
     }
 
     /// Change a live record by a merge patch over its current version.
@@ -483,7 +495,7 @@ impl Replica {
         }
         let merged = self.timed(kind, merged, at);
         self.writable(&record)?;
-        Ok(self.commit(at, actor, Draft::new(kind, rid, Op::Put, merged, Prior::Read)))
+        self.commit(at, actor, Draft::new(kind, rid, Op::Put, merged, Prior::Read))
     }
 
     pub fn remove(&mut self, at: &str, actor: &str, kind: &str, rid: &str) -> Result<Write> {
@@ -492,7 +504,7 @@ impl Replica {
             return refused(format!("no {record}"));
         }
         self.writable(&record)?;
-        Ok(self.commit(at, actor, Draft::new(kind, rid, Op::Retract, Value::Null, Prior::Read)))
+        self.commit(at, actor, Draft::new(kind, rid, Op::Retract, Value::Null, Prior::Read))
     }
 
     /// Write back, for each record, the version before `targets`, or each version a resolve chose between.
@@ -533,7 +545,7 @@ impl Replica {
                 drafts.push(d);
             }
         }
-        Ok(self.commit_all(at, actor, drafts))
+        self.commit_all(at, actor, drafts)
     }
 
     /// End a conflict with a write that has seen every version it chose between.
@@ -561,7 +573,7 @@ impl Replica {
             None => Draft::new(kind, rid, Op::Retract, Value::Null, Prior::These(seen)),
         };
         d.version = version;
-        Ok(self.commit(at, actor, d))
+        self.commit(at, actor, d)
     }
 
     /// Erase a record with every overlay on it; erased again, it takes overlays the first erase hadn't seen.
@@ -587,7 +599,7 @@ impl Replica {
             drafts.push(Draft::new(kind, rid, Op::Erase, Value::Null, Prior::All));
         }
         drafts.extend(on.iter().map(|o| Draft::new("overlay", o, Op::Erase, Value::Null, Prior::All)));
-        Ok(self.commit_all(at, actor, drafts))
+        self.commit_all(at, actor, drafts)
     }
 
     /// Your values over a source record's, merged into earlier corrections; a null takes one back.
@@ -614,7 +626,7 @@ impl Replica {
         if self.gone.contains(&key("source_record", &target.rid())) {
             return refused("an erased record takes no overlay");
         }
-        Ok(self.commit(at, actor, Draft::new("overlay", rid, Op::Put, content, Prior::Read)))
+        self.commit(at, actor, Draft::new("overlay", rid, Op::Put, content, Prior::Read))
     }
 
     pub fn upgrade(&mut self, version: u32) {

@@ -7,12 +7,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use byobot_model::{Choice, Op as WriteOp, Source, ZONES};
+use byobot_model::{Choice, Op as WriteOp, Source, ZONES, time};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use crate::scenarios::{Rng, health_workout, whoop_workout};
-use crate::world::{AGENT, HUMAN, Intent, World, assert_same, day, rid, snapshot};
+use crate::world::{AGENT, HUMAN, Intent, World, assert_same, day, ms, rid, snapshot};
 
 const REPLICAS: [&str; 3] = ["laptop", "phone", "tablet"];
 const ACTIVITIES: [&str; 2] = ["x.row", "x.squat"];
@@ -43,6 +43,10 @@ const PRIORITIES: [&str; 4] = [
     r#"{"default": ["whoop", "apple_health"], "codes": {"heart_rate": ["apple_health"], "duration": ["apple_health"]}}"#,
     r#"{"default": ["garmin"]}"#,
 ];
+/// UTC offsets devices are in, in minutes.
+const OFFSETS: [i32; 5] = [0, -300, 330, 540, -420];
+/// Years a clock jumps ahead; the last lands in 2199, below the 2200 ceiling.
+const JUMPS: [i64; 3] = [1, 60, 173];
 const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 
 #[derive(Debug, Clone)]
@@ -165,9 +169,14 @@ pub enum Step {
         share: usize,
         dupes: usize,
     },
+    /// Set the replica's clock hours off or years ahead, in a UTC offset, and whether its person writes times
+    /// without one.
     Skew {
         r: usize,
         hours: i64,
+        years: Option<usize>,
+        offset: usize,
+        local: bool,
     },
     Rebuild {
         r: usize,
@@ -225,7 +234,8 @@ fn step() -> impl Strategy<Value = Step> {
             share,
             dupes
         }),
-        (r(), -72..73i64).prop_map(|(r, hours)| Skew { r, hours }),
+        (r(), -72..73i64, prop::option::weighted(0.1, 0..JUMPS.len()), 0..OFFSETS.len(), any::<bool>())
+            .prop_map(|(r, hours, years, offset, local)| Skew { r, hours, years, offset, local }),
         r().prop_map(|r| Rebuild { r }),
         (r(), any::<u64>()).prop_map(|(r, seed)| Replay { r, seed }),
     ]
@@ -251,6 +261,8 @@ pub struct Machine {
     pub w: World,
     /// Text written into each record, to look for once it is erased.
     marks: BTreeMap<String, BTreeSet<String>>,
+    /// Which replicas' people write times without an offset.
+    local: [bool; 3],
 }
 
 impl Default for Machine {
@@ -271,13 +283,23 @@ impl Machine {
         for name in &REPLICAS[1..] {
             w.sync("laptop", name);
         }
-        Machine { w, marks: BTreeMap::new() }
+        Machine { w, marks: BTreeMap::new(), local: [false; 3] }
     }
 
     fn mark(&mut self, record: &str) -> String {
         let mark = format!("zq-mark-{}-zq", self.marks.values().map(BTreeSet::len).sum::<usize>());
         self.marks.entry(record.into()).or_default().insert(mark.clone());
         mark
+    }
+
+    /// `day(n, hour, minute)` as replica `r`'s person writes it: in its clock's offset, or without an offset where
+    /// they do and the replica has a home zone to read it in.
+    fn when(&self, r: usize, n: i64, hour: i64, minute: i64) -> String {
+        let (rep, utc) = (&self.w.replicas[REPLICAS[r]], day(n, hour, minute));
+        if self.local[r] && rep.shadow.fields(&key("setting", "home_zone")).is_some() {
+            return utc.trim_end_matches('Z').to_string();
+        }
+        time::format(ms(&utc) * 1000, rep.clock.offset_minutes)
     }
 
     fn author(&mut self, r: usize, intent: Intent) -> usize {
@@ -408,7 +430,7 @@ impl Machine {
         match *s {
             LogEffort { r, e, reps, activity, session, at } => {
                 let notes = self.mark(&key("effort", EFFORTS[e]));
-                let mut payload = json!({"activity_id": ACTIVITIES[activity], "time": {"start": day(at, 10, 0)},
+                let mut payload = json!({"activity_id": ACTIVITIES[activity], "time": {"start": self.when(r, at, 10, 0)},
                     "metrics": {"reps": {"value": reps}}, "notes": notes});
                 if let Some(s) = session {
                     payload["links"] = json!({"part_of": link("session", SESSIONS[s])});
@@ -418,8 +440,9 @@ impl Machine {
             LogSession { r, s, at, inline, planned, open } => {
                 let (id, minute) = (SESSIONS[s], s as i64 * 5);
                 let notes = self.mark(&key("session", id));
-                let start = day(at, 10, minute);
-                let mut payload = json!({"time": {"start": start, "end": day(at, 11, minute)}, "notes": notes});
+                let start = self.when(r, at, 10, minute);
+                let mut payload =
+                    json!({"time": {"start": start, "end": self.when(r, at, 11, minute)}, "notes": notes});
                 if open {
                     payload["time"].as_object_mut().unwrap().remove("end");
                 }
@@ -444,7 +467,7 @@ impl Machine {
                 let notes = self.mark(&key("observation", id));
                 let unit = if pounds { "[lb_av]" } else { "kg" };
                 let payload = json!({"code": "body_mass", "value": value, "unit": unit, "modality": "self_reported",
-                    "time": {"start": day(at, 7, 0)}, "notes": notes});
+                    "time": {"start": self.when(r, at, 7, 0)}, "notes": notes});
                 self.author(r, Intent::Log(vec![log("observation", id, payload)]));
             }
             HomeZone { r, zone } => self.set(r, "home_zone", json!(ZONES[zone].0)),
@@ -541,9 +564,9 @@ impl Machine {
                 let (kind, id) = EDITABLE[which];
                 let notes = self.mark(&key(kind, id));
                 let payload = if kind == "effort" {
-                    json!({"activity_id": "x.row", "time": {"start": day(1, 10, 0)}, "notes": notes})
+                    json!({"activity_id": "x.row", "time": {"start": self.when(0, 1, 10, 0)}, "notes": notes})
                 } else {
-                    json!({"time": {"start": day(1, 10, 30), "end": day(1, 11, 30)}, "notes": notes})
+                    json!({"time": {"start": self.when(0, 1, 10, 30), "end": self.when(0, 1, 11, 30)}, "notes": notes})
                 };
                 self.author(0, Intent::Log(vec![log(kind, id, payload)]));
                 let names = &REPLICAS[..sides];
@@ -669,7 +692,12 @@ impl Machine {
                 self.deliver(REPLICAS[dst], &missing);
                 self.no_erased_bytes(REPLICAS[dst]);
             }
-            Skew { r, hours } => self.w.clock(REPLICAS[r]).skew_ms = hours * 3_600_000,
+            Skew { r, hours, years, offset, local } => {
+                let clock = self.w.clock(REPLICAS[r]);
+                clock.skew_ms = years.map_or(hours * 3_600_000, |y| JUMPS[y] * 365 * 86_400_000);
+                clock.offset_minutes = OFFSETS[offset];
+                self.local[r] = local;
+            }
             Rebuild { r } => {
                 let name = REPLICAS[r];
                 let before = self.w.tables(name);

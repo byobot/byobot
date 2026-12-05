@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde_json::{Map, Value, json};
 
-use crate::{Draft, Op, Prior, Replica, Source, Write, canonical, instant_key, json::float, key, num, time};
+use crate::{Draft, Op, Prior, Replica, Result, Source, Write, canonical, instant_key, json::float, key, num, time};
 
 /// Which source wins without a `source_priority` setting, best first.
 const PRIORITY: [&str; 2] = ["whoop", "apple_health"];
@@ -62,7 +62,7 @@ impl Replica {
         source: &str,
         records: &[(String, String, Value)],
         deleted: &[(String, String)],
-    ) -> Vec<Write> {
+    ) -> Result<Vec<Write>> {
         let actor = format!("connector:{source}");
         let mut out = vec![];
         for (source_type, source_id, raw) in records {
@@ -93,7 +93,7 @@ impl Replica {
             if fresh && !buried {
                 let mut d = Draft::new("source_record", &rid, Op::Revision, content, Prior::All);
                 d.id = Some(wid);
-                out.push(self.commit(at, &actor, d));
+                out.push(self.commit(at, &actor, d)?);
             }
         }
         for (source_type, source_id) in deleted {
@@ -113,10 +113,10 @@ impl Replica {
                 let mut d =
                     Draft::new("source_record", &rid, Op::Deletion, named.map_or(Value::Null, Value::from), Prior::All);
                 d.id = Some(wid);
-                out.push(self.commit(at, &actor, d));
+                out.push(self.commit(at, &actor, d)?);
             }
         }
-        out
+        Ok(out)
     }
 
     /// Order a revision as its store does, by the id the store wrote it under.

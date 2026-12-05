@@ -7,7 +7,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use crate::scenarios::{ROW, at, edit, effort, erase, health_workout, key, reps, whoop_workout};
-use crate::world::{Intent, World, rid};
+use crate::world::{Intent, World, ms, rid};
 
 /// A phone that logged an effort and a laptop that has it.
 fn pair() -> World {
@@ -210,6 +210,22 @@ fn local_dates_come_from_the_written_offset() {
     w.author("phone", effort("e1", 5, "2026-03-02T23:30:00.000-05:00"));
     w.check("phone");
     assert_eq!(w.expected("phone")["derived"][key("effort", "e1")]["local_date"], "2026-03-02");
+}
+
+#[test]
+fn a_clock_from_2200_on_writes_nothing_and_one_just_under_is_taken() {
+    let mut w = pair();
+    let ceiling = ms("2200-01-01T00:00:00Z");
+    w.clock("phone").skew_ms = ceiling - w.now_ms;
+    assert!(w.refuses("phone", edit("e1", 6)));
+    let workout = whoop_workout("w1", &at(0), &at(50), &at(59), 12.0, None);
+    let import = w.ingest("phone", "whoop", &[("workout", "w1", workout)], &[]);
+    assert!(w.changes[import].refused);
+    w.clock("laptop").skew_ms = ceiling - 3_600_000 - w.now_ms;
+    w.author("laptop", edit("e1", 7));
+    w.both_ways(&["phone", "laptop"]);
+    w.check_all();
+    assert_eq!(reps(&w, "phone", "e1"), Some(7));
 }
 
 #[test]
