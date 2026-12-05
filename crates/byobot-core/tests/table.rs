@@ -416,6 +416,28 @@ fn imports_take_corrections_exclusions_and_matches() {
 }
 
 #[test]
+fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
+    let mut s = scratch("same");
+    let workout = json!({"id": "w1", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+        "timezone_offset": "-05:00", "sport_name": "running", "score_state": "SCORED",
+        "updated_at": "2026-11-20T18:00:00Z", "score": {"strain": 8.1}});
+    sources::ingest(&mut s.1, "whoop", &[("workout".into(), "w1".into(), workout)], &[]).unwrap();
+    let id = s.run("list", json!({"kind": "source_record"}))["items"][0]["id"].as_str().unwrap().to_string();
+    let watch = json!({"value": "running", "start": "2026-11-20T17:05:00Z", "end": "2026-11-20T17:40:00Z", "raw": {}});
+    sources::ingest(&mut s.1, "apple_health", &[("workout".into(), "h1".into(), watch)], &[]).unwrap();
+    let overlapping = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T17:10:00Z"}})));
+    let later = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T20:00:00Z"}})));
+    let joined = |s: &mut Scratch| {
+        let sql = "SELECT occurrence_id FROM occurrence_items WHERE kind = 'source_record'";
+        s.run("query", json!({"sql": sql}))["rows"].clone()
+    };
+    let both_in = |o: &str| json!([{"occurrence_id": o}, {"occurrence_id": o}]);
+    assert_eq!(joined(&mut s), both_in(&overlapping));
+    s.run("same_as", json!({"id": id, "other_id": later}));
+    assert_eq!(joined(&mut s), both_in(&later));
+}
+
+#[test]
 fn query_and_describe_read_the_store() {
     let mut s = scratch("query");
     s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
