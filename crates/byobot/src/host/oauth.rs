@@ -503,6 +503,207 @@ fn no_store() -> [(header::HeaderName, HeaderValue); 2] {
 mod tests {
     use super::*;
 
+    const URL: &str = "https://byobot.example.com";
+    const BACK: &str = "http://127.0.0.1:9/cb";
+    const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-long";
+
+    /// A server's state in a fresh home, removed when dropped.
+    struct Test(Arc<Host>, std::path::PathBuf);
+
+    impl Drop for Test {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.1);
+        }
+    }
+
+    fn host() -> Test {
+        let dir = std::env::temp_dir().join(format!("byobot-oauth-{}", secret().unwrap()));
+        Test(Arc::new(Host::new(dir.clone(), URL).unwrap()), dir)
+    }
+
+    async fn read(response: Response) -> (StatusCode, HeaderMap, String) {
+        let (parts, body) = response.into_parts();
+        let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        (parts.status, parts.headers, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    async fn json_of(response: Response) -> (StatusCode, Value) {
+        let (status, _, text) = read(response).await;
+        (status, serde_json::from_str(&text).unwrap())
+    }
+
+    async fn register_app(host: &Arc<Host>, metadata: Value) -> (StatusCode, Value) {
+        json_of(register(State(host.clone()), Bytes::from(metadata.to_string())).await).await
+    }
+
+    fn challenge() -> String {
+        use sha2::Digest;
+        data_encoding::BASE64URL_NOPAD.encode(&sha2::Sha256::digest(VERIFIER.as_bytes()))
+    }
+
+    /// An authorization request's query for a public app, with `changes` applied.
+    fn query(id: &str, changes: &[(&str, &str)]) -> String {
+        let challenge = challenge();
+        let mut fields = vec![
+            ("client_id", id),
+            ("redirect_uri", BACK),
+            ("response_type", "code"),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("state", "s1"),
+        ];
+        for (k, v) in changes {
+            fields.retain(|(f, _)| f != k);
+            if !v.is_empty() {
+                fields.push((k, v));
+            }
+        }
+        form(&fields)
+    }
+
+    /// Where the person is sent back to, and with what.
+    fn location(headers: &HeaderMap) -> HashMap<String, String> {
+        let to = headers[header::LOCATION].to_str().unwrap();
+        assert!(to.starts_with(BACK), "{to}");
+        parse(to.split_once('?').unwrap().1).into_iter().collect()
+    }
+
+    #[tokio::test]
+    async fn registration_takes_only_what_the_server_supports() {
+        let Test(host, _dir) = &host();
+        let (status, app) = register_app(host, json!({"redirect_uris": [BACK]})).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(app["client_name"], "An app");
+        assert_eq!(app["token_endpoint_auth_method"], "client_secret_basic");
+        assert!(app["client_secret"].is_string());
+        let (_, public) =
+            register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
+        assert!(public.get("client_secret").is_none());
+
+        let eleven: Vec<String> = (0..11).map(|n| format!("{BACK}{n}")).collect();
+        for (metadata, error) in [
+            (json!([BACK]), "invalid_client_metadata"),
+            (json!({}), "invalid_redirect_uri"),
+            (json!({"redirect_uris": []}), "invalid_redirect_uri"),
+            (json!({"redirect_uris": eleven}), "invalid_redirect_uri"),
+            (json!({"redirect_uris": [1]}), "invalid_redirect_uri"),
+            (json!({"redirect_uris": ["http://assistant.example.com/cb"]}), "invalid_redirect_uri"),
+            (json!({"redirect_uris": [BACK], "grant_types": ["client_credentials"]}), "invalid_client_metadata"),
+            (json!({"redirect_uris": [BACK], "grant_types": "authorization_code"}), "invalid_client_metadata"),
+            (json!({"redirect_uris": [BACK], "response_types": ["token"]}), "invalid_client_metadata"),
+            (
+                json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "private_key_jwt"}),
+                "invalid_client_metadata",
+            ),
+        ] {
+            let (status, refused) = register_app(host, metadata.clone()).await;
+            assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some(error)), "{metadata}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_mistaken_authorization_request_goes_back_to_the_app() {
+        let Test(host, _dir) = &host();
+        let (_, app) = register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
+        let id = app["client_id"].as_str().unwrap();
+        let ask = |changes: &[(&str, &str)]| ask(State(host.clone()), RawQuery(Some(query(id, changes))));
+
+        let (status, _, page) = read(ask(&[("redirect_uri", "")]).await).await;
+        assert_eq!(status, StatusCode::OK, "the one registered address is the default");
+        assert!(page.contains("an app on this computer (127.0.0.1:9)") && page.contains("checked"), "{page}");
+        let (_, _, page) = read(ask(&[("scope", "read")]).await).await;
+        assert!(!page.contains("checked") && !page.contains("whole copy"), "{page}");
+        let (_, _, page) = read(ask(&[("scope", "read sync")]).await).await;
+        assert!(page.contains("whole copy"), "{page}");
+        let (_, _, page) = read(ask(&[("resource", &format!("{URL}/mcp/"))]).await).await;
+        assert!(page.contains("Sign in to byobot"), "{page}");
+
+        let wrong_length = &challenge()[1..];
+        for (changes, error) in [
+            (&[("response_type", "token")][..], "unsupported_response_type"),
+            (&[("code_challenge_method", "plain")], "invalid_request"),
+            (&[("code_challenge", "")], "invalid_request"),
+            (&[("code_challenge", wrong_length)], "invalid_request"),
+            (&[("code_challenge", &"*".repeat(43))], "invalid_request"),
+            (&[("resource", "https://elsewhere.example.com")], "invalid_target"),
+            (&[("scope", "read admin")], "invalid_scope"),
+        ] {
+            let (status, headers, _) = read(ask(changes).await).await;
+            assert_eq!(status, StatusCode::SEE_OTHER, "{changes:?}");
+            let back = location(&headers);
+            assert_eq!(back.get("error").map(String::as_str), Some(error), "{changes:?}");
+            assert_eq!((back["state"].as_str(), back["iss"].as_str()), ("s1", URL));
+        }
+        for changes in [&[("client_id", "unknown")][..], &[("redirect_uri", "http://127.0.0.1:9/other")]] {
+            let (status, headers, _) = read(ask(changes).await).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "never sent anywhere: {changes:?}");
+            assert!(headers.get(header::LOCATION).is_none());
+        }
+        let twice = format!("{}&state=s2", query(id, &[]));
+        assert_eq!(read(super::ask(State(host.clone()), RawQuery(Some(twice))).await).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn a_confidential_app_proves_its_secret_and_a_code_needs_its_verifier() {
+        let Test(host, _dir) = &host();
+        host.accounts(|a| a.set_password("guest", &signin::hash("correct horse battery")?)).unwrap();
+        let (_, app) = register_app(host, json!({"redirect_uris": [BACK]})).await;
+        let (id, secret) = (app["client_id"].as_str().unwrap(), app["client_secret"].as_str().unwrap());
+        let allow = |extra: &[(&str, &str)]| {
+            let mut body = format!("{}&account=guest&password=correct+horse+battery", query(id, &[]));
+            for (k, v) in extra {
+                body.push_str(&format!("&{}", form(&[(k, v)])));
+            }
+            answer(State(host.clone()), Bytes::from(body))
+        };
+        let (_, headers, _) = read(allow(&[("decision", "deny")]).await).await;
+        assert_eq!(location(&headers)["error"], "access_denied");
+
+        let (_, headers, _) = read(allow(&[("decision", "allow")]).await).await;
+        let code = location(&headers)["code"].clone();
+        let trade = |headers: HeaderMap, fields: &[(&str, &str)]| {
+            token(State(host.clone()), headers, Bytes::from(form(fields)))
+        };
+        let grant = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", VERIFIER)];
+        let (status, refused) =
+            json_of(trade(HeaderMap::new(), &[&grant[..], &[("client_id", id)]].concat()).await).await;
+        assert_eq!((status, refused["error"].as_str()), (StatusCode::UNAUTHORIZED, Some("invalid_client")));
+        let (status, _) = json_of(
+            trade(HeaderMap::new(), &[&grant[..], &[("client_id", id), ("client_secret", "wrong")]].concat()).await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let mut basic = HeaderMap::new();
+        let pair = BASE64.encode(format!("{id}:{secret}").as_bytes());
+        basic.insert(header::AUTHORIZATION, HeaderValue::from_str(&format!("Basic {pair}")).unwrap());
+        let (status, refused) = json_of(
+            trade(basic.clone(), &[&grant[..], &[("resource", "https://elsewhere.example.com")]].concat()).await,
+        )
+        .await;
+        assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_target")));
+        for (fields, error) in [
+            (&[("grant_type", "password")][..], "unsupported_grant_type"),
+            (&[("grant_type", "authorization_code"), ("code", "c")], "invalid_request"),
+            (&[("grant_type", "refresh_token")], "invalid_request"),
+        ] {
+            let (status, refused) = json_of(trade(basic.clone(), fields).await).await;
+            assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some(error)), "{fields:?}");
+        }
+        let wrong = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", "wrong")];
+        let (status, refused) = json_of(trade(basic.clone(), &wrong).await).await;
+        assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_grant")));
+        assert_eq!(json_of(trade(basic.clone(), &grant).await).await.1["error"], "invalid_grant", "spent");
+
+        let (_, headers, _) = read(allow(&[("decision", "allow")]).await).await;
+        let code = location(&headers)["code"].clone();
+        let grant = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", VERIFIER)];
+        let (status, headers, text) = read(trade(basic, &grant).await).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["scope"], "read");
+    }
+
     #[test]
     fn apps_return_to_https_this_machine_or_their_own_scheme() {
         for ok in [
