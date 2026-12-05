@@ -515,6 +515,14 @@ mod tests {
     }
 
     #[test]
+    fn a_json_argument_may_be_text_only_where_text_is_allowed() {
+        assert_eq!(read_json("remove", true).unwrap(), json!("remove"));
+        assert_eq!(read_json(r#"{"a": 1}"#, true).unwrap(), json!({"a": 1}));
+        let e = read_json("remove", false).unwrap_err().to_string();
+        assert!(e.starts_with("could not read JSON from the argument"), "{e}");
+    }
+
+    #[test]
     fn the_parser_is_well_formed() {
         parser().debug_assert();
     }
