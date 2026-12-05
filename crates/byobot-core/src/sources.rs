@@ -251,4 +251,10 @@ mod tests {
         assert_eq!(types.map(super::sample_type), ["workout", "category_sample", "quantity_sample"]);
     }
 
+    #[test]
+    fn plain_text_hides_controls_separators_private_and_format_characters() {
+        let shown = ["a\u{7}b", "a\u{2028}b", "a\u{e000}b", "a\u{200b}b", "a b"].map(|t| super::plain_text(t, 9));
+        assert_eq!(shown, ["a b"; 5]);
+        assert_eq!(super::plain_text(" Example  Watch ", 7), "Example");
+    }
 }
