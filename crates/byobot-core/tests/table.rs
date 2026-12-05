@@ -474,8 +474,9 @@ fn query_and_describe_read_the_store() {
         assert!(refused.contains("query refused"), "{refused}");
     }
     s.run("query", json!({"sql": "SELECT name FROM devices"}));
-    let forever = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n";
-    let stopped = query::query(&s.0.join("s.db"), forever, 10, 0.05).unwrap_err().to_string();
+    let long =
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000000) SELECT count(*) FROM n";
+    let stopped = query::query(&s.0.join("s.db"), long, 10, 0.05).unwrap_err().to_string();
     assert!(stopped.starts_with("query stopped after 0.05 s"), "{stopped}");
     let all = s.run("describe", json!({}));
     assert!(all.is_object());
