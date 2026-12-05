@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(account(home.clone()), "whoop");
         assert_eq!(account(home.join("profiles").join("guest")), "guest/whoop");
         let other = account(PathBuf::from("/srv/byobot"));
-        assert!(other.ends_with("/whoop") && other.len() == 22, "{other}");
+        assert!(other.ends_with("/whoop") && other.len() == 22);
         assert_ne!(other, account(PathBuf::from("/srv/byobot/profiles/guest")));
     }
 }
