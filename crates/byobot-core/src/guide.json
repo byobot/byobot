@@ -373,25 +373,6 @@
     "hlc": "Its clock reading.",
     "seen_at": "When it was seen."
    }
-  },
-  "devices": {
-   "about": "Phones paired with this store.",
-   "columns": {
-    "id": "Its id.",
-    "name": "Its name.",
-    "last_seen_at": "When it last synced.",
-    "paired_at": "When it was paired.",
-    "revoked_at": "When it was unpaired."
-   }
-  },
-  "rejections": {
-   "about": "Events a device sent that this store refused, and why.",
-   "columns": {
-    "device_id": "The device.",
-    "event_id": "The event.",
-    "reason": "Why.",
-    "at": "When."
-   }
   }
  },
  "examples": [

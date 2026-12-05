@@ -26,8 +26,6 @@ use crate::workouts::{self, Key};
 pub const EXPORT_VERSION: i64 = 1;
 pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
-/// Per device, newest kept.
-const MAX_REJECTIONS: i64 = 1000;
 const BUSY: Duration = Duration::from_secs(5);
 const SELECT_EVENTS: &str = "SELECT header, payload, erased_by FROM events";
 const COUNTED: [&str; 12] = [
@@ -44,7 +42,6 @@ const COUNTED: [&str; 12] = [
     "overlays",
     "workouts",
 ];
-const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revoked_at";
 
 /// Derived from the logbook like the reducers' tables, so made again with them when the shape changes; the other
 /// tables are kept.
@@ -80,12 +77,6 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE INDEX IF NOT EXISTS records_conflict ON records (conflict) WHERE conflict = 1;
 CREATE TABLE IF NOT EXISTS unprojected (event_id TEXT PRIMARY KEY, kind TEXT NOT NULL, record_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS clocks (device_id TEXT PRIMARY KEY, hlc TEXT NOT NULL, seen_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS devices (
-  id TEXT PRIMARY KEY, name TEXT, last_seen_at TEXT,
-  token_sha256 TEXT UNIQUE, paired_at TEXT, revoked_at TEXT);
-CREATE TABLE IF NOT EXISTS rejections (
-  device_id TEXT NOT NULL, event_id TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL,
-  PRIMARY KEY (device_id, event_id));
 ";
 
 /// What became of an event offered to the store.
@@ -748,7 +739,6 @@ impl Store {
     // -- backup ------------------------------------------------------------------------
 
     /// The whole logbook as JSON lines: a header with the store's id and key, then every event in arrival order.
-    /// Paired devices stay behind; they pair again with the restored store.
     pub fn export(&mut self) -> Result<Vec<String>> {
         // in one read transaction, so a write meanwhile can't make the count disagree
         let (events, key) = self.snapshot(|s| Ok((s.events(0)?, s.meta("store_key"))))?;
@@ -799,118 +789,6 @@ impl Store {
         out.insert("store_id".into(), self.store_id().into());
         out.insert("events".into(), outcomes.into());
         Ok(out)
-    }
-
-    // -- paired devices: local to this store, never in the logbook ---------------------
-
-    /// Pair a device, or pair it again with a new token (which also lifts an earlier unpair).
-    pub fn pair(&mut self, device_id: &str, name: &str, token_sha256: &str) -> Result<Option<Value>> {
-        let at = (self.wall)().stamp();
-        self.transaction(|s| {
-            s.conn.execute(
-                "INSERT INTO devices (id, name, token_sha256, paired_at, last_seen_at) VALUES (?, ?, ?, ?, ?) \
-                 ON CONFLICT (id) DO UPDATE SET name = excluded.name, token_sha256 = excluded.token_sha256, \
-                 paired_at = excluded.paired_at, last_seen_at = excluded.last_seen_at, revoked_at = NULL",
-                [device_id, name, token_sha256, &at, &at],
-            )?;
-            Ok(())
-        })?;
-        self.peer(device_id)
-    }
-
-    pub fn peer(&self, device_id: &str) -> Result<Option<Value>> {
-        let sql = format!("SELECT {PEER_COLUMNS} FROM devices WHERE id = ? AND token_sha256 IS NOT NULL");
-        Ok(self.conn.query_row(&sql, [device_id], peer).optional()?)
-    }
-
-    /// The paired device a token belongs to, if it is still paired, marked as seen. Every live hash is compared in
-    /// constant time, so the check doesn't stop at the first byte that differs or the first peer that fits.
-    pub fn peer_for_token(&mut self, token_sha256: &str) -> Result<Option<Value>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, token_sha256 FROM devices WHERE token_sha256 IS NOT NULL AND revoked_at IS NULL")?;
-        let live: Vec<(String, String)> =
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        drop(stmt);
-        let mut found = None;
-        for (device_id, stored) in live {
-            if same_secret(stored.as_bytes(), token_sha256.as_bytes()) {
-                found = Some(device_id);
-            }
-        }
-        let Some(found) = found else { return Ok(None) };
-        let at = (self.wall)().stamp();
-        let seen = self.no_wait(|s| {
-            s.transaction(|s| Ok(s.conn.execute("UPDATE devices SET last_seen_at = ? WHERE id = ?", [&at, &found])?))
-        });
-        match seen {
-            Ok(_) | Err(Error::Sqlite(rusqlite::Error::SqliteFailure(_, _))) => {} // last seen can wait for the next request
-            Err(e) => return Err(e),
-        }
-        self.peer(&found)
-    }
-
-    pub fn peers(&self) -> Result<Vec<Value>> {
-        let sql = format!("SELECT {PEER_COLUMNS} FROM devices WHERE token_sha256 IS NOT NULL ORDER BY paired_at DESC");
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map([], peer)?.collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
-    }
-
-    /// The clock reading of the latest event this store holds from a device.
-    pub fn received(&self, device_id: &str) -> Result<Option<String>> {
-        Ok(self.conn.query_row("SELECT max(hlc) FROM events WHERE device_id = ?", [device_id], |r| r.get(0))?)
-    }
-
-    /// Keep what a device sent and was refused ((event id, reason), reason None once accepted), so a device that
-    /// can't hear a push's answer still learns of it.
-    pub fn note_rejections(&mut self, device_id: &str, results: &[(String, Option<String>)]) -> Result<()> {
-        let at = (self.wall)().stamp();
-        self.transaction(|s| {
-            for (event_id, reason) in results {
-                match reason {
-                    None => s.conn.execute(
-                        "DELETE FROM rejections WHERE device_id = ? AND event_id = ?",
-                        [device_id, event_id],
-                    )?,
-                    Some(reason) => s.conn.execute(
-                        "INSERT INTO rejections VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET \
-                         reason = excluded.reason, at = excluded.at",
-                        [device_id, event_id, reason, &at],
-                    )?,
-                };
-            }
-            s.conn.execute(
-                "DELETE FROM rejections WHERE device_id = ? AND event_id NOT IN (SELECT event_id FROM rejections \
-                 WHERE device_id = ? ORDER BY at DESC, event_id LIMIT ?)",
-                params![device_id, device_id, MAX_REJECTIONS],
-            )?;
-            Ok(())
-        })
-    }
-
-    /// A device's refused events, newest first: (event id, reason).
-    pub fn rejections(&self, device_id: &str, limit: i64) -> Result<Vec<(String, String)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT event_id, reason FROM rejections WHERE device_id = ? ORDER BY at DESC, event_id LIMIT ?",
-        )?;
-        let rows = stmt
-            .query_map(params![device_id, limit], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
-    }
-
-    pub fn unpair(&mut self, device_id: &str) -> Result<Option<Value>> {
-        if self.peer(device_id)?.is_none() {
-            return Err(Error::NotFound(format!("no paired device {device_id}")));
-        }
-        let at = (self.wall)().stamp();
-        self.transaction(|s| {
-            s.conn.execute("UPDATE devices SET revoked_at = coalesce(revoked_at, ?) WHERE id = ?", [&at, device_id])?;
-            s.conn.execute("DELETE FROM rejections WHERE device_id = ?", [device_id])?;
-            Ok(())
-        })?;
-        self.peer(device_id)
     }
 
     // -- writing ---------------------------------------------------------------------
@@ -1074,17 +952,6 @@ fn record_at(row: &Row, at: usize) -> rusqlite::Result<Record> {
     })
 }
 
-fn peer(row: &Row) -> rusqlite::Result<Value> {
-    let text =
-        |i: usize| -> rusqlite::Result<Value> { Ok(row.get::<_, Option<String>>(i)?.map_or(Value::Null, Value::from)) };
-    Ok(json!({"device_id": text(0)?, "name": text(1)?, "paired_at": text(2)?, "last_seen_at": text(3)?,
-        "revoked_at": text(4)?}))
-}
-
-fn same_secret(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
-}
-
 fn user_version(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
 }
@@ -1152,13 +1019,6 @@ mod tests {
         assert!(!runaway(&ts(wall.millis() + 86_400_000), wall));
         assert!(runaway(&ts(wall.millis() + 86_400_001), wall));
         assert!(!runaway(&ts(wall.millis() - 86_400_001), wall));
-    }
-
-    #[test]
-    fn secrets_match_only_byte_for_byte() {
-        assert!(same_secret(b"abc", b"abc"));
-        assert!(!same_secret(b"ab", b"ba"), "differences must not cancel");
-        assert!(!same_secret(b"ab", b"abc"));
     }
 
     #[test]

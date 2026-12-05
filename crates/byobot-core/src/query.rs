@@ -59,11 +59,6 @@ const VIEW_KEYS: [(&str, &[&str]); 5] = [
     ("weekly_volume_by_muscle", &["week_start", "muscle"]),
 ];
 
-/// The store's own key and the paired devices' token hashes stay out of queries.
-fn kept_out(table: &str, column: Option<&str>) -> bool {
-    table == "meta" || (table == "devices" && column == Some("token_sha256"))
-}
-
 /// Each documented table and view, less what is kept out.
 pub fn objects() -> &'static BTreeMap<String, Object> {
     static FOUND: OnceLock<BTreeMap<String, Object>> = OnceLock::new();
@@ -77,13 +72,12 @@ fn documented() -> rusqlite::Result<BTreeMap<String, Object>> {
     let mut out = BTreeMap::new();
     for row in found.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (table, kind) = row?;
-        if kept_out(&table, None) {
-            continue;
+        if table == "meta" {
+            continue; // the store's own key
         }
         let mut info = conn.prepare(&format!("PRAGMA table_xinfo({table})"))?;
         let columns = info
             .query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
-            .filter(|c| c.as_ref().map_or(true, |(name, _)| !kept_out(&table, Some(name))))
             .collect::<rusqlite::Result<_>>()?;
         let key = match VIEW_KEYS.iter().find(|(v, _)| *v == table) {
             Some((_, key)) => key.iter().map(|c| c.to_string()).collect(),
