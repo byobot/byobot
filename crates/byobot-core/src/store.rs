@@ -48,6 +48,8 @@ const COUNTED: [&str; 12] = [
 const INDEX: [&str; 2] = ["records", "unprojected"];
 
 /// Each event is kept once: `header` is the event as received less its payload; the other columns are read from it.
+/// `chain` hashes the ids in arrival order up to the event's, so a replica can tell whether another's log still
+/// starts as it did.
 pub(crate) const DDL: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
@@ -59,14 +61,14 @@ CREATE TABLE IF NOT EXISTS events (
   actor_kind TEXT AS (json_extract(header, '$.actor.kind')), actor_id TEXT AS (json_extract(header, '$.actor.id')),
   actor_model TEXT AS (json_extract(header, '$.actor.model')), prev TEXT AS (json_extract(header, '$.prev')),
   batch TEXT AS (json_extract(header, '$.batch')), reverts TEXT AS (json_extract(header, '$.reverts')),
-  erased_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL);
+  erased_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL, chain TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_record ON events (kind, record_id);
 CREATE INDEX IF NOT EXISTS events_batch ON events (batch) WHERE batch IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_device ON events (device_id, hlc);
 CREATE INDEX IF NOT EXISTS events_erase ON events (kind, record_id) WHERE op = 'erase';
 CREATE TRIGGER IF NOT EXISTS events_erase_only BEFORE UPDATE ON events
   WHEN OLD.op = 'erase' OR NEW.payload != '{}' OR NEW.erased_by IS NULL OR NEW.seq IS NOT OLD.seq
-    OR NEW.id IS NOT OLD.id OR NEW.header IS NOT OLD.header
+    OR NEW.id IS NOT OLD.id OR NEW.header IS NOT OLD.header OR NEW.chain IS NOT OLD.chain
   BEGIN SELECT RAISE(ABORT, 'events are append-only; erase only blanks payloads'); END;
 CREATE TRIGGER IF NOT EXISTS events_append_only_delete BEFORE DELETE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
@@ -359,6 +361,24 @@ impl Store {
         self.select(&format!("{SELECT_EVENTS} WHERE batch = ? ORDER BY seq"), [batch_id])
     }
 
+    /// The last event's arrival position and chain.
+    pub fn head(&self) -> Result<Option<(i64, String)>> {
+        let sql = "SELECT seq, chain FROM events ORDER BY seq DESC LIMIT 1";
+        Ok(self.conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
+
+    pub fn chain_at(&self, seq: i64) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT chain FROM events WHERE seq = ?", [seq], |r| r.get(0)).optional()?)
+    }
+
+    /// Up to `limit` events after arrival position `since`, each with its position.
+    pub fn after(&self, since: i64, limit: usize) -> Result<Vec<(i64, Value)>> {
+        let sql = "SELECT header, payload, erased_by, seq FROM events WHERE seq > ? ORDER BY seq LIMIT ?";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params![since, limit as i64], |r| Ok((r.get(3)?, envelope(r)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn is_empty(&self) -> Result<bool> {
         Ok(!self.conn.prepare("SELECT 1 FROM events LIMIT 1")?.exists([])?)
     }
@@ -483,9 +503,11 @@ impl Store {
     fn insert(&mut self, e: &Value) -> Result<()> {
         let erased_by = e["erased_by"].as_str();
         let payload = jcs(&e["payload"]).map_err(|_| invalid("not JSON"))?;
+        let id = e["id"].as_str().unwrap_or_default();
+        let last = self.head()?.map(|(_, chain)| chain).unwrap_or_default();
         self.conn.execute(
-            "INSERT INTO events (id, erased_by, payload, header) VALUES (?, ?, ?, ?)",
-            params![e["id"].as_str(), erased_by, payload, header(e)],
+            "INSERT INTO events (id, erased_by, payload, header, chain) VALUES (?, ?, ?, ?, ?)",
+            params![id, erased_by, payload, header(e), sha256_hex(&(last + id))],
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
         let seen = Reading::parse(hlc).unwrap_or(Reading::new(0, 0));
@@ -749,7 +771,8 @@ impl Store {
         lines.collect::<std::result::Result<_, _>>().map_err(|_| invalid("not JSON"))
     }
 
-    /// Become the store an export came from: its id, its key and every event. Only an empty store can.
+    /// Become the store an export came from: its id, its key and every event, in the order they arrived, so
+    /// replicas that synced with it before still know its log. Only an empty store can.
     pub fn restore<'a>(&mut self, mut lines: impl Iterator<Item = &'a str>) -> Result<Map<String, Value>> {
         let head: Value =
             lines.next().and_then(|l| serde_json::from_str(l).ok()).ok_or_else(|| invalid("not a byobot export"))?;

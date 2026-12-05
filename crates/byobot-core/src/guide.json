@@ -342,7 +342,8 @@
     "reverts": "The event it undoes, if any.",
     "erased_by": "The erase that blanked it, if any.",
     "payload": "The record as written, as JSON.",
-    "header": "The event less its payload, as JSON."
+    "header": "The event less its payload, as JSON.",
+  "chain": "A hash of the event ids in arrival order up to this one."
    }
   },
   "records": {
