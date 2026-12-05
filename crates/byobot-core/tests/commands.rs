@@ -345,6 +345,20 @@ fn what_can_be_erased() {
 }
 
 #[test]
+fn an_overlay_needs_its_targets() {
+    let d = Scratch::new("targets");
+    let mut s = d.open("a");
+    let missing = |r: Result<Value, Error>| assert!(matches!(r, Err(Error::NotFound(_))), "{r:?}");
+    missing(commands::exclude(&mut s, &me(), P, None));
+    missing(commands::correct(&mut s, &me(), P, &Map::new()));
+    let target = workout(&mut s);
+    missing(commands::same_as(&mut s, &me(), &target, "session", P));
+    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    let r = commands::exclude(&mut s, &me(), &target, None);
+    assert!(matches!(&r, Err(Error::Conflict(m)) if m.ends_with("was erased")), "{r:?}");
+}
+
+#[test]
 fn an_edit_of_a_conflicted_record_keeps_the_conflict() {
     let d = Scratch::new("conflict");
     let mut a = d.open("a");

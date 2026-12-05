@@ -319,13 +319,6 @@ fn batch(v: &Value) -> Option<Vec<New>> {
         .collect()
 }
 
-fn source_record(store: &Store, rid: &str) -> Result<()> {
-    match store.current("source_record", rid)? {
-        Some(_) => Ok(()),
-        None => Err(Error::NotFound(format!("no source_record {rid}"))),
-    }
-}
-
 /// What `log` creates from `kind`, `payload` and `id`.
 fn records(kind: &str, payload: &Value, id: Option<&str>) -> Result<Vec<New>> {
     if kind == "batch" {
@@ -532,7 +525,6 @@ fn table() -> Vec<Command> {
                 .types(&["object"]),
             ],
             |store, actor, args| {
-                source_record(store, args.need("id"))?;
                 let fields = args.json("fields").as_object().cloned().unwrap_or_default();
                 Ok(events(vec![commands::correct(store, actor, args.need("id"), &fields)?]))
             },
@@ -546,7 +538,6 @@ fn table() -> Vec<Command> {
                 param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
-                source_record(store, args.need("id"))?;
                 Ok(events(vec![commands::exclude(store, actor, args.need("id"), args.text("reason"))?]))
             },
         )
@@ -563,10 +554,6 @@ fn table() -> Vec<Command> {
             ],
             |store, actor, args| {
                 let (id, other_kind, other_id) = (args.need("id"), args.need("other_kind"), args.need("other_id"));
-                source_record(store, id)?;
-                if store.current(other_kind, other_id)?.is_none() {
-                    return Err(Error::NotFound(format!("no {other_kind} {other_id}")));
-                }
                 Ok(events(vec![commands::same_as(store, actor, id, other_kind, other_id)?]))
             },
         )

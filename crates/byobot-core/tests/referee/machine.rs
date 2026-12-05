@@ -801,3 +801,18 @@ fn an_erased_workout_takes_no_correction_or_same_as() {
     m.check();
     m.finish();
 }
+
+#[test]
+fn a_workout_not_imported_takes_no_overlay_nor_a_same_as_with_no_session() {
+    let mut m = Machine::new();
+    let refused = |m: &Machine| m.w.changes.last().unwrap().refused;
+    m.run(&CorrectImport { r: 0, w: 0, distance: Some(5) });
+    assert!(refused(&m));
+    m.run(&ExcludeImport { r: 0, w: 0 });
+    assert!(refused(&m));
+    m.run(&ImportWhoop { r: 0, w: 0, revision: 0, at: 0 });
+    m.run(&SameAs { r: 0, w: 0, s: 0 });
+    assert!(refused(&m));
+    m.check();
+    m.finish();
+}

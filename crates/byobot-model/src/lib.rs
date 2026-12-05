@@ -11,6 +11,7 @@
 //! * Erase wins over everything: the record and every write to it, earlier or later, are gone.
 //! * Source revisions are writes keyed by their content; the latest is current, and a deletion hides the one it
 //!   names. Workouts seen by several sources are one occurrence, each field from the best source that has it.
+//! * An overlay needs its source record there now, and a same_as its session; an erased or deleted one isn't.
 //! * Commands write a time left without an offset, or in UTC, in the home zone.
 
 pub mod json;
@@ -606,6 +607,7 @@ impl Replica {
 
     /// Your values over a source record's, merged into earlier corrections; a null takes one back.
     pub fn correct(&mut self, at: &str, actor: &str, target: &Source, patch: &Value) -> Result<Write> {
+        self.source(target)?;
         let rid = format!("correct:{}", target.rid());
         let before = self.fields(&key("overlay", &rid)).map_or(json!({}), |f| f["fields"].clone());
         let Value::Object(merged) = merge_patch(&before, patch) else { return refused("not an object") };
@@ -614,26 +616,40 @@ impl Replica {
             return refused("nothing left to correct");
         }
         let content = json!({"effect": "correct", "target": target.rid(), "fields": fields});
-        self.overlay(at, actor, target, &rid, content)
+        self.overlay(at, actor, &rid, content)
     }
 
     /// Leave the source record out of every read.
     pub fn exclude(&mut self, at: &str, actor: &str, target: &Source) -> Result<Write> {
+        self.source(target)?;
         let content = json!({"effect": "exclude", "target": target.rid()});
-        self.overlay(at, actor, target, &format!("exclude:{}", target.rid()), content)
+        self.overlay(at, actor, &format!("exclude:{}", target.rid()), content)
     }
 
     /// The source record is the same workout as the session.
     pub fn same_as(&mut self, at: &str, actor: &str, target: &Source, session: &str) -> Result<Write> {
         let rid = format!("same_as:{}", target.rid());
+        self.source(target)?;
+        if self.fields(&key("session", session)).is_none() {
+            return refused(format!("no session/{session}"));
+        }
         let content = json!({"effect": "same_as", "target": target.rid(), "with": {"kind": "session", "id": session}});
-        self.overlay(at, actor, target, &rid, content)
+        self.overlay(at, actor, &rid, content)
     }
 
-    fn overlay(&mut self, at: &str, actor: &str, target: &Source, rid: &str, content: Value) -> Result<Write> {
-        if self.gone.contains(&key("source_record", &target.rid())) {
+    /// An overlay's target: a source record that is there now, never one erased or deleted.
+    fn source(&self, target: &Source) -> Result<()> {
+        let record = key("source_record", &target.rid());
+        if self.gone.contains(&record) {
             return refused("an erased record takes no overlay");
         }
+        if self.source_current(&record).is_none() {
+            return refused(format!("no {record}"));
+        }
+        Ok(())
+    }
+
+    fn overlay(&mut self, at: &str, actor: &str, rid: &str, content: Value) -> Result<Write> {
         self.commit(at, actor, Draft::new("overlay", rid, Op::Put, content, Prior::Read))
     }
 
