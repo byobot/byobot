@@ -46,9 +46,8 @@ impl Scratch {
         command_named(name).unwrap().run(&mut self.1, &actor, args.as_object().unwrap().clone())
     }
 
-    /// The answer, with whole numbers as integers, as the old tests compared them.
     fn run(&mut self, name: &str, args: Value) -> Value {
-        whole(self.try_run(name, args).unwrap())
+        self.try_run(name, args).unwrap()
     }
 
     fn log(&mut self, kind: &str, id: Option<&str>, payload: Value) -> Value {
@@ -61,18 +60,6 @@ impl Scratch {
             Err(Error::Hinted(m, d)) => format!("{m} {d}"),
             other => panic!("{name} wasn't refused: {other:?}"),
         }
-    }
-}
-
-fn whole(v: Value) -> Value {
-    match v {
-        Value::Number(n) => match n.as_f64() {
-            Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => json!(f as i64),
-            _ => Value::Number(n),
-        },
-        Value::Array(a) => a.into_iter().map(whole).collect(),
-        Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, whole(v))).collect()),
-        v => v,
     }
 }
 
@@ -254,7 +241,7 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
     assert!(s.refused("list", json!({"kind": "effort", "detail": "brief"})).starts_with("detail doesn't apply"));
     let out = s.run("list", json!({"kind": "effort", "limit": 2}));
     assert_eq!((out["count"].clone(), out["truncated"].clone()), (json!(2), json!(true)));
-    assert_eq!(out["items"][0]["metrics"]["reps"]["value"], 7);
+    assert_eq!(out["items"][0]["metrics"]["reps"]["value"], 7.0);
     assert_eq!(out["untrusted_text"]["in"], json!(["items"]));
     let out = s.run("list", json!({"kind": "effort", "since": "2026-11-26", "until": "2026-11-27"}));
     assert_eq!(out["count"], 1);
@@ -362,7 +349,7 @@ fn effort_history_compares_loads_only_at_one_location() {
         (&json!(sid), &json!("example_gym"), &json!("2026-11-18"))
     );
     let loads: Vec<&Value> = time["sets"].as_array().unwrap().iter().map(|s| &s["metrics"]["load"]["value"]).collect();
-    assert_eq!(loads, [&json!(100), &json!(105)]);
+    assert_eq!(loads, [&json!(100.0), &json!(105.0)]);
 
     let anywhere = history(&mut s, json!({"activity": "barbell_back_squat"}));
     let at: Vec<&Value> = anywhere["times"].as_array().unwrap().iter().map(|t| &t["location_id"]).collect();
@@ -551,7 +538,7 @@ fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
     let from = json!({"kind": "source_record", "id": id});
     assert_eq!(
         s.run("list", json!({"kind": "workouts", "source": "whoop"}))["items"][0]["metrics"],
-        json!({"duration": {"value": 2700, "unit": "s", "from": from}, "whoop_strain": {"value": 8.1, "from": from}})
+        json!({"duration": {"value": 2700.0, "unit": "s", "from": from}, "whoop_strain": {"value": 8.1, "from": from}})
     );
     s.run("undo", json!({"event_id": said["events"][0]["id"]}));
     assert_eq!(joined(&mut s), both_in(&overlapping));
@@ -572,14 +559,14 @@ fn source_priority_picks_which_source_gives_each_value() {
         s.run("query", json!({"sql": sql}))["rows"][0]["value"].clone()
     };
     s.log("setting", Some("source_priority"), json!({"value": {"default": []}}));
-    assert_eq!(heart_rate(&mut s), 140);
+    assert_eq!(heart_rate(&mut s), 140.0);
     let codes = |s: &mut Scratch, order: Value| {
         let patch = json!({"value": {"codes": {"heart_rate": order}}});
         s.run("edit", json!({"kind": "setting", "id": "source_priority", "patch": patch}));
         heart_rate(s)
     };
-    assert_eq!(codes(&mut s, json!(["apple_health"])), 150);
-    assert_eq!(codes(&mut s, json!([])), 140);
+    assert_eq!(codes(&mut s, json!(["apple_health"])), 150.0);
+    assert_eq!(codes(&mut s, json!([])), 140.0);
 }
 
 #[test]
@@ -762,7 +749,7 @@ fn review_summarizes_recent_training() {
         json!({"planned": 2, "done": 1,
         "missed": [{"id": WED, "scheduled_on": "2026-11-18", "name": "Pull again"}]})
     );
-    let sets = json!([{"load": "60 kg", "reps": 8, "rpe": 7.5}, {"reps": "8-10", "side": "left"}]);
+    let sets = json!([{"load": "60 kg", "reps": 8.0, "rpe": 7.5}, {"reps": "8-10", "side": "left"}]);
     assert_eq!(
         out["exercises"],
         json!([{"activity_id": "x.barbell_row", "location_id": "example_gym",
@@ -836,7 +823,7 @@ fn review_shows_recovery_and_imported_workouts() {
     assert_eq!(
         out["recovery"],
         json!([{"date": "2026-11-20", "asleep": {"value": 3.5, "unit": "h"},
-        "hrv_rmssd": {"value": 61.2, "unit": "ms"}, "whoop_recovery_score": {"value": 68, "unit": "%"},
+        "hrv_rmssd": {"value": 61.2, "unit": "ms"}, "whoop_recovery_score": {"value": 68.0, "unit": "%"},
         "whoop_strain": {"value": 12.7}}])
     );
     assert_eq!(
@@ -880,19 +867,19 @@ fn review_shows_activity_mobility_vitals_and_your_own_measurement_first() {
     assert_eq!(
         out["activity"],
         json!([{"date": "2026-11-20", "distance_walking_running": {"value": 7.2, "unit": "km"},
-        "exercise_time": {"value": 42, "unit": "min"}, "heart_rate": {"value": 71.4, "unit": "/min"},
-        "stand_time": {"value": 30, "unit": "min"}, "step_count": {"value": 9412}}])
+        "exercise_time": {"value": 42.0, "unit": "min"}, "heart_rate": {"value": 71.4, "unit": "/min"},
+        "stand_time": {"value": 30.0, "unit": "min"}, "step_count": {"value": 9412.0}}])
     );
     assert_eq!(out["mobility"], json!([{"date": "2026-11-20", "walking_speed": {"value": 4.7, "unit": "km/h"}}]));
     assert_eq!(
         out["vitals"],
         json!([{"date": "2026-11-20",
-        "blood_pressure_systolic": {"value": 118, "unit": "mm[Hg]"}}])
+        "blood_pressure_systolic": {"value": 118.0, "unit": "mm[Hg]"}}])
     );
     assert_eq!(
         out["body"],
         json!([{"date": "2026-11-20", "body_mass": {"value": 81.5, "unit": "kg"},
-        "waist_circumference": {"value": 82, "unit": "cm"}}])
+        "waist_circumference": {"value": 82.0, "unit": "cm"}}])
     );
 }
 
@@ -979,8 +966,8 @@ fn a_correction_fixes_the_readings_it_names() {
     let sql = "SELECT code, value, overlay_id IS NOT NULL AS corrected FROM observations ORDER BY code, value";
     assert_eq!(
         s.run("query", json!({"sql": sql}))["rows"],
-        json!([{"code": "body_mass", "value": 80, "corrected": 1}, {"code": "hrv_rmssd", "value": 50, "corrected": 1},
-            {"code": "whoop_recovery_score", "value": 68, "corrected": 0}])
+        json!([{"code": "body_mass", "value": 80.0, "corrected": 1}, {"code": "hrv_rmssd", "value": 50.0, "corrected": 1},
+            {"code": "whoop_recovery_score", "value": 68.0, "corrected": 0}])
     );
 }
 
