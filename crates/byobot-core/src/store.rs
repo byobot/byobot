@@ -223,10 +223,10 @@ impl Store {
             conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(each))?;
         }
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        // A write acknowledged to a phone must survive power loss, so every commit is flushed; on macOS only
-        // fullfsync reaches the disk itself.
+        // A write acknowledged to a phone must survive power loss, so every commit is flushed; on Apple systems
+        // only fullfsync reaches the disk itself.
         conn.pragma_update(None, "synchronous", "FULL")?;
-        if cfg!(target_os = "macos") {
+        if cfg!(target_vendor = "apple") {
             conn.pragma_update(None, "fullfsync", "ON")?;
         }
         conn.pragma_update(None, "busy_timeout", BUSY_MS)?;
