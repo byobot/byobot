@@ -606,9 +606,8 @@ impl Store {
             other => other?,
         }
         let after = self.overlay_targets(kind, rid)?;
-        let this = (kind.to_string(), rid.to_string());
         for (k, i) in before.union(&after) {
-            if k == "source_record" && (k, i) != (&this.0, &this.1) {
+            if k == "source_record" {
                 self.reproject(i)?;
             }
         }
