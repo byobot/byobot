@@ -1195,33 +1195,24 @@ public struct Attachment: Codable, Equatable, Hashable, Sendable, Identifiable {
 public struct CorrectedFields: Codable, Equatable, Hashable, Sendable {
     public var name: String?
     public var time: RecordTime?
-    public var activityId: String?
-    public var locationId: String?
     public var metrics: Metrics?
     public var value: Scalar?
     public var unit: String?
-    public var notes: String?
 
-    public init(name: String? = nil, time: RecordTime? = nil, activityId: String? = nil, locationId: String? = nil, metrics: Metrics? = nil, value: Scalar? = nil, unit: String? = nil, notes: String? = nil) {
+    public init(name: String? = nil, time: RecordTime? = nil, metrics: Metrics? = nil, value: Scalar? = nil, unit: String? = nil) {
         self.name = name
         self.time = time
-        self.activityId = activityId
-        self.locationId = locationId
         self.metrics = metrics
         self.value = value
         self.unit = unit
-        self.notes = notes
     }
 
     enum CodingKeys: String, CodingKey {
         case name
         case time
-        case activityId = "activity_id"
-        case locationId = "location_id"
         case metrics
         case value
         case unit
-        case notes
     }
 }
 

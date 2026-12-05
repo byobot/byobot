@@ -256,9 +256,9 @@ fn a_correction_merges_and_is_refused_when_it_would_run_backwards() {
     assert!(m.contains("end before it starts"), "{m}");
     let both = json!({"time": {"start": "2026-03-02T12:00:00-05:00", "end": "2026-03-02T13:00:00-05:00"}});
     writes::correct(&mut s, &me(), &target, &fields(both.clone())).unwrap();
-    let later = writes::correct(&mut s, &me(), &target, &fields(json!({"notes": "felt good"}))).unwrap();
-    assert_eq!(later["payload"]["fields"], json!({"time": both["time"], "notes": "felt good"}));
-    let m = invalid(writes::correct(&mut s, &me(), &target, &fields(json!({"time": null, "notes": null}))));
+    let later = writes::correct(&mut s, &me(), &target, &fields(json!({"name": "Easy run"}))).unwrap();
+    assert_eq!(later["payload"]["fields"], json!({"time": both["time"], "name": "Easy run"}));
+    let m = invalid(writes::correct(&mut s, &me(), &target, &fields(json!({"time": null, "name": null}))));
     assert!(m.contains("nothing left to correct"), "{m}");
 }
 

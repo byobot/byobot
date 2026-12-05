@@ -282,12 +282,9 @@
           "properties": {
             "name": { "$ref": "common.schema.json#/$defs/name" },
             "time": { "$ref": "common.schema.json#/$defs/time" },
-            "activity_id": { "$ref": "common.schema.json#/$defs/activity_id" },
-            "location_id": { "$ref": "common.schema.json#/$defs/slug" },
             "metrics": { "$ref": "common.schema.json#/$defs/metrics" },
             "value": { "type": ["number", "string", "boolean"] },
-            "unit": { "$ref": "common.schema.json#/$defs/unit" },
-            "notes": { "$ref": "common.schema.json#/$defs/text" }
+            "unit": { "$ref": "common.schema.json#/$defs/unit" }
           }
         },
         "with": { "$ref": "common.schema.json#/$defs/ref", "description": "For `same_as`: the record the target is the same as." },
@@ -307,7 +304,7 @@
           "properties": {
             "effect": { "const": "same_as" },
             "target": { "properties": { "kind": { "const": "source_record" } } },
-            "with": { "properties": { "kind": { "enum": ["session", "observation", "source_record"] } } }
+            "with": { "properties": { "kind": { "enum": ["session", "source_record"] } } }
           },
           "required": ["with"],
           "not": { "required": ["fields"] }

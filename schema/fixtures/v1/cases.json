@@ -3515,6 +3515,139 @@
    }
   },
   {
+   "name": "overlay/correct_activity",
+   "outcome": "rejected",
+   "description": "A correction can't move a source's workout to another activity.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000304",
+    "schema_version": 1,
+    "record": {
+     "kind": "overlay",
+     "id": "feb90373-7ad6-587c-86ce-9ca16f004667"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "example-laptop",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "effect": "correct",
+     "target": {
+      "kind": "source_record",
+      "id": "19b72b33-6dd0-5622-9580-9a410a1132f0"
+     },
+     "fields": {
+      "activity_id": "barbell_back_squat"
+     }
+    }
+   }
+  },
+  {
+   "name": "overlay/correct_location",
+   "outcome": "rejected",
+   "description": "A correction can't place a source's workout at a location.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000305",
+    "schema_version": 1,
+    "record": {
+     "kind": "overlay",
+     "id": "feb90373-7ad6-587c-86ce-9ca16f004667"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "example-laptop",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "effect": "correct",
+     "target": {
+      "kind": "source_record",
+      "id": "19b72b33-6dd0-5622-9580-9a410a1132f0"
+     },
+     "fields": {
+      "location_id": "example_gym"
+     }
+    }
+   }
+  },
+  {
+   "name": "overlay/correct_notes",
+   "outcome": "rejected",
+   "description": "A correction holds only values reads use; say why with notes on the overlay itself.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000306",
+    "schema_version": 1,
+    "record": {
+     "kind": "overlay",
+     "id": "feb90373-7ad6-587c-86ce-9ca16f004667"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "example-laptop",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "effect": "correct",
+     "target": {
+      "kind": "source_record",
+      "id": "19b72b33-6dd0-5622-9580-9a410a1132f0"
+     },
+     "fields": {
+      "notes": "felt easy"
+     }
+    }
+   }
+  },
+  {
+   "name": "overlay/same_as_observation",
+   "outcome": "rejected",
+   "description": "`same_as` ties a workout to a session or another source record, not a measurement.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000307",
+    "schema_version": 1,
+    "record": {
+     "kind": "overlay",
+     "id": "a2518174-ec83-5d08-be4d-f8d3dc76cb85"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "example-laptop",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "effect": "same_as",
+     "target": {
+      "kind": "source_record",
+      "id": "19b72b33-6dd0-5622-9580-9a410a1132f0"
+     },
+     "with": {
+      "kind": "observation",
+      "id": "019aa000-0000-7000-8000-000000000104"
+     }
+    }
+   }
+  },
+  {
    "name": "setting/bad_home_zone",
    "outcome": "rejected",
    "description": "A known setting's value has its schema.",
