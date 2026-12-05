@@ -576,8 +576,10 @@ mod tests {
         assert_eq!(app["client_name"], "An app");
         assert_eq!(app["token_endpoint_auth_method"], "client_secret_basic");
         assert!(app["client_secret"].is_string());
-        let (_, public) =
-            register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
+        let asked = json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none",
+            "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"]});
+        let (status, public) = register_app(host, asked).await;
+        assert_eq!(status, StatusCode::CREATED);
         assert!(public.get("client_secret").is_none());
 
         let eleven: Vec<String> = (0..11).map(|n| format!("{BACK}{n}")).collect();
