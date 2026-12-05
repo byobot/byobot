@@ -127,6 +127,7 @@ fn parser() -> clap::Command {
             .about(ABOUT)
             .disable_help_subcommand(true)
             .subcommand_value_name("command")
+            .next_display_order(100)
             .arg(
                 Arg::new("home")
                     .long("home")

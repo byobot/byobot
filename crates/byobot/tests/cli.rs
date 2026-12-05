@@ -45,6 +45,14 @@ fn help_lists_every_command_once() {
 }
 
 #[test]
+fn a_commands_help_lists_its_own_options_before_the_shared_ones() {
+    let help = text(&Home::new().run(&["effort", "history", "--help"]));
+    let at = |flag: &str| help.find(flag).unwrap_or_else(|| panic!("{flag}: {help}"));
+    assert!(at("--location") < at("--limit") && at("--limit") < at("--home"), "{help}");
+    assert!(at("--home") < at("--profile") && at("--profile") < at("--actor"), "{help}");
+}
+
+#[test]
 fn init_is_idempotent_and_profiles_keep_their_own_stores() {
     let home = Home::new();
     let first = home.ok(&["init"]);
