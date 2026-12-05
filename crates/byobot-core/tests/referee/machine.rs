@@ -661,7 +661,7 @@ impl Machine {
                 let mut sample =
                     health_workout(id, &day(at, 10, minute - 1), &day(at, 10, 57 + minute), distance as f64 * 1000.0);
                 if stamped {
-                    // A changed sample says when; one that doesn't is ordered by its id.
+                    // A changed sample says when; one that doesn't is ordered by what it says.
                     sample["raw"]["modified_at"] = day(at, 12, distance).into();
                 }
                 self.w.ingest(REPLICAS[r], "apple_health", &[("workout", id, sample)], &[]);

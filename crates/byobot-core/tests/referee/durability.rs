@@ -109,8 +109,11 @@ fn restoring_needs_an_empty_store() {
 
 fn whoop(store: &mut byobot_core::store::Store, id: &str, strain: f64, deleted: &[&str]) -> Vec<Value> {
     let (start, end) = ("2026-03-02T10:00:00.000Z", "2026-03-02T10:50:00.000Z");
-    let updated = format!("2026-03-02T11:{:02}:00.000Z", strain as u32);
-    let records = [("workout".to_string(), id.to_string(), whoop_workout(id, start, end, &updated, strain, None))];
+    let records = [(
+        "workout".to_string(),
+        id.to_string(),
+        whoop_workout(id, start, end, "2026-03-02T11:00:00.000Z", strain, None),
+    )];
     let deleted: Vec<(String, String)> = deleted.iter().map(|d| ("workout".into(), d.to_string())).collect();
     sources::ingest(store, "whoop", &records, &deleted).unwrap()
 }
@@ -157,6 +160,11 @@ fn importing_another_logbook_twice_brings_its_events_in_once() {
             .map(|r| (r.live, r.erased))
     };
     assert_eq!([kept, gone, erased].map(|id| live(&b, id)), [kept, gone, erased].map(|id| live(&a, id)));
+    let current = |s: &byobot_core::store::Store| {
+        let rid = sources::record_id(s, "whoop", "workout", gone).unwrap();
+        s.current("source_record", &rid).unwrap().map(|e| e["payload"].clone())
+    };
+    assert_eq!(current(&b), current(&a), "revisions made at one time are current alike");
     assert_eq!([0, 1].map(|n| b.record("location", &format!("place_{n}")).unwrap().is_some()), [true; 2]);
     assert!(whoop(&mut b, kept, 11.0, &[]).is_empty(), "the revision is held as this store signs it");
 }
