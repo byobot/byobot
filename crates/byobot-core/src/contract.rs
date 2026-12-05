@@ -478,13 +478,10 @@ fn index<'a>(v: &'a Value, key: &str) -> Read<&'a Value> {
     get(v, key)?.ok_or(Unreadable)
 }
 
-/// The value, or an empty object if it is empty.
+/// The value, or an empty object if there is none.
 fn or_empty(v: Option<&Value>) -> &Value {
     static EMPTY: OnceLock<Value> = OnceLock::new();
-    match v {
-        Some(v) if truthy(v) => v,
-        _ => EMPTY.get_or_init(|| json!({})),
-    }
+    v.unwrap_or_else(|| EMPTY.get_or_init(|| json!({})))
 }
 
 /// Whether a value holds something: it isn't null, false, zero or empty.
