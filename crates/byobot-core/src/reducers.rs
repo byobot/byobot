@@ -76,29 +76,6 @@ CREATE INDEX IF NOT EXISTS overlays_target ON overlays (target_kind, target_id);
 CREATE INDEX IF NOT EXISTS overlays_with ON overlays (with_kind, with_id) WHERE with_id IS NOT NULL;
 "#;
 
-const STRENGTH_SETS: &str = r#"
-CREATE VIEW IF NOT EXISTS strength_sets AS
-SELECT e.id, e.activity_id, e.session_id, e.local_date, e.performed_at, e.round, e.side,
-  coalesce(e.location_id, s.location_id) AS location_id,
-  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'reps') AS reps,
-  (SELECT std_value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'load')
-    AS load_kg,
-  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rir') AS rir,
-  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rpe') AS rpe
-FROM efforts e LEFT JOIN sessions s ON s.id = e.session_id;"#;
-
-const PLAN_VS_ACTUAL: &str = r#"
-CREATE VIEW IF NOT EXISTS plan_vs_actual AS
-SELECT e.id AS effort_id, e.planned_session_id, e.planned_effort_id, e.activity_id, e.round, e.local_date,
-  t.value AS target_reps, t.min AS target_reps_min, t.max AS target_reps_max,
-  l.std_value AS target_load_kg, l.std_min AS target_load_kg_min, l.std_max AS target_load_kg_max,
-  a.reps AS actual_reps, a.load_kg AS actual_load_kg, a.rir AS actual_rir
-FROM efforts e JOIN strength_sets a ON a.id = e.id
-LEFT JOIN metrics t ON t.owner_kind = 'planned_session' AND t.owner_id = e.planned_session_id
-  AND t.part_id = e.planned_effort_id AND t.code = 'reps'
-LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.planned_session_id
-  AND l.part_id = e.planned_effort_id AND l.code = 'load'
-WHERE e.planned_effort_id IS NOT NULL;"#;
 /// Raise when records are derived differently, so stores rebuild on open.
 pub const RULES: u32 = 1;
 /// The tables each kind writes; its rows are those whose owner column (`id` unless named here) is the record's id.
@@ -145,13 +122,9 @@ type Out = Result<(), Fault>;
 pub fn ddl() -> &'static str {
     static DDL: OnceLock<String> = OnceLock::new();
     DDL.get_or_init(|| {
-        let views: String = all_views().map(|(_, view)| view).collect();
+        let views: String = views::VIEWS.map(|(_, view)| view).concat();
         format!("{TABLES_DDL}{}{views}\n", occurrences::DDL)
     })
-}
-
-fn all_views() -> impl Iterator<Item = (&'static str, &'static str)> {
-    [("strength_sets", STRENGTH_SETS), ("plan_vs_actual", PLAN_VS_ACTUAL)].into_iter().chain(views::VIEWS)
 }
 
 fn derived() -> BTreeSet<&'static str> {
@@ -217,7 +190,7 @@ pub fn seed_library(conn: &Connection, library: &Library) -> Out {
 }
 
 pub fn drop(conn: &Connection) -> rusqlite::Result<()> {
-    for (view, _) in all_views() {
+    for (view, _) in views::VIEWS {
         conn.execute(&format!("DROP VIEW IF EXISTS {view}"), [])?;
     }
     for table in derived() {
