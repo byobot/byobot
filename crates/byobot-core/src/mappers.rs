@@ -367,7 +367,7 @@ fn thousandth(v: &Value) -> Read<Value> {
 
 fn quantity(code: &str, value: Value, unit: Option<&str>, start: &str, end: Option<&str>) -> Value {
     let mut time = json!({"start": start});
-    if let Some(end) = end.filter(|e| !e.is_empty() && *e != start) {
+    if let Some(end) = end.filter(|e| *e != start) {
         time["end"] = end.into();
     }
     let mut out = json!({"code": code, "value": value, "time": time});
