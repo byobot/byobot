@@ -71,8 +71,8 @@ jobs:
       - name: Each planted bug breaks a rule
         run: |
           for bug in seq stale cut forget unblank mix head; do
-            quint run bugs.qnt --main=$bug --invariant=rules --max-steps=16 --max-samples=200000 --seed=1 --backend=rust 2>&1 \
-              | grep -q "Found an issue" || { echo "the rules missed the planted bug: $bug"; exit 1; }
+            out=$(quint run bugs.qnt --main=$bug --invariant=rules --max-steps=16 --max-samples=200000 --seed=1 --backend=rust 2>&1 || true)
+            grep -q "Found an issue" <<<"$out" || { echo "$out"; echo "no rule broke for the planted bug: $bug"; exit 1; }
           done
 
   generated:
