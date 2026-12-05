@@ -151,3 +151,36 @@ fn daily_takes_each_value_from_one_source_yours_first() {
         ]),
     );
 }
+
+#[test]
+fn a_whoop_night_and_the_day_it_starts_count_toward_the_morning_you_woke() {
+    let f = fixture("woke");
+    let mut s = open(&f.0);
+    // The cycle starts at sleep onset, 23:00 on Mar 1 local; you woke at 07:00 on Mar 2.
+    let sleep = json!({"id": "s1", "start": "2026-03-02T04:00:00.000Z", "end": "2026-03-02T12:00:00.000Z",
+        "timezone_offset": "-05:00", "nap": false, "updated_at": "2026-03-02T12:30:00.000Z", "score_state": "SCORED",
+        "score": {"stage_summary": {"total_light_sleep_time_milli": 14_400_000, "total_awake_time_milli": 3_600_000},
+            "sleep_performance_percentage": 90}});
+    let cycle = json!({"id": 1, "start": "2026-03-02T04:00:00.000Z", "end": null, "timezone_offset": "-05:00",
+        "updated_at": "2026-03-02T20:00:00.000Z", "score_state": "SCORED", "score": {"strain": 12.0}});
+    let recovery = json!({"cycle_id": 1, "sleep_id": "s1", "created_at": "2026-03-02T12:10:00.000Z",
+        "updated_at": "2026-03-02T12:10:00.000Z", "score_state": "SCORED", "score": {"recovery_score": 70}});
+    let records = [
+        ("sleep".to_string(), "s1".to_string(), sleep),
+        ("cycle".to_string(), "1".to_string(), cycle),
+        ("recovery".to_string(), "1".to_string(), recovery),
+    ];
+    sources::ingest(&mut s, "whoop", &records, &[]).unwrap();
+    drop(s);
+    let day = |code: &str| json!({"code": code, "date": "2026-03-02"});
+    assert_rows(
+        rows(&f.0, "SELECT code, date FROM daily ORDER BY code"),
+        json!([
+            day("asleep"),
+            day("sleep_awake_duration"),
+            day("whoop_recovery_score"),
+            day("whoop_sleep_performance"),
+            day("whoop_strain"),
+        ]),
+    );
+}

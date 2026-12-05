@@ -5,7 +5,10 @@ pub const VIEWS: [(&str, &str); 3] =
 
 const DAILY: &str = r#"
 CREATE VIEW IF NOT EXISTS daily AS
-WITH priority AS (
+WITH woke(code) AS (
+  VALUES ('sleeping_wrist_temperature'), ('sleep_light_duration'), ('sleep_deep_duration'), ('sleep_rem_duration'),
+    ('sleep_awake_duration'), ('sleep_stage'), ('whoop_strain')),
+priority AS (
   SELECT coalesce((SELECT value FROM settings WHERE id = 'source_priority'), '{}') AS p),
 ranks AS (
   SELECT code, source, CASE WHEN source IS NULL THEN 0 ELSE 1 + coalesce(
@@ -17,7 +20,8 @@ naps AS (
   SELECT id FROM source_records WHERE source = 'whoop' AND source_type = 'sleep' AND json_extract(raw, '$.nap')),
 readings AS (
   SELECT o.id, o.code, o.std_value, o.std_unit, o.text, o.start_ms, o.end_ms, o.source, r.n,
-    CASE WHEN o.code IN ('sleeping_wrist_temperature', 'sleep_light_duration', 'sleep_deep_duration', 'sleep_rem_duration', 'sleep_stage') THEN date(substr(coalesce(o.ended_at, o.started_at), 1, 19), '+6 hours') ELSE o.local_date END AS date,
+    CASE WHEN o.code IN (SELECT code FROM woke) THEN date(substr(coalesce(o.ended_at, o.started_at), 1, 19), '+6 hours')
+      ELSE o.local_date END AS date,
     CASE WHEN o.code = 'sleep_stage' THEN coalesce(
       (SELECT json_extract(raw, '$.device') FROM source_records WHERE id = o.source_record_id), '') END AS device
   FROM observations o JOIN ranks r ON r.code = o.code AND r.source IS o.source
