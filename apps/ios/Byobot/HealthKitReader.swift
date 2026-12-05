@@ -76,7 +76,7 @@ final class HealthKitReader: @unchecked Sendable {
     }
 
     /// What changed in Apple Health since the saved anchors: samples added or edited, samples deleted, and the
-    /// anchors to save once all of it has reached the laptop. Without an anchor a type is read back to `since`.
+    /// anchors to keep once the store has taken it in. Without an anchor a type is read back to `since`.
     func changes(since: Date, anchors: [String: Data]) async throws -> HealthChanges {
         let window = HKQuery.predicateForSamples(withStart: since, end: nil)
         var out = HealthChanges(readings: [], deleted: [], anchors: anchors)

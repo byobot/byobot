@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>ByobotAppGroup</key>
-	<string>$(BYOBOT_APP_GROUP)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -22,30 +20,12 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>$(PRODUCT_BUNDLE_IDENTIFIER).pairing</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>byobot</string>
-			</array>
-		</dict>
-	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
 	<key>NSHealthShareUsageDescription</key>
-	<string>byobot reads your body measurements, heart, activity, mobility, vitals, sleep and workouts, and sends them only to your own Mac. It never reads nutrition or cycle tracking.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>byobot syncs your plan and your logged training with byobot on your laptop over your local network.</string>
+	<string>byobot reads your body measurements, heart, activity, mobility, vitals, sleep and workouts, to keep them in byobot with your training. It never reads nutrition or cycle tracking.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

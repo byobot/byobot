@@ -18,12 +18,10 @@ struct TodayView: View {
                     Section(Format.day(next.scheduledOn)) { upNext(next) }
                 } else {
                     Section {
-                        if model.plan == nil && model.syncing {
-                            TrailNote(text: "Getting your plan from your laptop.")
-                        } else {
-                            DozeNote(text: model.plan == nil
-                                     ? "Pull down to get your plan from your laptop."
-                                     : "Nothing left in your plan. Ask your coach for the next one, then pull down to sync.")
+                        DozeNote(text: "Nothing planned this week.")
+                        if !model.demo && model.book.sessions.isEmpty {
+                            Button("Look around with sample data") { model.startDemo() }
+                                .frame(maxWidth: .infinity)
                         }
                     }
                 }
@@ -37,7 +35,6 @@ struct TodayView: View {
                     }
                 }
             }
-            .refreshable { await model.sync() }
             .navigationTitle("today")
             .navigationDestination(for: String.self) { WorkoutView(plannedId: $0) }
         }
@@ -45,7 +42,7 @@ struct TodayView: View {
 
     @ViewBuilder
     private func current(_ active: PerformedSession) -> some View {
-        if let planned = model.plan?.plannedSession(active.plannedSessionId) {
+        if let planned = model.book.plannedSession(active.plannedSessionId) {
             let workout = model.book.workout(planned)
             Button {
                 path.append(planned.id)
