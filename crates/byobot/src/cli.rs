@@ -437,16 +437,21 @@ fn usage_error(e: &clap::Error) -> Value {
     let name: Vec<&str> =
         usage.split(' ').skip(1).take_while(|w| w.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
     let flag = e.get(ContextKind::InvalidArg).map(|a| a.to_string()).unwrap_or_default();
-    if let (ErrorKind::UnknownArgument, Some(c), Some(arg)) =
-        (e.kind(), commands::named(&name.join(" ")), flag.strip_prefix("--"))
+    let arg = flag.strip_prefix("--").and_then(|a| a.split('=').next()).unwrap_or_default();
+    let a_flag = !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if e.kind() == ErrorKind::UnknownArgument
+        && a_flag
+        && let Some(c) = commands::named(&name.join(" "))
+        && let Err(core) = c.check(Map::from_iter([(arg.replace('-', "_"), Value::Bool(true))]))
     {
-        let arg = arg.split('=').next().unwrap_or_default().replace('-', "_");
-        if let Err(core) = c.check(Map::from_iter([(arg, Value::Bool(true))])) {
-            return core.to_json();
-        }
+        return core.to_json();
     }
-    let message: Vec<&str> = text.lines().take_while(|l| !l.is_empty()).map(str::trim).collect();
-    let message = message.join(" ").trim_start_matches("error: ").to_string();
+    let message: Vec<String> = text
+        .split("\n\n")
+        .take_while(|p| !p.starts_with("Usage: ") && !p.starts_with("For more information"))
+        .map(|p| p.lines().map(str::trim).collect::<Vec<_>>().join(" "))
+        .collect();
+    let message = message.join("; ").trim_start_matches("error: ").to_string();
     if usage.is_empty() {
         return json!({"error": "invalid", "message": message});
     }

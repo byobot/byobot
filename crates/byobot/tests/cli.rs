@@ -312,6 +312,10 @@ fn an_unknown_flag_gets_the_cores_answer_for_every_command() {
     home.ok(&["init"]);
     let e = home.err(&["same_as", "a", "b", "--bogus"]);
     assert!(e["message"].as_str().unwrap().starts_with("same_as doesn't take bogus"), "{e}");
+    let sql = "-- the newest\nselect 1 as one";
+    let e = home.err(&["query", sql]);
+    assert!(e["message"].as_str().unwrap().contains("tip: to pass"), "{e}");
+    assert_eq!(home.ok(&["query", "--", sql])["rows"][0]["one"], 1);
 }
 
 #[test]
