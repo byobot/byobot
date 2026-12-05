@@ -1,7 +1,8 @@
-// The demo, conflicts to settle, your gym and equipment, and Apple Health.
+// The demo, conflicts to settle, your gym and equipment, Apple Health and your server.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import AuthenticationServices
 import ByobotKit
 import SwiftUI
 
@@ -60,9 +61,58 @@ struct SettingsView: View {
                 } footer: {
                     Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts. It never reads nutrition or cycle tracking. Where byobot connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
                 }
+                ServerSection()
             }
         }
         .navigationTitle("settings")
+    }
+}
+
+/// Your byobot server: sign in, and this phone keeps in step with it.
+private struct ServerSection: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.webAuthenticationSession) private var browser
+    @AppStorage("serverAddress") private var address = ""
+    @State private var signingIn = false
+
+    var body: some View {
+        Section {
+            if let server = model.server {
+                LabeledContent("Signed in to", value: server.host() ?? server.absoluteString)
+                LabeledContent("Last synced", value: Format.ago(model.syncedAt))
+                Button("Sync now") { Task { await model.sync() } }
+                    .disabled(model.syncing)
+                Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+                    .tint(Style.danger)
+                    .foregroundStyle(Style.danger)
+            } else {
+                TextField("byobot.example.com", text: $address)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Sign in") { signIn() }
+                    .disabled(address.isEmpty || signingIn)
+            }
+            if let problem = model.syncProblem {
+                Text(problem).foregroundStyle(Style.danger)
+            }
+        } header: {
+            Text("Server")
+        } footer: {
+            Text("Your own byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added.")
+        }
+    }
+
+    private func signIn() {
+        signingIn = true
+        Task {
+            await model.signIn(address) { page in
+                try await browser.authenticate(using: page, callbackURLScheme: SignIn.scheme,
+                                               preferredBrowserSession: .ephemeral)
+            }
+            signingIn = false
+        }
     }
 }
 

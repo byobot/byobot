@@ -3,6 +3,8 @@
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import AuthenticationServices
+import BackgroundTasks
 import ByobotKit
 import Foundation
 import SwiftUI
@@ -25,6 +27,11 @@ final class AppModel: ObservableObject {
     /// Apple Health has types byobot reads that you haven't been asked about yet.
     @Published var healthNeedsAccess = false
     var healthEnabled: Bool { book.health.enabled }
+    /// The server you're signed in to.
+    @Published private(set) var server: URL?
+    @Published private(set) var syncedAt: String?
+    @Published private(set) var syncProblem: String?
+    var syncing: Bool { syncRun != nil }
 
     let health = HealthKitReader()
     private var store: Core?
@@ -32,13 +39,23 @@ final class AppModel: ObservableObject {
     private var core: Core? { demoStore ?? store }
     private var writing: Task<Void, Never>?
     private var readingHealth = false
+    private var opening: Task<Void, Never>?
+    private let signedIn: SignedIn
+    @Published private var syncRun: Task<Void, Never>?
+    private var syncAgain = false
+    private var syncSoon: Task<Void, Never>?
     private let origin = Origin(app: "byobot_ios", version: AppModel.version, device: UIDevice.current.name)
 
     private static let directory = "byobot"
     private static let demoDirectory = "byobot-demo"
 
+    static let backgroundSync = "io.github.byobot.sync"
+
     init() {
-        Task { await open() }
+        let account = Keychain.account()
+        signedIn = SignedIn(account) { Keychain.save($0) }
+        server = account?.server
+        opening = Task { await open() }
     }
 
     static var version: String? { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String }
@@ -102,6 +119,7 @@ final class AppModel: ObservableObject {
                 message = error.localizedDescription
             }
             await refresh()
+            syncShortly()
         }
         writing = task
         return task
@@ -179,6 +197,89 @@ final class AppModel: ObservableObject {
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    // MARK: Your server
+
+    /// Sign in at the server's page in a browser, then sync. What's already on this phone comes along.
+    func signIn(_ address: String, through browser: (URL) async throws -> URL) async {
+        do {
+            let signIn = try await SignIn.begin(address)
+            let account = try await signIn.finish(try await browser(signIn.page))
+            await signedIn.signIn(account)
+            server = account.server
+            syncProblem = nil
+            await sync()
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            // you closed the page
+        } catch {
+            syncProblem = error.localizedDescription
+        }
+    }
+
+    func signOut() async {
+        await signedIn.signOut()
+        server = nil
+        syncedAt = nil
+        syncProblem = nil
+    }
+
+    /// Send your server what's new here and take in what it has; once more after a sync under way. The demo's
+    /// store never syncs.
+    func sync() async {
+        syncAgain = true
+        if let syncRun { return await syncRun.value }
+        let run = Task {
+            await opening?.value
+            while syncAgain {
+                syncAgain = false
+                await syncOnce()
+            }
+            syncRun = nil
+        }
+        syncRun = run
+        await run.value
+    }
+
+    private func syncOnce() async {
+        guard let store, let account = await signedIn.account else { return }
+        let signedIn = self.signedIn
+        do {
+            let remote = try Server(url: account.server) { try await signedIn.token() }
+            do {
+                try await store.sync(with: remote)
+            } catch SyncError.signedOut {
+                // An access token the server turned down: a fresh one, or a sign-out if the server says so.
+                guard await signedIn.account != nil else { throw SyncError.signedOut }
+                await signedIn.expire()
+                try await store.sync(with: remote)
+            }
+            syncedAt = Timestamp.string(Date())
+            syncProblem = nil
+        } catch {
+            syncProblem = error.localizedDescription
+        }
+        server = await signedIn.account?.server
+        await refresh()
+    }
+
+    /// A sync a moment after a write, so a burst of sets goes in one.
+    private func syncShortly() {
+        guard server != nil else { return }
+        syncSoon?.cancel()
+        syncSoon = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            await sync()
+        }
+    }
+
+    /// Ask iOS to wake byobot to sync while it's in the background.
+    func scheduleBackgroundSync() {
+        guard server != nil else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.backgroundSync)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 3600)
+        try? BGTaskScheduler.shared.submit(request)
     }
 
     // MARK: Logging
