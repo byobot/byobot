@@ -22,7 +22,7 @@ const WORKOUTS: [&str; 2] = ["9a1b0000-0000-4000-8000-0000000000a1", "9a1b0000-0
 const HEALTH: [&str; 2] = ["h1", "h2"];
 const OBSERVATIONS: [&str; 2] = ["o1", "o2"];
 /// Records the machine edits; the first five can also be removed and erased.
-const EDITABLE: [(&str, &str); 11] = [
+const EDITABLE: [(&str, &str); 12] = [
     ("effort", "e1"),
     ("effort", "e2"),
     ("effort", "e3"),
@@ -34,6 +34,14 @@ const EDITABLE: [(&str, &str); 11] = [
     ("planned_session", "ps1"),
     ("observation", "o1"),
     ("setting", "home_zone"),
+    ("setting", "source_priority"),
+];
+/// The orders sources win in, as a person might set them.
+const PRIORITIES: [&str; 4] = [
+    r#"{"default": ["apple_health", "whoop"]}"#,
+    r#"{"default": ["whoop"], "codes": {"distance": ["apple_health"]}}"#,
+    r#"{"default": ["whoop", "apple_health"], "codes": {"heart_rate": ["apple_health"], "duration": ["apple_health"]}}"#,
+    r#"{"default": ["garmin"]}"#,
 ];
 const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 
@@ -65,6 +73,10 @@ pub enum Step {
     HomeZone {
         r: usize,
         zone: usize,
+    },
+    SourcePriority {
+        r: usize,
+        pick: usize,
     },
     DefineLocation {
         r: usize,
@@ -186,6 +198,7 @@ fn step() -> impl Strategy<Value = Step> {
             at
         }),
         (r(), 0..ZONES.len()).prop_map(|(r, zone)| HomeZone { r, zone }),
+        (r(), 0..PRIORITIES.len()).prop_map(|(r, pick)| SourcePriority { r, pick }),
         (r(), any::<bool>()).prop_map(|(r, gym)| DefineLocation { r, gym }),
         r().prop_map(|r| DefinePlan { r }),
         (r(), any::<bool>(), 1..5i64, any::<bool>()).prop_map(|(r, swap, rounds, again)| PlanSession {
@@ -236,6 +249,10 @@ fn link(kind: &str, id: &str) -> Value {
 
 fn log(kind: &str, id: &str, payload: Value) -> (String, String, Value) {
     (kind.into(), rid(kind, id), payload)
+}
+
+fn priority(pick: usize) -> Value {
+    serde_json::from_str(PRIORITIES[pick % PRIORITIES.len()]).unwrap()
 }
 
 pub struct Machine {
@@ -329,6 +346,17 @@ impl Machine {
         let shown = self.w.expected(name)["conflicts"].as_object().cloned().unwrap_or_default();
         let named: BTreeSet<String> = EDITABLE.iter().map(|(k, i)| key(k, i)).collect();
         shown.into_iter().filter(|(r, _)| named.contains(r)).map(|(r, v)| (r, v.as_array().unwrap().len())).collect()
+    }
+
+    /// Log the setting, or edit it if the replica has it.
+    fn set(&mut self, r: usize, id: &str, value: Value) {
+        let value = json!({"value": value});
+        let intent = if self.w.replicas[REPLICAS[r]].shadow.fields(&key("setting", id)).is_some() {
+            Intent::Edit("setting".into(), id.into(), value)
+        } else {
+            Intent::Log(vec![log("setting", id, value)])
+        };
+        self.author(r, intent);
     }
 
     fn resolve(&mut self, r: usize, record: &str, choice: Choice) {
@@ -428,16 +456,8 @@ impl Machine {
                     "time": {"start": day(at, 7, 0)}, "notes": notes});
                 self.author(r, Intent::Log(vec![log("observation", id, payload)]));
             }
-            HomeZone { r, zone } => {
-                let value = json!({"value": ZONES[zone].0});
-                let set = self.w.replicas[REPLICAS[r]].shadow.fields(&key("setting", "home_zone")).is_some();
-                let intent = if set {
-                    Intent::Edit("setting".into(), "home_zone".into(), value)
-                } else {
-                    Intent::Log(vec![log("setting", "home_zone", value)])
-                };
-                self.author(r, intent);
-            }
+            HomeZone { r, zone } => self.set(r, "home_zone", json!(ZONES[zone].0)),
+            SourcePriority { r, pick } => self.set(r, "source_priority", priority(pick)),
             DefineLocation { r, gym } => {
                 let name = if gym { "Gym" } else { "Home" };
                 self.author(r, Intent::Log(vec![log("location", "example_gym", json!({"name": name}))]));
@@ -480,7 +500,8 @@ impl Machine {
                     "effort" => json!({"metrics": {"reps": {"value": reps}}}),
                     "activity" | "location" | "planned_session" => json!({"name": format!("name {reps}")}),
                     "observation" => json!({"value": reps * 10}),
-                    "setting" => json!({"value": ZONES[reps as usize % ZONES.len()].0}),
+                    "setting" if id == "home_zone" => json!({"value": ZONES[reps as usize % ZONES.len()].0}),
+                    "setting" => json!({"value": priority(reps as usize)}),
                     _ => json!({}),
                 };
                 if kind != "setting" && (renote || patch == json!({})) {

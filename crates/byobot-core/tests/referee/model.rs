@@ -169,6 +169,23 @@ fn one_workout_from_three_sources_is_one_occurrence_with_gaps_filled() {
 }
 
 #[test]
+fn source_priority_picks_each_value_by_its_code_order() {
+    let mut w = World::new();
+    w.replica("phone");
+    let workout =
+        whoop_workout("w1", "2026-03-02T10:02:00.000Z", "2026-03-02T10:58:00.000Z", &at(59), 12.0, Some(8000.0));
+    w.ingest("phone", "whoop", &[("workout", "w1", workout)], &[]);
+    let health = health_workout("h1", "2026-03-02T10:01:00.000Z", "2026-03-02T10:59:00.000Z", 9000.0);
+    w.ingest("phone", "apple_health", &[("workout", "h1", health)], &[]);
+    let order = json!({"value": {"default": ["whoop"], "codes": {"distance": ["apple_health"]}}});
+    w.author("phone", Intent::Log(vec![("setting".into(), "source_priority".into(), order)]));
+    w.check("phone");
+    let o = &w.expected("phone")["workouts"][0];
+    assert_eq!(o["metrics"], json!({"duration_s": "3360", "distance_m": "9000", "heart_rate": "150"}));
+    assert_eq!(o["provenance"], json!({"duration_s": "whoop", "distance_m": "apple_health", "heart_rate": "whoop"}));
+}
+
+#[test]
 fn a_correction_survives_a_rescore() {
     let mut w = World::new();
     w.replica("phone");
