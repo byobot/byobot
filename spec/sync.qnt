@@ -236,7 +236,8 @@ module sync {
     s' = { ...settle(s), inflight: Set(), settled: true },
   }
 
-  action step = any {
+  // Anything but calming down.
+  action act = any {
     nondet r = PHONES.union(Set(SERVER)).oneOf()
     nondet k = Set("write", "erase").oneOf()
     nondet isBad = Set(false, true).oneOf()
@@ -252,9 +253,9 @@ module sync {
     backUp,
     restore,
     move,
-    calm,
-    all { s.settled, s' = s },
   }
+
+  action step = any { act, calm, all { s.settled, s' = s } }
 
   // ---- rules
 
@@ -303,4 +304,12 @@ module protocol {
 
 module small {
   import sync(BUG = "none", EVENTS = 2, FAULTS = 1, BATCH = 1).*
+}
+
+// Walks to replay in the core (`cargo xtask traces`): anything can happen for 16 steps, then things calm down.
+module traces {
+  import sync(BUG = "none", EVENTS = 3, FAULTS = 2, BATCH = 2) as m
+  var steps: int
+  action init = all { m::init, steps' = 0 }
+  action step = all { if (steps < 16) m::act else m::calm, steps' = steps + 1 }
 }
