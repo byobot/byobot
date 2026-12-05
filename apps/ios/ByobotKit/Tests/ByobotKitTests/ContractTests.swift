@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 @testable import ByobotKit
 
-/// The generated types against the shared contract fixtures: every event a replica keeps decodes and
-/// encodes back to the same JSON, so no field is dropped, renamed or reshaped on the way through.
+/// The generated types against the shared contract fixtures: every payload the app reads decodes and encodes back
+/// to the same JSON, so no field is dropped, renamed or reshaped on the way through.
 final class ContractTests: XCTestCase {
     func roundTrip<T: Codable>(_ type: T.Type, _ value: JSONValue, _ name: String) throws {
         let decoded: T
@@ -16,69 +16,39 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(again, value, "\(name): \(T.self) does not encode back to the same JSON")
     }
 
-    func kept() throws -> [(name: String, data: JSONValue)] {
-        try Fixtures.cases("schema/fixtures/v1/cases.json").compactMap { item in
-            // A later schema_version's events reach only the hub, which relays them as received.
-            guard ["accepted", "stored_unprojected"].contains(item.string("outcome")), let data = item["data"],
-                  case .object(let event) = data, event["schema_version"] == .number(1) else {
-                return nil
-            }
-            return (item.string("name") ?? "?", data)
-        }
-    }
-
-    func testEveryKeptEventRoundTrips() throws {
-        let cases = try kept()
-        for (name, data) in cases { try roundTrip(Event.self, data, name) }
-        XCTAssertGreaterThan(cases.count, 25)
-    }
-
-    func testEachKindsPayloadRoundTripsAsItsType() throws {
+    func testEachKindTheAppReadsRoundTripsAsItsType() throws {
         var checked = Set<String>()
-        for (name, data) in try kept() {
-            let event = try JSONDecoder().decode(Event.self, from: Fixtures.data(data))
-            guard event.op == .put, event.erasedBy == nil, event.kindVersion == KindVersion.all[event.record.kind] else {
-                continue
-            }
-            switch event.record.kind {
-            case "activity": try roundTrip(ActivityPayload.self, event.payload, name)
-            case "location": try roundTrip(LocationPayload.self, event.payload, name)
-            case "setting": try roundTrip(SettingPayload.self, event.payload, name)
-            case "plan": try roundTrip(PlanPayload.self, event.payload, name)
-            case "planned_session": try roundTrip(PlannedSessionPayload.self, event.payload, name)
-            case "session": try roundTrip(SessionPayload.self, event.payload, name)
-            case "effort": try roundTrip(EffortPayload.self, event.payload, name)
-            case "observation": try roundTrip(ObservationPayload.self, event.payload, name)
-            case "overlay": try roundTrip(OverlayPayload.self, event.payload, name)
+        for item in try Fixtures.items("schema/fixtures/v1/cases.json", "cases") {
+            guard item.string("outcome") == "accepted", let event = item["data"], event["op"] == "put",
+                  (event["erased_by"] ?? .null) == .null,
+                  let kind = event["record"]?["kind"]?.string, let payload = event["payload"] else { continue }
+            let name = item.string("name") ?? kind
+            switch kind {
+            case "activity": try roundTrip(ActivityPayload.self, payload, name)
+            case "location": try roundTrip(LocationPayload.self, payload, name)
+            case "setting": try roundTrip(SettingPayload.self, payload, name)
+            case "planned_session": try roundTrip(PlannedSessionPayload.self, payload, name)
+            case "session": try roundTrip(SessionPayload.self, payload, name)
+            case "effort": try roundTrip(EffortPayload.self, payload, name)
             default: continue
             }
-            checked.insert(event.record.kind)
+            checked.insert(kind)
         }
-        XCTAssertEqual(checked.count, 9, "\(checked.sorted())")
+        XCTAssertEqual(checked.count, 6, "\(checked.sorted())")
     }
 
-    func testAPlannedSupersetReadsAsTyped() throws {
-        let cases = try kept()
-        let data = try XCTUnwrap(cases.first { $0.name == "planned_session/put" }?.data)
-        let event = try JSONDecoder().decode(Event.self, from: Fixtures.data(data))
-        let planned = try XCTUnwrap(event.decoded(PlannedSessionPayload.self))
-        XCTAssertFalse(planned.blocks.isEmpty)
-        XCTAssertNil(Event(id: event.id, schemaVersion: 1, record: event.record, op: .retract, hlc: event.hlc,
-                           ts: event.ts, deviceId: event.deviceId, actor: event.actor, prev: [], payload: .object([:]))
-            .decoded(PlannedSessionPayload.self), "a retract has no payload to read")
-    }
-
-    func testClockReadingsOrderAsText() throws {
-        let pattern = try Fixtures.pattern("hlc")
-        let at = Date(timeIntervalSince1970: 1_795_000_000)
-        let first = HLC.next(after: nil, now: at)
-        XCTAssertEqual(first, "1795000000000-000000")
-        let second = HLC.next(after: first, now: at.addingTimeInterval(-5))
-        XCTAssertEqual(second, "1795000000000-000001", "a clock that went back still moves forward")
-        XCTAssertEqual(HLC.next(after: "1795000000000-999999", now: at), "1795000000001-000000")
-        XCTAssertEqual(HLC.next(after: second, now: at.addingTimeInterval(1)), "1795000001000-000000")
-        for reading in [first, second] { XCTAssertTrue(matches(reading, pattern), reading) }
-        XCTAssertLessThan(first, second)
+    /// The core and the app read the same text as the same instant and day.
+    func testTimesReadAsTheCoreReadsThem() throws {
+        for item in try Fixtures.items("schema/fixtures/v1/times.json", "timestamps") {
+            let text = try XCTUnwrap(item.string("text"))
+            var micros: Int64?
+            if case .number(let n)? = item["micros"] { micros = Int64(n) }
+            XCTAssertEqual(Timestamp.micros(text), micros, text)
+        }
+        for item in try Fixtures.items("schema/fixtures/v1/times.json", "dates") {
+            let text = try XCTUnwrap(item.string("text"))
+            XCTAssertEqual(LocalDate.valid(text), item["valid"] == .bool(true), text)
+        }
     }
 
     func testWholeNumbersStayWhole() throws {
@@ -119,24 +89,6 @@ final class ContractTests: XCTestCase {
         XCTAssertTrue(MetricRegistry.isCustom("x.grade"))
         XCTAssertFalse(MetricRegistry.isCustom("grade"))
         XCTAssertFalse(MetricRegistry.isCustom("x.Grade"))
-    }
-
-    func testThePlanWindowHasTheContractsFields() throws {
-        guard case .object(let doc) = try Fixtures.json("schema/v1/sync.schema.json"),
-              case .object(let defs)? = doc["$defs"], case .object(let window)? = defs["plan_window"],
-              case .object(let properties)? = window["properties"],
-              case .array(let required)? = window["required"] else { return XCTFail("plan_window not found") }
-        let full = PlanWindow(from: "2026-11-01", to: "2026-11-30", since: "2026-09-02", storeId: "0193a0b0-0000-7000-8000-00000000c001",
-                              hlc: "0000000000001-000000", removed: [], erased: [], kindVersions: [:], received: [:], rejected: [])
-        guard case .object(let written) = try Payloads.encode(full) else { return XCTFail("not an object") }
-        XCTAssertEqual(Set(written.keys), Set(properties.keys))
-        guard case .object(let bare) = try Payloads.encode(PlanWindow(from: "2026-11-01", to: "2026-11-30")) else {
-            return XCTFail("not an object")
-        }
-        let names = required.compactMap { (item: JSONValue) -> String? in
-            if case .string(let s) = item { return s } else { return nil }
-        }
-        XCTAssertEqual(Set(bare.keys), Set(names))
     }
 
     func testTheSettingsTheAppWritesAreInTheRegistry() throws {

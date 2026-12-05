@@ -1,0 +1,329 @@
+{
+  "activities": [
+    {
+      "id": "barbell_back_squat",
+      "payload": {
+        "name": "Barbell back squat",
+        "tags": [
+          "strength",
+          "legs"
+        ],
+        "default_metrics": [
+          "reps",
+          "load",
+          "rpe"
+        ],
+        "targets": {
+          "main": [
+            "quads",
+            "glutes"
+          ],
+          "synergists": [
+            "adductors",
+            "erector_spinae"
+          ]
+        },
+        "load_type": "barbell",
+        "equipment": [
+          "rack"
+        ]
+      }
+    },
+    {
+      "id": "pull_up",
+      "payload": {
+        "name": "Pull-up",
+        "tags": [
+          "strength",
+          "pull"
+        ],
+        "default_metrics": [
+          "reps",
+          "load"
+        ],
+        "targets": {
+          "main": [
+            "lats"
+          ],
+          "synergists": [
+            "biceps",
+            "traps",
+            "forearms"
+          ]
+        },
+        "load_type": "bodyweight",
+        "equipment": [
+          "pull_up_bar"
+        ]
+      }
+    },
+    {
+      "id": "lat_pulldown",
+      "payload": {
+        "name": "Lat pulldown",
+        "tags": [
+          "strength",
+          "pull"
+        ],
+        "default_metrics": [
+          "reps",
+          "load"
+        ],
+        "targets": {
+          "main": [
+            "lats"
+          ],
+          "synergists": [
+            "biceps",
+            "traps"
+          ]
+        },
+        "load_type": "cable"
+      }
+    },
+    {
+      "id": "pigeon_stretch",
+      "payload": {
+        "name": "Pigeon stretch",
+        "tags": [
+          "mobility",
+          "unilateral"
+        ],
+        "default_metrics": [
+          "duration"
+        ],
+        "targets": {
+          "main": [
+            "glutes"
+          ],
+          "synergists": [
+            "hip_flexors"
+          ]
+        }
+      }
+    },
+    {
+      "id": "couch_stretch",
+      "payload": {
+        "name": "Couch stretch",
+        "tags": [
+          "mobility",
+          "unilateral"
+        ],
+        "default_metrics": [
+          "duration"
+        ],
+        "targets": {
+          "main": [
+            "hip_flexors",
+            "quads"
+          ]
+        }
+      }
+    }
+  ],
+  "planned_sessions": [
+    {
+      "id": "sess_lower_a",
+      "payload": {
+        "scheduled_on": "2026-11-23",
+        "name": "Lower A",
+        "blocks": [
+          {
+            "id": "b_warmup",
+            "name": "Warm-up",
+            "efforts": [
+              {
+                "id": "e_warm",
+                "activity_id": "barbell_back_squat",
+                "metrics": {
+                  "reps": {
+                    "value": 5
+                  },
+                  "load": {
+                    "value": 60,
+                    "unit": "kg"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "b_main",
+            "rounds": 3,
+            "metrics": {
+              "rest": {
+                "value": 3,
+                "unit": "min"
+              }
+            },
+            "efforts": [
+              {
+                "id": "e_squat",
+                "activity_id": "barbell_back_squat",
+                "metrics": {
+                  "reps": {
+                    "min": 3,
+                    "max": 5
+                  },
+                  "load": {
+                    "value": 100,
+                    "unit": "kg"
+                  },
+                  "rpe": {
+                    "value": 8
+                  },
+                  "tempo": {
+                    "value": "3010"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "b_amrap",
+            "efforts": [
+              {
+                "id": "e_amrap",
+                "activity_id": "barbell_back_squat",
+                "metrics": {
+                  "reps": {
+                    "min": 8
+                  },
+                  "pct_of_1rm": {
+                    "value": 70
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "links": {
+          "part_of": {
+            "kind": "plan",
+            "id": "plan_2026_w48"
+          }
+        }
+      }
+    },
+    {
+      "id": "sess_mobility",
+      "payload": {
+        "scheduled_on": "2026-11-24",
+        "name": "Hips",
+        "blocks": [
+          {
+            "id": "b_couch",
+            "rounds": 2,
+            "efforts": [
+              {
+                "id": "e_couch_l",
+                "activity_id": "couch_stretch",
+                "side": "left",
+                "metrics": {
+                  "duration": {
+                    "value": 60,
+                    "unit": "s"
+                  }
+                }
+              },
+              {
+                "id": "e_couch_r",
+                "activity_id": "couch_stretch",
+                "side": "right",
+                "metrics": {
+                  "duration": {
+                    "value": 60,
+                    "unit": "s"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "sess_upper",
+      "payload": {
+        "scheduled_on": "2026-11-26",
+        "name": "Upper superset",
+        "blocks": [
+          {
+            "id": "b_ss",
+            "rounds": 4,
+            "metrics": {
+              "rest": {
+                "value": 90,
+                "unit": "s"
+              }
+            },
+            "efforts": [
+              {
+                "id": "e_pullup",
+                "activity_id": "pull_up",
+                "metrics": {
+                  "reps": {
+                    "min": 6,
+                    "max": 8
+                  },
+                  "load": {
+                    "value": 10,
+                    "unit": "kg"
+                  }
+                }
+              },
+              {
+                "id": "e_dip",
+                "activity_id": "dip",
+                "metrics": {
+                  "reps": {
+                    "min": 8,
+                    "max": 12
+                  },
+                  "rir": {
+                    "value": 2
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "sess_emom",
+      "payload": {
+        "scheduled_on": "2026-11-27",
+        "name": "EMOM 10",
+        "blocks": [
+          {
+            "id": "b_emom",
+            "rounds": 10,
+            "metrics": {
+              "duration": {
+                "value": 60,
+                "unit": "s"
+              }
+            },
+            "efforts": [
+              {
+                "id": "e_swing",
+                "activity_id": "kettlebell_swing",
+                "metrics": {
+                  "reps": {
+                    "value": 15
+                  },
+                  "load": {
+                    "value": 24,
+                    "unit": "kg"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
