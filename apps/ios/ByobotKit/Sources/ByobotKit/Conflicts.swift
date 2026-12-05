@@ -4,25 +4,54 @@
 
 import Foundation
 
-/// A record in conflict as the last plan showed it, with each of its current versions.
+/// A record in conflict, with each of its current versions.
 public struct Conflict: Identifiable, Equatable, Sendable {
+    public struct Version: Decodable, Equatable, Sendable {
+        /// The event that wrote it, which `resolve` keeps.
+        public var id: String
+        /// Nil when this version removed the record.
+        public var payload: JSONValue?
+        public var actor: Actor
+        public var ts: String
+
+        enum CodingKeys: String, CodingKey { case id, op, payload, actor, ts }
+
+        public init(id: String, payload: JSONValue?, actor: Actor, ts: String) {
+            self.id = id
+            self.payload = payload
+            self.actor = actor
+            self.ts = ts
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            let put = try c.decode(String.self, forKey: .op) == "put"
+            payload = try put ? c.decodeIfPresent(JSONValue.self, forKey: .payload) : nil
+            actor = try c.decode(Actor.self, forKey: .actor)
+            ts = try c.decode(String.self, forKey: .ts)
+        }
+    }
+
     public var kind: String
     public var recordId: String
-    /// What reads show meanwhile.
-    public var shown: JSONValue
-    public var versions: [ConflictVersion]
+    public var versions: [Version]
 
     public var id: String { "\(kind)/\(recordId)" }
 
-    /// The record's name, where it has one.
+    enum CodingKeys: String, CodingKey {
+        case kind, versions
+        case recordId = "id"
+    }
+
+    /// The record's name, where a version has one.
     public var name: String? {
-        if case .object(let fields) = shown, case .string(let name)? = fields["name"] { return name }
-        return nil
+        versions.lazy.compactMap { $0.payload?["name"]?.string }.first
     }
 
     /// The fields the versions don't agree on, by name.
     public var fields: [String] {
-        let payloads = versions.map { (version: ConflictVersion) -> [String: JSONValue] in
+        let payloads = versions.map { version -> [String: JSONValue] in
             if case .object(let fields)? = version.payload { return fields }
             return [:]
         }
@@ -31,27 +60,4 @@ public struct Conflict: Identifiable, Equatable, Sendable {
     }
 }
 
-extension Logbook {
-    /// Records in conflict that this phone hasn't changed since the plan showed them.
-    public var conflicts: [Conflict] {
-        guard let plan = state.plan else { return [] }
-        let pending = Set(state.pending)
-        return PlanWindow.kinds.flatMap { kind in
-            plan.records(kind).compactMap { record -> Conflict? in
-                guard record.conflict == true, let versions = record.versions, versions.count > 1 else { return nil }
-                if let mine = lastEvent(kind, record.id), fresh(mine, pending: pending) { return nil }
-                return Conflict(kind: kind, recordId: record.id, shown: record.json, versions: versions)
-            }
-        }
-    }
-
-    /// Ends a conflict with one of its versions. The write names every version as prev, which is what ends it.
-    @discardableResult
-    public mutating func resolve(_ conflict: Conflict, keeping version: ConflictVersion) -> Event {
-        let prev = conflict.versions.map(\.eventId)
-        guard let payload = version.payload else {
-            return append(conflict.kind, conflict.recordId, .retract, .object([:]), prev: prev, reverts: nil)
-        }
-        return append(conflict.kind, conflict.recordId, .put, payload, prev: prev, reverts: nil)
-    }
-}
+extension Conflict: Decodable {}
