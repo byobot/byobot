@@ -521,7 +521,7 @@ impl Store {
     fn source_event_id(&self, event: &Value) -> Option<String> {
         let (rid, prev) = (&event["record"]["id"], event["prev"].as_array()?);
         match event["op"].as_str()? {
-            "put" if prev.is_empty() => {
+            "put" => {
                 let mac = mac(&self.store_key(), &event["payload"]).ok()?;
                 self.contract.derived("source_revision", &json!([rid, mac])).ok()
             }
