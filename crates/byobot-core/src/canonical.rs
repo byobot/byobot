@@ -6,13 +6,16 @@ use std::fmt::{self, Write};
 
 use serde_json::{Number, Value};
 
-/// A number that isn't a finite double, or a whole number that a double would change.
+/// A number that isn't a finite double, or one written without a fraction or exponent that its double doesn't write
+/// back the same.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BadNumber;
 
 impl fmt::Display for BadNumber {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("numbers must be finite, and whole numbers must read back the same from a double")
+        f.write_str(
+            "numbers must be finite, and one without a fraction or exponent must read back the same from a double",
+        )
     }
 }
 

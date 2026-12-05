@@ -20,7 +20,7 @@ A record is `kind` + `id`. Each event writes exactly one; its type is `<kind>.<o
 | `plan`, `planned_session`, `session`, `effort`, `observation` | A UUIDv7, minted when the record is created. |
 | `source_record`, `overlay` | A UUIDv5 derived as below, so two devices produce the same id. |
 
-Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of an array, with the namespace from `registry.json`. Numbers are doubles: a payload with a number that isn't finite, or a whole number that a double would change, is refused. [`canonical.json`](../fixtures/v1/canonical.json) has test vectors, and [`ids.json`](../fixtures/v1/ids.json) the ids of example payloads.
+Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of an array, with the namespace from `registry.json`. Numbers are doubles: a payload is refused if a number isn't finite, or is written without a fraction or exponent and its double doesn't write it back the same, in full or as ECMAScript writes it (`9007199254740993` is refused; `9007199254740993.0` reads as `9007199254740992`). [`canonical.json`](../fixtures/v1/canonical.json) has test vectors, and [`ids.json`](../fixtures/v1/ids.json) the ids of example payloads.
 
 - `source_record` record: `["<source>", "<source_type>", "<source_id>"]` in `source_record`.
 - Its `put` event: `["<record id>", "<mac>"]` in `source_revision`, where `mac` is the lowercase hex HMAC-SHA256 of the canonical JSON of the payload, keyed by the store key.
