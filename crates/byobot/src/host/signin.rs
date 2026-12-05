@@ -96,4 +96,23 @@ mod tests {
         tries.right("guest");
         assert!(tries.start("guest"));
     }
+
+    #[test]
+    fn a_window_that_ended_starts_the_count_again() {
+        let tries = Tries::default();
+        tries.0.lock().unwrap().insert("guest".into(), (TRIES, now() - WINDOW_SECONDS));
+        assert!(tries.open("guest"));
+        tries.wrong("guest");
+        assert_eq!(tries.0.lock().unwrap()["guest"].0, 1);
+        tries.0.lock().unwrap().insert("guest".into(), (TRIES, now() - WINDOW_SECONDS + 60));
+        assert!(!tries.open("guest"));
+    }
+
+    #[test]
+    fn a_password_has_ten_to_two_hundred_characters() {
+        assert!(hash(&"é".repeat(SHORTEST)).is_ok(), "characters, not bytes");
+        assert!(hash(&"a".repeat(SHORTEST - 1)).is_err());
+        assert!(hash(&"a".repeat(LONGEST)).is_ok());
+        assert!(hash(&"a".repeat(LONGEST + 1)).is_err());
+    }
 }
