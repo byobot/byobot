@@ -64,8 +64,8 @@ Codes are open too. A code, unit or category value this replica's registry doesn
 Reads show a workout once, however many authors recorded it.
 
 - Your sessions are a workout each; two never merge.
-- Two source workouts belong together when they overlap by at least half the shorter one (one without an end, when it falls within the other) or a `same_as` overlay ties them, directly or through other source workouts.
-- Such a group joins the session one of its workouts is tied to by `same_as`, or else a session one of them overlaps as above: of several, the one they share the most time with, then the one that starts first, then the lowest id. A group that joins none is a workout of its own.
+- Two source sessions belong together when they overlap by at least half the shorter one (one without an end, when it falls within the other) or a `same_as` overlay ties them, directly or through other source sessions.
+- Such a group joins the session one of its members is tied to by `same_as`, or else a session one of them overlaps as above: of several, the one they share the most time with, then the one that starts first, then the lowest id. A group that joins none is a workout of its own.
 - Each value comes from the first record that has it: yours, then sources in `source_priority` order (its `codes` override `default` for those codes; without it, `whoop` then `apple_health`), then the earlier start, then the lower id. The workout's time comes from the first record.
 
 ## Planned session parts
