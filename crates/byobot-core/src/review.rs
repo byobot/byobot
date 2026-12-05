@@ -307,3 +307,12 @@ pub fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Valu
         "upcoming": planned.into_iter().filter(|p| p["scheduled_on"].as_str() >= Some(last.as_str())).collect::<Vec<_>>(),
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_week_starts_on_its_monday() {
+        let days = ["2026-11-16", "2026-11-18", "2026-11-22", "2026-11-23"].map(super::monday);
+        assert_eq!(days, ["2026-11-16", "2026-11-16", "2026-11-16", "2026-11-23"]);
+    }
+}
