@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use serde_json::{Map, Value, json};
 
 use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
-use crate::contract::{REGISTRY, SCHEMA_VERSION, SCHEMAS};
+use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::query;
 use crate::reads;
 use crate::review;
@@ -336,15 +336,12 @@ fn records(kind: &str, payload: &Value, id: Option<&str>) -> Result<Vec<New>> {
 
 const SCHEMA_NAMES: [&str; 8] = ["common", "records", "event", "registry", "sync", "sql", "guide", "vocabulary"];
 
+/// `schema registry` is the code registry itself; the others are JSON Schema files.
 fn schema(name: &str) -> Value {
-    let text = match name {
-        "registry" => REGISTRY,
-        "common" => SCHEMAS[0],
-        "records" => SCHEMAS[1],
-        "event" => SCHEMAS[2],
-        _ => SCHEMAS[4],
-    };
-    serde_json::from_str(text).expect("the shipped schemas are JSON")
+    match name {
+        "registry" => serde_json::from_str(REGISTRY).expect("the registry is JSON"),
+        name => shipped_schema(&format!("/{name}.schema.json")),
+    }
 }
 
 const WRITE_HELP: &str = "Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
