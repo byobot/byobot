@@ -76,7 +76,7 @@ fn text(s: &str) -> SqlValue {
 
 /// A date bounds a local date; a timestamp bounds an instant, in Unix milliseconds.
 fn bound(at: &str) -> Result<SqlValue> {
-    if at.len() == 10 && time::date(at).is_some() {
+    if time::date(at).is_some() {
         return Ok(text(at));
     }
     match time::parse(at).and_then(time::Written::moment) {
