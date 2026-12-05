@@ -675,11 +675,7 @@ impl Store {
     /// Become a replica of another store: take its id and key. Only an empty store can, since events made with
     /// the old key no longer verify.
     pub fn adopt(&mut self, store_id: &str, store_key: &str) -> Result<()> {
-        let id = Uuid::try_parse(store_id).is_ok_and(|u| u.hyphenated().to_string() == store_id);
-        let key = store_key.len() == 64 && store_key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-        if !id || !key {
-            return Err(invalid("a store id is a UUID and its key 64 lowercase hex digits"));
-        }
+        identity(store_id, store_key)?;
         self.transaction(|s| {
             if !s.is_empty()? {
                 return Err(Error::Conflict("only an empty store can join another".into()));
@@ -687,6 +683,30 @@ impl Store {
             s.set("store_id", store_id)?;
             s.set("store_key", store_key)
         })
+    }
+
+    /// Become a replica of another store and keep every event, as importing them into it would: source revisions
+    /// are signed again with its key and the deletions and erases that name them follow. All or none.
+    pub fn join(&mut self, store_id: &str, store_key: &str) -> Result<()> {
+        identity(store_id, store_key)?;
+        self.transaction(|s| {
+            let events = s.events(0)?;
+            // the one rewrite of the log: its guard is put back, with the rest of the DDL, before this commits
+            s.conn
+                .execute_batch("DROP TRIGGER events_append_only_delete; DELETE FROM events; DELETE FROM unprojected")?;
+            s.conn.execute_batch(DDL)?;
+            s.set("store_id", store_id)?;
+            s.set("store_key", store_key)?;
+            let mut renamed = BTreeMap::new();
+            for mut event in events {
+                s.signed_here(&mut event, &mut renamed);
+                if let (Outcome::Rejected, why) = s.admit(&event)? {
+                    return Err(invalid(format!("event {} can't join that store: {why}", event["id"])));
+                }
+            }
+            s.rebuild()
+        })?;
+        self.compact()
     }
 
     // -- reads ---------------------------------------------------------------------
@@ -1087,6 +1107,13 @@ const RUNAWAY_MS: i64 = 24 * 3600 * 1000;
 /// clock, since a runaway peer drags every later `hlc` with it.
 fn runaway(ts: &Value, wall: Moment) -> bool {
     moment(ts).is_ok_and(|ts| ts.millis() - wall.millis() > RUNAWAY_MS)
+}
+
+/// A store id is a hyphenated UUID and its key 64 lowercase hex digits.
+fn identity(store_id: &str, store_key: &str) -> Result<()> {
+    let id = Uuid::try_parse(store_id).is_ok_and(|u| u.hyphenated().to_string() == store_id);
+    let key = store_key.len() == 64 && store_key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    if id && key { Ok(()) } else { Err(invalid("a store id is a UUID and its key 64 lowercase hex digits")) }
 }
 
 #[cfg(test)]
