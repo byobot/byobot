@@ -34,7 +34,7 @@ The store key is 32 random bytes created with the store. It never enters the log
 - Events order by `hlc`, then `id`. A writer sets `hlc` to the larger of its wall clock in ms and the highest `hlc` it has seen, raising the counter when the milliseconds don't move. Receiving an event raises the highest seen.
 - An `hlc` at or past 2200-01-01T00:00:00Z (7258118400000 ms) is rejected, whatever the event's `schema_version`.
 - `ts` is the author's wall time, for display. Neither `ts` nor arrival order decides anything.
-- Instants compare as instants, never as text. A record's local date comes from its own offset (or its `zone`); anything without one uses the `home_zone` setting, never the reading machine's zone.
+- Instants compare as instants, never as text. A record's local date comes from its own offset (or its `zone`); anything without one uses the `home_zone` setting, never the reading machine's zone. [`times.json`](../fixtures/v1/times.json) has timestamps and dates to read, and the instant each one names.
 
 ## Writes and conflicts
 
