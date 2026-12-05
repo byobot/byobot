@@ -9,6 +9,7 @@ use tokio::sync::oneshot;
 
 type Job = Box<dyn FnOnce(Result<&mut Store, Error>) + Send>;
 
+#[derive(Clone)]
 pub struct Owner {
     jobs: mpsc::Sender<Job>,
 }
