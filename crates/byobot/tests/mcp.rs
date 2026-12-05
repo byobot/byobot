@@ -99,10 +99,11 @@ fn the_tools_are_the_table_less_people_only_commands() {
     let (mut c, _) = Client::start(&home, &[], LATEST);
     let tools = c.ask("tools/list", json!({}))["result"]["tools"].clone();
     let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    let wanted: Vec<String> = table::commands().iter().filter(|c| c.agents).map(|c| c.tool()).collect();
+    let mut wanted: Vec<String> = table::commands().iter().filter(|c| c.agents).map(|c| c.tool()).collect();
+    wanted.push("import_whoop".into());
     assert_eq!(names, wanted);
     assert!(!names.contains(&"erase") && names.contains(&"swap_list"));
-    for t in tools.as_array().unwrap() {
+    for t in tools.as_array().unwrap().iter().filter(|t| t["name"] != "import_whoop") {
         let c = table::commands().iter().find(|c| c.tool() == t["name"]).unwrap();
         assert_eq!(t["inputSchema"], c.input_schema(), "{}", c.name);
         assert_eq!(t["annotations"]["readOnlyHint"], !c.writes, "{}", c.name);
@@ -215,4 +216,18 @@ fn errors_match_the_command_line() {
         let mcp = Client::answer(&c.call("list", arguments));
         assert_eq!(cli, mcp, "{args:?}");
     }
+}
+
+#[test]
+fn importing_from_whoop_before_connecting_says_how_to_connect() {
+    let home = Home::new();
+    home.ok(&["init"]);
+    let (mut c, _) = Client::start(&home, &[], LATEST);
+    let mcp = Client::answer(&c.call("import_whoop", json!({"days": 3})));
+    assert_eq!(mcp, home.err(&["import", "whoop", "--days", "3"]));
+    assert_eq!(mcp["error"], "not_found");
+    assert!(mcp["message"].as_str().unwrap().contains("byobot connect whoop"));
+    let bad = Client::answer(&c.call("import_whoop", json!({"days": 0})));
+    assert_eq!(bad, home.err(&["import", "whoop", "--days", "0"]));
+    assert_eq!(bad["error"], "invalid");
 }

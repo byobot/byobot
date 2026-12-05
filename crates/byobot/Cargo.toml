@@ -16,6 +16,7 @@ data-encoding = "2.11.1"
 getrandom = "0.4.3"
 jsonschema = { version = "0.64.1", default-features = false, features = ["arbitrary-precision"] }
 rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-io"] }
+rpassword = "7.5.5"
 serde_json.workspace = true
 sha2 = "0.11.0"
 tokio = { version = "1.54.1", features = ["rt", "macros", "io-std", "sync"] }
