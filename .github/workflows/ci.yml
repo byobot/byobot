@@ -78,6 +78,17 @@ jobs:
       - name: Check the Swift types, the library and the mascot's images
         run: cargo xtask gen --check
 
+  deny:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: cargo-deny
+        run: cargo install --locked cargo-deny@0.22.3
+      - name: Advisories, licences, bans and sources
+        run: cargo deny --locked check
+
   ios:
     name: iPhone app (ByobotKit tests, simulator build)
     runs-on: xcode-27
