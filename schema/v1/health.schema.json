@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/byobot/byobot/v0.1.0/schema/v1/health.schema.json",
+  "title": "byobot health samples, v1",
+  "description": "Samples as an app reads them from a health store, the input to the core's health ingest.",
+  "$defs": {
+    "sample": {
+      "description": "One sample as the app reads it from a health store. A Mac drops a field it doesn't know, so one a newer app adds changes no revision.",
+      "type": "object",
+      "required": [
+        "source",
+        "source_id",
+        "type",
+        "start"
+      ],
+      "properties": {
+        "source": {
+          "const": "apple_health",
+          "description": "Where the sample was read."
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Its id in that health store, such as a HealthKit UUID."
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Its type there, such as HKQuantityTypeIdentifierBodyMass."
+        },
+        "start": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "end": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "value": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "device": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The device or app that recorded it."
+        },
+        "origin_app": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The bundle id of the app that wrote it to the health store, such as com.example.scale."
+        },
+        "raw": {
+          "type": "object",
+          "description": "Anything else the health store gave, such as a workout's totals. A running total sent again during the day carries its `modified_at`."
+        }
+      },
+      "additionalProperties": false
+    },
+    "deletion": {
+      "description": "A sample the health store says was deleted.",
+      "type": "object",
+      "required": [
+        "source",
+        "source_id",
+        "type"
+      ],
+      "properties": {
+        "source": {
+          "const": "apple_health"
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
