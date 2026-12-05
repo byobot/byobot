@@ -275,3 +275,35 @@ pub fn rebuild(conn: &Connection) -> Result<()> {
     }
     resolve(conn, everything, Vec::new())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: i64, end: i64) -> Item {
+        Item {
+            kind: String::new(),
+            id: String::new(),
+            you: false,
+            source: None,
+            order: None,
+            row: Vec::new(),
+            start,
+            end,
+            metrics: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn workouts_overlap_by_half_the_shorter_and_a_point_joins_what_it_falls_within() {
+        let joins = |a: (i64, i64), b: (i64, i64)| {
+            let (a, b) = (at(a.0, a.1), at(b.0, b.1));
+            let one = overlap(&a, &b);
+            assert_eq!(one, overlap(&b, &a));
+            one
+        };
+        assert!(joins((50, 50), (50, 150)) && joins((100, 100), (50, 150)));
+        assert!(!joins((40, 40), (50, 150)) && !joins((150, 150), (50, 150)) && !joins((5, 5), (5, 5)));
+        assert!(joins((0, 100), (50, 300)) && !joins((0, 100), (51, 300)) && !joins((0, 100), (100, 200)));
+    }
+}
