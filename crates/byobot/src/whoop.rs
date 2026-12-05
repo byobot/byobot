@@ -867,6 +867,13 @@ mod tests {
         let e = whoop(&dir, &signed_out).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert_eq!(e.to_json()["error"], "not_found");
         assert!(e.to_string().contains("byobot connect whoop"), "{e}");
+
+        let refused = StandIn::new(|_, target, _| match target {
+            "/token" => (400, "", json!({"error": "invalid_request"}).to_string()),
+            _ => (401, "", String::new()),
+        });
+        let e = whoop(&dir, &refused).call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert!(e.to_string().starts_with("WHOOP refused the sign-in (400"), "only invalid_grant signs out: {e}");
     }
 
     #[test]
