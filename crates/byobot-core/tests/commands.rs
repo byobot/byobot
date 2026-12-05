@@ -7,6 +7,7 @@ use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::library::Library;
 use byobot_core::store::{Change, Error, MAX_PREV, Outcome, Store};
+use byobot_core::table::command_named;
 use byobot_core::time::Moment;
 use byobot_core::{reads, sources};
 use serde_json::{Map, Value, json};
@@ -468,6 +469,32 @@ fn a_resolve_can_remove_or_combine() {
     assert!(matches!(edit, Err(Error::NotFound(_))), "a removed record isn't edited");
     let removed = commands::resolve(&mut b, &me(), "effort", &r, &json!("remove"), &seen).unwrap();
     assert_eq!(removed["op"], "retract");
+}
+
+#[test]
+fn an_overlay_conflict_is_listed_and_resolved() {
+    let d = Scratch::new("overlay_conflict");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let target = workout(&mut a);
+    sync(&mut a, &mut b);
+    let name = |n: &str| json!({"name": n}).as_object().unwrap().clone();
+    commands::correct(&mut a, &me(), &target, &name("Morning lift")).unwrap();
+    commands::correct(&mut b, &me(), &target, &name("Evening lift")).unwrap();
+    sync(&mut a, &mut b);
+    let run = |s: &mut Store, name: &str, args: Value| {
+        command_named(name).unwrap().run(s, &me(), args.as_object().unwrap().clone())
+    };
+    let listed = run(&mut a, "conflicts", json!({"kind": "overlay"})).unwrap();
+    assert_eq!(listed["count"], 1, "{listed}");
+    let (oid, versions) = (&listed["items"][0]["id"], &listed["items"][0]["versions"]);
+    let seen: Value = versions.as_array().unwrap().iter().map(|v| v["id"].clone()).collect();
+    let combined = run(&mut a, "resolve", json!({"kind": "overlay", "id": oid, "choice": {}, "seen": seen}));
+    assert!(invalid(combined).starts_with("keep one version of an overlay"));
+    let args = json!({"kind": "overlay", "id": oid, "choice": versions[0]["id"], "seen": seen});
+    let kept = run(&mut a, "resolve", args).unwrap();
+    assert_eq!(kept["events"][0]["payload"], versions[0]["payload"]);
+    assert_eq!(run(&mut a, "conflicts", json!({})).unwrap()["count"], 0);
 }
 
 #[test]

@@ -477,7 +477,7 @@ fn table() -> Vec<Command> {
         command(
             "conflicts",
             "List records two devices or authors changed at once, each version with who wrote it and when.",
-            vec![param("kind", Text, "Only this kind.").choices(&AUTHORED), param("id", Text, "Only this record.")],
+            vec![param("kind", Text, "Only this kind.").choices(&TAKEN_BACK), param("id", Text, "Only this record.")],
             |store, _, args| {
                 let found =
                     store.conflicts(args.text("kind").unwrap_or_default(), args.text("id").unwrap_or_default())?;
@@ -490,7 +490,7 @@ fn table() -> Vec<Command> {
             "resolve",
             "End a conflict: keep one version, remove the record, or write a combined version.",
             vec![
-                param("kind", Text, "The record's kind.").required().choices(&AUTHORED),
+                param("kind", Text, "The record's kind.").required().choices(&TAKEN_BACK),
                 param("id", Text, "The record's id.").required(),
                 param("choice", Json, "The event id of the version to keep, \"remove\", or a combined payload.")
                     .required()

@@ -18,7 +18,7 @@ pub const AUTHORED: [&str; 8] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
 
-/// What remove and undo work on.
+/// What remove, undo and resolve work on: every kind written by hand.
 pub const TAKEN_BACK: [&str; 9] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation", "overlay"];
 /// An erased id can't be written again, so a setting never is.
@@ -594,6 +594,9 @@ pub fn resolve(store: &mut Store, actor: &Value, kind: &str, rid: &str, choice: 
     let prev: Vec<String> =
         ids.ok_or_else(|| invalid(format!("seen must list versions of {kind} {rid}")))?.into_iter().collect();
     let change = match choice {
+        Value::Object(_) if kind == "overlay" => {
+            return Err(invalid("keep one version of an overlay or remove it; then correct it again"));
+        }
         Value::Object(_) => put(kind, rid, written(store, kind, rid, choice.clone(), None)?, None),
         Value::String(c) if c == "remove" => Change { op: "retract".into(), ..put(kind, rid, json!({}), None) },
         Value::String(c) => {
