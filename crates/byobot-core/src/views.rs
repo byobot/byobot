@@ -86,10 +86,10 @@ FROM ranked WHERE pick = best;"#;
 
 const EXERCISE_PROGRESS: &str = r#"
 CREATE VIEW IF NOT EXISTS exercise_progress AS
-SELECT s.local_date AS date, s.activity_id, a.name AS activity_name, s.location_id, count(*) AS sets,
-  sum(s.reps) AS total_reps, max(s.reps) AS max_reps, max(s.load_kg) AS top_load_kg,
+SELECT s.local_date, s.activity_id, a.name AS activity_name, s.location_id, count(*) AS sets,
+  sum(s.reps) AS total_reps, max(s.reps) AS max_reps, max(s.load_kg) AS max_load_kg,
   sum(s.reps * s.load_kg) AS volume_kg,
-  max(CASE WHEN s.reps BETWEEN 1 AND 12 THEN s.load_kg * (1 + s.reps / 30.0) END) AS best_e1rm_kg,
+  max(CASE WHEN s.reps BETWEEN 1 AND 12 THEN s.load_kg * (1 + s.reps / 30.0) END) AS max_e1rm_kg,
   avg(s.rpe) AS avg_rpe
 FROM strength_sets s LEFT JOIN activities a ON a.id = s.activity_id
 WHERE s.reps IS NOT NULL OR s.load_kg IS NOT NULL

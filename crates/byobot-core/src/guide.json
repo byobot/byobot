@@ -22,16 +22,16 @@
   "exercise_progress": {
    "about": "One row per activity, location and local date, over sets with reps or a load.",
    "columns": {
-    "date": "The local date.",
+    "local_date": "The local date.",
     "activity_id": "activities.id.",
     "activity_name": "activities.name.",
     "location_id": "Where the sets were done. Compare loads only within one.",
     "sets": "How many sets.",
     "total_reps": "Reps over those sets.",
     "max_reps": "Most reps in one set.",
-    "top_load_kg": "Heaviest load in kg.",
+    "max_load_kg": "Heaviest load in kg.",
     "volume_kg": "Sum of reps x load in kg.",
-    "best_e1rm_kg": "Best estimated one-rep max in kg, load x (1 + reps / 30), over sets of 1 to 12 reps.",
+    "max_e1rm_kg": "Best estimated one-rep max in kg, load x (1 + reps / 30), over sets of 1 to 12 reps.",
     "avg_rpe": "Average RPE over sets that have one."
    }
   },
@@ -405,7 +405,7 @@
   },
   {
    "question": "Best estimated one-rep max for an activity at each location",
-   "sql": "SELECT location_id, max(best_e1rm_kg) AS e1rm_kg FROM exercise_progress WHERE activity_id = 'barbell_back_squat' GROUP BY location_id"
+   "sql": "SELECT location_id, max(max_e1rm_kg) AS e1rm_kg FROM exercise_progress WHERE activity_id = 'barbell_back_squat' GROUP BY location_id"
   },
   {
    "question": "Sets per muscle last week",

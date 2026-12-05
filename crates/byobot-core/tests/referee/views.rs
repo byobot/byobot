@@ -77,13 +77,13 @@ fn assert_rows(got: Value, want: Value) {
 fn exercise_progress_is_one_row_per_activity_location_and_day() {
     let f = fixture();
     assert_rows(
-        rows(&f, "SELECT * FROM exercise_progress WHERE date = '2026-03-04'"),
-        json!([{"date": "2026-03-04", "activity_id": "x.row", "activity_name": "Row", "location_id": "example_gym",
-            "sets": 3, "total_reps": 34, "max_reps": 20, "top_load_kg": 70.0, "volume_kg": 900.0,
-            "best_e1rm_kg": 84.0, "avg_rpe": 8.0}]),
+        rows(&f, "SELECT * FROM exercise_progress WHERE local_date = '2026-03-04'"),
+        json!([{"local_date": "2026-03-04", "activity_id": "x.row", "activity_name": "Row", "location_id": "example_gym",
+            "sets": 3, "total_reps": 34, "max_reps": 20, "max_load_kg": 70.0, "volume_kg": 900.0,
+            "max_e1rm_kg": 84.0, "avg_rpe": 8.0}]),
     );
     assert_rows(
-        rows(&f, "SELECT location_id FROM exercise_progress ORDER BY date"),
+        rows(&f, "SELECT location_id FROM exercise_progress ORDER BY local_date"),
         json!([{"location_id": "example_gym"}, {"location_id": "home"}, {"location_id": "example_gym"}]),
     );
 }

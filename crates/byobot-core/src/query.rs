@@ -53,7 +53,7 @@ pub struct Object {
 /// A view has no key of its own; these columns pick out one row.
 const VIEW_KEYS: [(&str, &[&str]); 5] = [
     ("daily", &["date", "code"]),
-    ("exercise_progress", &["date", "activity_id", "location_id"]),
+    ("exercise_progress", &["local_date", "activity_id", "location_id"]),
     ("plan_vs_actual", &["effort_id"]),
     ("strength_sets", &["id"]),
     ("weekly_volume_by_muscle", &["week_start", "muscle"]),
