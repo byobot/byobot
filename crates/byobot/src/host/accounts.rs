@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use byobot_core::error::Error;
-use data_encoding::BASE64URL_NOPAD;
+use data_encoding::{BASE64URL_NOPAD, HEXLOWER};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -205,7 +205,7 @@ impl Accounts {
         challenge: &str,
         redirect_uri: &str,
     ) -> Result<String, Error> {
-        let (grant, code) = (secret()?, secret()?);
+        let (grant, code) = (grant_id()?, secret()?);
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO grants VALUES (?, ?, ?, ?, ?, NULL)",
@@ -374,6 +374,13 @@ pub fn secret() -> Result<String, Error> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| Error::Store(format!("no randomness: {e}")))?;
     Ok(BASE64URL_NOPAD.encode(&bytes))
+}
+
+/// 128 random bits in lowercase hex, so the part people type never reads as a command-line flag.
+fn grant_id() -> Result<String, Error> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| Error::Store(format!("no randomness: {e}")))?;
+    Ok(HEXLOWER.encode(&bytes))
 }
 
 fn hash(secret: &str) -> Vec<u8> {
