@@ -234,15 +234,10 @@ fn sql(v: &Value) -> Read<Sql> {
     Ok(match v {
         Value::Null => Sql::Null,
         Value::Bool(b) => Sql::Integer(i64::from(*b)),
-        Value::Number(n) => number(n.as_f64().ok_or(Unreadable)?),
+        Value::Number(n) => n.as_i64().map_or(Sql::Real(n.as_f64().ok_or(Unreadable)?), Sql::Integer),
         Value::String(s) => Sql::Text(s.clone()),
         Value::Array(_) | Value::Object(_) => return Err(Unreadable),
     })
-}
-
-/// A whole number as an integer, as canonical JSON writes it.
-fn number(x: f64) -> Sql {
-    if x.fract() == 0.0 && x.abs() <= 9_007_199_254_740_992.0 { Sql::Integer(x as i64) } else { Sql::Real(x) }
 }
 
 /// A value kept as JSON text.
@@ -308,7 +303,7 @@ fn std(c: &Contract, code: Option<&str>, m: &Value) -> Read<[Sql; 4]> {
     } else {
         Sql::Null
     };
-    let num = |n: Option<f64>| n.map_or(Sql::Null, number);
+    let num = |n: Option<f64>| n.map_or(Sql::Null, Sql::Real);
     Ok([num(value), num(min), num(max), unit])
 }
 
