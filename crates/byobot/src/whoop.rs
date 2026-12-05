@@ -807,9 +807,13 @@ mod tests {
                 drop(stream);
             }
         });
-        let e = whoop(&dir, &gone).call("GET", "/v2/cycle", &[]).unwrap_err();
+        let mut slow = whoop(&dir, &gone);
+        slow.backoff = Duration::from_millis(10);
+        let started = Instant::now();
+        let e = slow.call("GET", "/v2/cycle", &[]).unwrap_err();
         assert!(e.to_string().starts_with("can't reach WHOOP for /v2/cycle"), "{e}");
         assert_eq!(gone.seen().len(), 2);
+        assert!(started.elapsed() >= Duration::from_millis(20), "twice the backoff");
     }
 
     #[test]
