@@ -102,6 +102,7 @@ impl Replay {
         replay.start("A");
         let p1 = replay.dir.open("p1", at(NOW, -300));
         let p2 = replay.dir.open("p2", at(NOW, -300));
+        replay.names.insert(p2.store_id(), "P".into());
         replay.stores.insert("p1", p1);
         replay.stores.insert("p2", p2);
         replay.exchange("p1");
@@ -149,11 +150,6 @@ impl Replay {
     fn cursors(&self, phone: &str) -> Option<Value> {
         let state = self.rows(phone, "SELECT value FROM meta WHERE key = 'sync'");
         state.first().map(|s| serde_json::from_str(s).unwrap())
-    }
-
-    /// The model's name for a phone's store: none until it joins one.
-    fn joined(&self, phone: &str) -> String {
-        self.cursors(phone).map_or(String::new(), |_| self.names[&self.stores[phone].store_id()].clone())
     }
 
     /// An answer as the model writes it. Only one that went through sends the server's head; any other
@@ -249,7 +245,8 @@ impl Replay {
         }
         assert_eq!(self.names[&self.stores["server"].store_id()], model["store"]["server"], "the server's store");
         for p in PHONES {
-            assert_eq!(self.joined(p), model["store"][p], "{p}'s store");
+            assert_eq!(self.names[&self.stores[p].store_id()], model["store"][p], "{p}'s store");
+            assert_eq!(json!(self.cursors(p).is_some()), model["joined"][p], "whether {p} has synced");
             let cursors = self.cursors(p).unwrap_or(json!({"head": null, "pulled": 0, "pushed": 0}));
             let head: Vec<String> = model["head"][p]
                 .as_array()

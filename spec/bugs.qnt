@@ -8,3 +8,4 @@ module head { import sync(BUG = "head", EVENTS = 3, FAULTS = 2, BATCH = 2).* fro
 module orphan { import sync(BUG = "orphan", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module refuse { import sync(BUG = "refuse", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module skip { import sync(BUG = "skip", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
+module takeover { import sync(BUG = "takeover", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }

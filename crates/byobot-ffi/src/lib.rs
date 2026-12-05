@@ -219,11 +219,23 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_with_its_own_events_cannot_join() {
+    fn a_phone_with_its_own_events_brings_them_to_an_empty_server() {
         let (phone, _) = open();
         phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
-        let Err(Failure::Refused { code, .. }) = phone.sync_request() else { panic!("joined") };
-        assert_eq!(code, "conflict");
+        let mut taken = server("sync-taken");
+        table::command_named("log")
+            .unwrap()
+            .run(
+                &mut taken,
+                &json!({"kind": "human", "id": "me"}),
+                json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}}).as_object().unwrap().clone(),
+            )
+            .unwrap();
+        assert_eq!(sync_with(&phone, &mut taken), Applied::OtherStore);
+
+        let mut empty = server("sync-empty");
+        assert_eq!(sync_with(&phone, &mut empty), Applied::Synced { more: false });
+        assert_eq!(empty.store_id(), phone.lock().store_id());
         assert!(phone.sync_apply("{}".into()).is_err(), "not an answer");
     }
 
