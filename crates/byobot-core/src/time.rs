@@ -261,6 +261,7 @@ mod tests {
         assert_eq!(local("2026-11-01T01:30:00").as_deref(), Some("2026-11-01T01:30:00.000-04:00"));
         assert_eq!(local("1850-01-01T00:00:00").as_deref(), Some("1850-01-01T00:00:00.000-04:56"));
         assert_eq!(local("2026-03-02T10:00:00-08:00"), None);
+        assert_eq!(local("2026-03-02T15:00:00+00:00"), None, "only Z is UTC; +00:00 is an offset someone wrote");
         assert_eq!(local("soon"), None);
         assert_eq!(super::local("0000-01-01T00:00:00Z", Some(&ny)), Err(OutOfRange));
         assert_eq!(zone("america/new_york"), None);
