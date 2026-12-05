@@ -690,7 +690,7 @@ impl Store {
         identity(store_id, store_key)?;
         self.transaction(|s| {
             if !s.is_empty()? {
-                return Err(Error::Conflict("only an empty store can join another".into()));
+                return Err(Error::Conflict("only an empty store can take another's id and key".into()));
             }
             s.set("store_id", store_id)?;
             s.set("store_key", store_key)
