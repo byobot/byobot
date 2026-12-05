@@ -67,8 +67,8 @@ struct Code {
     on: Vec<String>,
 }
 
-/// The schemas and registry one install knows. The registry may be newer than the shipped one, and so may the
-/// schemas events are checked against.
+/// The schemas and registry one install knows. The registry may be newer than the shipped one, and the event
+/// schemas may carry a newer install's changes (see `with_schemas`).
 pub struct Contract {
     registry: Value,
     kinds: BTreeMap<String, u64>,
@@ -99,8 +99,8 @@ impl Contract {
         Ok(Contract { registry, kinds, namespaces, codes, events: None })
     }
 
-    /// A contract for `registry` whose events are checked against `schemas`, each with its `$id`, in place of
-    /// the shipped ones.
+    /// A contract for `registry` whose events are checked against `schemas` in place of the shipped ones: this
+    /// release's schemas, each under its own `$id`, changed as a newer install's would be.
     pub fn with_schemas(registry: Value, schemas: Vec<Value>) -> Result<Contract, String> {
         let prepared = prepare(schemas)?;
         let events = [build(&prepared, "event.schema.json")?, build(&prepared, "event.schema.json#/$defs/later")?];
@@ -164,7 +164,7 @@ impl Contract {
         let placeholder = if SLUG_KINDS.contains(&kind) { "placeholder" } else { PLACEHOLDER_ID };
         let version = self.version(kind).unwrap_or(1);
         let event = json!({
-            "id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
+            "id": PLACEHOLDER_ID, "schema_version": SCHEMA_VERSION, "op": "put", "kind_version": version,
             "record": {"kind": kind, "id": rid.filter(|r| !r.is_empty()).unwrap_or(placeholder)},
             "hlc": "0000000000000-000000", "ts": "2026-01-01T00:00:00Z", "device_id": "check",
             "actor": {"kind": "human", "id": "check"}, "prev": [], "payload": payload,
