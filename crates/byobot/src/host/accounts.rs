@@ -535,6 +535,16 @@ mod tests {
     }
 
     #[test]
+    fn a_host_db_from_a_newer_byobot_is_left_alone() {
+        let kept = db();
+        let path = kept.1.join("host.db");
+        assert!(Accounts::open(&path).is_ok(), "its own version opens again");
+        kept.0.conn.pragma_update(None, "user_version", VERSION + 1).unwrap();
+        let Err(e) = Accounts::open(&path) else { panic!("opened a newer host.db") };
+        assert_eq!(e.to_string(), format!("host.db is from a newer byobot (version {})", VERSION + 1));
+    }
+
+    #[test]
     fn a_refresh_token_is_spent_once_by_its_own_app_before_it_expires() {
         let mut kept = db();
         let db = &mut kept.0;
