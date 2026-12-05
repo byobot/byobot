@@ -17,7 +17,7 @@ use crate::reducers;
 use crate::store::DDL;
 
 /// SQLite steps between deadline checks.
-pub const PROGRESS_INTERVAL: i32 = 1_000;
+const PROGRESS_INTERVAL: i32 = 1_000;
 /// The longest text a query may make, in bytes, so one call can't build a huge one.
 const LONGEST_TEXT: i32 = 1_000_000;
 /// The most cell bytes an answer holds; a number counts as 8.
@@ -147,7 +147,7 @@ fn missing(error: &str) -> Option<(&str, &str)> {
 }
 
 /// For a table or column that doesn't exist, the closest real names.
-pub fn hint(error: &str) -> Option<Value> {
+fn hint(error: &str) -> Option<Value> {
     let (kind, name) = missing(error)?;
     let tables: Vec<&str> = objects().keys().map(String::as_str).collect();
     let known: Vec<&str> = if kind == "table" {

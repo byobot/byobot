@@ -78,7 +78,7 @@ CREATE INDEX IF NOT EXISTS overlays_with ON overlays (with_kind, with_id) WHERE 
 "#;
 
 /// Raise when records are derived differently, so stores rebuild on open.
-pub const RULES: u32 = 1;
+pub(crate) const RULES: u32 = 1;
 /// The tables each kind writes; its rows are those whose owner column (`id` unless named here) is the record's id.
 const TABLES: [(&str, &[&str]); 10] = [
     ("activity", &["activities"]),
@@ -100,7 +100,7 @@ const OWNER_COLUMN: [(&str, &str, &str); 3] = [
 
 /// Why a record's rows couldn't be written: a payload its reducer can't read, or the database.
 #[derive(Debug)]
-pub enum Fault {
+pub(crate) enum Fault {
     Unreadable,
     Sqlite(rusqlite::Error),
 }
@@ -120,7 +120,7 @@ impl From<rusqlite::Error> for Fault {
 type Out = Result<(), Fault>;
 
 /// Every derived table, index and view.
-pub fn ddl() -> &'static str {
+pub(crate) fn ddl() -> &'static str {
     static DDL: OnceLock<String> = OnceLock::new();
     DDL.get_or_init(|| {
         let views: String = views::VIEWS.map(|(_, view)| view).concat();
@@ -134,7 +134,7 @@ fn derived() -> BTreeSet<&'static str> {
 }
 
 /// Rewrite one record's rows from its payload, or remove them when it has none.
-pub fn project(
+pub(crate) fn project(
     conn: &Connection,
     c: &Contract,
     library: &Library,
@@ -172,7 +172,7 @@ pub fn project(
 }
 
 /// Empty every derived table but the library's activities.
-pub fn clear(conn: &Connection, library: &Library) -> Out {
+pub(crate) fn clear(conn: &Connection, library: &Library) -> Out {
     for table in derived() {
         conn.execute(&format!("DELETE FROM {table}"), [])?;
     }
@@ -180,7 +180,7 @@ pub fn clear(conn: &Connection, library: &Library) -> Out {
 }
 
 /// The library's activities, less those you've written yourself.
-pub fn seed_library(conn: &Connection, library: &Library) -> Out {
+pub(crate) fn seed_library(conn: &Connection, library: &Library) -> Out {
     conn.execute("DELETE FROM activities WHERE source = 'library'", [])?;
     let mut stmt = conn.prepare("SELECT id FROM activities")?;
     let mine: HashSet<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -190,7 +190,7 @@ pub fn seed_library(conn: &Connection, library: &Library) -> Out {
     Ok(())
 }
 
-pub fn drop(conn: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn drop(conn: &Connection) -> rusqlite::Result<()> {
     for (view, _) in views::VIEWS {
         conn.execute(&format!("DROP VIEW IF EXISTS {view}"), [])?;
     }

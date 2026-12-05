@@ -184,7 +184,7 @@ fn a(json_type: &str) -> &'static str {
 }
 
 /// A command's arguments once checked, with defaults filled in.
-pub struct Args(Map<String, Value>);
+struct Args(Map<String, Value>);
 
 impl Args {
     fn text(&self, name: &str) -> Option<&str> {

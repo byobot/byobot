@@ -37,12 +37,12 @@ const BRIEF_ACTIVITY: [&str; 9] =
     ["id", "name", "targets", "load_type", "equipment", "movement_type", "fatigue", "default_metrics", "source"];
 
 /// Every kind `list` takes.
-pub fn list_kinds() -> Vec<&'static str> {
+pub(crate) fn list_kinds() -> Vec<&'static str> {
     std::iter::once("events").chain(LISTS.iter().map(|l| l.0)).collect()
 }
 
 /// Each `list` filter and the kinds it fits.
-pub fn filters() -> Vec<(&'static str, Vec<&'static str>)> {
+pub(crate) fn filters() -> Vec<(&'static str, Vec<&'static str>)> {
     let timed: Vec<_> = LISTS.iter().filter(|l| l.2.is_some()).map(|l| l.0).chain(["events"]).collect();
     vec![
         ("id", list_kinds().into_iter().filter(|k| *k != "workouts").collect()),
@@ -393,7 +393,7 @@ pub fn alternatives<'a>(
 /// The last `limit` times you did `activity`, newest first: one session's sets, or a set logged without one. Sets with
 /// a load compare only within one location, so with `location` only sets there come back; with none there, the
 /// latest anywhere, marked elsewhere.
-pub fn effort_history(store: &Store, activity: &str, location: Option<&str>, limit: usize) -> Result<Value> {
+pub(crate) fn effort_history(store: &Store, activity: &str, location: Option<&str>, limit: usize) -> Result<Value> {
     let sql = "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.performed_at, \
                e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
                LEFT JOIN sessions s ON s.id = e.session_id WHERE e.activity_id = ? ORDER BY e.start_ms, e.id";

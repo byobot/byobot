@@ -17,7 +17,7 @@ pub fn mac(key: &[u8], payload: &Value) -> Result<String, BadNumber> {
     Ok(hex(&m.finalize().into_bytes()))
 }
 
-pub fn sha256_hex(text: &str) -> String {
+pub(crate) fn sha256_hex(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes()))
 }
 
@@ -27,7 +27,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 
 /// A new RFC 9562 version 7 id. Ids one process makes sort in the order made, as events with equal times and devices
 /// apply in id order.
-pub fn uuid7() -> String {
+pub(crate) fn uuid7() -> String {
     Uuid::now_v7().to_string()
 }
 

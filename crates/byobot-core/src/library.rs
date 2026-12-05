@@ -11,7 +11,7 @@ use crate::ids::sha256_hex;
 const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
 /// The muscle, load type, equipment and movement type names library activities use.
-pub const VOCABULARY: &str = include_str!("../../../library/vocabulary.json");
+pub(crate) const VOCABULARY: &str = include_str!("../../../library/vocabulary.json");
 
 pub struct Library {
     by_id: BTreeMap<String, Value>,
@@ -53,7 +53,7 @@ impl Library {
     }
 
     /// Changes whenever any activity changes.
-    pub fn fingerprint(&self) -> &str {
+    pub(crate) fn fingerprint(&self) -> &str {
         &self.fingerprint
     }
 }

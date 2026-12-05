@@ -5,16 +5,16 @@ use std::fmt;
 const MS_LIMIT: u64 = 10_000_000_000_000;
 const COUNTER_LIMIT: u32 = 1_000_000;
 /// 2200-01-01: refused, so the clock stays far from overflow whatever the walls say.
-pub const CEILING_MS: u64 = 7_258_118_400_000;
+const CEILING_MS: u64 = 7_258_118_400_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Reading {
+pub(crate) struct Reading {
     pub ms: u64,
     pub counter: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HlcError {
+pub(crate) enum HlcError {
     Malformed(String),
     OutOfRange(Reading),
 }
@@ -31,11 +31,11 @@ impl fmt::Display for HlcError {
 impl std::error::Error for HlcError {}
 
 impl Reading {
-    pub fn new(ms: u64, counter: u32) -> Self {
+    pub(crate) fn new(ms: u64, counter: u32) -> Self {
         Reading { ms, counter }
     }
 
-    pub fn parse(text: &str) -> Result<Self, HlcError> {
+    pub(crate) fn parse(text: &str) -> Result<Self, HlcError> {
         let malformed = || HlcError::Malformed(text.to_string());
         let (ms, counter) = text.split_once('-').ok_or_else(malformed)?;
         let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -45,7 +45,7 @@ impl Reading {
         Ok(Reading { ms: ms.parse().map_err(|_| malformed())?, counter: counter.parse().map_err(|_| malformed())? })
     }
 
-    pub fn format(self) -> Result<String, HlcError> {
+    pub(crate) fn format(self) -> Result<String, HlcError> {
         if self.ms >= MS_LIMIT || self.counter >= COUNTER_LIMIT {
             return Err(HlcError::OutOfRange(self));
         }
@@ -53,7 +53,7 @@ impl Reading {
     }
 
     /// The next reading after this one at wall time `wall_ms`.
-    pub fn tick(self, wall_ms: u64) -> Self {
+    pub(crate) fn tick(self, wall_ms: u64) -> Self {
         if wall_ms > self.ms {
             Reading::new(wall_ms, 0)
         } else if self.counter + 1 < COUNTER_LIMIT {
@@ -63,7 +63,7 @@ impl Reading {
         }
     }
 
-    pub fn out_of_range(self) -> bool {
+    pub(crate) fn out_of_range(self) -> bool {
         self.ms >= CEILING_MS
     }
 }

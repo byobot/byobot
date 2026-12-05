@@ -13,7 +13,7 @@ use crate::mappers::{self, RevisionOrder};
 use crate::store::{Change, Store};
 use crate::time::Moment;
 
-pub const ACTOR_KIND: &str = "connector";
+const ACTOR_KIND: &str = "connector";
 /// The one source whose samples a phone sends.
 const HEALTH: &str = "apple_health";
 

@@ -16,9 +16,9 @@ use crate::ids::{derived, sha256_hex};
 use crate::query::shown;
 use crate::time::{self, Moment};
 
-pub const SCHEMA_VERSION: u64 = 1;
+pub(crate) const SCHEMA_VERSION: u64 = 1;
 pub const SLUG_KINDS: [&str; 3] = ["activity", "location", "setting"];
-pub const PLACEHOLDER_ID: &str = "00000000-0000-7000-8000-000000000000";
+const PLACEHOLDER_ID: &str = "00000000-0000-7000-8000-000000000000";
 
 /// The shipped schemas: common, records, event, registry and sync.
 pub const SCHEMAS: [&str; 5] = [
@@ -120,7 +120,7 @@ impl Contract {
         &self.kinds
     }
 
-    pub fn namespace(&self, name: &str) -> &Uuid {
+    pub(crate) fn namespace(&self, name: &str) -> &Uuid {
         &self.namespaces[name]
     }
 
@@ -128,7 +128,7 @@ impl Contract {
         Ok(derived(self.namespace(namespace), parts)?)
     }
 
-    pub fn source_record_id(&self, source: &Value, source_type: &Value, source_id: &Value) -> Read<String> {
+    pub(crate) fn source_record_id(&self, source: &Value, source_type: &Value, source_id: &Value) -> Read<String> {
         self.derived("source_record", &json!([source, source_type, text(source_id)]))
     }
 
@@ -281,7 +281,7 @@ impl Contract {
     }
 
     /// Whether a measure keeps to its code's registry entry. A code the registry doesn't know always does.
-    pub fn code_ok(&self, code: &Value, m: &Map<String, Value>) -> Read<bool> {
+    pub(crate) fn code_ok(&self, code: &Value, m: &Map<String, Value>) -> Read<bool> {
         let Some(spec) = code.as_str().and_then(|c| self.codes.get(c)) else { return Ok(true) };
         if (spec.value == ValueType::Quantity) != m.contains_key("unit") {
             return Ok(false);
@@ -325,7 +325,7 @@ impl Contract {
 
     /// Why a command won't write this payload: codes, units and values outside the registry, a code on a kind it
     /// isn't for, or a zone this install doesn't know. Delivery still keeps them; only writers are held to them.
-    pub fn refusals(&self, kind: &str, p: &Value) -> Vec<String> {
+    pub(crate) fn refusals(&self, kind: &str, p: &Value) -> Vec<String> {
         let mut out = vec![];
         // Only home_zone's value is written as a zone.
         if let (true, Some(Value::String(name))) = (kind == "setting", p.get("value"))
@@ -376,7 +376,7 @@ impl Contract {
     }
 
     /// What decides which events this contract projects, and how: the whole registry.
-    pub fn fingerprint(&self) -> String {
+    pub(crate) fn fingerprint(&self) -> String {
         sha256_hex(&jcs(&self.registry).expect("a registry is finite"))
     }
 }

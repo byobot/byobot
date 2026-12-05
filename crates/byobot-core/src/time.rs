@@ -132,7 +132,7 @@ fn number(b: &[u8], max: i64) -> Option<i64> {
 
 /// The time falls outside years 0000 to 9999.
 #[derive(Debug, PartialEq, Eq)]
-pub struct OutOfRange;
+pub(crate) struct OutOfRange;
 
 /// A time zone by its exact IANA name.
 pub fn zone(name: &str) -> Option<TimeZone> {
@@ -142,7 +142,7 @@ pub fn zone(name: &str) -> Option<TimeZone> {
 /// A time without an offset is local: in `zone`, else this machine's, written with the offset in force then (in a
 /// gap or an overlap, the one before the change). A time in UTC (`Z`) is the same instant in `zone`, if there is
 /// one. Anything else stays as it is. The microseconds given are kept.
-pub fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>, OutOfRange> {
+pub(crate) fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>, OutOfRange> {
     let Some(at) = parse(ts) else { return Ok(None) };
     let moment = match (at.offset, zone) {
         (Some(0), Some(zone)) if ts.ends_with('Z') => {

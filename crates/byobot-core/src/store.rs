@@ -27,7 +27,7 @@ pub const EXPORT_VERSION: i64 = 1;
 pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
 /// Per device, newest kept.
-pub const MAX_REJECTIONS: i64 = 1000;
+const MAX_REJECTIONS: i64 = 1000;
 const BUSY: Duration = Duration::from_secs(5);
 const SELECT_EVENTS: &str = "SELECT header, payload, redacted_by FROM events";
 const COUNTED: [&str; 12] = [
@@ -51,7 +51,7 @@ const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revo
 const INDEX: [&str; 2] = ["records", "unprojected"];
 
 /// Each event is kept once: `header` is the event as received less its payload; the other columns are read from it.
-pub const DDL: &str = "
+pub(crate) const DDL: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
@@ -262,7 +262,7 @@ impl Store {
     }
 
     /// Writes inside commit together; nested, they roll back on their own.
-    pub fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+    fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let owner = self.conn.is_autocommit();
         self.conn.execute_batch(if owner { "BEGIN IMMEDIATE" } else { "SAVEPOINT tx" })?;
         let out = f(self).and_then(|out| {
@@ -988,7 +988,7 @@ impl Store {
     }
 
     /// Refuse an id a record already has, live or erased, for a write that would create it.
-    pub fn unused(&self, kind: &str, rid: &str) -> Result<()> {
+    pub(crate) fn unused(&self, kind: &str, rid: &str) -> Result<()> {
         match self.record(kind, rid)? {
             Some(f) if f.erased => Err(Error::Conflict(format!("{kind} {rid} was erased"))),
             Some(f) if f.live => Err(Error::Conflict(format!("{kind} {rid} already exists"))),
@@ -1005,7 +1005,7 @@ impl Store {
         &self.conn
     }
 
-    pub fn new_record_id(&mut self, kind: &str) -> Result<String> {
+    pub(crate) fn new_record_id(&mut self, kind: &str) -> Result<String> {
         if SLUG_KINDS.contains(&kind) {
             return Err(invalid(format!("every {kind} needs an id")));
         }

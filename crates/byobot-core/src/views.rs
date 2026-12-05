@@ -2,7 +2,7 @@
 //! exercise's progress, and weekly volume per muscle.
 
 /// Each view by name; one reads only those before it.
-pub const VIEWS: [(&str, &str); 5] = [
+pub(crate) const VIEWS: [(&str, &str); 5] = [
     ("strength_sets", STRENGTH_SETS),
     ("plan_vs_actual", PLAN_VS_ACTUAL),
     ("daily", DAILY),

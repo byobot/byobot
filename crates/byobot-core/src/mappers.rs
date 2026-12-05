@@ -12,7 +12,7 @@ use crate::contract::{Contract, Read, Unreadable, instant, moment, text, truthy}
 
 /// What a revision reads as: observations, a session, and the (source_type, source_id) of records it reads.
 #[derive(Debug, Default, PartialEq)]
-pub struct Mapped {
+pub(crate) struct Mapped {
     pub observations: Vec<Value>,
     pub session: Option<Value>,
     pub related: Vec<(String, String)>,
@@ -70,7 +70,7 @@ const HEALTH_TOTALS: [(&str, &str, &str); 4] = [
 
 /// What a revision reads as; empty for a source or type this build has no mapper for, whose raw is still kept.
 /// `related` gives the current raw of another record of the same source, by (source_type, source_id).
-pub fn read(payload: &Value, related: impl Fn(&str, &str) -> Option<Value>) -> Read<Mapped> {
+pub(crate) fn read(payload: &Value, related: impl Fn(&str, &str) -> Option<Value>) -> Read<Mapped> {
     let raw = &payload["raw"];
     match (payload["source"].as_str(), payload["source_type"].as_str()) {
         (Some("whoop"), Some("sleep")) => whoop_sleep(raw),
@@ -86,7 +86,7 @@ pub fn read(payload: &Value, related: impl Fn(&str, &str) -> Option<Value>) -> R
 }
 
 /// When a revision was made, by its own source's account; "" when the source doesn't say.
-pub fn revised(payload: &Value) -> String {
+pub(crate) fn revised(payload: &Value) -> String {
     let raw = &payload["raw"];
     let stamp = match (payload["source"].as_str(), payload["source_type"].as_str()) {
         (Some("whoop"), Some("sleep" | "recovery" | "cycle" | "workout")) => {
@@ -109,7 +109,7 @@ fn sample_revised(raw: &Value) -> Option<&Value> {
 }
 
 /// `raw` without the time it was revised, to tell a new revision from the same one sent again.
-pub fn unstamped(raw: &Value) -> Value {
+pub(crate) fn unstamped(raw: &Value) -> Value {
     let Some(raw) = raw.as_object() else { return raw.clone() };
     let mut out: Map<String, Value> = raw
         .iter()
@@ -123,7 +123,7 @@ pub fn unstamped(raw: &Value) -> Value {
 }
 
 /// A health sample with `at` as its revision time, for a changed one sent again without a time of its own.
-pub fn stamped(mut payload: Value, at: &str) -> Value {
+pub(crate) fn stamped(mut payload: Value, at: &str) -> Value {
     let sample = payload["source"] == "apple_health"
         && matches!(payload["source_type"].as_str(), Some("quantity_sample" | "category_sample" | "workout"));
     if let (true, Some(raw)) = (sample, payload.get_mut("raw").and_then(Value::as_object_mut)) {
@@ -135,13 +135,13 @@ pub fn stamped(mut payload: Value, at: &str) -> Value {
 /// A revision's place in the order its source made them: by revision time, as microseconds since the epoch, then
 /// by id, which every device derives alike, so every device picks the same one. Revisions without a time go first.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RevisionOrder<'a> {
+pub(crate) struct RevisionOrder<'a> {
     pub micros: Option<i64>,
     pub id: &'a str,
 }
 
 impl<'a> RevisionOrder<'a> {
-    pub fn of(event: &'a Value) -> RevisionOrder<'a> {
+    pub(crate) fn of(event: &'a Value) -> RevisionOrder<'a> {
         let micros = instant(&Value::String(revised(&event["payload"]))).ok();
         RevisionOrder { micros, id: event["id"].as_str().unwrap_or_default() }
     }
