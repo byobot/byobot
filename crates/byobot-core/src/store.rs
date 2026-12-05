@@ -10,6 +10,7 @@ use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::canonical::jcs;
 use crate::contract::{Contract, SLUG_KINDS, later, truthy};
@@ -692,10 +693,15 @@ impl Store {
     /// Become a replica of another store: take its id and key. Only an empty store can, since events made with
     /// the old key no longer verify.
     pub fn adopt(&mut self, store_id: &str, store_key: &str) -> Result<()> {
-        if !self.is_empty()? {
-            return Err(Error::Conflict("only an empty store can join another".into()));
+        let id = Uuid::try_parse(store_id).is_ok_and(|u| u.hyphenated().to_string() == store_id);
+        let key = store_key.len() == 64 && store_key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if !id || !key {
+            return Err(Error::Invalid("a store id is a UUID and its key 64 lowercase hex digits".into()));
         }
         self.transaction(|s| {
+            if !s.is_empty()? {
+                return Err(Error::Conflict("only an empty store can join another".into()));
+            }
             s.set("store_id", store_id)?;
             s.set("store_key", store_key)
         })

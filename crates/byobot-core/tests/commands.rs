@@ -700,6 +700,21 @@ fn secret_on_disk(d: &Scratch, name: &str) -> bool {
 }
 
 #[test]
+fn a_store_joins_another_only_by_a_store_id_and_key() {
+    let d = Scratch::new("adopt");
+    let a = d.open("a");
+    let mut b = d.open("b");
+    let (id, key) = (a.store_id(), "0".repeat(64));
+    for (id, key) in
+        [("not-a-uuid", key.as_str()), (&id.to_uppercase(), &key), (&id, "not-a-key"), (&id, &"A".repeat(64))]
+    {
+        let m = invalid(b.adopt(id, key));
+        assert!(m.contains("64 lowercase hex digits"), "{m}");
+    }
+    assert_ne!(b.store_id(), a.store_id());
+}
+
+#[test]
 fn an_erase_leaves_none_of_the_content_on_disk() {
     let d = Scratch::new("erase_disk");
     let mut s = d.open("a");
