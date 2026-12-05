@@ -12,7 +12,7 @@ repository = "https://github.com/byobot/byobot"
 publish = false
 
 [workspace.dependencies]
-rusqlite = { version = "0.43.0", features = ["bundled", "hooks", "trace"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "hooks", "limits", "trace"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 
 [workspace.lints.clippy]

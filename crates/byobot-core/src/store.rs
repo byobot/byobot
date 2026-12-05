@@ -94,6 +94,8 @@ pub enum Error {
     Store(String),
     Conflict(String),
     NotFound(String),
+    /// The actor may not run it, such as an agent running a command for people only.
+    Forbidden(String),
     Invalid(String),
     /// Invalid, with details for the caller, such as the names closest to one that doesn't exist.
     Hinted(String, Value),
@@ -108,6 +110,7 @@ impl Error {
             Error::Store(_) => "store",
             Error::Conflict(_) => "conflict",
             Error::NotFound(_) => "not_found",
+            Error::Forbidden(_) => "forbidden",
             Error::Invalid(_) | Error::Hinted(..) => "invalid",
         };
         let mut out = json!({"error": code, "message": self.to_string()});
@@ -122,9 +125,12 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Sqlite(e) => e.fmt(f),
-            Error::Store(m) | Error::Conflict(m) | Error::NotFound(m) | Error::Invalid(m) | Error::Hinted(m, _) => {
-                f.write_str(m)
-            }
+            Error::Store(m)
+            | Error::Conflict(m)
+            | Error::NotFound(m)
+            | Error::Forbidden(m)
+            | Error::Invalid(m)
+            | Error::Hinted(m, _) => f.write_str(m),
         }
     }
 }

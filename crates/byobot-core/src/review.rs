@@ -5,17 +5,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Map, Value, json};
 
-use crate::reads::{objects, occurrence_items};
+use crate::reads::{metrics, objects, occurrence_items, occurrence_metrics};
 use crate::store::{Error, Result, Store};
 use crate::time;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
 pub fn readable_seconds(seconds: f64) -> String {
-    if seconds < 60.0 {
-        return format!("{} s", seconds.round());
+    let s = seconds.round() as i64;
+    if s < 60 {
+        return format!("{s} s");
     }
-    if seconds < 600.0 {
-        let s = seconds.round() as i64;
+    if s < 600 {
         return if s % 60 == 0 { format!("{} min", s / 60) } else { format!("{} min {} s", s / 60, s % 60) };
     }
     let m = (seconds / 60.0).round() as i64;
@@ -34,16 +34,14 @@ fn number(v: &Value) -> String {
     }
 }
 
-/// Each metric as one short value, its unit written in.
-fn compact(rows: Vec<Map<String, Value>>) -> Map<String, Value> {
+/// Each metric (as `reads::metrics` gives them) as one short value, its unit written in.
+fn compact(metrics: Map<String, Value>) -> Map<String, Value> {
     let mut out = Map::new();
-    for m in rows {
-        let code = m["code"].as_str().unwrap_or_default().to_string();
-        let bound = |k: &str| if m[k].is_null() { String::new() } else { number(&m[k]) };
-        let value = match (&m["text"], &m["value"]) {
-            (Value::String(t), _) => Value::from(t.as_str()),
-            (_, Value::Null) => format!("{}-{}", bound("min"), bound("max")).into(),
-            (_, v) => v.clone(),
+    for (code, m) in metrics {
+        let bound = |k: &str| m.get(k).map_or_else(String::new, number);
+        let value = match m.get("value") {
+            Some(v) => v.clone(),
+            None => format!("{}-{}", bound("min"), bound("max")).into(),
         };
         let shown = match (m["unit"].as_str(), value.as_f64()) {
             (Some("s"), Some(s)) => readable_seconds(s).into(),
@@ -153,12 +151,6 @@ fn by_day(days: &BTreeMap<String, BTreeMap<&str, f64>>, shown: &[Shown]) -> Vec<
     out
 }
 
-fn metric_rows(store: &Store, kind: &str, rid: &str) -> Result<Vec<Map<String, Value>>> {
-    let sql = "SELECT code, value, min, max, text, unit FROM metrics WHERE owner_kind = ? AND owner_id = ? \
-               AND part_id = '' ORDER BY code";
-    objects(store, sql, &[text(kind), text(rid)])
-}
-
 /// The Monday a day's week starts on.
 fn monday(day: &str) -> String {
     let days = time::date(day).unwrap_or_default();
@@ -191,7 +183,7 @@ fn exercises(store: &Store, first: &str, last: &str) -> Result<(Vec<Value>, Week
                 occasions.len() - 1
             }
         };
-        let mut entry = compact(metric_rows(store, "effort", e["id"].as_str().unwrap_or_default())?);
+        let mut entry = compact(metrics(store, "effort", e["id"].as_str().unwrap_or_default(), "")?);
         if !e["side"].is_null() {
             entry.insert("side".into(), e["side"].clone());
         }
@@ -232,9 +224,7 @@ fn workouts(store: &Store, first: &str, last: &str) -> Result<Vec<Value>> {
             let sets = objects(store, "SELECT count(*) AS n FROM efforts WHERE session_id = ?", &[text(session)])?;
             entry.insert("sets".into(), sets[0]["n"].clone());
         }
-        let sql = "SELECT code, value, NULL AS min, NULL AS max, text, unit FROM occurrence_metrics \
-                   WHERE occurrence_id = ? ORDER BY code";
-        let found = compact(objects(store, sql, &[text(o["id"].as_str().unwrap_or_default())])?);
+        let found = compact(occurrence_metrics(store, o["id"].as_str().unwrap_or_default())?);
         if !found.is_empty() {
             entry.insert("metrics".into(), found.into());
         }

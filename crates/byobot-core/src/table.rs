@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
-use crate::contract::{Contract, REGISTRY, SCHEMA_VERSION, SCHEMAS};
+use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK, invalid};
+use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::query;
 use crate::reads;
 use crate::review;
@@ -38,6 +38,8 @@ pub struct Param {
     pub bounds: Option<(i64, i64)>,
     /// The JSON types a JSON argument may be.
     pub types: Vec<&'static str>,
+    /// The JSON type of each item of a list.
+    pub items: Option<&'static str>,
 }
 
 fn param(name: &'static str, kind: Type, help: &'static str) -> Param {
@@ -51,6 +53,7 @@ fn param(name: &'static str, kind: Type, help: &'static str) -> Param {
         default: None,
         bounds: None,
         types: vec![],
+        items: None,
     }
 }
 
@@ -79,15 +82,23 @@ impl Param {
         Param { types: types.to_vec(), ..self }
     }
 
+    fn list_of(self, items: &'static str) -> Param {
+        Param { types: vec!["array"], items: Some(items), ..self }
+    }
+
     /// The argument's JSON Schema, for agents.
     fn schema(&self) -> Value {
         let mut s = match self.kind {
+            Type::Text if self.required => json!({"type": "string", "minLength": 1}),
             Type::Text => json!({"type": "string"}),
             Type::Integer => json!({"type": "integer"}),
             Type::Boolean => json!({"type": "boolean"}),
             Type::Json if self.types.is_empty() => json!({}),
             Type::Json => json!({"type": self.types}),
         };
+        if let Some(items) = self.items {
+            s["items"] = json!({"type": items});
+        }
         s["description"] = self.help.into();
         if !self.choices.is_empty() {
             s["enum"] = json!(self.choices);
@@ -102,22 +113,36 @@ impl Param {
         s
     }
 
-    fn check(&self, v: &Value) -> Result<()> {
+    /// `v` once checked, as the command takes it: a whole number such as 5.0 as an integer.
+    fn checked(&self, v: &Value) -> Result<Value> {
         let name = self.name;
         let ok = match self.kind {
             Type::Text => v.is_string(),
             Type::Boolean => v.is_boolean(),
-            Type::Integer => v.is_i64(),
-            Type::Json => self.types.is_empty() || self.types.contains(&json_type(v)),
+            Type::Integer => whole(v).is_some(),
+            Type::Json => {
+                (self.types.is_empty() || self.types.contains(&json_type(v)))
+                    && self.items.is_none_or(|t| v.as_array().is_some_and(|a| a.iter().all(|i| json_type(i) == t)))
+            }
         };
         if !ok {
             let what = match self.kind {
                 Type::Text => "text".to_string(),
                 Type::Boolean => "true or false".to_string(),
                 Type::Integer => "a whole number".to_string(),
-                Type::Json => self.types.iter().map(|t| a(t)).collect::<Vec<_>>().join(" or "),
+                Type::Json => match self.items {
+                    Some(items) => format!("a list of {}", a(items)),
+                    None => self.types.iter().map(|t| a(t)).collect::<Vec<_>>().join(" or "),
+                },
             };
             return Err(invalid(format!("{name} must be {what}")));
+        }
+        let v = match (self.kind, whole(v)) {
+            (Type::Integer, Some(n)) => Value::from(n),
+            _ => v.clone(),
+        };
+        if self.required && v == "" {
+            return Err(invalid(format!("{name} can't be empty")));
         }
         if !self.choices.is_empty() && !v.as_str().is_some_and(|c| self.choices.contains(&c)) {
             return Err(invalid(format!("{name} must be one of {}", self.choices.join(", "))));
@@ -127,8 +152,14 @@ impl Param {
         {
             return Err(invalid(format!("{name} must be from {low} to {high}")));
         }
-        Ok(())
+        Ok(v)
     }
+}
+
+/// `v` as a JSON Schema integer: a finite number with no fraction, such as 5 or 5.0.
+fn whole(v: &Value) -> Option<i64> {
+    const LIMIT: f64 = 9_223_372_036_854_775_808.0;
+    v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && (-LIMIT..LIMIT).contains(f)).map(|f| f as i64))
 }
 
 fn json_type(v: &Value) -> &'static str {
@@ -149,10 +180,6 @@ fn a(json_type: &str) -> &'static str {
         "string" => "text",
         _ => "a value",
     }
-}
-
-fn invalid(m: impl Into<String>) -> Error {
-    Error::Invalid(m.into())
 }
 
 /// A command's arguments once checked, with defaults filled in.
@@ -209,8 +236,12 @@ impl Command {
         json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false})
     }
 
-    /// Check `args`, then run the command as `actor`. A null argument is one left out.
+    /// Check `args`, then run the command as `actor`. A null argument is one left out; an agent can't run a command
+    /// for people only.
     pub fn run(&self, store: &mut Store, actor: &Value, args: Map<String, Value>) -> Result<Value> {
+        if !self.agents && actor["kind"] == "agent" {
+            return Err(Error::Forbidden(format!("{} is for people only, not agents", self.name)));
+        }
         let known: Vec<&str> = self.params.iter().map(|p| p.name).collect();
         let unknown: Vec<&str> = args.keys().map(String::as_str).filter(|k| !known.contains(k)).collect();
         if !unknown.is_empty() {
@@ -219,14 +250,13 @@ impl Command {
         }
         let mut given: Map<String, Value> = args.into_iter().filter(|(_, v)| !v.is_null()).collect();
         for p in &self.params {
-            match (given.get(p.name), &p.default) {
-                (Some(v), _) => p.check(v)?,
-                (None, Some(d)) => {
-                    given.insert(p.name.into(), d.clone());
-                }
+            let v = match (given.remove(p.name), &p.default) {
+                (Some(v), _) => p.checked(&v)?,
+                (None, Some(d)) => d.clone(),
                 (None, None) if p.required => return Err(invalid(format!("{} needs {}", self.name, p.name))),
-                (None, None) => {}
-            }
+                (None, None) => continue,
+            };
+            given.insert(p.name.into(), v);
         }
         (self.handler)(store, actor, &Args(given))
     }
@@ -292,25 +322,32 @@ fn batch(v: &Value) -> Option<Vec<New>> {
 fn source_record(store: &Store, rid: &str) -> Result<()> {
     match store.current("source_record", rid)? {
         Some(_) => Ok(()),
-        None => Err(Error::NotFound(format!("no source record {rid}"))),
+        None => Err(Error::NotFound(format!("no source_record {rid}"))),
     }
 }
 
-fn kinds() -> Vec<&'static str> {
-    Contract::shipped().kind_versions().keys().map(String::as_str).collect()
+/// What `log` creates from `kind`, `payload` and `id`.
+fn records(kind: &str, payload: &Value, id: Option<&str>) -> Result<Vec<New>> {
+    if kind == "batch" {
+        if id.is_some() {
+            return Err(invalid("a batch takes no id; give each record its own"));
+        }
+        return batch(payload).ok_or_else(|| invalid(NOT_A_BATCH));
+    }
+    if !payload.is_object() {
+        return Err(invalid("payload must be an object; a list is a batch"));
+    }
+    Ok(vec![New { kind: kind.into(), id: id.map(String::from), payload: payload.clone() }])
 }
 
 const SCHEMA_NAMES: [&str; 8] = ["common", "records", "event", "registry", "sync", "sql", "guide", "vocabulary"];
 
+/// `schema registry` is the code registry itself; the others are JSON Schema files.
 fn schema(name: &str) -> Value {
-    let text = match name {
-        "registry" => REGISTRY,
-        "common" => SCHEMAS[0],
-        "records" => SCHEMAS[1],
-        "event" => SCHEMAS[2],
-        _ => SCHEMAS[4],
-    };
-    serde_json::from_str(text).expect("the shipped schemas are JSON")
+    match name {
+        "registry" => serde_json::from_str(REGISTRY).expect("the registry is JSON"),
+        name => shipped_schema(&format!("/{name}.schema.json")),
+    }
 }
 
 const WRITE_HELP: &str = "Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
@@ -318,8 +355,8 @@ const WRITE_HELP: &str = "Payload shapes are in `schema records`, codes and thei
                           target can be a range ({\"min\": 3, \"max\": 5}); your own codes start with x. Every write \
                           is an attributed event that `undo` can take back. An effort links to its session with \
                           links.part_of, and to the planned effort it answers with links.answers ({kind: \
-                          planned_session, id, part}). A planned session must name activities, a location and a plan \
-                          that exist.";
+                          planned_session, id, part}). The activities, location and plan a planned session names must \
+                          exist.";
 
 /// Every data command. The program adds its own, such as connecting a source or serving.
 pub fn commands() -> &'static [Command] {
@@ -331,7 +368,7 @@ fn table() -> Vec<Command> {
     use Type::{Boolean, Integer, Json, Text};
     let loggable: Vec<&str> = AUTHORED.iter().copied().chain(["batch"]).collect();
     let versioned: Vec<&str> = AUTHORED.iter().copied().chain(["source_record", "overlay"]).collect();
-    let validated: Vec<&str> = ["event", "batch"].into_iter().chain(kinds()).collect();
+    let validated: Vec<&str> = loggable.iter().copied().chain(["event"]).collect();
     let list_kinds = reads::list_kinds();
     vec![
         command("status", "Show how much the store holds.", vec![], |store, _, _| {
@@ -364,17 +401,7 @@ fn table() -> Vec<Command> {
                 param("id", Text, "The record's id. Made up if left out; activities, locations and settings need one."),
             ],
             |store, actor, args| {
-                let records = if args.need("kind") == "batch" {
-                    batch(args.json("payload")).ok_or_else(|| invalid(NOT_A_BATCH))?
-                } else if args.json("payload").is_object() {
-                    vec![New {
-                        kind: args.need("kind").into(),
-                        id: args.text("id").map(String::from),
-                        payload: args.json("payload").clone(),
-                    }]
-                } else {
-                    return Err(invalid("payload must be an object; a list is a batch"));
-                };
+                let records = records(args.need("kind"), args.json("payload"), args.text("id"))?;
                 Ok(events(commands::log(store, actor, &records)?))
             },
         )
@@ -436,10 +463,6 @@ fn table() -> Vec<Command> {
                 if !still.is_empty() {
                     out["still_linked"] = still.into();
                 }
-                out["note"] =
-                    "Phones keep their own copy until they sync, and exports made before now still hold this \
-                               record."
-                        .into();
                 Ok(out)
             },
         )
@@ -460,7 +483,7 @@ fn table() -> Vec<Command> {
         command(
             "conflicts",
             "List records two devices or authors changed at once, each version with who wrote it and when.",
-            vec![param("kind", Text, "Only this kind.").choices(&AUTHORED), param("id", Text, "Only this record.")],
+            vec![param("kind", Text, "Only this kind.").choices(&TAKEN_BACK), param("id", Text, "Only this record.")],
             |store, _, args| {
                 let found =
                     store.conflicts(args.text("kind").unwrap_or_default(), args.text("id").unwrap_or_default())?;
@@ -473,7 +496,7 @@ fn table() -> Vec<Command> {
             "resolve",
             "End a conflict: keep one version, remove the record, or write a combined version.",
             vec![
-                param("kind", Text, "The record's kind.").required().choices(&AUTHORED),
+                param("kind", Text, "The record's kind.").required().choices(&TAKEN_BACK),
                 param("id", Text, "The record's id.").required(),
                 param("choice", Json, "The event id of the version to keep, \"remove\", or a combined payload.")
                     .required()
@@ -482,15 +505,15 @@ fn table() -> Vec<Command> {
                     "seen",
                     Json,
                     "The event ids of the versions you were shown (from `conflicts`). A version \
-                       that arrived since stays a conflict. Leave it out to end every current version.",
+                       that arrived since stays a conflict.",
                 )
-                .types(&["array"]),
+                .required()
+                .list_of("string"),
             ],
             |store, actor, args| {
-                let seen = args.0.get("seen");
-                let resolved =
-                    commands::resolve(store, actor, args.need("kind"), args.need("id"), args.json("choice"), seen)?;
-                Ok(events(vec![resolved]))
+                let (kind, id, choice, seen) =
+                    (args.need("kind"), args.need("id"), args.json("choice"), args.json("seen"));
+                Ok(events(vec![commands::resolve(store, actor, kind, id, choice, seen)?]))
             },
         )
         .destructive(),
@@ -605,7 +628,7 @@ fn table() -> Vec<Command> {
         .writes(),
         command(
             "list",
-            "List records of one kind, newest first: sessions you logged (session), sets (effort), measurements \
+            "List records of one kind, newest first where they have a time: sessions you logged (session), sets (effort), measurements \
              (observation), workouts as one per occasion across you and your sources (workouts), the logbook's \
              events (events), and more.",
             vec![
@@ -704,12 +727,13 @@ fn table() -> Vec<Command> {
                 param("limit", Integer, "At most this many times.").default(3.into()).bounds(1, 1000),
             ],
             |store, _, args| {
-                reads::effort_history(
+                let found = reads::effort_history(
                     store,
                     args.need("activity"),
                     args.text("location"),
                     args.number("limit") as usize,
-                )
+                )?;
+                Ok(untrusted(found, &["times"]))
             },
         )
         .about(
@@ -734,7 +758,7 @@ fn table() -> Vec<Command> {
         ),
         command(
             "describe",
-            "Show what data there is: every table and view with its key and rows, or for one of them each column's \
+            "Show what data there is: every table and view with its key and row count, or for one of them each column's \
              nulls, distinct values, smallest and largest value, and commonest values.",
             vec![
                 param("table", Text, "The table or view. Leave out to list them all.").positional(),
@@ -784,27 +808,27 @@ fn table() -> Vec<Command> {
                     .required()
                     .choices(&validated),
                 param("document", Json, "The JSON document to check.").required(),
+                param("id", Text, "The record's id, as `log` takes it."),
             ],
-            |_, _, args| {
-                let (kind, document) = (args.need("kind"), args.json("document"));
-                let contract = Contract::shipped();
-                let errors: Vec<String> = match kind {
-                    "batch" => match batch(document) {
-                        None => vec![NOT_A_BATCH.into()],
-                        Some(records) => records
-                            .iter()
-                            .enumerate()
-                            .flat_map(|(i, r)| {
-                                let errors = contract.payload_errors(&r.kind, &r.payload, r.id.as_deref());
-                                errors.into_iter().map(move |e| format!("{i}: {e}"))
-                            })
-                            .collect(),
-                    },
-                    "event" if !document.is_object() => vec!["an event is a JSON object".into()],
-                    "event" => contract.check(document).err().map(|r| r.0).into_iter().collect(),
-                    _ => contract.payload_errors(kind, document, None),
+            |store, _, args| {
+                let (kind, document, id) = (args.need("kind"), args.json("document"), args.text("id"));
+                let checked = match kind {
+                    "event" if id.is_some() => Err(invalid("an event has its own id")),
+                    "event" if !document.is_object() => Err(invalid("an event is a JSON object")),
+                    "event" => store.contract.check(document).map_err(|r| invalid(r.0)),
+                    _ => records(kind, document, id).and_then(|r| commands::prepared(store, &r).map(drop)),
                 };
-                Ok(json!({"valid": errors.is_empty(), "kind": kind, "errors": errors}))
+                let mut out = json!({"valid": checked.is_ok(), "kind": kind, "errors": []});
+                match checked {
+                    Ok(()) => {}
+                    Err(Error::Invalid(m)) => out["errors"] = json!([m]),
+                    Err(Error::Hinted(m, details)) => {
+                        out["errors"] = json!([m]);
+                        out["details"] = details;
+                    }
+                    Err(e) => return Err(e),
+                }
+                Ok(out)
             },
         )
         .about("An invalid document is an answer, not an error: valid is false and errors says why."),
@@ -817,7 +841,10 @@ fn table() -> Vec<Command> {
                 param("weeks", Integer, "How many weeks back to look.").default(4.into()).bounds(1, 520),
                 param("until", Text, "The last day to include, as a date. Defaults to today."),
             ],
-            |store, _, args| review::review(store, args.number("weeks") as u32, args.text("until")),
+            |store, _, args| {
+                let found = review::review(store, args.number("weeks") as u32, args.text("until"))?;
+                Ok(untrusted(found, &["sessions", "plan_adherence", "exercises", "upcoming"]))
+            },
         )
         .about(
             "Sets count once for each muscle an activity works, split into main and synergist. Loads compare only \
