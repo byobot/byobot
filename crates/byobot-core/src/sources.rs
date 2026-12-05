@@ -241,3 +241,13 @@ pub fn history(store: &Store, rid: &str) -> Result<Vec<Value>> {
     puts.sort_by(|a, b| RevisionOrder::of(a).cmp(&RevisionOrder::of(b)));
     Ok(puts)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_health_store_type_names_its_kind_of_sample() {
+        let types =
+            ["HKWorkoutTypeIdentifier", "HKCategoryTypeIdentifierSleepAnalysis", "HKQuantityTypeIdentifierStepCount"];
+        assert_eq!(types.map(super::sample_type), ["workout", "category_sample", "quantity_sample"]);
+    }
+}
