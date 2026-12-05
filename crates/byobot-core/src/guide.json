@@ -130,7 +130,7 @@
     "scheduled_on": "The date it is planned for.",
     "name": "Its name.",
     "location_id": "Where it is planned.",
-    "status": "planned, in_progress, completed, skipped or cancelled."
+    "status": "planned, skipped or cancelled; NULL if none was written."
    }
   },
   "planned_blocks": {
@@ -169,7 +169,7 @@
     "offset_min": "The UTC offset it was recorded in, in minutes.",
     "local_date": "The date in that offset.",
     "zone": "The IANA time zone, if known.",
-    "status": "planned, in_progress, completed, skipped or cancelled."
+    "status": "in_progress or completed; NULL if none was written."
    }
   },
   "efforts": {
@@ -190,7 +190,7 @@
     "offset_min": "The UTC offset it was recorded in, in minutes.",
     "local_date": "The date in that offset.",
     "zone": "The IANA time zone, if known.",
-    "status": "planned, in_progress, completed, skipped or cancelled."
+    "status": "completed or skipped; NULL if none was written."
    }
   },
   "observations": {
