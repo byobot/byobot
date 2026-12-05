@@ -676,6 +676,167 @@
           }
         }
       }
+    },
+    "head": {
+      "description": "A server's log as a replica last saw it: its last event's arrival position and chain.",
+      "type": "object",
+      "required": [
+        "seq",
+        "chain"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "chain": {
+          "$ref": "#/$defs/hash"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sent_event": {
+      "description": "An event as a replica holds it; the receiver checks it.",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      }
+    },
+    "request": {
+      "description": "What a phone sends its server. Without a store_id the phone joins the server's store and sends no events.",
+      "type": "object",
+      "required": [
+        "sync",
+        "pulled",
+        "pushed",
+        "events"
+      ],
+      "properties": {
+        "sync": {
+          "const": 1
+        },
+        "store_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "head": {
+          "$ref": "#/$defs/head"
+        },
+        "pulled": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How far into the server's log the phone has taken events."
+        },
+        "pushed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How far into the phone's own log these events reach."
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/sent_event"
+          },
+          "description": "Up to 500 events in arrival order, each blank one after its record's erase."
+        }
+      },
+      "additionalProperties": false
+    },
+    "refusal": {
+      "description": "An event the server refused. Sending it again won't change that.",
+      "type": "object",
+      "required": [
+        "id",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "answer": {
+      "description": "What the server sends back. `reset`: its log no longer starts with the head the phone sent, so the phone starts over by event id. `other_store`: the phone belongs to another store.",
+      "type": "object",
+      "required": [
+        "sync",
+        "status",
+        "store_id"
+      ],
+      "properties": {
+        "sync": {
+          "const": 1
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "reset",
+            "other_store"
+          ]
+        },
+        "store_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "store_key": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Sent to a phone joining the store."
+        },
+        "head": {
+          "$ref": "#/$defs/head"
+        },
+        "pulled": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pushed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/sent_event"
+          },
+          "description": "Up to 500 events in arrival order, each blank one after its record's erase."
+        },
+        "refused": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/refusal"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "pulled",
+          "pushed",
+          "events",
+          "refused"
+        ]
+      },
+      "additionalProperties": false
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
     }
   }
 }

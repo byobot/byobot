@@ -57,7 +57,8 @@ module sync {
 
   pure def written(st: State): Set[int] = st.kind.keys()
 
-  pure def writes(st: State, ids: Set[int]): Set[int] = ids.filter(e => st.kind.get(e) == "write")
+  // What an erase blanks. A write the server refuses is to another record, so an erase never blanks it.
+  pure def writes(st: State, ids: Set[int]): Set[int] = ids.filter(e => st.kind.get(e) == "write" and not(st.bad.contains(e)))
 
   pure def min(a: int, b: int): int = if (a < b) a else b
 
@@ -81,11 +82,13 @@ module sync {
 
   pure def sent(st: State, r: str, e: int): (int, bool) = (e, st.blank.get(r).contains(e))
 
-  // What a replica sends of some of its events: each as it holds it, and its erases first when any is blank.
+  // What a replica sends of some of its events: each once, as it holds it, and its erases first when any is blank.
   pure def outgoing(st: State, r: str, events: List[int]): List[(int, bool)] =
     val copies = events.foldl(List(), (acc, e) => acc.append(sent(st, r, e)))
     val erases = st.log.get(r).select(x => st.kind.get(x) == "erase").foldl(List(), (acc, e) => acc.append((e, false)))
-    if (BUG != "orphan" and copies.foldl(false, (seen, c) => seen or c._2)) erases.concat(copies) else copies
+    if (BUG != "orphan" and copies.foldl(false, (seen, c) => seen or c._2))
+      erases.concat(copies.select(c => st.kind.get(c._1) != "erase"))
+    else copies
 
   // Whether the server's log still starts with the head the phone last saw.
   pure def known(st: State, c: List[int]): bool =
@@ -127,7 +130,10 @@ module sync {
     else if (a.kind != "ok") st
     else
       val got = takeAll(st, p, a.events)
-      { ...got, head: got.head.set(p, if (BUG == "head") a.head.slice(0, a.pulled) else a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, a.pushed),
+      // Events just pulled are the server's already, unless the phone still has its own to send first.
+      val caughtUp = a.pushed == st.log.get(p).length() or BUG == "skip"
+      val pushed = if (caughtUp) got.log.get(p).length() else a.pushed
+      { ...got, head: got.head.set(p, if (BUG == "head") a.head.slice(0, a.pulled) else a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, pushed),
         refused: got.refused.set(p, got.refused.get(p).union(a.refused)),
         store: if (got.store.get(p) == "" or BUG == "mix") got.store.set(p, a.store) else got.store }
 
@@ -230,25 +236,30 @@ module sync {
     s' = { ...settle(s), inflight: Set(), settled: true },
   }
 
-  action step = any {
+  action writeAny = {
     nondet r = PHONES.union(Set(SERVER)).oneOf()
     nondet k = Set("write", "erase").oneOf()
     nondet isBad = Set(false, true).oneOf()
-    write(r, k, isBad),
+    write(r, k, isBad)
+  }
+  action askAny = {
     nondet p = PHONES.oneOf()
     nondet taken = 0.to(BATCH).oneOf()
-    ask(p, taken),
+    ask(p, taken)
+  }
+  action answerAny = {
     nondet a = s.inflight.oneOf()
     nondet keep = Set(false, true).oneOf()
-    all { s.inflight.size() > 0, answer(a, keep) },
-    nondet a = s.inflight.oneOf()
-    all { s.inflight.size() > 0, lose(a) },
-    backUp,
-    restore,
-    move,
-    calm,
-    all { s.settled, s' = s },
+    all { s.inflight.size() > 0, answer(a, keep) }
   }
+  action loseAny = {
+    nondet a = s.inflight.oneOf()
+    all { s.inflight.size() > 0, lose(a) }
+  }
+
+  // Anything but calming down.
+  action act = any { writeAny, askAny, answerAny, loseAny, backUp, restore, move }
+  action step = any { writeAny, askAny, answerAny, loseAny, backUp, restore, move, calm, all { s.settled, s' = s } }
 
   // ---- rules
 
@@ -297,4 +308,12 @@ module protocol {
 
 module small {
   import sync(BUG = "none", EVENTS = 2, FAULTS = 1, BATCH = 1).*
+}
+
+// Walks to replay in the core (`cargo xtask traces`): anything can happen for 16 steps, then things calm down.
+module traces {
+  import sync(BUG = "none", EVENTS = 3, FAULTS = 2, BATCH = 2) as m
+  var steps: int
+  action init = all { m::init, steps' = 0 }
+  action step = all { if (steps < 16) m::act else m::calm, steps' = steps + 1 }
 }

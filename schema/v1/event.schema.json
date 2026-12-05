@@ -65,7 +65,7 @@
       "description": "The author's wall time, with its offset. For display only."
     },
     "device_id": {
-      "$ref": "common.schema.json#/$defs/id",
+      "$ref": "common.schema.json#/$defs/uuid",
       "description": "The byobot install that wrote it."
     },
     "actor": {

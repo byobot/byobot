@@ -604,11 +604,8 @@ fn query_and_describe_read_the_store() {
     let rows = s.run("query", json!({"sql": " ;\n SELECT id FROM locations"}));
     assert_eq!(rows["rows"], json!([{"id": "example_gym"}]));
     assert!(s.try_run("query", json!({"sql": "DELETE FROM locations"})).is_err());
-    for kept in ["SELECT token_sha256 FROM devices", "SELECT * FROM meta"] {
-        let refused = s.try_run("query", json!({"sql": kept})).unwrap_err().to_string();
-        assert!(refused.contains("query refused"), "{refused}");
-    }
-    s.run("query", json!({"sql": "SELECT name FROM devices"}));
+    let refused = s.try_run("query", json!({"sql": "SELECT * FROM meta"})).unwrap_err().to_string();
+    assert!(refused.contains("query refused"), "{refused}");
     let long =
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000000) SELECT count(*) FROM n";
     let stopped = query::query(&s.dir.0.join("a.db"), long, 10, 0.05).unwrap_err().to_string();
@@ -636,7 +633,7 @@ fn describe_shows_each_columns_nulls_range_and_commonest_values() {
                "top": [{"value": "Example gym", "count": 1}]})
     );
     assert!(name(&mut s, 0).get("top").is_none());
-    assert!(s.run("describe", json!({"table": "devices", "values": 5}))["columns"][0].get("top").is_none());
+    assert!(s.run("describe", json!({"table": "unprojected", "values": 5}))["columns"][0].get("top").is_none());
     s.log("location", Some("long"), json!({"name": "x".repeat(100)}));
     assert_eq!(name(&mut s, 1)["max"], json!("x".repeat(100)));
     for i in 0..97 {

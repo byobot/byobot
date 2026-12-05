@@ -342,7 +342,8 @@
     "reverts": "The event it undoes, if any.",
     "erased_by": "The erase that blanked it, if any.",
     "payload": "The record as written, as JSON.",
-    "header": "The event less its payload, as JSON."
+    "header": "The event less its payload, as JSON.",
+  "chain": "A hash of the event ids in arrival order up to this one."
    }
   },
   "records": {
@@ -374,23 +375,11 @@
     "seen_at": "When it was seen."
    }
   },
-  "devices": {
-   "about": "Phones paired with this store.",
+  "refused": {
+   "about": "Events this phone sent that its server refused, and why. Sending them again won't change that.",
    "columns": {
-    "id": "Its id.",
-    "name": "Its name.",
-    "last_seen_at": "When it last synced.",
-    "paired_at": "When it was paired.",
-    "revoked_at": "When it was unpaired."
-   }
-  },
-  "rejections": {
-   "about": "Events a device sent that this store refused, and why.",
-   "columns": {
-    "device_id": "The device.",
     "event_id": "The event.",
-    "reason": "Why.",
-    "at": "When."
+    "reason": "Why."
    }
   }
  },
