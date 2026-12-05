@@ -114,7 +114,7 @@ public struct SignIn: Sendable {
         return try await send(session, request)
     }
 
-    /// One request; an OAuth error becomes a refusal, a spent grant a sign-out.
+    /// One request; an OAuth error becomes a refusal, a spent grant or an app the server forgot a sign-out.
     static func send<T: Decodable>(_ session: URLSession, _ request: URLRequest) async throws -> T {
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -122,8 +122,10 @@ public struct SignIn: Sendable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard (200..<300).contains(status) else {
             let problem = try? decoder.decode(Problem.self, from: data)
-            if problem?.error == "invalid_grant" { throw SyncError.signedOut }
-            if let problem { throw SignInError.refused(problem.errorDescription ?? problem.error) }
+            if let error = problem?.error, ["invalid_grant", "invalid_client"].contains(error) {
+                throw SyncError.signedOut
+            }
+            if let problem { throw SignInError.refused(problem.errorDescription ?? problem.message ?? problem.error) }
             throw SyncError.server(status: status)
         }
         return try decoder.decode(T.self, from: data)
@@ -153,9 +155,11 @@ public struct SignIn: Sendable {
         var expiresIn: Double
     }
 
+    /// An OAuth error, or the server's own refusal, which says why in `message`.
     struct Problem: Decodable {
         var error: String
         var errorDescription: String?
+        var message: String?
     }
 
     static func random() -> String {

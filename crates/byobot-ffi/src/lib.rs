@@ -241,6 +241,31 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_whose_export_was_imported_joins_without_doubling_anything() {
+        let (phone, _) = open();
+        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+        phone
+            .run("edit".into(), r#"{"kind": "location", "id": "home", "patch": {"name": "Home gym"}}"#.into())
+            .unwrap();
+        let weight = json!([{"source": "apple_health", "source_id": "a1", "type": "HKQuantityTypeIdentifierBodyMass",
+            "start": "2026-03-01T07:00:00Z", "end": "2026-03-01T07:00:00Z", "value": 80.5, "unit": "kg"}]);
+        phone.ingest(weight.to_string(), "[]".into()).unwrap();
+        let mut home = server("export-home");
+        let me = json!({"kind": "human", "id": "me"});
+        let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
+        table::command_named("log").unwrap().run(&mut home, &me, gym.as_object().unwrap().clone()).unwrap();
+
+        let export = phone.export().unwrap();
+        assert_eq!(home.import(export.lines()).unwrap()["events"], json!({"accepted": 3}));
+        let held = home.events(0).unwrap().len();
+        assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
+        assert_eq!(home.events(0).unwrap().len(), held, "the phone's events were the import's");
+        assert_eq!(phone.lock().events(0).unwrap().len(), held);
+        assert_eq!(home.records("source_record").unwrap().len(), 1);
+        assert_eq!(phone.lock().current("location", "home").unwrap().unwrap()["payload"]["name"], "Home gym");
+    }
+
+    #[test]
     fn health_samples_are_taken_in() {
         let (s, _) = open();
         let sample = json!([{"source": "apple_health", "source_id": "a1", "type": "HKQuantityTypeIdentifierBodyMass",
