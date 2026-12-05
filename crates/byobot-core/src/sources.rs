@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use rusqlite::params;
 use serde_json::{Map, Value, json};
 
 use crate::contract;
@@ -107,8 +106,8 @@ pub fn sample_type(hk_type: &str) -> &'static str {
 }
 
 /// Samples as a phone reads them from Apple Health, the only source taken here, and the samples it says were deleted
-/// ({source, source_id}, with `type` when known). Only the fields the contract declares are kept, so one a newer phone
-/// adds changes no revision. Written all or none.
+/// ({source, source_id, type}). Only the fields the contract declares are kept, so one a newer phone adds changes no
+/// revision. Written all or none.
 pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -> Result<Vec<Value>> {
     let mut records = vec![];
     for s in samples {
@@ -136,19 +135,10 @@ pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -
     let mut gone = vec![];
     for d in deleted {
         let field = |k: &str| d.get(k).and_then(Value::as_str);
-        let (Some(HEALTH), Some(source_id)) = (field("source"), field("source_id")) else {
-            return Err(Error::Invalid("each deletion needs source apple_health and a source_id".into()));
+        let (Some(HEALTH), Some(source_id), Some(hk)) = (field("source"), field("source_id"), field("type")) else {
+            return Err(Error::Invalid("each deletion needs source apple_health, a source_id and a type".into()));
         };
-        let types = match field("type") {
-            Some(t) => vec![sample_type(t).to_string()],
-            None => {
-                let sql = "SELECT source_type FROM source_records WHERE source = ? AND source_id = ?";
-                let mut stmt = store.conn().prepare(sql)?;
-                let rows = stmt.query_map(params![HEALTH, source_id], |r| r.get::<_, String>(0))?;
-                rows.collect::<rusqlite::Result<_>>()?
-            }
-        };
-        gone.extend(types.into_iter().map(|t| (t, source_id.to_string())));
+        gone.push((sample_type(hk).to_string(), source_id.to_string()));
     }
     ingest(store, HEALTH, &records, &gone)
 }

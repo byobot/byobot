@@ -1049,9 +1049,9 @@ public struct Sample: Codable, Equatable, Hashable, Sendable {
 public struct Deletion: Codable, Equatable, Hashable, Sendable {
     public var source: String
     public var sourceId: String
-    public var type: String?
+    public var type: String
 
-    public init(source: String, sourceId: String, type: String? = nil) {
+    public init(source: String, sourceId: String, type: String) {
         self.source = source
         self.sourceId = sourceId
         self.type = type

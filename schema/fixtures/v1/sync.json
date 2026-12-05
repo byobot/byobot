@@ -1215,6 +1215,19 @@
       }
     },
     {
+      "name": "sync/samples-request-deletion-without-type",
+      "def": "samples_request",
+      "valid": false,
+      "data": {
+        "deleted": [
+          {
+            "source": "apple_health",
+            "source_id": "8f2e1c3a-0000-4000-8000-000000000002"
+          }
+        ]
+      }
+    },
+    {
       "name": "sync/samples-response",
       "def": "samples_response",
       "valid": true,

@@ -617,7 +617,8 @@
       "type": "object",
       "required": [
         "source",
-        "source_id"
+        "source_id",
+        "type"
       ],
       "properties": {
         "source": {

@@ -75,7 +75,9 @@ final class HubSyncTests: XCTestCase {
 
     static func health(samples: [String], deleted: [String]) -> SampleBatch {
         SampleBatch(samples: samples.map { Self.weighed($0) },
-                    deleted: deleted.map { Deletion(source: "apple_health", sourceId: $0) })
+                    deleted: deleted.map {
+                        Deletion(source: "apple_health", sourceId: $0, type: "HKQuantityTypeIdentifierBodyMass")
+                    })
     }
 
     @MainActor
