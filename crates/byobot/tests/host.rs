@@ -310,6 +310,7 @@ fn strangers_are_refused_before_their_body_is_read() {
         .header("Origin", "https://elsewhere.example.com")
         .send_json(json!({}))
         .unwrap();
+    assert_eq!(foreign.headers()["connection"], "close", "its unread body leaves the connection unusable");
     assert_eq!(foreign.status(), 403, "{}", foreign.body_mut().read_to_string().unwrap());
     let own = server
         .agent
