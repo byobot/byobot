@@ -260,7 +260,6 @@ fn run(conn: &Connection, sql: &str, limit: usize) -> std::result::Result<Value,
     if sql.contains('\0') {
         return Err(Stop::Refused("the query contains a null character".into()));
     }
-    let sql = sql.trim_start_matches(|c: char| c == ';' || c.is_whitespace());
     let mut stmt = match conn.prepare(sql) {
         Err(rusqlite::Error::Empty) => return Ok(json!({"columns": [], "rows": [], "truncated": false})),
         Err(rusqlite::Error::MultipleStatement) => return Err(Stop::Refused("only one statement at a time".into())),
