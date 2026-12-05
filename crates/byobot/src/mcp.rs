@@ -85,11 +85,6 @@ pub fn serve(home: Home, actor: Option<Value>) -> Result<(), Error> {
     })
 }
 
-/// The commands an agent may call: over HTTP, only those that don't act on the server's machine.
-fn tools(remote: bool) -> impl Iterator<Item = &'static Command> {
-    commands::all().filter(move |c| c.agents && (c.remote || !remote))
-}
-
 fn tool(c: &Command) -> Tool {
     let schema: JsonObject = match c.input_schema() {
         Value::Object(o) => o,
@@ -167,7 +162,7 @@ impl ServerHandler for Server {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(tools(self.reach.is_none()).map(tool).collect()))
+        Ok(ListToolsResult::with_all_items(commands::for_agents(self.reach.is_none()).map(tool).collect()))
     }
 
     async fn call_tool(
@@ -175,7 +170,7 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let Some(c) = tools(self.reach.is_none()).find(|c| c.tool() == request.name) else {
+        let Some(c) = commands::for_agents(self.reach.is_none()).find(|c| c.tool() == request.name) else {
             return Err(ErrorData::invalid_params(format!("unknown tool: {}", request.name), None));
         };
         let Some(reach) = self.reach(&context) else {
