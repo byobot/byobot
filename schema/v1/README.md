@@ -28,7 +28,7 @@ Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc878
 - Its `retract` event (deleted at the source): `["<record id>", "<prev[0]>"]` in `source_deletion`, or `["<record id>", "<device_id>"]` with an empty `prev` when the deletion came before any revision, so each device writes its own. That one hides every revision whose own revision time is not later than its `hlc`.
 - `overlay` record: `["<effect>", "<target kind>", "<target id>"]` in `overlay`, so there is one overlay per effect and target.
 
-The store key is 32 random bytes created with the store. It never enters the logbook; a phone receives it when it joins its server's store, and export and restore carry it. It keeps an erased source payload from being recovered by hashing guesses against event ids.
+The store key is 32 random bytes created with the store. It never enters the logbook; it passes between a phone and its server when one takes up the other's store, and export and restore carry it. It keeps an erased source payload from being recovered by hashing guesses against event ids.
 
 ## Order and time
 
@@ -69,7 +69,7 @@ A phone and its server are replicas of one store (`request` and `answer` in `syn
 - Each exchange sends up to 500 events each way, in arrival order. `pulled` is a position in the server's log, `pushed` one in the phone's own.
 - Each event's `chain` is the SHA-256 of the previous event's chain followed by its id (the first's is of its id alone). The phone sends the server's last `seq` and `chain` it saw as `head`; if the server's log no longer has that chain there, as after a restore from an older backup, it answers `reset` and the phone sends and takes everything again by id.
 - The server checks what it takes like any delivery and refuses nothing else: a well-formed erase from a phone of its store is always taken. Refused events come back with a reason, which the phone keeps in its `refused` table.
-- A phone without a store joins the server's: only an empty store can, and the answer carries the store key.
+- An empty phone joins its server's store, and the answer carries the store key. A phone that has never synced sends its own store's id and key instead; a server with no events takes up that store, and any other answers `other_store`.
 
 ## Merged workouts
 

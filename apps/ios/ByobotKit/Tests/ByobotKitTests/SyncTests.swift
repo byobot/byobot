@@ -70,15 +70,13 @@ final class SyncTests: XCTestCase {
         await XCTAssertThrows(SyncError.otherStore) { try await core.sync { try other.exchange($0) } }
     }
 
-    func testAPhoneWithItsOwnLogbookCannotJoin() async throws {
+    func testAPhoneWithItsOwnLogbookBringsIt() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.run("log", Self.home)
-        do {
-            try await core.sync { _ in XCTFail("sent a request"); return Data() }
-            XCTFail("joined")
-        } catch let refusal as Refusal {
-            XCTAssertEqual(refusal.code, "conflict")
-        }
+        let other = Script([.object(["sync": .number(1), "status": "other_store", "store_id": .string(Self.storeId)])])
+        await XCTAssertThrows(SyncError.otherStore) { try await core.sync { try other.exchange($0) } }
+        XCTAssertNotNil(other.requests[0]["store_key"], "bringing its store")
+        XCTAssertEqual(other.requests[0]["events"]?.array.count, 1)
     }
 
     func testTheExchangeIsAnAuthorizedPostToSync() async throws {

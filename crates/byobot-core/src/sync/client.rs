@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 
 use super::{VERSION, checked, outgoing};
-use crate::error::{Error, Result};
+use crate::error::Result;
+use crate::ids::hex;
 use crate::store::Store;
 
 /// A server's refusal reason is kept to this many characters.
@@ -20,20 +21,21 @@ pub enum Applied {
     OtherStore,
 }
 
-/// The next exchange's request: up to `limit` events the server hasn't confirmed. A store that hasn't synced yet
-/// asks to join the server's store, which only an empty store can.
+/// The next exchange's request: up to `limit` events the server hasn't confirmed. An empty store asks to join the
+/// server's store; one that has never synced brings its own, with its key, for an empty server to take up.
 pub fn request(store: &Store, limit: usize) -> Result<Value> {
-    let Some(state) = state(store)? else {
-        if !store.is_empty()? {
-            return Err(Error::Conflict("only an empty store can join a server's store".into()));
-        }
+    if store.is_empty()? {
         return Ok(json!({"sync": VERSION, "pulled": 0, "pushed": 0, "events": []}));
-    };
-    let (events, pushed) = outgoing(store, state["pushed"].as_i64().unwrap_or_default(), limit)?;
-    let mut out = json!({"sync": VERSION, "store_id": store.store_id(), "pulled": state["pulled"], "pushed": pushed,
+    }
+    let state = state(store)?;
+    let at = |key: &str| state.as_ref().map_or(Value::from(0), |s| s[key].clone());
+    let (events, pushed) = outgoing(store, at("pushed").as_i64().unwrap_or_default(), limit)?;
+    let mut out = json!({"sync": VERSION, "store_id": store.store_id(), "pulled": at("pulled"), "pushed": pushed,
         "events": events});
-    if !state["head"].is_null() {
-        out["head"] = state["head"].clone();
+    match state {
+        None => out["store_key"] = hex(&store.store_key()).into(),
+        Some(state) if !state["head"].is_null() => out["head"] = state["head"].clone(),
+        Some(_) => {}
     }
     Ok(out)
 }
@@ -41,22 +43,19 @@ pub fn request(store: &Store, limit: usize) -> Result<Value> {
 /// Apply a server's answer. A late or repeated one is safe to apply.
 pub fn apply(store: &mut Store, answer: &Value) -> Result<Applied> {
     checked("answer", answer)?;
-    let joined = state(store)?.is_some();
-    if (joined && answer["store_id"] != store.store_id()) || answer["status"] == "other_store" {
+    // an empty phone takes up the store of a server that sent its key
+    let key = answer["store_key"].as_str();
+    let joining = answer["store_id"] != store.store_id();
+    if answer["status"] == "other_store" || (joining && (key.is_none() || !store.is_empty()?)) {
         return Ok(Applied::OtherStore);
     }
     if answer["status"] == "reset" {
-        if joined {
-            store.set("sync", &json!({"head": null, "pulled": 0, "pushed": 0}).to_string())?;
-        }
+        store.set("sync", &json!({"head": null, "pulled": 0, "pushed": 0}).to_string())?;
         return Ok(Applied::Reset);
     }
     let applied = store.transaction(|s| {
-        if !joined {
-            let (Some(id), Some(key)) = (answer["store_id"].as_str(), answer["store_key"].as_str()) else {
-                return Err(Error::Conflict("the server sent no store key to join with".into()));
-            };
-            s.adopt(id, key)?;
+        if let (true, Some(key)) = (joining, key) {
+            s.adopt(answer["store_id"].as_str().unwrap_or_default(), key)?;
         }
         let end = |s: &Store| -> Result<i64> { Ok(s.head()?.map_or(0, |(seq, _)| seq)) };
         let before = end(s)?;
@@ -83,7 +82,7 @@ pub fn apply(store: &mut Store, answer: &Value) -> Result<Applied> {
 }
 
 /// The phone's place in the exchange: the server's head as last seen, how far it has pulled and how far the
-/// server has confirmed its own log. None until it has joined a server's store.
+/// server has confirmed its own log. None until it has synced.
 fn state(store: &Store) -> Result<Option<Value>> {
     Ok(store.get("sync")?.and_then(|text| serde_json::from_str(&text).ok()))
 }

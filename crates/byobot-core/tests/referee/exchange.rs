@@ -87,12 +87,33 @@ fn events_a_phone_pulled_are_not_sent_back() {
 }
 
 #[test]
-fn only_an_empty_store_can_join() {
+fn a_phone_brings_its_logbook_to_an_empty_server_and_others_join_it() {
+    let d = Scratch::new();
+    let (mut server, mut early, mut phone) = (open(&d, "server"), open(&d, "early"), open(&d, "phone"));
+    settle(&mut early, &mut server);
+    for reps in 1..8 {
+        effort(&mut phone, reps);
+    }
+    let id = phone.store_id();
+    settle(&mut phone, &mut server);
+    assert_eq!((server.store_id(), server.store_key()), (id.clone(), phone.store_key()));
+    same(&phone, &server);
+    assert_eq!(ask(&phone).get("store_key"), None);
+    settle(&mut early, &mut server);
+    assert_eq!(early.store_id(), id);
+    same(&early, &server);
+}
+
+#[test]
+fn a_server_with_a_logbook_of_its_own_takes_up_no_other() {
     let d = Scratch::new();
     let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
     effort(&mut server, 5);
     effort(&mut phone, 6);
-    assert!(matches!(sync::request(&phone, LIMIT), Err(Error::Conflict(_))));
+    let before = (server.store_id(), ids(&server), ids(&phone));
+    assert_eq!(exchange(&mut phone, &mut server), Applied::OtherStore);
+    assert_eq!((server.store_id(), ids(&server), ids(&phone)), before);
+    assert!(ask(&phone).get("store_key").is_some());
 }
 
 #[test]
