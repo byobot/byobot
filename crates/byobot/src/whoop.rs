@@ -837,6 +837,14 @@ mod tests {
     }
 
     #[test]
+    fn whoops_reason_is_read_from_json_or_text() {
+        assert_eq!(why(r#"{"error": 429, "error_description": "", "message": "slow\ndown"}"#), "429 slow down");
+        assert_eq!(why("<HTML><body>Attention required</body></HTML>"), "turned away by WHOOP's firewall");
+        assert_eq!(why("upstream timed out"), "upstream timed out");
+        assert_eq!(why(r#"{"other": 1}"#), "");
+    }
+
+    #[test]
     fn calls_are_paced() {
         let dir = Temp::new();
         signed_in(&dir, now() + 3600);
