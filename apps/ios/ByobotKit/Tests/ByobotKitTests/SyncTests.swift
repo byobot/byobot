@@ -103,7 +103,7 @@ final class SyncTests: XCTestCase {
         config.protocolClasses = [Stub.self]
         let server = try Server(url: URL(string: "https://example.com/me")!, session: URLSession(configuration: config)) { "t0k" }
 
-        Stub.status = 200
+        (Stub.status, Stub.body) = (200, #"{"ok":true}"#)
         let answer = try await server.exchange(Data("{}".utf8))
         XCTAssertEqual(String(decoding: answer, as: UTF8.self), "{\"ok\":true}")
         let sent = try XCTUnwrap(Stub.last)
@@ -115,10 +115,15 @@ final class SyncTests: XCTestCase {
         await XCTAssertThrows(SyncError.signedOut) { _ = try await server.exchange(Data()) }
         Stub.status = 503
         await XCTAssertThrows(SyncError.server(status: 503)) { _ = try await server.exchange(Data()) }
+        Stub.body = #"{"error":"busy","message":"the server is busy; try again"}"#
+        await XCTAssertThrows(Refusal(code: "busy", message: "the server is busy; try again")) {
+            _ = try await server.exchange(Data())
+        }
     }
 
     final class Stub: URLProtocol {
         static var status = 200
+        static var body = #"{"ok":true}"#
         static var last: URLRequest?
 
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -129,7 +134,7 @@ final class SyncTests: XCTestCase {
             Self.last = request
             let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data("{\"ok\":true}".utf8))
+            client?.urlProtocol(self, didLoad: Data(Self.body.utf8))
             client?.urlProtocolDidFinishLoading(self)
         }
     }

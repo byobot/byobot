@@ -44,7 +44,11 @@ public struct Server: Sendable {
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200: return data
         case 401: throw SyncError.signedOut
-        case let status: throw SyncError.server(status: status)
+        case let status:
+            guard let said = try? JSONDecoder().decode(SignIn.Problem.self, from: data) else {
+                throw SyncError.server(status: status)
+            }
+            throw Refusal(code: said.error, message: said.message ?? said.error)
         }
     }
 }
