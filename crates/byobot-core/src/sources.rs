@@ -70,7 +70,6 @@ pub fn ingest(
             kind: "source_record".into(),
             id: rid,
             op: "retract".into(),
-            payload: Some(json!({})),
             prev: Some(prev),
             event_id: Some(event_id),
             ..Change::default()
