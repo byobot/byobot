@@ -7,7 +7,8 @@ pub struct Written {
     pub offset_minutes: i32,
 }
 
-/// `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)`; anything else, or no offset, is not a moment.
+/// `YYYY-MM-DDTHH:MM:SS[.ffffff](Z|±HH:MM)`, at most six fraction digits; anything else, or no offset, is not a
+/// moment.
 pub fn parse(text: &str) -> Option<Written> {
     let b = text.as_bytes();
     let digits = |from: usize, n: usize| -> Option<i64> {
@@ -15,7 +16,7 @@ pub fn parse(text: &str) -> Option<Written> {
         part.iter().all(u8::is_ascii_digit).then(|| part.iter().fold(0, |acc, d| acc * 10 + i64::from(d - b'0')))
     };
     let sep = |at: usize, c: u8| b.get(at) == Some(&c);
-    if !(sep(4, b'-') && sep(7, b'-') && (sep(10, b'T') || sep(10, b't')) && sep(13, b':') && sep(16, b':')) {
+    if !(sep(4, b'-') && sep(7, b'-') && sep(10, b'T') && sep(13, b':') && sep(16, b':')) {
         return None;
     }
     let (y, m, d) = (digits(0, 4)?, digits(5, 2)?, digits(8, 2)?);
@@ -27,15 +28,14 @@ pub fn parse(text: &str) -> Option<Written> {
     let mut micros = 0;
     if sep(at, b'.') {
         let n = b[at + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-        if n == 0 {
+        if !(1..=6).contains(&n) {
             return None;
         }
-        let kept = n.min(6);
-        micros = digits(at + 1, kept)? * 10_i64.pow(6 - kept as u32);
+        micros = digits(at + 1, n)? * 10_i64.pow(6 - n as u32);
         at += 1 + n;
     }
     let offset_minutes = match b.get(at..)? {
-        [b'Z' | b'z'] => 0,
+        [b'Z'] => 0,
         [sign @ (b'+' | b'-'), _, _, b':', _, _] => {
             let (oh, om) = (digits(at + 1, 2)?, digits(at + 4, 2)?);
             if oh > 23 || om > 59 {

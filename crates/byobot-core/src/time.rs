@@ -55,12 +55,12 @@ impl Written {
     }
 }
 
-/// An RFC 3339 date-time, `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)`, whose offset may be left off for a local
-/// time. Digits past the microsecond are dropped.
+/// A timestamp as the contract writes one, `YYYY-MM-DDTHH:MM:SS[.ffffff](Z|±HH:MM)` with at most six fraction
+/// digits, on a day the calendar has; its offset may be left off for a local time.
 pub fn parse(s: &str) -> Option<Written> {
     let b = s.as_bytes();
     let at = |i: usize, c: u8| b.get(i) == Some(&c);
-    if !matches!(b.get(10), Some(b'T' | b't')) || !at(13, b':') || !at(16, b':') {
+    if !at(10, b'T') || !at(13, b':') || !at(16, b':') {
         return None;
     }
     let day = date(s.get(..10)?)?;
@@ -69,13 +69,15 @@ pub fn parse(s: &str) -> Option<Written> {
     let mut i = 19;
     if at(i, b'.') {
         let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-        let kept = n.min(6);
-        micros = number(b.get(i + 1..i + 1 + kept).filter(|d| !d.is_empty())?, i64::MAX)? * 10_i64.pow(6 - kept as u32);
+        if !(1..=6).contains(&n) {
+            return None;
+        }
+        micros = number(&b[i + 1..i + 1 + n], i64::MAX)? * 10_i64.pow(6 - n as u32);
         i += 1 + n;
     }
     let offset = match &b[i..] {
         [] => None,
-        [b'Z' | b'z'] => Some(0),
+        [b'Z'] => Some(0),
         [sign @ (b'+' | b'-'), oh @ .., b':', _, _] if oh.len() == 2 => {
             let minutes = number(oh, 23)? * 60 + number(&b[b.len() - 2..], 59)?;
             Some((if *sign == b'-' { -minutes } else { minutes }) as i32)
@@ -144,7 +146,7 @@ pub fn zone(name: &str) -> Option<TimeZone> {
 pub fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>, OutOfRange> {
     let Some(at) = parse(ts) else { return Ok(None) };
     let moment = match (at.offset, zone) {
-        (Some(0), Some(zone)) if ts.ends_with(['Z', 'z']) => {
+        (Some(0), Some(zone)) if ts.ends_with('Z') => {
             let instant = Timestamp::from_microsecond(at.wall).map_err(|_| OutOfRange)?;
             Moment { micros: at.wall, offset_minutes: minutes(zone.to_offset(instant).seconds()) }
         }
@@ -194,8 +196,8 @@ mod tests {
         let at = |s: &str| parse(s).map(|w| w.moment().map_or_else(|| format!("{} local", w.wall), Moment::stamp));
         let cases = [
             ("2026-03-02T10:00:00Z", Some("2026-03-02T10:00:00.000Z")),
-            ("2026-03-02t10:00:00.5z", Some("2026-03-02T10:00:00.500Z")),
-            ("2026-03-02T10:00:00.1234569+05:30", Some("2026-03-02T10:00:00.123+05:30")),
+            ("2026-03-02T10:00:00.5Z", Some("2026-03-02T10:00:00.500Z")),
+            ("2026-03-02T10:00:00.123456+05:30", Some("2026-03-02T10:00:00.123+05:30")),
             ("2026-03-02T10:00:00-00:00", Some("2026-03-02T10:00:00.000Z")),
             ("2026-03-02T10:00:00", Some("1772445600000000 local")),
             ("0000-02-29T00:00:00Z", Some("0000-02-29T00:00:00.000Z")),
@@ -211,6 +213,9 @@ mod tests {
             "2026-03-02T10:00:60Z",
             "2026-02-29T10:00:00Z",
             "2026-03-02T10:00:00.Z",
+            "2026-03-02T10:00:00.1234567Z",
+            "2026-03-02t10:00:00Z",
+            "2026-03-02T10:00:00z",
             "2026-03-02T10:00:00+0530",
             "2026-03-02T10:00:00+24:00",
             "2026-03-02T10:00:00Zjunk",
