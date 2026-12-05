@@ -10,6 +10,7 @@ mod home;
 mod mascot;
 mod mcp;
 mod owner;
+mod urlencoded;
 mod whoop;
 
 fn main() -> std::process::ExitCode {
