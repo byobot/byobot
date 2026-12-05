@@ -303,6 +303,16 @@ mod tests {
     }
 
     #[test]
+    fn an_export_is_what_import_logbook_reads() {
+        let d = Dir::new();
+        let phone = d.phone();
+        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+        let mut laptop = d.server("laptop");
+        laptop.import(phone.export().unwrap().lines()).unwrap();
+        assert_eq!(laptop.records("location").unwrap(), phone.lock().records("location").unwrap());
+    }
+
+    #[test]
     fn health_samples_are_taken_in() {
         let d = Dir::new();
         let s = d.phone();
