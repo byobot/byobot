@@ -554,6 +554,8 @@ mod tests {
         assert_eq!(refused("effort", json!({"sleep_stage": {"value": "nope"}}))[0], "sleep_stage isn't used on effort");
         let overlay = json!({"fields": {"metrics": {"sleep_stage": {"value": "awake"}}}});
         assert!(contract.refusals("overlay", &overlay).is_empty(), "an overlay corrects any kind's codes");
+        let unknown = json!({"fields": {"metrics": {"nope": {"value": 1}}}});
+        assert_eq!(contract.refusals("overlay", &unknown).len(), 1);
         let stage = |value: &str| contract.refusals("observation", &json!({"code": "sleep_stage", "value": value}));
         assert!(stage("awake").is_empty());
         assert!(stage("nope")[0].starts_with("sleep_stage has no value nope; use one of in_bed, "));
