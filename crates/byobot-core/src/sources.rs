@@ -86,6 +86,13 @@ pub fn ingest(
     })
 }
 
+/// When the latest record `source` holds started, comparing instants whatever their offsets.
+pub fn last_start(store: &Store, source: &str) -> Result<Option<Moment>> {
+    let sql = "SELECT max(unixepoch(json_extract(raw, '$.start'), 'subsec')) FROM source_records WHERE source = ?";
+    let seconds: Option<f64> = store.conn().query_row(sql, [source], |r| r.get(0))?;
+    Ok(seconds.map(|s| Moment { micros: (s * 1e6).round() as i64, offset_minutes: 0 }))
+}
+
 fn derived(store: &Store, namespace: &str, parts: Value) -> Result<String> {
     store.contract.derived(namespace, &parts).map_err(|_| invalid("unreadable id"))
 }
