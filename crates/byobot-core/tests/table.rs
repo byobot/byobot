@@ -166,6 +166,9 @@ fn import_activities_keeps_yours_unless_told() {
     let why = s.refused("import activities", json!({"activities": [1]}));
     assert!(why.starts_with("activities must be a list of objects"), "{why}");
     assert!(s.try_run("import activities", json!({"activities": [{"id": "row", "name": "Row"}]})).is_err());
+    s.run("erase", json!({"kind": "activity", "id": "x.row"}));
+    let gone = s.try_run("import activities", json!({"activities": [row]}));
+    assert!(matches!(gone, Err(Error::Conflict(m)) if m.contains("was erased")));
 }
 
 #[test]
