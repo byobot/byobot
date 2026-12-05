@@ -724,6 +724,31 @@ mod tests {
         assert_eq!(json_of(trade(basic, &grant).await).await.1["scope"], "read write");
     }
 
+    #[tokio::test]
+    async fn an_invite_sets_a_password_that_was_typed_the_same_twice() {
+        let Test(host, _dir) = &host();
+        let code = host.accounts(|a| a.invite("guest")).unwrap();
+        let open = |code: &str| invite(State(host.clone()), Path(code.to_string()));
+        let set = |code: &str, fields: &[(&str, &str)]| {
+            accept(State(host.clone()), Path(code.to_string()), Bytes::from(form(fields)))
+        };
+        let (status, _, text) = read(open(&code).await).await;
+        assert!(status == StatusCode::OK && text.contains("for <strong>guest</strong>") && text.contains("7 days"));
+        assert_eq!(read(open("unknown").await).await.0, StatusCode::NOT_FOUND);
+
+        let (_, _, text) = read(set(&code, &[("password", "correct horse battery"), ("again", "other")]).await).await;
+        assert!(text.contains("aren&#39;t the same"), "{text}");
+        let (_, _, text) = read(set(&code, &[("password", "short"), ("again", "short")]).await).await;
+        assert!(text.contains("at least 10 characters"), "{text}");
+        assert_eq!(host.accounts(|a| a.password("guest")).unwrap(), None);
+
+        let good = [("password", "correct horse battery"), ("again", "correct horse battery")];
+        let (status, _, text) = read(set(&code, &good).await).await;
+        assert!(status == StatusCode::OK && text.contains("password is set"), "{text}");
+        assert!(signin::matches(&host.accounts(|a| a.password("guest")).unwrap().unwrap(), "correct horse battery"));
+        assert_eq!(read(set(&code, &good).await).await.0, StatusCode::NOT_FOUND, "used once");
+    }
+
     #[test]
     fn an_unknown_account_is_checked_against_a_real_hash() {
         assert!(stand_in().starts_with("$argon2id$"));
