@@ -168,12 +168,12 @@ fn slot<'a>(by_source: &'a mut Vec<(String, Batch)>, source: &str) -> &'a mut Ba
 }
 
 /// Text another app wrote, on one line with no control or invisible characters, at most `limit` long.
-pub fn plain_text(text: &str, limit: usize) -> String {
+fn plain_text(text: &str, limit: usize) -> String {
     let shown: String = text.chars().map(|c| if hidden(c) { ' ' } else { c }).collect();
     shown.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
 }
 
-/// Unicode's control, format, private-use and line and paragraph separator characters (Cc, Cf, Co, Zl, Zp).
+/// Unicode's control, format and private-use characters (Cc, Cf, Co); separators are whitespace already.
 fn hidden(c: char) -> bool {
     const FORMAT: [(u32, u32); 21] = [
         (0x00AD, 0x00AD),
@@ -200,7 +200,7 @@ fn hidden(c: char) -> bool {
     ];
     let n = u32::from(c);
     c.is_control()
-        || matches!(n, 0x2028 | 0x2029 | 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD)
+        || matches!(n, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD)
         || FORMAT.iter().any(|&(a, b)| (a..=b).contains(&n))
 }
 
@@ -250,4 +250,5 @@ mod tests {
             ["HKWorkoutTypeIdentifier", "HKCategoryTypeIdentifierSleepAnalysis", "HKQuantityTypeIdentifierStepCount"];
         assert_eq!(types.map(super::sample_type), ["workout", "category_sample", "quantity_sample"]);
     }
+
 }
