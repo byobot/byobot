@@ -404,10 +404,6 @@ impl Store {
         self.select(&format!("{SELECT_EVENTS} WHERE batch = ? ORDER BY seq"), [batch_id])
     }
 
-    pub fn position(&self) -> Result<i64> {
-        Ok(self.conn.query_row("SELECT coalesce(max(seq), 0) FROM events", [], |r| r.get(0))?)
-    }
-
     pub fn is_empty(&self) -> Result<bool> {
         Ok(!self.conn.prepare("SELECT 1 FROM events LIMIT 1")?.exists([])?)
     }
