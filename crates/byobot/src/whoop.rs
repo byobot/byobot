@@ -790,6 +790,24 @@ mod tests {
     }
 
     #[test]
+    fn a_dropped_connection_is_tried_once_more() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let gone = StandIn { url: format!("http://{}", listener.local_addr().unwrap()), seen: Arc::default() };
+        let log = gone.seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                log.lock().unwrap().push(String::new());
+                drop(stream);
+            }
+        });
+        let e = whoop(&dir, &gone).call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert!(e.to_string().starts_with("can't reach WHOOP for /v2/cycle"), "{e}");
+        assert_eq!(gone.seen().len(), 2);
+    }
+
+    #[test]
     fn an_expired_token_is_refreshed_and_kept() {
         let dir = Temp::new();
         signed_in(&dir, now() - 10);
