@@ -9,14 +9,13 @@ final class FrameClockTests: XCTestCase {
         struct Frames: Decodable { let frames: [Frame] }
         struct Doze: Decodable { let frames: Int; let hold: Double }
         let squat: Frames
-        let beacon: Frames
         let doze: Doze
     }
 
     private func sequences() throws -> [[Double]] {
         let data = try Data(contentsOf: Fixtures.root.appendingPathComponent("brand/mascot.json"))
         let m = try JSONDecoder().decode(Mascot.self, from: data)
-        return [m.squat.frames.map(\.hold), m.beacon.frames.map(\.hold), Array(repeating: m.doze.hold, count: m.doze.frames)]
+        return [m.squat.frames.map(\.hold), Array(repeating: m.doze.hold, count: m.doze.frames)]
     }
 
     private func at(_ seconds: Double) -> Date { Date(timeIntervalSinceReferenceDate: seconds) }

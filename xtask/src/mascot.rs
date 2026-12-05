@@ -119,55 +119,6 @@ impl Mascot {
         out
     }
 
-    /// Syncing: happy and full, then the shell grey, filling pink from the bottom row up.
-    fn fill(&self) -> Frames {
-        let holds = &self.0["fill"];
-        let base = grid(&self.0["grid"]);
-        let shell: Vec<usize> = (0..base.len()).filter(|&y| base[y].iter().any(|&c| c == 'p' || c == 'h')).collect();
-        let mut frames = vec![(self.pixels("happy"), hold(&holds["full"]))];
-        for full in 0..shell.len() {
-            let grey = &shell[..shell.len() - full];
-            let mut out: Grid = base
-                .iter()
-                .enumerate()
-                .map(|(y, row)| {
-                    if !grey.contains(&y) {
-                        return row.clone();
-                    }
-                    row.iter()
-                        .map(|&c| match c {
-                            'p' => 'g',
-                            'h' => 'w',
-                            c => c,
-                        })
-                        .collect()
-                })
-                .collect();
-            self.eyes(&mut out, &self.face("idle"));
-            frames.push((out, hold(&holds[if full > 0 { "row" } else { "empty" }])));
-        }
-        frames
-    }
-
-    /// Pairing, 35 by 23: eyes to the right and the signal arcs shown.
-    fn beacon(&self, shown: &[Value]) -> Grid {
-        let beacon = &self.0["beacon"];
-        let mut out = grid(&self.0["grid"]);
-        for row in &mut out {
-            row.extend(['.'; 9]);
-        }
-        let eyes = grid(&json!([beacon["eyes"], beacon["eyes"], beacon["eyes"]]));
-        self.eyes(&mut out, &eyes);
-        for arc in shown {
-            let arc = &beacon["arcs"][int(arc)];
-            let color = arc["color"].as_str().unwrap().chars().next().unwrap();
-            for cell in arc["cells"].as_array().unwrap() {
-                out[int(&cell[1])][int(&cell[0])] = color;
-            }
-        }
-        out
-    }
-
     /// Dozing, 30 by 29: the sleeping turtle breathing, two z's drifting up and right as they fade.
     fn doze(&self, frame: usize) -> Grid {
         let frames = int(&self.0["doze"]["frames"]);
@@ -236,20 +187,11 @@ impl Mascot {
         lines.extend(["    ]".into(), format!("    static let walkStep = {:?}", hold(&walk["hold"]))]);
         let frames = |key: &str| self.0[key]["frames"].as_array().unwrap().clone();
         let doze_hold = hold(&self.0["doze"]["hold"]);
-        let timed: [(&str, &str, Frames); 4] = [
+        let timed: [(&str, &str, Frames); 2] = [
             (
                 "squat",
                 "A squat rep under a barbell",
                 frames("squat").iter().map(|f| (self.squat(int(&f["bend"])), hold(&f["hold"]))).collect(),
-            ),
-            ("fill", "Syncing: the shell fills pink from the bottom", self.fill()),
-            (
-                "beacon",
-                "Pairing: signal arcs pulse out to the right",
-                frames("beacon")
-                    .iter()
-                    .map(|f| (self.beacon(f["arcs"].as_array().unwrap()), hold(&f["hold"])))
-                    .collect(),
             ),
             (
                 "doze",
