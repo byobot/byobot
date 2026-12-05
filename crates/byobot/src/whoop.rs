@@ -180,6 +180,7 @@ impl Whoop {
             return Ok(json!({"disconnected": false}));
         }
         let revoked = self.call("DELETE", "/v2/user/access", &[]).is_ok();
+        let _lock = self.saved.lock()?;
         self.saved.delete()?;
         Ok(json!({"disconnected": true, "revoked_at_whoop": revoked}))
     }
@@ -334,6 +335,9 @@ impl Whoop {
             {
                 return Err(Error::NotFound(format!("WHOOP signed byobot out; {CONNECT} to sign in again")));
             }
+            Answer::Refused(code @ (429 | 500..), ..) => {
+                return Err(upstream(format!("WHOOP's sign-in answered {code}; try again later")));
+            }
             Answer::Refused(code, _, body) => {
                 return Err(upstream(format!("WHOOP refused the sign-in ({code}{}); {CONNECT} again", because(&body))));
             }
@@ -428,7 +432,8 @@ fn check(page: &Value, schema: &str) -> Result<(), Error> {
     let at = e.instance_path().to_string();
     let at = if at.is_empty() { "the top".to_string() } else { at };
     Err(upstream(format!(
-        "WHOOP sent a {schema} byobot doesn't read (at {at}: {e}). byobot reads WHOOP API {}.",
+        "WHOOP sent a {schema} byobot doesn't read (at {at}: {}). byobot reads WHOOP API {}.",
+        plain_text(&e.to_string(), 200),
         version()
     )))
 }
@@ -632,30 +637,32 @@ mod tests {
             "score_state": "PENDING_SCORE"})
     }
 
-    /// One page of every collection, the sleeps on two.
     fn whoop_with_records(token_twice: bool) -> StandIn {
-        StandIn::new(move |_, target, _| {
-            let path = target.split('?').next().unwrap();
-            match path {
-                "/v2/activity/sleep" if target.contains("nextToken=t1") => {
-                    page(json!([sleep("s2", &at("01:00"))]), token_twice.then_some("t1"))
-                }
-                "/v2/activity/sleep" => page(json!([sleep("s1", &at("00:00"))]), Some("t1")),
-                "/v2/recovery" => page(
-                    json!([{"cycle_id": 7, "sleep_id": "s2", "user_id": 1, "created_at": at("08:00"),
-                        "updated_at": at("08:00"), "score_state": "PENDING_SCORE"}]),
-                    None,
-                ),
-                "/v2/cycle" => page(
-                    json!([{"id": 7, "user_id": 1, "created_at": at("08:00"), "updated_at": at("08:00"),
-                        "start": at("00:00"), "end": null, "timezone_offset": "+00:00",
-                        "score_state": "PENDING_SCORE"}]),
-                    None,
-                ),
-                "/v2/activity/workout" => page(json!(null), None),
-                _ => (404, "", String::new()),
+        StandIn::new(move |_, target, _| records(target, token_twice))
+    }
+
+    /// One page of every collection, the sleeps on two.
+    fn records(target: &str, token_twice: bool) -> Reply {
+        let path = target.split('?').next().unwrap();
+        match path {
+            "/v2/activity/sleep" if target.contains("nextToken=t1") => {
+                page(json!([sleep("s2", &at("01:00"))]), token_twice.then_some("t1"))
             }
-        })
+            "/v2/activity/sleep" => page(json!([sleep("s1", &at("00:00"))]), Some("t1")),
+            "/v2/recovery" => page(
+                json!([{"cycle_id": 7, "sleep_id": "s2", "user_id": 1, "created_at": at("08:00"),
+                    "updated_at": at("08:00"), "score_state": "PENDING_SCORE"}]),
+                None,
+            ),
+            "/v2/cycle" => page(
+                json!([{"id": 7, "user_id": 1, "created_at": at("08:00"), "updated_at": at("08:00"),
+                    "start": at("00:00"), "end": null, "timezone_offset": "+00:00",
+                    "score_state": "PENDING_SCORE"}]),
+                None,
+            ),
+            "/v2/activity/workout" => page(json!(null), None),
+            _ => (404, "", String::new()),
+        }
     }
 
     fn open(dir: &Path) -> Store {
@@ -701,6 +708,48 @@ mod tests {
         assert_eq!(e.to_json()["error"], "upstream");
         assert!(e.to_string().contains("doesn't read (at /records/0"), "{e}");
         assert_eq!(held(&mut store), 0);
+        let records = json!({"note": "x".repeat(5000)});
+        let big = StandIn::new(move |_, _, _| ok(json!({"records": records, "next_token": null})));
+        let e = whoop(&dir, &big).import(&mut store, None).unwrap_err();
+        assert!(e.to_string().len() < 400, "{e}");
+    }
+
+    #[test]
+    fn an_import_cut_short_writes_nothing_so_the_next_starts_where_it_did() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let cut = StandIn::new(|_, target, _| match target.starts_with("/v2/activity/workout") {
+            true => (502, "", String::new()),
+            false => records(target, false),
+        });
+        let mut store = open(&dir);
+        assert!(whoop(&dir, &cut).import(&mut store, None).is_err());
+        assert!(cut.seen().iter().any(|r| r.starts_with("GET /v2/cycle")), "{:?}", cut.seen());
+        assert_eq!(held(&mut store), 0);
+        let again = whoop(&dir, &whoop_with_records(false)).import(&mut store, None).unwrap();
+        assert_eq!(again["written"], 4);
+    }
+
+    #[test]
+    fn a_page_cut_short_is_tried_once_more() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let w = StandIn { url: format!("http://{}", listener.local_addr().unwrap()), seen: Arc::default() };
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                request(&stream);
+                let body = r#"{"records": []}"#;
+                let length = if n == 1 { body.len() } else { body.len() + 9 };
+                let _ =
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}");
+            }
+        });
+        let mut whoop = whoop(&dir, &w);
+        assert_eq!(whoop.call("GET", "/v2/cycle", &[]).unwrap(), Some(json!({"records": []})));
+        let e = whoop.call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert!(e.to_string().starts_with("can't reach WHOOP for /v2/cycle"), "{e}");
     }
 
     #[test]
@@ -775,6 +824,16 @@ mod tests {
         let e = whoop(&dir, &signed_out).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert_eq!(e.to_json()["error"], "not_found");
         assert!(e.to_string().contains("byobot connect whoop"), "{e}");
+    }
+
+    #[test]
+    fn a_busy_sign_in_says_to_try_again_not_to_connect_again() {
+        let dir = Temp::new();
+        signed_in(&dir, now() - 10);
+        let w = StandIn::new(|_, _, _| (503, "", String::new()));
+        let e = whoop(&dir, &w).call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert_eq!(e.to_string(), "WHOOP's sign-in answered 503; try again later");
+        assert_eq!(saved(&dir)["refresh_token"], "r1");
     }
 
     #[test]
@@ -870,5 +929,23 @@ mod tests {
         assert_eq!(whoop(&dir, &w).disconnect().unwrap(), json!({"disconnected": false}));
         let e = whoop(&dir, &w).import(&mut open(&dir), None).unwrap_err();
         assert!(e.to_string().contains("run `byobot connect whoop`"), "{e}");
+    }
+
+    #[test]
+    fn disconnect_waits_for_a_refresh_under_way() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let w = StandIn::new(|_, _, _| (500, "", String::new()));
+        let refreshing = Credentials::in_file(&dir, NAME).lock().unwrap();
+        let mut leaving = whoop(&dir, &w);
+        let out = std::thread::spawn(move || leaving.disconnect().unwrap());
+        while w.seen().len() < TRIES as usize {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_ne!(saved(&dir), Value::Null, "forgotten while the refresh held the lock");
+        drop(refreshing);
+        assert_eq!(out.join().unwrap(), json!({"disconnected": true, "revoked_at_whoop": false}));
+        assert_eq!(saved(&dir), Value::Null);
     }
 }

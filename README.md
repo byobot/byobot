@@ -23,7 +23,7 @@ byobot init
 
 Then give your agent the `byobot mcp` command as a stdio MCP server; for Claude Code, `claude mcp add byobot -- byobot mcp`. `byobot` alone lists every command.
 
-To bring in WHOOP data, create your own app in [WHOOP's developer dashboard](https://developer.whoop.com/docs/developing/getting-started) with the redirect URL `http://localhost:8766/whoop/callback`, then run `byobot connect whoop` and `byobot import whoop`.
+To bring in WHOOP data, create your own app in [WHOOP's developer dashboard](https://developer.whoop.com/docs/developing/getting-started) with the redirect URL `http://localhost:8766/whoop/callback` and the recovery, cycles, sleep and workout scopes, then run `byobot connect whoop` and `byobot import whoop`.
 
 ## Run a server
 
