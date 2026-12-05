@@ -204,7 +204,9 @@ fn args(p: &Param) -> Vec<Arg> {
                 Arg::new(no).long(format!("no-{flag}")).action(ArgAction::SetTrue).hide(true).overrides_with(p.name),
             ]
         }
-        (false, _) => vec![arg.long(flag).value_name(p.name.to_uppercase())],
+        (false, kind) => {
+            vec![arg.long(flag).value_name(p.name.to_uppercase()).allow_negative_numbers(kind == Type::Integer)]
+        }
     }
 }
 

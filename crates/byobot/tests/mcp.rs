@@ -201,8 +201,9 @@ fn errors_match_the_command_line() {
     let home = Home::new();
     home.ok(&["init"]);
     let (mut c, _) = Client::start(&home, &[], LATEST);
-    let cases: [(&[&str], Value); 5] = [
+    let cases: [(&[&str], Value); 6] = [
         (&["list", "nope"], json!({"kind": "nope"})),
+        (&["list", "location", "--limit", "-1"], json!({"kind": "location", "limit": -1})),
         (&["list"], json!({})),
         (&["list", "location", "--limit", "many"], json!({"kind": "location", "limit": "many"})),
         (
