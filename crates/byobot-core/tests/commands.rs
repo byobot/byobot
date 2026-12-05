@@ -700,6 +700,18 @@ fn secret_on_disk(d: &Scratch, name: &str) -> bool {
 }
 
 #[test]
+fn a_delivered_event_with_a_number_a_double_cant_hold_is_refused_for_it() {
+    let d = Scratch::new("bad_number");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    let mut event = log(&mut a, "effort", None, effort(5));
+    event["payload"]["metrics"]["reps"]["value"] = serde_json::from_str("1e400").unwrap();
+    let (outcome, reason) = b.accept(&event).unwrap();
+    assert_eq!(outcome, Outcome::Rejected);
+    assert!(reason.starts_with("numbers must be finite"), "{reason}");
+}
+
+#[test]
 fn a_store_joins_another_only_by_a_store_id_and_key() {
     let d = Scratch::new("adopt");
     let a = d.open("a");

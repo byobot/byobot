@@ -450,7 +450,10 @@ impl Store {
     fn take(&mut self, event: &Value) -> Result<(Outcome, String)> {
         let rejected = |reason: &str| Ok((Outcome::Rejected, reason.to_string()));
         let Some(id) = event.as_object().and(event["id"].as_str()) else { return rejected("not an event") };
-        let Ok(canonical) = jcs(event) else { return rejected("not JSON") };
+        let canonical = match jcs(event) {
+            Ok(canonical) => canonical,
+            Err(e) => return rejected(&e.to_string()),
+        };
         if let Some(held) = self.event(id)? {
             let blank = held.get("redacted_by").is_some() || event.get("redacted_by").is_some();
             let same = if held["record"]["kind"] == "source_record" {
