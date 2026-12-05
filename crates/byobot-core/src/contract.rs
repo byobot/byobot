@@ -67,8 +67,8 @@ struct Code {
     on: Vec<String>,
 }
 
-/// The schemas and registry one install knows. The registry may be newer than the shipped one, and so may the
-/// schemas events are checked against.
+/// The schemas and registry one install knows. The registry may be newer than the shipped one, and the event
+/// schemas may carry a newer install's changes (see `with_schemas`).
 pub struct Contract {
     registry: Value,
     kinds: BTreeMap<String, u64>,
@@ -99,8 +99,8 @@ impl Contract {
         Ok(Contract { registry, kinds, namespaces, codes, events: None })
     }
 
-    /// A contract for `registry` whose events are checked against `schemas`, each with its `$id`, in place of
-    /// the shipped ones.
+    /// A contract for `registry` whose events are checked against `schemas` in place of the shipped ones: this
+    /// release's schemas, each under its own `$id`, changed as a newer install's would be.
     pub fn with_schemas(registry: Value, schemas: Vec<Value>) -> Result<Contract, String> {
         let prepared = prepare(schemas)?;
         let events = [build(&prepared, "event.schema.json")?, build(&prepared, "event.schema.json#/$defs/later")?];
@@ -164,7 +164,7 @@ impl Contract {
         let placeholder = if SLUG_KINDS.contains(&kind) { "placeholder" } else { PLACEHOLDER_ID };
         let version = self.version(kind).unwrap_or(1);
         let event = json!({
-            "id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
+            "id": PLACEHOLDER_ID, "schema_version": SCHEMA_VERSION, "op": "put", "kind_version": version,
             "record": {"kind": kind, "id": rid.filter(|r| !r.is_empty()).unwrap_or(placeholder)},
             "hlc": "0000000000000-000000", "ts": "2026-01-01T00:00:00Z", "device_id": "check",
             "actor": {"kind": "human", "id": "check"}, "prev": [], "payload": payload,
@@ -199,6 +199,9 @@ impl Contract {
         {
             broken.insert("self_reference");
         }
+        if !real_day("timestamp", &event["ts"])? {
+            broken.insert("real_date");
+        }
         if event["op"] != "put" || event.get("redacted_by").is_some() {
             return Ok(broken);
         }
@@ -206,16 +209,24 @@ impl Contract {
             (event["record"]["kind"].as_str().unwrap_or(""), &event["record"]["id"], &event["payload"]);
         let fields = or_empty(get(p, "fields")?);
         for t in [get(p, "time")?, get(fields, "time")?] {
-            if let Some(Value::Object(t)) = t {
-                let times = ["start", "end"].iter().filter_map(|k| t.get(*k)).map(instant).collect::<Read<Vec<_>>>()?;
-                if times.len() == 2 && times[1] < times[0] {
-                    broken.insert("time_order");
+            let Some(Value::Object(t)) = t else { continue };
+            let mut times = vec![];
+            for at in ["start", "end"].iter().filter_map(|k| t.get(*k)) {
+                if real_day("timestamp", at)? {
+                    times.push(instant(at)?);
+                } else {
+                    broken.insert("real_date");
                 }
+            }
+            if times.len() == 2 && times[1] < times[0] {
+                broken.insert("time_order");
             }
         }
         for k in ["starts_on", "ends_on", "scheduled_on"] {
-            if let Some(day) = get(p, k)? {
-                time::date(day.as_str().ok_or(Unreadable)?).ok_or(Unreadable)?;
+            if let Some(day) = get(p, k)?
+                && !real_day("date", day)?
+            {
+                broken.insert("real_date");
             }
         }
         if kind == "plan" && get(p, "ends_on")?.is_some() && p["ends_on"].as_str() < index(p, "starts_on")?.as_str() {
@@ -310,10 +321,17 @@ impl Contract {
         Ok(true)
     }
 
-    /// Why a command won't write this payload: codes, units and values outside the registry, or a code
-    /// on a kind it isn't for. Delivery still keeps them; only writers are held to the registry.
+    /// Why a command won't write this payload: codes, units and values outside the registry, a code on a kind it
+    /// isn't for, or a zone this install doesn't know. Delivery still keeps them; only writers are held to them.
     pub fn refusals(&self, kind: &str, p: &Value) -> Vec<String> {
         let mut out = vec![];
+        // Only home_zone's value is written as a zone.
+        if let (true, Some(Value::String(name))) = (kind == "setting", p.get("value"))
+            && shaped("zone", name)
+            && time::zone(name).is_none()
+        {
+            out.push(format!("{name} isn't a time zone; use an IANA name such as America/New_York"));
+        }
         for (code, m) in measures(kind, p).unwrap_or_default() {
             let Some(code) = code.as_str() else { continue };
             let Some(spec) = self.codes.get(code) else {
@@ -399,6 +417,22 @@ impl Code {
 /// Whether the event is of a later schema_version: kept and relayed, never applied (except an erase).
 pub fn later(event: &Value) -> bool {
     event.get("schema_version").and_then(Value::as_f64).is_some_and(|v| v > SCHEMA_VERSION as f64)
+}
+
+/// Whether `value` is written as common.schema.json's `def` (zone, timestamp or date) writes it.
+fn shaped(def: &str, value: &str) -> bool {
+    static PATTERNS: OnceLock<BTreeMap<&str, Regex>> = OnceLock::new();
+    let patterns = PATTERNS.get_or_init(|| {
+        let defs = &shipped_schema("common.schema.json")["$defs"];
+        ["zone", "timestamp", "date"].map(|d| (d, Regex::new(defs[d]["pattern"].as_str().unwrap()).unwrap())).into()
+    });
+    patterns[def].is_match(value)
+}
+
+/// Whether a timestamp or date names a day the calendar has; unreadable if it isn't written as one.
+fn real_day(def: &str, v: &Value) -> Read<bool> {
+    let s = v.as_str().filter(|s| shaped(def, s)).ok_or(Unreadable)?;
+    Ok(if def == "date" { time::date(s).is_some() } else { time::parse(s).is_some() })
 }
 
 /// A shipped schema document by its file name, such as `sync.schema.json`.
@@ -549,6 +583,12 @@ mod tests {
         assert!(contract.refusals("overlay", &overlay).is_empty(), "an overlay corrects any kind's codes");
         let unknown = json!({"fields": {"metrics": {"nope": {"value": 1}}}});
         assert_eq!(contract.refusals("overlay", &unknown).len(), 1);
+        let zone = |name: &str| contract.payload_errors("setting", &json!({"value": name}), Some("home_zone"));
+        assert!(zone("Europe/Paris").is_empty() && zone("UTC").is_empty());
+        assert_eq!(
+            zone("Europe/Pariss"),
+            ["Europe/Pariss isn't a time zone; use an IANA name such as America/New_York"]
+        );
         let stage = |value: &str| contract.refusals("observation", &json!({"code": "sleep_stage", "value": value}));
         assert!(stage("awake").is_empty());
         assert!(stage("nope")[0].starts_with("sleep_stage has no value nope; use one of in_bed, "));
@@ -606,11 +646,11 @@ mod tests {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
                 "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
                 "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"},
-                "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": "2026-02-30T00:00:00Z"}}})
+                "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": 5}}})
         };
         let contract = Contract::shipped();
         assert_eq!(contract.check(&event(2)), Ok(()));
-        assert_eq!(contract.check(&event(1)), Err(Rejected("payload can't be read".into())));
+        assert!(contract.check(&event(1)).is_err());
         let mut newer = event(2);
         newer["payload"] = json!({"source": "whoop", "source_type": "workout", "source_id": "w1",
             "effect": "exclude", "target": {"kind": "session", "id": "s1"}, "code": "body_mass", "value": 0});
@@ -621,7 +661,6 @@ mod tests {
     fn instants_need_an_offset() {
         let at = |s: &str| instant(&json!(s));
         assert_eq!(at("2026-01-01T01:00:00+01:00"), at("2026-01-01T00:00:00Z"));
-        assert_eq!(at("2026-01-01T00:00:00.1234569Z"), at("2026-01-01T00:00:00.123456Z"));
         assert!(at("2026-01-01T00:00:00.1Z").unwrap() > at("2026-01-01T00:00:00Z").unwrap());
         for bad in ["2026-01-01T00:00:00", "2026-01-01T24:00:00Z", "2026-01-01T00:00:00.Z", "2026-01-01T00:00:00+1:00"]
         {

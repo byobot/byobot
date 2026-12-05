@@ -279,38 +279,37 @@ fn overlap(a: &Item, b: &Item) -> bool {
     shared > 0 && shared as f64 >= SAME_OCCURRENCE * shorter as f64
 }
 
-/// Items linked by `same_as` first, then the rest by overlap; two of your own sessions are never one.
-fn clusters(mut items: Vec<Item>, links: &BTreeMap<String, String>) -> Vec<Vec<Item>> {
-    items.sort_by(|a, b| (a.span().0, &a.id).cmp(&(b.span().0, &b.id)));
-    let present: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
-    let tied = |item: &Item, ids: &[&String]| {
-        links.get(&item.id).is_some_and(|l| ids.contains(&l)) || ids.iter().any(|i| links.get(*i) == Some(&item.id))
-    };
-    let all: Vec<&String> = present.iter().collect();
-    let by_link: Vec<bool> = items.iter().map(|i| tied(i, &all)).collect();
-    let mut clusters: Vec<Vec<Item>> = vec![];
-    let mut pending: Vec<Option<Item>> = items.into_iter().map(Some).collect();
-    for linked in [true, false] {
-        for (i, slot) in pending.iter_mut().enumerate() {
-            if by_link[i] != linked {
-                continue;
-            }
-            let item = slot.take().expect("each item placed once");
-            let home = clusters.iter().position(|c| {
-                if item.rank == "you" && c.iter().any(|i| i.rank == "you") {
-                    return false;
-                }
-                if linked {
-                    tied(&item, &c.iter().map(|i| &i.id).collect::<Vec<_>>())
-                } else {
-                    c.iter().any(|i| overlap(&item, i))
-                }
-            });
-            match home {
-                Some(h) => clusters[h].push(item),
-                None => clusters.push(vec![item]),
-            }
+/// Your sessions are one workout each. Source workouts that overlap or are tied by `same_as`, directly or through
+/// one another, are a group; it joins the session one of them is tied to, or else one they overlap, choosing the
+/// most shared time, then the earliest start, then the lowest id. A group that joins none stands alone.
+fn clusters(items: Vec<Item>, links: &BTreeMap<String, String>) -> Vec<Vec<Item>> {
+    let tied = |a: &Item, b: &Item| links.get(&a.id) == Some(&b.id) || links.get(&b.id) == Some(&a.id);
+    let (yours, sources): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|i| i.rank == "you");
+    let mut groups: Vec<Vec<Item>> = sources.into_iter().map(|s| vec![s]).collect();
+    let together = |a: &[Item], b: &[Item]| a.iter().any(|x| b.iter().any(|y| overlap(x, y) || tied(x, y)));
+    while let Some((i, j)) = (0..groups.len())
+        .flat_map(|i| (i + 1..groups.len()).map(move |j| (i, j)))
+        .find(|&(i, j)| together(&groups[i], &groups[j]))
+    {
+        let merged = groups.remove(j);
+        groups[i].extend(merged);
+    }
+    let mut out: Vec<Vec<Item>> = yours.into_iter().map(|s| vec![s]).collect();
+    let mut alone = vec![];
+    for group in groups {
+        let shared = |s: &Item| -> i64 {
+            let (b, e) = s.span();
+            group.iter().map(|m| (m.span().1.min(e) - m.span().0.max(b)).max(0)).sum()
+        };
+        let by_tie = out.iter().any(|c| group.iter().any(|m| tied(m, &c[0])));
+        let home = (0..out.len())
+            .filter(|&c| group.iter().any(|m| if by_tie { tied(m, &out[c][0]) } else { overlap(m, &out[c][0]) }))
+            .min_by_key(|&c| (std::cmp::Reverse(shared(&out[c][0])), out[c][0].span().0, out[c][0].id.clone()));
+        match home {
+            Some(h) => out[h].extend(group),
+            None => alone.push(group),
         }
     }
-    clusters
+    out.extend(alone);
+    out
 }

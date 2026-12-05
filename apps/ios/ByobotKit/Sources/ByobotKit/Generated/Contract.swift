@@ -1001,7 +1001,7 @@ public struct EventsResponse: Codable, Equatable, Hashable, Sendable {
 
 /// One sample as the app reads it from a health store. A Mac drops a field it doesn't know, so one a newer app adds changes no revision.
 public struct Sample: Codable, Equatable, Hashable, Sendable {
-    /// Where the sample was read, such as apple_health.
+    /// Where the sample was read.
     public var source: String
     /// Its id in that health store, such as a HealthKit UUID.
     public var sourceId: String
@@ -1049,9 +1049,9 @@ public struct Sample: Codable, Equatable, Hashable, Sendable {
 public struct Deletion: Codable, Equatable, Hashable, Sendable {
     public var source: String
     public var sourceId: String
-    public var type: String?
+    public var type: String
 
-    public init(source: String, sourceId: String, type: String? = nil) {
+    public init(source: String, sourceId: String, type: String) {
         self.source = source
         self.sourceId = sourceId
         self.type = type
@@ -1064,7 +1064,7 @@ public struct Deletion: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// POST /v1/samples. At most 2000 samples and deletions in all. Each source's are written all or none; sending the same again changes nothing.
+/// POST /v1/samples. At most 2000 samples and deletions in all, written all or none; sending the same again changes nothing.
 public struct SamplesRequest: Codable, Equatable, Hashable, Sendable {
     public var samples: [Sample]?
     public var deleted: [Deletion]?

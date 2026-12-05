@@ -1,9 +1,8 @@
 //! Workouts seen by more than one author, read as one: your sessions and each source's, merged.
 //!
-//! A source workout joins another workout when they overlap by at least half the shorter one (one with no end
-//! joins one it falls within), or when you said it is the same as it. Two of your own sessions never merge. Each
-//! value comes from the best item that has it: yours first, then sources in `source_priority` order (its `codes`
-//! override `default` for those codes); the merged workout keeps which record gave each value.
+//! The rule is in schema/v1/README.md ("Merged workouts"). Each value comes from the best item that has it: yours
+//! first, then sources in `source_priority` order (its `codes` override `default` for those codes); the merged
+//! workout keeps which record gave each value.
 //!
 //! It is recomputed for the time window a change touches, widened until no workout outside it could join.
 
@@ -200,32 +199,7 @@ pub fn resolve(conn: &Connection, touched: BTreeSet<Key>, spans: Vec<(i64, i64)>
         live.extend(item(conn, kind, rid, &default)?);
     }
     live.sort_by(|a, b| (a.start, &a.id).cmp(&(b.start, &b.id)));
-    let tied = live.iter().map(|it| links(conn, &it.kind, &it.id)).collect::<Result<Vec<_>>>()?;
-    let keys: BTreeSet<Key> = live.iter().map(Item::key).collect();
-    let mut clusters: Vec<Vec<usize>> = Vec::new();
-    // Links first, so a linked item joins the record it was tied to, not one it overlaps.
-    for by_link in [true, false] {
-        for (i, it) in live.iter().enumerate() {
-            if tied[i].intersection(&keys).next().is_some() != by_link {
-                continue;
-            }
-            let home = clusters.iter().position(|c| {
-                if it.you && c.iter().any(|&x| live[x].you) {
-                    return false;
-                }
-                if by_link {
-                    c.iter().any(|&x| tied[i].contains(&live[x].key()))
-                } else {
-                    c.iter().any(|&x| overlap(it, &live[x]))
-                }
-            });
-            match home {
-                Some(h) => clusters[h].push(i),
-                None => clusters.push(vec![i]),
-            }
-        }
-    }
-    for mut c in clusters {
+    for mut c in clusters(conn, &live)? {
         c.sort_by(|&a, &b| {
             let key = |x: &Item| (x.order.clone(), x.start, x.id.clone());
             key(&live[a]).cmp(&key(&live[b]))
@@ -233,6 +207,61 @@ pub fn resolve(conn: &Connection, touched: BTreeSet<Key>, spans: Vec<(i64, i64)>
         write(conn, &c.iter().map(|&i| &live[i]).collect::<Vec<_>>(), &codes)?;
     }
     Ok(())
+}
+
+/// The workouts `live` (sorted by start, then id) make, as indexes into it.
+fn clusters(conn: &Connection, live: &[Item]) -> Result<Vec<Vec<usize>>> {
+    let index: BTreeMap<Key, usize> = live.iter().enumerate().map(|(i, it)| (it.key(), i)).collect();
+    let mut group: Vec<usize> = (0..live.len()).collect();
+    let mut tied_to = vec![BTreeSet::new(); live.len()];
+    let mut overlaps = vec![BTreeSet::new(); live.len()];
+    for (i, a) in live.iter().enumerate() {
+        let later = (i + 1..live.len()).take_while(|&j| live[j].start < a.end || live[j].start == a.start);
+        let near = later.filter(|&j| overlap(a, &live[j]));
+        let tied = links(conn, &a.kind, &a.id)?.into_iter().filter_map(|k| index.get(&k).copied());
+        for (j, by_link) in near.map(|j| (j, false)).chain(tied.map(|j| (j, true))) {
+            match (a.you, live[j].you) {
+                (false, false) => join(&mut group, i, j),
+                (true, true) => {}
+                (yours, _) => {
+                    let (source, session) = if yours { (j, i) } else { (i, j) };
+                    (if by_link { &mut tied_to } else { &mut overlaps })[source].insert(session);
+                }
+            }
+        }
+    }
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for i in (0..live.len()).filter(|&i| !live[i].you) {
+        groups.entry(root(&mut group, i)).or_default().push(i);
+    }
+    let mut clusters: BTreeMap<usize, Vec<usize>> =
+        (0..live.len()).filter(|&i| live[i].you).map(|i| (i, vec![i])).collect();
+    for (first, members) in groups {
+        let tied: BTreeSet<usize> = members.iter().flat_map(|&m| tied_to[m].iter().copied()).collect();
+        let near = members.iter().flat_map(|&m| overlaps[m].iter().copied()).collect();
+        let candidates: BTreeSet<usize> = if tied.is_empty() { near } else { tied };
+        let shared = |s: usize| -> i64 {
+            members.iter().map(|&m| (live[m].end.min(live[s].end) - live[m].start.max(live[s].start)).max(0)).sum()
+        };
+        // Sessions are sorted by start, then id, so the first of the most shared time wins a tie.
+        let home = candidates.into_iter().min_by_key(|&s| (std::cmp::Reverse(shared(s)), s));
+        clusters.entry(home.unwrap_or(first)).or_default().extend(members);
+    }
+    Ok(clusters.into_values().collect())
+}
+
+/// The group `i` is in, as its first member.
+fn root(group: &mut [usize], mut i: usize) -> usize {
+    while group[i] != i {
+        group[i] = group[group[i]];
+        i = group[i];
+    }
+    i
+}
+
+fn join(group: &mut [usize], a: usize, b: usize) {
+    let (a, b) = (root(group, a), root(group, b));
+    group[a.max(b)] = a.min(b);
 }
 
 fn write(conn: &Connection, ranked: &[&Item], codes: &BTreeMap<String, Vec<String>>) -> Result<()> {

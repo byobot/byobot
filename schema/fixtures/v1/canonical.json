@@ -1,5 +1,5 @@
 {
- "description": "Canonical JSON per RFC 8785. Each input is JSON text; implementations must write exactly the canonical text, and must refuse each refused input: a number that isn't a finite double, or a whole number that a double would change.",
+ "description": "Canonical JSON per RFC 8785. Each input is JSON text; implementations must write exactly the canonical text, and must refuse each refused input: a number that isn't a finite double, or one written without a fraction or exponent that its double doesn't write back the same, in full or as ECMAScript writes it.",
  "cases": [
   {
    "input": "0",
@@ -28,6 +28,14 @@
   {
    "input": "9007199254740992",
    "canonical": "9007199254740992"
+  },
+  {
+   "input": "9007199254740993.0",
+   "canonical": "9007199254740992"
+  },
+  {
+   "input": "295147905179352830000",
+   "canonical": "295147905179352830000"
   },
   {
    "input": "-9007199254740992",

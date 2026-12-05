@@ -151,3 +151,61 @@ fn daily_takes_each_value_from_one_source_yours_first() {
         ]),
     );
 }
+
+#[test]
+fn a_whoop_night_and_the_day_it_starts_count_toward_the_morning_you_woke() {
+    let f = fixture("woke");
+    let mut s = open(&f.0);
+    // The cycle starts at sleep onset, 23:00 on Mar 1 local; you woke at 07:00 on Mar 2.
+    let sleep = json!({"id": "s1", "start": "2026-03-02T04:00:00.000Z", "end": "2026-03-02T12:00:00.000Z",
+        "timezone_offset": "-05:00", "nap": false, "updated_at": "2026-03-02T12:30:00.000Z", "score_state": "SCORED",
+        "score": {"stage_summary": {"total_light_sleep_time_milli": 14_400_000, "total_awake_time_milli": 3_600_000},
+            "sleep_performance_percentage": 90}});
+    let cycle = json!({"id": 1, "start": "2026-03-02T04:00:00.000Z", "end": null, "timezone_offset": "-05:00",
+        "updated_at": "2026-03-02T20:00:00.000Z", "score_state": "SCORED", "score": {"strain": 12.0}});
+    let recovery = json!({"cycle_id": 1, "sleep_id": "s1", "created_at": "2026-03-02T12:10:00.000Z",
+        "updated_at": "2026-03-02T12:10:00.000Z", "score_state": "SCORED", "score": {"recovery_score": 70}});
+    let records = [
+        ("sleep".to_string(), "s1".to_string(), sleep),
+        ("cycle".to_string(), "1".to_string(), cycle),
+        ("recovery".to_string(), "1".to_string(), recovery),
+    ];
+    sources::ingest(&mut s, "whoop", &records, &[]).unwrap();
+    drop(s);
+    let day = |code: &str| json!({"code": code, "date": "2026-03-02"});
+    assert_rows(
+        rows(&f.0, "SELECT code, date FROM daily ORDER BY code"),
+        json!([
+            day("asleep"),
+            day("sleep_awake_duration"),
+            day("whoop_recovery_score"),
+            day("whoop_sleep_performance"),
+            day("whoop_strain"),
+        ]),
+    );
+}
+
+#[test]
+fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
+    let f = fixture("plan");
+    let mut s = open(&f.0);
+    let plan = "01a2147e-0000-7000-8000-000000000001";
+    let target = json!({"reps": {"min": 8, "max": 12}, "load": {"min": 100, "max": 110, "unit": "[lb_av]"}});
+    let payload = json!({"scheduled_on": "2026-03-11", "name": "Pull",
+        "blocks": [{"id": "b", "efforts": [{"id": "row", "activity_id": "x.row", "metrics": target}]}]});
+    let mut set = lift("x.row", "2026-03-11T10:00:00-05:00", 7, Some(45.0), None, "example_gym");
+    set.payload["metrics"]["rir"] = json!({"value": 1});
+    set.payload["round"] = json!(1);
+    set.payload["links"] = json!({"answers": {"kind": "planned_session", "id": plan, "part": "row"}});
+    let planned = New { kind: "planned_session".into(), id: Some(plan.into()), payload };
+    let logged = commands::log(&mut s, &me(), &[planned, set]).unwrap();
+    drop(s);
+    let lb = 0.45359237;
+    assert_rows(
+        rows(&f.0, "SELECT * FROM plan_vs_actual"),
+        json!([{"effort_id": logged[1]["record"]["id"], "planned_session_id": plan, "planned_effort_id": "row", "activity_id": "x.row", "round": 1,
+            "local_date": "2026-03-11", "target_reps": null, "target_reps_min": 8.0, "target_reps_max": 12.0,
+            "target_load_kg": null, "target_load_kg_min": 100.0 * lb, "target_load_kg_max": 110.0 * lb,
+            "actual_reps": 7.0, "actual_load_kg": 45.0, "actual_rir": 1.0}]),
+    );
+}

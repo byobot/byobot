@@ -58,7 +58,7 @@
         },
         "unit": { "$ref": "common.schema.json#/$defs/unit", "description": "The canonical UCUM unit; reads convert to it." },
         "units": {
-          "description": "Units a writer may use, each with the factor that converts it to `unit`, or null where it doesn't convert (a share of a one-rep max, degrees of incline). Values are kept as written.",
+          "description": "Units a writer may use, each with the factor that converts it to `unit`, or null where it doesn't convert (degrees of incline). Values are kept as written.",
           "type": "object",
           "minProperties": 1,
           "additionalProperties": { "type": ["number", "null"], "exclusiveMinimum": 0 }

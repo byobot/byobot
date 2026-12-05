@@ -6,13 +6,16 @@ use std::fmt::{self, Write};
 
 use serde_json::{Number, Value};
 
-/// A number that isn't a finite double, or a whole number that a double would change.
+/// A number that isn't a finite double, or one written without a fraction or exponent that its double doesn't write
+/// back the same.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BadNumber;
 
 impl fmt::Display for BadNumber {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("numbers must be finite, and whole numbers must read back the same from a double")
+        f.write_str(
+            "numbers must be finite, and one without a fraction or exponent must read back the same from a double",
+        )
     }
 }
 
@@ -63,17 +66,6 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), BadNumber> {
     Ok(())
 }
 
-/// The number's double, refusing what a double can't hold.
-pub fn double(n: &Number) -> Result<f64, BadNumber> {
-    let text = n.to_string();
-    let x: f64 = text.parse().map_err(|_| BadNumber)?;
-    let whole = !text.contains(['.', 'e', 'E']);
-    if !x.is_finite() || whole && format!("{x:.0}") != text && es(x) != text {
-        return Err(BadNumber);
-    }
-    Ok(x)
-}
-
 /// Whether two values are equal as JSON: numbers by value, everything else exactly.
 pub fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
@@ -86,8 +78,15 @@ pub fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
+/// The number as ECMAScript writes its double, refusing what a double can't hold.
 fn number(n: &Number) -> Result<String, BadNumber> {
-    double(n).map(es)
+    let text = n.to_string();
+    let x: f64 = text.parse().map_err(|_| BadNumber)?;
+    let whole = !text.contains(['.', 'e', 'E']);
+    if !x.is_finite() || whole && format!("{x:.0}") != text && es(x) != text {
+        return Err(BadNumber);
+    }
+    Ok(es(x))
 }
 
 /// A double as ECMAScript's `Number.prototype.toString` writes it.

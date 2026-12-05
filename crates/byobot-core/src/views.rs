@@ -1,11 +1,45 @@
-//! Analysis views over the derived tables: a day's values, each exercise's progress, and weekly volume per muscle.
+//! Analysis views over the derived tables: strength sets and how they went against the plan, a day's values, each
+//! exercise's progress, and weekly volume per muscle.
 
-pub const VIEWS: [(&str, &str); 3] =
-    [("daily", DAILY), ("exercise_progress", EXERCISE_PROGRESS), ("weekly_volume_by_muscle", WEEKLY_VOLUME_BY_MUSCLE)];
+/// Each view by name; one reads only those before it.
+pub const VIEWS: [(&str, &str); 5] = [
+    ("strength_sets", STRENGTH_SETS),
+    ("plan_vs_actual", PLAN_VS_ACTUAL),
+    ("daily", DAILY),
+    ("exercise_progress", EXERCISE_PROGRESS),
+    ("weekly_volume_by_muscle", WEEKLY_VOLUME_BY_MUSCLE),
+];
+
+const STRENGTH_SETS: &str = r#"
+CREATE VIEW IF NOT EXISTS strength_sets AS
+SELECT e.id, e.activity_id, e.session_id, e.local_date, e.performed_at, e.round, e.side,
+  coalesce(e.location_id, s.location_id) AS location_id,
+  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'reps') AS reps,
+  (SELECT std_value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'load')
+    AS load_kg,
+  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rir') AS rir,
+  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rpe') AS rpe
+FROM efforts e LEFT JOIN sessions s ON s.id = e.session_id;"#;
+
+const PLAN_VS_ACTUAL: &str = r#"
+CREATE VIEW IF NOT EXISTS plan_vs_actual AS
+SELECT e.id AS effort_id, e.planned_session_id, e.planned_effort_id, e.activity_id, e.round, e.local_date,
+  t.value AS target_reps, t.min AS target_reps_min, t.max AS target_reps_max,
+  l.std_value AS target_load_kg, l.std_min AS target_load_kg_min, l.std_max AS target_load_kg_max,
+  a.reps AS actual_reps, a.load_kg AS actual_load_kg, a.rir AS actual_rir
+FROM efforts e JOIN strength_sets a ON a.id = e.id
+LEFT JOIN metrics t ON t.owner_kind = 'planned_session' AND t.owner_id = e.planned_session_id
+  AND t.part_id = e.planned_effort_id AND t.code = 'reps'
+LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.planned_session_id
+  AND l.part_id = e.planned_effort_id AND l.code = 'load'
+WHERE e.planned_effort_id IS NOT NULL;"#;
 
 const DAILY: &str = r#"
 CREATE VIEW IF NOT EXISTS daily AS
-WITH priority AS (
+WITH woke(code) AS (
+  VALUES ('sleeping_wrist_temperature'), ('sleep_light_duration'), ('sleep_deep_duration'), ('sleep_rem_duration'),
+    ('sleep_awake_duration'), ('sleep_stage'), ('whoop_strain')),
+priority AS (
   SELECT coalesce((SELECT value FROM settings WHERE id = 'source_priority'), '{}') AS p),
 ranks AS (
   SELECT code, source, CASE WHEN source IS NULL THEN 0 ELSE 1 + coalesce(
@@ -17,7 +51,8 @@ naps AS (
   SELECT id FROM source_records WHERE source = 'whoop' AND source_type = 'sleep' AND json_extract(raw, '$.nap')),
 readings AS (
   SELECT o.id, o.code, o.std_value, o.std_unit, o.text, o.start_ms, o.end_ms, o.source, r.n,
-    CASE WHEN o.code IN ('sleeping_wrist_temperature', 'sleep_light_duration', 'sleep_deep_duration', 'sleep_rem_duration', 'sleep_stage') THEN date(substr(coalesce(o.ended_at, o.started_at), 1, 19), '+6 hours') ELSE o.local_date END AS date,
+    CASE WHEN o.code IN (SELECT code FROM woke) THEN date(substr(coalesce(o.ended_at, o.started_at), 1, 19), '+6 hours')
+      ELSE o.local_date END AS date,
     CASE WHEN o.code = 'sleep_stage' THEN coalesce(
       (SELECT json_extract(raw, '$.device') FROM source_records WHERE id = o.source_record_id), '') END AS device
   FROM observations o JOIN ranks r ON r.code = o.code AND r.source IS o.source

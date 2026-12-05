@@ -20,7 +20,7 @@ A record is `kind` + `id`. Each event writes exactly one; its type is `<kind>.<o
 | `plan`, `planned_session`, `session`, `effort`, `observation` | A UUIDv7, minted when the record is created. |
 | `source_record`, `overlay` | A UUIDv5 derived as below, so two devices produce the same id. |
 
-Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of an array, with the namespace from `registry.json`. Numbers are doubles: a payload with a number that isn't finite, or a whole number that a double would change, is refused. [`canonical.json`](../fixtures/v1/canonical.json) has test vectors, and [`ids.json`](../fixtures/v1/ids.json) the ids of example payloads.
+Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of an array, with the namespace from `registry.json`. Numbers are doubles: a payload is refused if a number isn't finite, or is written without a fraction or exponent and its double doesn't write it back the same, in full or as ECMAScript writes it (`9007199254740993` is refused; `9007199254740993.0` reads as `9007199254740992`). [`canonical.json`](../fixtures/v1/canonical.json) has test vectors, and [`ids.json`](../fixtures/v1/ids.json) the ids of example payloads.
 
 - `source_record` record: `["<source>", "<source_type>", "<source_id>"]` in `source_record`.
 - Its `put` event: `["<record id>", "<mac>"]` in `source_revision`, where `mac` is the lowercase hex HMAC-SHA256 of the canonical JSON of the payload, keyed by the store key.
@@ -32,8 +32,9 @@ The store key is 32 random bytes created with the store. It never enters the log
 ## Order and time
 
 - Events order by `hlc`, then `id`. A writer sets `hlc` to the larger of its wall clock in ms and the highest `hlc` it has seen, raising the counter when the milliseconds don't move. Receiving an event raises the highest seen.
+- An `hlc` at or past 2200-01-01T00:00:00Z (7258118400000 ms) is rejected, whatever the event's `schema_version`.
 - `ts` is the author's wall time, for display. Neither `ts` nor arrival order decides anything.
-- Instants compare as instants, never as text. A record's local date comes from its own offset (or its `zone`); anything without one uses the `home_zone` setting, never the reading machine's zone.
+- Instants compare as instants, never as text. A record's local date comes from its own offset (or its `zone`); anything without one uses the `home_zone` setting, never the reading machine's zone. [`times.json`](../fixtures/v1/times.json) has timestamps and dates to read, and the instant each one names.
 
 ## Writes and conflicts
 
@@ -57,12 +58,30 @@ A writer stamps a `put` with the kind version it writes. Sync servers and apps e
 
 Codes are open too. A code, unit or category value this replica's registry doesn't list is kept as written and not converted. Commands refuse them when writing; writers use registry codes or their own `x.` ones.
 
+## Merged workouts
+
+Reads show a workout once, however many authors recorded it.
+
+- Your sessions are a workout each; two never merge.
+- Two source workouts belong together when they overlap by at least half the shorter one (one without an end, when it falls within the other) or a `same_as` overlay ties them, directly or through other source workouts.
+- Such a group joins the session one of its workouts is tied to by `same_as`, or else a session one of them overlaps as above: of several, the one they share the most time with, then the one that starts first, then the lowest id. A group that joins none is a workout of its own.
+- Each value comes from the first record that has it: yours, then sources in `source_priority` order (its `codes` override `default` for those codes), then the earlier start, then the lower id. The workout's time comes from the first record.
+
+## Planned session parts
+
+Writing a planned session gives each block and planned effort without an `id` one, so a replan keeps the ids that logged efforts answer. Positions count from 0, and an id is taken once the new payload gives it or a part here has been given it.
+
+- A block takes the id of the block at its position before, else `<record id>.<block>`.
+- First, each planned effort takes the id of the one at its position before, if that has the same `activity_id` and its id isn't taken.
+- Then each one still without an id takes the id of the first planned effort before with the same `activity_id` whose id isn't taken, else `<record id>.<block>.<effort>`, with `.2`, `.3`, … added until no planned effort before has it and it isn't taken.
+
 ## Rules beyond the schemas
 
 Fixture cases that break one of these name it in `rule`, and must be rejected:
 
 - `time_order`: `time.start <= time.end`, as instants.
 - `date_order`: a plan's `starts_on <= ends_on`.
+- `real_date`: every timestamp and date in the event, `ts` included, names a day the calendar has.
 - `range_order`: in a measure, `min <= max`, and an estimate's `value` lies within its bounds.
 - `code_value`: a known code's value has its type (a quantity carries a unit, others don't), matches its `pattern`, and lies within its bounds once converted to its unit.
 - `part_ids`: block and planned effort ids are unique within a planned session.

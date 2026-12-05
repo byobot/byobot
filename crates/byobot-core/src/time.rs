@@ -31,13 +31,23 @@ impl Moment {
 
     /// RFC 3339 to the millisecond in the moment's own offset, `Z` for UTC.
     pub fn stamp(self) -> String {
+        self.written(3)
+    }
+
+    /// As `stamp`, but to the microsecond when the moment falls between milliseconds.
+    fn exact(self) -> String {
+        self.written(if self.micros % 1000 == 0 { 3 } else { 6 })
+    }
+
+    fn written(self, digits: u32) -> String {
         let t = self.wall().rem_euclid(DAY);
-        let (s, ms) = (t / SECOND, t / 1000 % 1000);
+        let (s, fraction) = (t / SECOND, t % SECOND / 10_i64.pow(6 - digits));
         let offset = match self.offset_minutes {
             0 => "Z".to_string(),
             o => format!("{}{:02}:{:02}", if o < 0 { '-' } else { '+' }, o.abs() / 60, o.abs() % 60),
         };
-        format!("{}T{:02}:{:02}:{:02}.{ms:03}{offset}", self.date(), s / 3600, s / 60 % 60, s % 60)
+        let width = digits as usize;
+        format!("{}T{:02}:{:02}:{:02}.{fraction:0width$}{offset}", self.date(), s / 3600, s / 60 % 60, s % 60)
     }
 }
 
@@ -55,12 +65,12 @@ impl Written {
     }
 }
 
-/// An RFC 3339 date-time, `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)`, whose offset may be left off for a local
-/// time. Digits past the microsecond are dropped.
+/// A timestamp as the contract writes one, `YYYY-MM-DDTHH:MM:SS[.ffffff](Z|±HH:MM)` with at most six fraction
+/// digits, on a day the calendar has; its offset may be left off for a local time.
 pub fn parse(s: &str) -> Option<Written> {
     let b = s.as_bytes();
     let at = |i: usize, c: u8| b.get(i) == Some(&c);
-    if !matches!(b.get(10), Some(b'T' | b't')) || !at(13, b':') || !at(16, b':') {
+    if !at(10, b'T') || !at(13, b':') || !at(16, b':') {
         return None;
     }
     let day = date(s.get(..10)?)?;
@@ -69,13 +79,15 @@ pub fn parse(s: &str) -> Option<Written> {
     let mut i = 19;
     if at(i, b'.') {
         let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-        let kept = n.min(6);
-        micros = number(b.get(i + 1..i + 1 + kept).filter(|d| !d.is_empty())?, i64::MAX)? * 10_i64.pow(6 - kept as u32);
+        if !(1..=6).contains(&n) {
+            return None;
+        }
+        micros = number(&b[i + 1..i + 1 + n], i64::MAX)? * 10_i64.pow(6 - n as u32);
         i += 1 + n;
     }
     let offset = match &b[i..] {
         [] => None,
-        [b'Z' | b'z'] => Some(0),
+        [b'Z'] => Some(0),
         [sign @ (b'+' | b'-'), oh @ .., b':', _, _] if oh.len() == 2 => {
             let minutes = number(oh, 23)? * 60 + number(&b[b.len() - 2..], 59)?;
             Some((if *sign == b'-' { -minutes } else { minutes }) as i32)
@@ -140,11 +152,11 @@ pub fn zone(name: &str) -> Option<TimeZone> {
 
 /// A time without an offset is local: in `zone`, else this machine's, written with the offset in force then (in a
 /// gap or an overlap, the one before the change). A time in UTC (`Z`) is the same instant in `zone`, if there is
-/// one. Anything else stays as it is.
+/// one. Anything else stays as it is. The microseconds given are kept.
 pub fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>, OutOfRange> {
     let Some(at) = parse(ts) else { return Ok(None) };
     let moment = match (at.offset, zone) {
-        (Some(0), Some(zone)) if ts.ends_with(['Z', 'z']) => {
+        (Some(0), Some(zone)) if ts.ends_with('Z') => {
             let instant = Timestamp::from_microsecond(at.wall).map_err(|_| OutOfRange)?;
             Moment { micros: at.wall, offset_minutes: minutes(zone.to_offset(instant).seconds()) }
         }
@@ -156,7 +168,7 @@ pub fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>, OutOfR
         }
     };
     let year = civil(moment.wall().div_euclid(DAY)).0;
-    if (0..=9999).contains(&year) { Ok(Some(moment.stamp())) } else { Err(OutOfRange) }
+    if (0..=9999).contains(&year) { Ok(Some(moment.exact())) } else { Err(OutOfRange) }
 }
 
 /// An offset in whole minutes, as RFC 3339 writes one.
@@ -194,8 +206,8 @@ mod tests {
         let at = |s: &str| parse(s).map(|w| w.moment().map_or_else(|| format!("{} local", w.wall), Moment::stamp));
         let cases = [
             ("2026-03-02T10:00:00Z", Some("2026-03-02T10:00:00.000Z")),
-            ("2026-03-02t10:00:00.5z", Some("2026-03-02T10:00:00.500Z")),
-            ("2026-03-02T10:00:00.1234569+05:30", Some("2026-03-02T10:00:00.123+05:30")),
+            ("2026-03-02T10:00:00.5Z", Some("2026-03-02T10:00:00.500Z")),
+            ("2026-03-02T10:00:00.123456+05:30", Some("2026-03-02T10:00:00.123+05:30")),
             ("2026-03-02T10:00:00-00:00", Some("2026-03-02T10:00:00.000Z")),
             ("2026-03-02T10:00:00", Some("1772445600000000 local")),
             ("0000-02-29T00:00:00Z", Some("0000-02-29T00:00:00.000Z")),
@@ -211,6 +223,9 @@ mod tests {
             "2026-03-02T10:00:60Z",
             "2026-02-29T10:00:00Z",
             "2026-03-02T10:00:00.Z",
+            "2026-03-02T10:00:00.1234567Z",
+            "2026-03-02t10:00:00Z",
+            "2026-03-02T10:00:00z",
             "2026-03-02T10:00:00+0530",
             "2026-03-02T10:00:00+24:00",
             "2026-03-02T10:00:00Zjunk",
@@ -257,6 +272,8 @@ mod tests {
         let local = |s| local(s, Some(&ny)).unwrap();
         assert_eq!(local("2026-03-02T10:00:00").as_deref(), Some("2026-03-02T10:00:00.000-05:00"));
         assert_eq!(local("2026-03-02T15:00:00Z").as_deref(), Some("2026-03-02T10:00:00.000-05:00"));
+        assert_eq!(local("2026-03-02T15:00:00.123456Z").as_deref(), Some("2026-03-02T10:00:00.123456-05:00"));
+        assert_eq!(local("2026-03-02T10:00:00.12").as_deref(), Some("2026-03-02T10:00:00.120-05:00"));
         assert_eq!(local("2026-03-08T02:30:00").as_deref(), Some("2026-03-08T02:30:00.000-05:00"));
         assert_eq!(local("2026-11-01T01:30:00").as_deref(), Some("2026-11-01T01:30:00.000-04:00"));
         assert_eq!(local("1850-01-01T00:00:00").as_deref(), Some("1850-01-01T00:00:00.000-04:56"));

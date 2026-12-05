@@ -564,8 +564,8 @@
       ],
       "properties": {
         "source": {
-          "$ref": "common.schema.json#/$defs/slug",
-          "description": "Where the sample was read, such as apple_health."
+          "const": "apple_health",
+          "description": "Where the sample was read."
         },
         "source_id": {
           "type": "string",
@@ -617,11 +617,12 @@
       "type": "object",
       "required": [
         "source",
-        "source_id"
+        "source_id",
+        "type"
       ],
       "properties": {
         "source": {
-          "$ref": "common.schema.json#/$defs/slug"
+          "const": "apple_health"
         },
         "source_id": {
           "type": "string",
@@ -637,7 +638,7 @@
       "additionalProperties": false
     },
     "samples_request": {
-      "description": "POST /v1/samples. At most 2000 samples and deletions in all. Each source's are written all or none; sending the same again changes nothing.",
+      "description": "POST /v1/samples. At most 2000 samples and deletions in all, written all or none; sending the same again changes nothing.",
       "type": "object",
       "required": [],
       "properties": {

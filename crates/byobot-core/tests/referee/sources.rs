@@ -124,6 +124,20 @@ fn a_revision_made_after_a_deletion_that_came_first_shows() {
     w.check("phone");
 }
 
+#[test]
+fn health_samples_touch_no_other_sources_records() {
+    let mut w = World::new();
+    w.replica("laptop");
+    whoop(&mut w, "laptop", WID, "10:00", "11:00", None);
+    let forged = json!({"source": "whoop", "source_id": "w9", "type": "HKWorkoutTypeIdentifier", "start": t("10:00")});
+    let gone = json!({"source": "whoop", "source_id": WID, "type": "HKWorkoutTypeIdentifier"});
+    for (samples, deleted) in [(vec![forged], vec![]), (vec![], vec![gone])] {
+        let refused = byobot_core::sources::ingest_samples(w.store("laptop"), &samples, &deleted);
+        assert!(matches!(refused, Err(byobot_core::store::Error::Invalid(_))), "{refused:?}");
+    }
+    assert_eq!(workouts(&w, "laptop").len(), 1);
+}
+
 // S8: the same workout from WHOOP, Apple Health and manual logging.
 
 fn arrive(w: &mut World, step: &str) {
@@ -210,6 +224,21 @@ fn two_of_your_own_overlapping_sessions_stay_two() {
     w.author("phone", session("s1", &t("10:00"), &t("11:00")));
     w.author("phone", session("s2", &t("10:15"), &t("10:45")));
     assert_eq!(workouts(&w, "phone").len(), 2);
+}
+
+#[test]
+fn a_workout_between_two_of_your_sessions_joins_the_one_it_shares_most_time_with() {
+    for (start, end, home) in [("10:35", "11:25", "10:30"), ("10:30", "11:00", "10:00")] {
+        let mut w = World::new();
+        w.replica("laptop");
+        w.author("laptop", session("a", &t("10:00"), &t("11:00")));
+        w.author("laptop", session("b", &t("10:30"), &t("11:30")));
+        whoop(&mut w, "laptop", WID, start, end, Some(8000.0));
+        let all = workouts(&w, "laptop");
+        let found: Vec<_> = all.iter().filter(|o| o["metrics"]["distance_m"] == "8000").collect();
+        assert_eq!(found.len(), 1, "{start}");
+        assert!(found[0]["start"].as_str().unwrap().contains(home), "{start}: {all:?}");
+    }
 }
 
 #[test]

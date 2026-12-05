@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use byobot_core::canonical::{BadNumber, jcs};
 use byobot_core::contract::{Contract, Rejected, sync_errors};
 use byobot_core::ids::{derived, mac};
-use byobot_core::swaps;
+use byobot_core::{swaps, time};
+use regex::Regex;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -27,6 +28,24 @@ fn canonical_json_matches_the_rfc_8785_vectors() {
     }
     for bad in fixture["refused"].as_array().unwrap() {
         assert_eq!(jcs(&parse(bad)), Err(BadNumber), "{bad}");
+    }
+}
+
+#[test]
+fn timestamps_and_dates_read_as_the_fixture_says() {
+    let fixture = read("schema/fixtures/v1/times.json");
+    let defs = &read("schema/v1/common.schema.json")["$defs"];
+    let shaped = |def: &str, s: &str| Regex::new(defs[def]["pattern"].as_str().unwrap()).unwrap().is_match(s);
+    for case in fixture["timestamps"].as_array().unwrap() {
+        let s = text(&case["text"]);
+        let core = time::parse(s).and_then(|w| w.moment()).map(|m| m.micros);
+        let model = byobot_model::time::parse(s).map(|w| w.micros);
+        assert_eq!(case["micros"].as_i64(), core.filter(|_| shaped("timestamp", s)), "{s}");
+        assert_eq!(core, model, "{s}");
+    }
+    for case in fixture["dates"].as_array().unwrap() {
+        let s = text(&case["text"]);
+        assert_eq!(case["valid"], shaped("date", s) && time::date(s).is_some(), "{s}");
     }
 }
 
@@ -78,8 +97,8 @@ fn every_sync_case_is_valid_or_not_as_it_says() {
     }
 }
 
-const RULES: [&str; 7] =
-    ["code_value", "date_order", "derived_id", "part_ids", "range_order", "self_reference", "time_order"];
+const RULES: [&str; 8] =
+    ["code_value", "date_order", "derived_id", "part_ids", "range_order", "real_date", "self_reference", "time_order"];
 
 fn text(v: &Value) -> &str {
     v.as_str().unwrap()

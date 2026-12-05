@@ -51,14 +51,6 @@ const SPORTS: [(&str, &str); 7] = [
     ("f45-training", "F45 training"),
     ("barrys", "Barry's"),
 ];
-/// HealthKit units as the registry spells them.
-const UNITS: [(&str, Option<&str>); 5] = [
-    ("count/min", Some("/min")),
-    ("degC", Some("Cel")),
-    ("ml/kg*min", Some("mL/(kg.min)")),
-    ("mmHg", Some("mm[Hg]")),
-    ("count", None),
-];
 /// HealthKit activity types whose words alone don't read well. Others become their words: crossTraining -> cross
 /// training.
 const HEALTH_ACTIVITIES: [(&str, &str); 6] = [
@@ -178,22 +170,31 @@ fn whoop_sleep(raw: &Value) -> Read<Mapped> {
     Ok(Mapped { observations: found, ..Mapped::default() })
 }
 
-/// Dated when you woke, as in the WHOOP app: the end of its sleep.
+/// Dated when you woke, as in the WHOOP app: the end of its sleep, else when it was made, in its cycle's offset.
 fn whoop_recovery(raw: &Value, related: &impl Fn(&str, &str) -> Option<Value>) -> Read<Mapped> {
     let score = scored(raw)?;
-    let sleep_id = get(raw, "sleep_id")?;
-    let sleep = if sleep_id.is_null() { None } else { related("sleep", &text(sleep_id)).filter(truthy) };
-    let woke = match sleep {
-        Some(sleep) => at(need(&sleep, "end")?, get(&sleep, "timezone_offset")?)?,
-        None => at(need(raw, "created_at")?, &Value::Null)?,
+    let mut links = vec![];
+    for (source_type, key) in [("sleep", "sleep_id"), ("cycle", "cycle_id")] {
+        let id = get(raw, key)?;
+        if !id.is_null() {
+            links.push((source_type.to_string(), text(id)));
+        }
+    }
+    let held = |source_type: &str| {
+        let (_, id) = links.iter().find(|(t, _)| t == source_type)?;
+        related(source_type, id).filter(truthy)
+    };
+    let woke = match (held("sleep"), held("cycle")) {
+        (Some(sleep), _) => at(need(&sleep, "end")?, get(&sleep, "timezone_offset")?)?,
+        (None, Some(cycle)) => at(need(raw, "created_at")?, get(&cycle, "timezone_offset")?)?,
+        (None, None) => at(need(raw, "created_at")?, &Value::Null)?,
     };
     let observations = RECOVERY
         .iter()
         .filter(|(key, ..)| !entry(score, key).is_null())
         .map(|(key, code, unit)| quantity(code, entry(score, key).clone(), Some(unit), &woke, None))
         .collect();
-    let related = if sleep_id.is_null() { vec![] } else { vec![("sleep".to_string(), text(sleep_id))] };
-    Ok(Mapped { observations, related, ..Mapped::default() })
+    Ok(Mapped { observations, related: links, ..Mapped::default() })
 }
 
 fn whoop_cycle(raw: &Value) -> Read<Mapped> {
@@ -260,20 +261,12 @@ fn codes() -> &'static HashMap<String, String> {
 /// A sample's observation payload, or None for a type that isn't one.
 fn observation(sample: &Value) -> Read<Option<Value>> {
     let Some(code) = hashable(need(sample, "type")?)?.and_then(|t| codes().get(t)) else { return Ok(None) };
-    let value = match need(sample, "value")? {
-        Value::String(s) => Value::String(snake(s)), // asleepREM -> asleep_rem
-        v => v.clone(),
-    };
-    let given = get(sample, "unit")?;
-    let unit = match hashable(given)? {
-        Some(u) => UNITS.iter().find(|(k, _)| *k == u).map_or(Some(given.clone()), |(_, v)| v.map(Value::from)),
-        None => Some(given.clone()),
-    };
     let start = need(sample, "start")?;
     let end = sample.as_object().and_then(|o| o.get("end")).unwrap_or(start);
-    let mut out = json!({"code": code, "value": value, "time": {"start": start, "end": end}});
-    if let Some(unit) = unit.filter(truthy) {
-        out["unit"] = unit;
+    let mut out = json!({"code": code, "value": need(sample, "value")?, "time": {"start": start, "end": end}});
+    let unit = get(sample, "unit")?;
+    if truthy(unit) {
+        out["unit"] = unit.clone();
     }
     Ok(Some(out))
 }
@@ -299,20 +292,6 @@ fn health_workout(raw: &Value) -> Read<Mapped> {
         session: Some(json!({"name": name, "time": {"start": start, "end": end}, "metrics": metrics})),
         ..Mapped::default()
     })
-}
-
-/// Each run of capitals after the first character starts a new word: asleepREM -> asleep_rem.
-fn snake(s: &str) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    let mut out = String::new();
-    for (i, &c) in chars.iter().enumerate() {
-        let continues_a_run = i > 1 && chars[i - 1].is_ascii_uppercase();
-        if i > 0 && c.is_ascii_uppercase() && !continues_a_run {
-            out.push('_');
-        }
-        out.push(c);
-    }
-    out.to_lowercase()
 }
 
 /// A space between a lowercase letter or digit and a capital: crossTraining -> cross Training.
@@ -466,16 +445,20 @@ mod tests {
         let raw = |sleep_id: Value| {
             let score = json!({"recovery_score": 64, "hrv_rmssd_milli": null});
             json!({"source": "whoop", "source_type": "recovery", "raw": {
-                "sleep_id": sleep_id, "created_at": "2026-03-02T13:00:00Z", "score_state": "SCORED", "score": score,
+                "sleep_id": sleep_id, "cycle_id": 7, "created_at": "2026-03-02T13:00:00Z", "score_state": "SCORED",
+                "score": score,
             }})
         };
         let sleep = json!({"end": "2026-03-02T12:00:00Z", "timezone_offset": "-05:00"});
         let mapped = read(&raw(json!("s1")), |t, id| (t == "sleep" && id == "s1").then(|| sleep.clone())).unwrap();
-        assert_eq!(mapped.related, [("sleep".to_string(), "s1".to_string())]);
+        assert_eq!(mapped.related, [("sleep".to_string(), "s1".to_string()), ("cycle".to_string(), "7".to_string())]);
         assert_eq!(mapped.observations.len(), 1);
         assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T07:00:00.000-05:00");
+        let cycle = json!({"timezone_offset": "+09:00"});
+        let mapped = read(&raw(json!("s1")), |t, id| (t == "cycle" && id == "7").then(|| cycle.clone())).unwrap();
+        assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T22:00:00.000+09:00");
         let mapped = read(&raw(Value::Null), |_, _| None).unwrap();
-        assert!(mapped.related.is_empty());
+        assert_eq!(mapped.related, [("cycle".to_string(), "7".to_string())]);
         assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T13:00:00.000Z");
     }
 
@@ -486,9 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn snake_and_spaced_split_health_words_at_capitals() {
-        let snaked = ["asleepREM", "inBed", "ABc", "aBCd", "Élan"].map(snake);
-        assert_eq!(snaked, ["asleep_rem", "in_bed", "a_bc", "a_bcd", "élan"]);
+    fn spaced_splits_health_words_at_capitals() {
         assert_eq!(["crossTraining", "x9Yz", "ABc"].map(spaced), ["cross Training", "x9 Yz", "ABc"]);
     }
 
@@ -541,15 +522,15 @@ mod tests {
     }
 
     #[test]
-    fn a_health_sample_reads_as_an_observation_in_registry_units() {
+    fn a_health_sample_reads_as_an_observation_as_sent() {
         let sample = |t: &str, value: Value, unit: &str| json!({"type": t, "value": value, "unit": unit, "start": "2026-03-02T12:00:00Z"});
         let read = |s: Value| reads("apple_health", "quantity_sample", s).observations;
         let time = json!({"start": "2026-03-02T12:00:00Z", "end": "2026-03-02T12:00:00Z"});
-        let heart = read(sample("HKQuantityTypeIdentifierHeartRate", json!(60), "count/min"));
+        let heart = read(sample("HKQuantityTypeIdentifierHeartRate", json!(60), "/min"));
         assert_eq!(heart, [json!({"code": "heart_rate", "value": 60, "unit": "/min", "time": time})]);
         assert_eq!(read(sample("HKQuantityTypeIdentifierBodyMass", json!(80), "kg"))[0]["unit"], "kg");
-        assert_eq!(read(sample("HKQuantityTypeIdentifierStepCount", json!(9), "count"))[0].get("unit"), None);
-        let stage = sample("HKCategoryTypeIdentifierSleepAnalysis", json!("asleepREM"), "");
+        assert_eq!(read(sample("HKQuantityTypeIdentifierStepCount", json!(9), ""))[0].get("unit"), None);
+        let stage = sample("HKCategoryTypeIdentifierSleepAnalysis", json!("asleep_rem"), "");
         assert_eq!(reads("apple_health", "category_sample", stage).observations[0]["value"], "asleep_rem");
         assert!(read(sample("HKQuantityTypeIdentifierNope", json!(9), "count")).is_empty());
         let listed =

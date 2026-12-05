@@ -136,6 +136,20 @@ fn one_log_writes_a_record_once() {
 }
 
 #[test]
+fn a_null_setting_is_written_here_and_taken_from_a_peer() {
+    let d = Scratch::new("null_setting");
+    let mut a = d.open("a");
+    let mut b = d.peer(&a, "b");
+    log(&mut a, "effort", None, effort(5));
+    log(&mut a, "setting", Some("equipment"), json!({"value": null}));
+    log(&mut a, "setting", Some("current_location"), json!({"value": null}));
+    sync(&mut a, &mut b);
+    assert_eq!((b.records("effort").unwrap().len(), b.records("setting").unwrap().len()), (1, 2));
+    let rows = b.rows("SELECT value FROM settings", &[]).unwrap();
+    assert!(rows.iter().all(|r| r[0].1 == rusqlite::types::Value::Text("null".into())), "{rows:?}");
+}
+
+#[test]
 fn times_without_an_offset_take_the_home_zone() {
     let d = Scratch::new("zone");
     let mut s = d.open("a");
@@ -149,6 +163,25 @@ fn times_without_an_offset_take_the_home_zone() {
     );
     let edited = commands::edit(&mut s, &me(), "session", &rid(&before), &json!({"time": time})).unwrap();
     assert_eq!(edited["payload"]["time"], after["payload"]["time"]);
+}
+
+#[test]
+fn a_home_zone_naming_no_zone_is_refused_and_never_falls_back() {
+    let d = Scratch::new("bad_zone");
+    let mut s = d.open("a");
+    let refused = commands::log(&mut s, &me(), &[new("setting", Some("home_zone"), json!({"value": "Europe/Pariss"}))]);
+    assert_eq!(invalid(refused), "Europe/Pariss isn't a time zone; use an IANA name such as America/New_York");
+    let delivered = Change {
+        kind: "setting".into(),
+        id: "home_zone".into(),
+        op: "put".into(),
+        payload: Some(json!({"value": "Europe/Pariss"})),
+        ..Change::default()
+    };
+    s.write(&me(), &[delivered]).unwrap();
+    let local = json!({"name": "Run", "time": {"start": "2026-03-02T10:00:00"}});
+    let refused = commands::log(&mut s, &me(), &[new("session", None, local)]);
+    assert!(invalid(refused).starts_with("home_zone Europe/Pariss isn't a time zone"));
 }
 
 #[test]
@@ -712,21 +745,17 @@ fn an_import_may_send_a_record_and_delete_it() {
 }
 
 #[test]
-fn samples_go_in_one_batch_per_source_with_their_device_names_made_plain() {
+fn samples_go_in_one_batch_with_their_device_names_made_plain() {
     let d = Scratch::new("samples");
     let mut s = d.open("a");
     let sample = |id: &str, device: &str| {
         json!({"source": "apple_health", "source_id": id, "type": "HKQuantityTypeIdentifierStepCount",
             "start": "2026-03-01T00:00:00-05:00", "end": "2026-03-02T00:00:00-05:00", "value": 100,
-            "unit": "count", "device": device})
+            "device": device})
     };
     let written =
         sources::ingest_samples(&mut s, &[sample("a", "Example\nWatch"), sample("b", "\u{200b} ")], &[]).unwrap();
-    assert_eq!(
-        written.iter().map(|(source, events)| (source.as_str(), events.len())).collect::<Vec<_>>(),
-        [("apple_health", 2)]
-    );
-    let devices: Vec<Value> = written[0].1.iter().map(|e| e["payload"]["raw"]["device"].clone()).collect();
+    let devices: Vec<Value> = written.iter().map(|e| e["payload"]["raw"]["device"].clone()).collect();
     assert_eq!(devices, [json!("Example Watch"), Value::Null]);
 }
 
@@ -737,10 +766,9 @@ fn a_changed_sample_without_a_revision_time_is_stamped_after_the_last_one() {
     let stamps: Vec<Value> = [100, 200, 300]
         .map(|value| {
             let sample = json!({"source": "apple_health", "source_id": "a", "type": "HKQuantityTypeIdentifierStepCount",
-                "start": "2026-03-01T00:00:00-05:00", "end": "2026-03-02T00:00:00-05:00", "value": value,
-                "unit": "count"});
+                "start": "2026-03-01T00:00:00-05:00", "end": "2026-03-02T00:00:00-05:00", "value": value});
             let written = sources::ingest_samples(&mut s, &[sample], &[]).unwrap();
-            written[0].1[0]["payload"]["raw"]["modified_at"].clone()
+            written[0]["payload"]["raw"]["modified_at"].clone()
         })
         .into();
     assert_eq!(stamps, [Value::Null, json!("2026-03-02T15:00:00.000Z"), json!("2026-03-02T15:00:00.001Z")]);
