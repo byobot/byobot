@@ -169,7 +169,7 @@ pub fn hint(error: &str) -> Option<Value> {
 /// Longer than any real name: such a name gets no hint and is cut short where it is echoed.
 const LONGEST_NAME: usize = 64;
 
-/// `name`, cut short if it is longer than any real one.
+/// `name`, or any text an answer repeats, cut short if it is longer than any real name.
 pub(crate) fn shown(name: &str) -> String {
     match name.char_indices().nth(LONGEST_NAME) {
         Some((at, _)) => format!("{}...", &name[..at]),
