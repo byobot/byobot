@@ -35,6 +35,8 @@ final class SyncTests: XCTestCase {
             case "events_response": try decode(EventsResponse.self, data, roundTrip: false, name)
             case "samples_response": try decode(SamplesResponse.self, data, roundTrip: false, name)
             case "error": try decode(SyncError.self, data, roundTrip: false, name)
+            // Sync version 1: the core builds and reads these, so the app passes them through as JSON.
+            case "request", "answer": continue
             default: XCTFail("\(name): no Swift type for \(item.string("def") ?? "?")")
             }
             checked += 1
