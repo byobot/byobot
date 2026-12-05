@@ -7,6 +7,7 @@ mod world;
 mod convergence;
 mod crash;
 mod durability;
+mod exchange;
 mod fixtures;
 mod library;
 mod machine;

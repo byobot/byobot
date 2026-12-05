@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE INDEX IF NOT EXISTS records_conflict ON records (conflict) WHERE conflict = 1;
 CREATE TABLE IF NOT EXISTS unprojected (event_id TEXT PRIMARY KEY, kind TEXT NOT NULL, record_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS clocks (device_id TEXT PRIMARY KEY, hlc TEXT NOT NULL, seen_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS refused (event_id TEXT PRIMARY KEY, reason TEXT NOT NULL);
 ";
 
 /// What became of an event offered to the store.
@@ -258,7 +259,7 @@ impl Store {
     }
 
     /// Writes inside commit together; nested, they roll back on their own.
-    fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+    pub(crate) fn transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let owner = self.conn.is_autocommit();
         self.conn.execute_batch(if owner { "BEGIN IMMEDIATE" } else { "SAVEPOINT tx" })?;
         let out = f(self).and_then(|out| {
@@ -295,11 +296,11 @@ impl Store {
 
     // -- meta -------------------------------------------------------------------
 
-    fn get(&self, key: &str) -> Result<Option<String>> {
+    pub(crate) fn get(&self, key: &str) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT value FROM meta WHERE key = ?", [key], |r| r.get(0)).optional()?)
     }
 
-    fn set(&self, key: &str, value: &str) -> Result<()> {
+    pub(crate) fn set(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO meta VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             [key, value],
@@ -399,7 +400,7 @@ impl Store {
 
     /// After an erase: move the WAL into the file, where secure_delete zeroed what was erased, and empty it. While
     /// another connection reads that can't finish, so it's tried again after each later write and on open.
-    fn compact(&mut self) -> Result<()> {
+    pub(crate) fn compact(&mut self) -> Result<()> {
         if !self.conn.is_autocommit() || !self.compact_pending()? {
             return Ok(());
         }

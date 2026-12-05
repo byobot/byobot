@@ -374,6 +374,13 @@
     "hlc": "Its clock reading.",
     "seen_at": "When it was seen."
    }
+  },
+  "refused": {
+   "about": "Events this phone sent that its server refused, and why. Sending them again won't change that.",
+   "columns": {
+    "event_id": "The event.",
+    "reason": "Why."
+   }
   }
  },
  "examples": [
