@@ -4,12 +4,6 @@ exclude_re = [
     'canonical\.rs:\d+:21: replace < with <= in es$',
     # Timing can't tell > from >= at the deadline.
     'replace > with >= in limit_time$',
-    # No time limit: the slow query in a_query_is_held_to_its_size_and_time runs past the timeout.
-    'replace limit_time -> rusqlite::Result<\(\)> with Ok\(\(\)\)$',
-    'replace > with == in limit_time$',
-    # These loop forever, so they time out.
-    'workouts\.rs:\d+:18: replace == with != in resolve$',
-    'replace != with == in root$',
     'replace > with >= in Tokens::fresh$',
     'replace < with <= in catch$',
     # Sleeps the long wait it should refuse, so only a timeout ends it.
