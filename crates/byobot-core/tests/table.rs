@@ -747,6 +747,31 @@ fn review_shows_activity_mobility_vitals_and_your_own_measurement_first() {
 }
 
 #[test]
+fn list_filters_by_type_and_source() {
+    let mut s = scratch("list_filters");
+    let day = ("2026-11-20T00:00:00", "2026-11-21T00:00:00");
+    let samples = [
+        quantity("StepCount", day.0, day.1, 9412.0, "count"),
+        quantity("BodyMass", "2026-11-20T07:00:00", "2026-11-20T07:00:00", 82.4, "kg"),
+    ];
+    sources::ingest_samples(&mut s.1, &samples, &[]).unwrap();
+    s.log(
+        "observation",
+        None,
+        json!({"code": "body_mass", "value": 81.5, "unit": "kg",
+        "time": {"start": "2026-11-20T08:00:00-05:00"}}),
+    );
+    let count = |s: &mut Scratch, args: Value| s.run("list", args)["count"].clone();
+    assert_eq!(count(&mut s, json!({"kind": "observation"})), 3);
+    assert_eq!(count(&mut s, json!({"kind": "observation", "type": "body_mass"})), 2);
+    assert_eq!(count(&mut s, json!({"kind": "observation", "type": "body_mass", "source": "apple_health"})), 1);
+    assert_eq!(count(&mut s, json!({"kind": "source_record", "type": "quantity_sample"})), 2);
+    assert_eq!(count(&mut s, json!({"kind": "source_record", "type": "workout"})), 0);
+    assert_eq!(count(&mut s, json!({"kind": "source_record", "source": "whoop"})), 0);
+    assert_eq!(count(&mut s, json!({"kind": "events", "type": "observation"})), 1);
+}
+
+#[test]
 fn durations_read_as_people_say_them() {
     let shown: Vec<String> = [45.0, 90.0, 120.0, 2295.5, 3600.0, 4320.0].map(readable_seconds).into();
     assert_eq!(shown, ["45 s", "1 min 30 s", "2 min", "38 min", "1 h", "1 h 12 min"]);
