@@ -263,6 +263,8 @@ mod tests {
         assert_eq!(local("2026-03-02T10:00:00-08:00"), None);
         assert_eq!(local("2026-03-02T15:00:00+00:00"), None, "only Z is UTC; +00:00 is an offset someone wrote");
         assert_eq!(local("soon"), None);
+        assert_eq!(local("1883-11-18T12:03:57").as_deref(), Some("1883-11-18T12:03:57.000-04:56"), "to the second");
+        assert_eq!(local("1883-11-18T12:03:59").as_deref(), Some("1883-11-18T12:03:59.000-05:00"));
         let howe = zone("Australia/Lord_Howe").unwrap();
         let at_howe = |s| super::local(s, Some(&howe)).unwrap();
         assert_eq!(at_howe("2026-10-04T02:15:00").as_deref(), Some("2026-10-04T02:15:00.000+10:30"), "in the gap");
