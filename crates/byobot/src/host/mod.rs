@@ -1,4 +1,4 @@
-//! `byobot host`: one server for every profile in a byobot home, each an account with its own store. Phones sync
+//! `byobot host`: one server for the named profiles in a byobot home, each an account with its own store. Phones sync
 //! with it and assistants reach it over MCP and the HTTP API, all signed in with OAuth. It speaks plain HTTP on this
 //! machine; HTTPS comes from what sits in front of it, such as Caddy or Tailscale.
 
