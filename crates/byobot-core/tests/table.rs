@@ -119,7 +119,11 @@ fn names_are_lowercase_and_unique() {
 fn each_argument_says_its_type_and_limits_to_agents() {
     let props = |name: &str| command_named(name).unwrap().input_schema()["properties"].clone();
     let describe = props("describe");
-    assert_eq!(describe["table"]["type"], "string");
+    assert_eq!(
+        describe["table"],
+        json!({"type": "string", "description": "The table or view. Leave out to list them all."})
+    );
+    assert_eq!(props("undo")["event_id"]["minLength"], 1);
     assert_eq!(
         describe["values"],
         json!({"type": "integer", "description": "At most this many commonest values per column.",
@@ -161,6 +165,14 @@ fn arguments_are_checked_before_a_command_runs() {
         "payload must be an object; a list is a batch"
     );
     assert_eq!(s.refused("log", json!({"kind": "batch", "payload": [1]})), "a batch is a list of {kind, id?, payload}");
+    assert_eq!(
+        s.refused("log", json!({"kind": "batch", "id": "example_gym", "payload": []})),
+        "a batch takes no id; give each record its own"
+    );
+    assert_eq!(
+        s.refused("resolve", json!({"kind": "effort", "id": "", "choice": "remove", "seen": []})),
+        "id can't be empty"
+    );
     let listed = s.run("list", json!({"kind": "effort", "id": null}));
     assert_eq!((listed["count"].clone(), listed["truncated"].clone()), (json!(0), json!(false)));
 }

@@ -89,6 +89,7 @@ impl Param {
     /// The argument's JSON Schema, for agents.
     fn schema(&self) -> Value {
         let mut s = match self.kind {
+            Type::Text if self.required => json!({"type": "string", "minLength": 1}),
             Type::Text => json!({"type": "string"}),
             Type::Integer => json!({"type": "integer"}),
             Type::Boolean => json!({"type": "boolean"}),
@@ -134,6 +135,9 @@ impl Param {
                 },
             };
             return Err(invalid(format!("{name} must be {what}")));
+        }
+        if self.required && v == "" {
+            return Err(invalid(format!("{name} can't be empty")));
         }
         if !self.choices.is_empty() && !v.as_str().is_some_and(|c| self.choices.contains(&c)) {
             return Err(invalid(format!("{name} must be one of {}", self.choices.join(", "))));
@@ -319,6 +323,9 @@ fn source_record(store: &Store, rid: &str) -> Result<()> {
 /// What `log` creates from `kind`, `payload` and `id`.
 fn records(kind: &str, payload: &Value, id: Option<&str>) -> Result<Vec<New>> {
     if kind == "batch" {
+        if id.is_some() {
+            return Err(invalid("a batch takes no id; give each record its own"));
+        }
         return batch(payload).ok_or_else(|| invalid(NOT_A_BATCH));
     }
     if !payload.is_object() {
