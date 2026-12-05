@@ -1,4 +1,4 @@
-// The byobot iPhone app: your week's plan from your laptop, logged set by set, offline.
+// The byobot iPhone app: your week's plan, logged set by set.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -17,12 +17,14 @@ struct ByobotApp: App {
             RootView()
                 .environmentObject(model)
                 .byobotStyle()
-                // A pairing QR from `byobot serve`, scanned with the Camera app, opens here.
-                .onOpenURL { model.open($0) }
         }
         .onChange(of: phase) { _, now in
-            // Sync whenever the app comes to the front. Nothing syncs in the background.
-            if now == .active { Task { await model.sync() } }
+            // Coming to the front: a new day may show another plan, and Apple Health may have more.
+            guard now == .active else { return }
+            Task {
+                await model.refresh()
+                await model.readHealth()
+            }
         }
     }
 }
