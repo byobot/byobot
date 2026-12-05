@@ -545,3 +545,24 @@ fn a_new_shape_remakes_the_derived_tables() {
     let conn = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(conn.query_row(name, [], |r| r.get::<_, String>(0)).unwrap(), "Home");
 }
+
+#[test]
+fn a_corrected_start_drops_an_end_the_source_later_moves_before_it() {
+    let d = Scratch::new("moved_end");
+    let mut s = d.open("a");
+    let target = workout(&mut s);
+    let start = json!({"time": {"start": "2026-03-02T10:30:00-05:00"}});
+    commands::correct(&mut s, &me(), &target, start.as_object().unwrap()).unwrap();
+    let path = d.0.join("a.db");
+    let ended = |s: &mut Store, end: &str, updated: &str| {
+        let w = json!({"id": "w1", "start": "2026-03-02T15:00:00Z", "end": end, "timezone_offset": "-05:00",
+            "sport_name": "weightlifting", "updated_at": updated, "score_state": "SCORED", "score": {"strain": 9.5}});
+        sources::ingest(s, "whoop", &[("workout".into(), "w1".into(), w)], &[]).unwrap();
+        let sql = "SELECT ended_at FROM source_sessions";
+        rusqlite::Connection::open(&path).unwrap().query_row(sql, [], |r| r.get::<_, Option<String>>(0)).unwrap()
+    };
+    assert!(ended(&mut s, "2026-03-02T15:30:00Z", "2026-03-02T18:00:00Z").is_some());
+    assert_eq!(ended(&mut s, "2026-03-02T15:10:00Z", "2026-03-02T19:00:00Z"), None);
+    let by = "SELECT overlay_id IS NOT NULL FROM source_sessions";
+    assert!(rusqlite::Connection::open(&path).unwrap().query_row(by, [], |r| r.get::<_, bool>(0)).unwrap());
+}
