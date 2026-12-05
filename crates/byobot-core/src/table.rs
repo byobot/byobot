@@ -67,11 +67,11 @@ impl Param {
         Param { positional: true, ..self }
     }
 
-    pub fn choices(self, choices: &[&'static str]) -> Param {
+    pub(crate) fn choices(self, choices: &[&'static str]) -> Param {
         Param { choices: choices.to_vec(), ..self }
     }
 
-    pub fn default(self, value: Value) -> Param {
+    pub(crate) fn default(self, value: Value) -> Param {
         Param { default: Some(value), ..self }
     }
 
@@ -79,11 +79,11 @@ impl Param {
         Param { bounds: Some((low, high)), ..self }
     }
 
-    pub fn types(self, types: &[&'static str]) -> Param {
+    pub(crate) fn types(self, types: &[&'static str]) -> Param {
         Param { types: types.to_vec(), ..self }
     }
 
-    pub fn list_of(self, items: &'static str) -> Param {
+    pub(crate) fn list_of(self, items: &'static str) -> Param {
         Param { types: vec!["array"], items: Some(items), ..self }
     }
 
@@ -191,11 +191,11 @@ impl Args {
         self.0.get(name).and_then(Value::as_str)
     }
 
-    pub fn need(&self, name: &str) -> &str {
+    pub(crate) fn need(&self, name: &str) -> &str {
         self.text(name).unwrap_or_default()
     }
 
-    pub fn json(&self, name: &str) -> &Value {
+    pub(crate) fn json(&self, name: &str) -> &Value {
         self.0.get(name).unwrap_or(&Value::Null)
     }
 
@@ -203,7 +203,7 @@ impl Args {
         self.0.get(name).and_then(Value::as_i64).unwrap_or_default()
     }
 
-    pub fn flag(&self, name: &str) -> bool {
+    pub(crate) fn flag(&self, name: &str) -> bool {
         self.0.get(name).and_then(Value::as_bool).unwrap_or_default()
     }
 }
@@ -230,6 +230,11 @@ impl Command {
     /// The MCP tool and HTTP name: `swap list` is `swap_list`.
     pub fn tool(&self) -> String {
         self.name.replace(' ', "_")
+    }
+
+    /// The summary, then the description if there is one.
+    pub fn help(&self) -> String {
+        if self.description.is_empty() { self.summary.into() } else { format!("{} {}", self.summary, self.description) }
     }
 
     /// The arguments' JSON Schema.
@@ -294,11 +299,11 @@ impl Command {
         Command { writes: true, ..self }
     }
 
-    pub fn destructive(self) -> Command {
+    pub(crate) fn destructive(self) -> Command {
         Command { writes: true, destructive: true, ..self }
     }
 
-    pub fn people_only(self) -> Command {
+    pub(crate) fn people_only(self) -> Command {
         Command { agents: false, ..self }
     }
 

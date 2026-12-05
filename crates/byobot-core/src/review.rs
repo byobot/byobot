@@ -261,7 +261,7 @@ fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<S
 }
 
 /// The `weeks` up to `until` (a date; today if None).
-pub fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
+pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
     let last = match until {
         Some(day) => time::date(day)
             .ok_or_else(|| invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day))))?,

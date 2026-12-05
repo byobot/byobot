@@ -13,6 +13,11 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
     table::commands().iter().chain(own())
 }
 
+/// The commands agents may call: MCP's tools and the HTTP API. Over a server, only those that don't act on its machine.
+pub fn for_agents(remote: bool) -> impl Iterator<Item = &'static Command> {
+    all().filter(move |c| c.agents && (c.remote || !remote))
+}
+
 pub fn named(name: &str) -> Option<&'static Command> {
     all().find(|c| c.name == name)
 }

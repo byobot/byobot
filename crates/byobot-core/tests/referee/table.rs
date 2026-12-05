@@ -95,6 +95,14 @@ fn names_are_lowercase_and_unique() {
 }
 
 #[test]
+fn a_command_s_help_is_its_summary_then_its_description() {
+    let log = command_named("log").unwrap();
+    assert_eq!(log.help(), format!("{} {}", log.summary, log.description));
+    let plain = commands().iter().find(|c| c.description.is_empty()).unwrap();
+    assert_eq!(plain.help(), plain.summary);
+}
+
+#[test]
 fn each_argument_says_its_type_and_limits_to_agents() {
     let props = |name: &str| command_named(name).unwrap().input_schema()["properties"].clone();
     let describe = props("describe");

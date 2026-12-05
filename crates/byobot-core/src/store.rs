@@ -342,7 +342,7 @@ impl Store {
     }
 
     /// The highest clock reading this store has written or seen.
-    pub fn hlc(&self) -> String {
+    pub(crate) fn hlc(&self) -> String {
         self.meta("hlc")
     }
 
@@ -373,7 +373,7 @@ impl Store {
         self.select(&format!("{SELECT_EVENTS} WHERE kind = ? AND record_id = ? ORDER BY seq"), [kind, rid])
     }
 
-    pub fn batch(&self, batch_id: &str) -> Result<Vec<Value>> {
+    pub(crate) fn batch(&self, batch_id: &str) -> Result<Vec<Value>> {
         self.select(&format!("{SELECT_EVENTS} WHERE batch = ? ORDER BY seq"), [batch_id])
     }
 
@@ -383,12 +383,12 @@ impl Store {
         Ok(self.conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
     }
 
-    pub fn chain_at(&self, seq: i64) -> Result<Option<String>> {
+    pub(crate) fn chain_at(&self, seq: i64) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT chain FROM events WHERE seq = ?", [seq], |r| r.get(0)).optional()?)
     }
 
     /// Up to `limit` events after arrival position `since`, each with its position.
-    pub fn after(&self, since: i64, limit: usize) -> Result<Vec<(i64, Value)>> {
+    pub(crate) fn after(&self, since: i64, limit: usize) -> Result<Vec<(i64, Value)>> {
         let sql = "SELECT header, payload, erased_by, seq FROM events WHERE seq > ? ORDER BY seq LIMIT ?";
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(params![since, limit as i64], |r| Ok((r.get(3)?, envelope(r)?)))?;
@@ -690,7 +690,7 @@ impl Store {
         identity(store_id, store_key)?;
         self.transaction(|s| {
             if !s.is_empty()? {
-                return Err(Error::Conflict("only an empty store can join another".into()));
+                return Err(Error::Conflict("only an empty store can take another's id and key".into()));
             }
             s.set("store_id", store_id)?;
             s.set("store_key", store_key)
@@ -699,7 +699,7 @@ impl Store {
 
     /// Become a replica of another store and keep every event, as importing them into it would: source revisions
     /// are signed again with its key and the deletions and erases that name them follow. All or none.
-    pub fn join(&mut self, store_id: &str, store_key: &str) -> Result<()> {
+    pub(crate) fn join(&mut self, store_id: &str, store_key: &str) -> Result<()> {
         identity(store_id, store_key)?;
         self.transaction(|s| {
             let events = s.events(0)?;
@@ -739,7 +739,7 @@ impl Store {
     }
 
     /// The ids of records of `kind` that also hold a version written by a newer byobot.
-    pub fn newer(&self, kind: &str) -> Result<BTreeSet<String>> {
+    pub(crate) fn newer(&self, kind: &str) -> Result<BTreeSet<String>> {
         let sql = "SELECT id FROM records WHERE tips != heads AND kind = ?";
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map([kind], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -988,7 +988,7 @@ impl Store {
     }
 
     /// The wall clock's reading, for a time a command fills in.
-    pub fn now(&mut self) -> Moment {
+    pub(crate) fn now(&mut self) -> Moment {
         (self.wall)()
     }
 

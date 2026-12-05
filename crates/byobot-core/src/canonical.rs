@@ -67,7 +67,7 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), BadNumber> {
 }
 
 /// Whether two values are equal as JSON: numbers by value, everything else exactly.
-pub fn same(a: &Value, b: &Value) -> bool {
+pub(crate) fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
         (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y)),

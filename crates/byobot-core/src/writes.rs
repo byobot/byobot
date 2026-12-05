@@ -15,7 +15,7 @@ use crate::query;
 use crate::store::{Change, Store};
 use crate::time;
 
-pub const AUTHORED: [&str; 8] =
+pub(crate) const AUTHORED: [&str; 8] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
 
@@ -513,7 +513,7 @@ fn in_session(store: &Store, effort: &(String, String), session: &str) -> Result
 }
 
 /// Records not erased that any version links to this one, by any link or the one named.
-pub fn linked(store: &Store, kind: &str, rid: &str, link: Option<&str>) -> Result<Vec<(String, String)>> {
+pub(crate) fn linked(store: &Store, kind: &str, rid: &str, link: Option<&str>) -> Result<Vec<(String, String)>> {
     let mut stmt = store.conn().prepare(
         "SELECT e.kind, e.record_id, e.payload FROM events e JOIN records r ON r.kind = e.kind AND r.id = \
          e.record_id WHERE r.erased = 0 AND e.op = 'put' AND instr(e.payload, ?) > 0",
