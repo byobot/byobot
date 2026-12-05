@@ -85,6 +85,22 @@ mod tests {
         assert_eq!(first.get_variant(), uuid::Variant::RFC4122);
     }
 
+    /// An id's milliseconds, counter and the random bits after them.
+    fn parts(id: &str) -> (u64, u128, u128) {
+        let v = Uuid::parse_str(id).unwrap().as_u128();
+        ((v >> 80) as u64, v >> 64 & 0xFFF, v & ((1 << 62) - 1))
+    }
+
+    #[test]
+    fn the_counter_starts_random_and_rolls_into_the_next_millisecond() {
+        let mut ids = Uuid7::new();
+        let random = 0x5A5 << 62 | 0x1234;
+        assert_eq!(parts(&ids.make(1_000, random)), (1_000, 0x5A5, 0x1234));
+        let last = (0x5A5..0xFFF).map(|_| ids.make(1_000, random)).last().unwrap();
+        assert_eq!(parts(&last), (1_000, 0xFFF, 0x1234));
+        assert_eq!(parts(&ids.make(1_000, random)), (1_001, 0, 0x1234));
+    }
+
     #[test]
     fn a_clock_that_steps_back_doesnt_reorder_ids() {
         let mut ids = Uuid7::new();
