@@ -1180,6 +1180,16 @@ fn unhex(text: &str) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_locked_store_reads_as_busy() {
+        let locked = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None);
+        let failed = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR), None);
+        assert_eq!(
+            [locked, failed].map(|e| Error::from(e).to_json()["error"].clone()),
+            [json!("busy"), json!("internal")]
+        );
+    }
+
     fn open(path: &Path) -> Store {
         let mut at = Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 };
         let wall = Box::new(move || {
