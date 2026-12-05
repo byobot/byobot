@@ -7,6 +7,7 @@ mod cli;
 mod commands;
 mod credentials;
 mod home;
+mod host;
 mod mascot;
 mod mcp;
 mod owner;
