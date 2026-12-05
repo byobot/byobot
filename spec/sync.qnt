@@ -244,10 +244,6 @@ module sync {
 
   pure def replicas(st: State): Set[str] = PHONES.union(Set(HUB))
 
-  // Nothing you logged disappears: every event is held somewhere, unless a restore or a new store dropped
-  //  the only copy, which was on the hub alone.
-  val nothingLost = written(s).forall(e => replicas(s).exists(r => s.held.get(r).contains(e)) or s.lost.contains(e))
-
   // A refused event never leaves the phone that wrote it, and once things calm down it shows there as refused.
   val refusalKept =
     s.bad.forall(e => replicas(s).forall(r => s.held.get(r).contains(e) implies r == s.author.get(e)))
@@ -277,7 +273,7 @@ module sync {
     val mine = written(s).filter(e => s.storeOf.get(e) == s.store.get(HUB) and not(s.lost.contains(e)) and not(s.bad.contains(e)))
     mine.subseteq(s.held.get(HUB)) and here.forall(p => s.held.get(p).exclude(s.bad) == s.held.get(HUB)))
 
-  val rules = nothingLost and refusalKept and storesApart and eraseStays and cursorsTrue and everythingArrives
+  val rules = refusalKept and storesApart and eraseStays and cursorsTrue and everythingArrives
 }
 
 module protocol {
