@@ -43,7 +43,7 @@ pub struct Param {
     pub items: Option<&'static str>,
 }
 
-fn param(name: &'static str, kind: Type, help: &'static str) -> Param {
+pub fn param(name: &'static str, kind: Type, help: &'static str) -> Param {
     Param {
         name,
         kind,
@@ -59,31 +59,31 @@ fn param(name: &'static str, kind: Type, help: &'static str) -> Param {
 }
 
 impl Param {
-    fn required(self) -> Param {
+    pub fn required(self) -> Param {
         Param { required: true, positional: true, ..self }
     }
 
-    fn positional(self) -> Param {
+    pub fn positional(self) -> Param {
         Param { positional: true, ..self }
     }
 
-    fn choices(self, choices: &[&'static str]) -> Param {
+    pub fn choices(self, choices: &[&'static str]) -> Param {
         Param { choices: choices.to_vec(), ..self }
     }
 
-    fn default(self, value: Value) -> Param {
+    pub fn default(self, value: Value) -> Param {
         Param { default: Some(value), ..self }
     }
 
-    fn bounds(self, low: i64, high: i64) -> Param {
+    pub fn bounds(self, low: i64, high: i64) -> Param {
         Param { bounds: Some((low, high)), ..self }
     }
 
-    fn types(self, types: &[&'static str]) -> Param {
+    pub fn types(self, types: &[&'static str]) -> Param {
         Param { types: types.to_vec(), ..self }
     }
 
-    fn list_of(self, items: &'static str) -> Param {
+    pub fn list_of(self, items: &'static str) -> Param {
         Param { types: vec!["array"], items: Some(items), ..self }
     }
 
@@ -184,31 +184,31 @@ fn a(json_type: &str) -> &'static str {
 }
 
 /// A command's arguments once checked, with defaults filled in.
-struct Args(Map<String, Value>);
+pub struct Args(Map<String, Value>);
 
 impl Args {
-    fn text(&self, name: &str) -> Option<&str> {
+    pub fn text(&self, name: &str) -> Option<&str> {
         self.0.get(name).and_then(Value::as_str)
     }
 
-    fn need(&self, name: &str) -> &str {
+    pub fn need(&self, name: &str) -> &str {
         self.text(name).unwrap_or_default()
     }
 
-    fn json(&self, name: &str) -> &Value {
+    pub fn json(&self, name: &str) -> &Value {
         self.0.get(name).unwrap_or(&Value::Null)
     }
 
-    fn number(&self, name: &str) -> i64 {
+    pub fn number(&self, name: &str) -> i64 {
         self.0.get(name).and_then(Value::as_i64).unwrap_or_default()
     }
 
-    fn flag(&self, name: &str) -> bool {
+    pub fn flag(&self, name: &str) -> bool {
         self.0.get(name).and_then(Value::as_bool).unwrap_or_default()
     }
 }
 
-type Handler = fn(&mut Store, &Value, &Args) -> Result<Value>;
+pub type Handler = fn(&mut Store, &Value, &Args) -> Result<Value>;
 
 pub struct Command {
     /// One or two words, such as `log` or `swap list`.
@@ -268,24 +268,25 @@ impl Command {
     }
 }
 
-fn command(name: &'static str, summary: &'static str, params: Vec<Param>, handler: Handler) -> Command {
+/// A command; the program makes its own with this, such as importing from a service.
+pub fn command(name: &'static str, summary: &'static str, params: Vec<Param>, handler: Handler) -> Command {
     Command { name, summary, description: "", params, writes: false, destructive: false, agents: true, handler }
 }
 
 impl Command {
-    fn about(self, description: &'static str) -> Command {
+    pub fn about(self, description: &'static str) -> Command {
         Command { description, ..self }
     }
 
-    fn writes(self) -> Command {
+    pub fn writes(self) -> Command {
         Command { writes: true, ..self }
     }
 
-    fn destructive(self) -> Command {
+    pub fn destructive(self) -> Command {
         Command { writes: true, destructive: true, ..self }
     }
 
-    fn people_only(self) -> Command {
+    pub fn people_only(self) -> Command {
         Command { agents: false, ..self }
     }
 }
