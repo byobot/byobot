@@ -715,8 +715,13 @@ mod tests {
         let (_, headers, _) = read(answer(State(host.clone()), Bytes::from(sync)).await).await;
         let code = location(&headers)["code"].clone();
         let grant = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", VERIFIER)];
-        let (_, tokens) = json_of(trade(basic, &grant).await).await;
+        let (_, tokens) = json_of(trade(basic.clone(), &grant).await).await;
         assert_eq!(tokens["scope"], "read write sync", "a whole copy needs no box ticked");
+
+        let (_, headers, _) = read(allow(&[("decision", "allow"), ("changes", "on")]).await).await;
+        let code = location(&headers)["code"].clone();
+        let grant = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", VERIFIER)];
+        assert_eq!(json_of(trade(basic, &grant).await).await.1["scope"], "read write");
     }
 
     #[test]
