@@ -35,7 +35,7 @@
       }
     },
     "request": {
-      "description": "What a phone sends its server. Without a store_id the phone joins the server's store and sends no events.",
+      "description": "What a phone sends its server. Without a store_id the phone joins the server's store and sends no events; a phone that has never synced sends its store_key too, so an empty server can take up its store.",
       "type": "object",
       "required": [
         "sync",
@@ -49,6 +49,10 @@
         },
         "store_id": {
           "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "store_key": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         },
         "head": {
           "$ref": "#/$defs/head"
@@ -71,6 +75,11 @@
           },
           "description": "Up to 500 events in arrival order, each blank one after its record's erase."
         }
+      },
+      "dependentRequired": {
+        "store_key": [
+          "store_id"
+        ]
       },
       "additionalProperties": false
     },
