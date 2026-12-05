@@ -231,3 +231,30 @@ fn importing_from_whoop_before_connecting_says_how_to_connect() {
     assert_eq!(bad, home.err(&["import", "whoop", "--days", "0"]));
     assert_eq!(bad["error"], "invalid");
 }
+
+#[test]
+fn the_log_never_holds_what_a_tool_was_given_or_answered() {
+    let home = Home::new();
+    let messages = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": LATEST, "capabilities": {}, "clientInfo": {"name": "coach", "version": "1"}}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "log",
+            "arguments": {"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}}}}),
+    ];
+    let input: String = messages.iter().map(|m| format!("{m}\n")).collect();
+    let mut child = home
+        .command()
+        .env("BYOBOT_LOG", "trace")
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Example gym"));
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(!log.contains("Example gym"), "{log}");
+}

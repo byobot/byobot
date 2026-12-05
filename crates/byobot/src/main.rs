@@ -15,10 +15,11 @@ mod urlencoded;
 mod whoop;
 
 fn main() -> std::process::ExitCode {
-    // stderr only, never what a command was given or answered
+    // stderr only, never what a command was given or answered: rmcp's debug lines hold whole messages
+    let filter = tracing_subscriber::EnvFilter::try_from_env("BYOBOT_LOG").unwrap_or_else(|_| "warn".into());
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("BYOBOT_LOG").unwrap_or_else(|_| "warn".into()))
+        .with_env_filter(filter.add_directive("rmcp=warn".parse().expect("a directive")))
         .init();
     cli::main()
 }
