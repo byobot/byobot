@@ -534,22 +534,22 @@ fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
     let overlapping = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T17:10:00Z"}})));
     let later = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T20:00:00Z"}})));
     let joined = |s: &mut Bench| {
-        let sql = "SELECT occurrence_id FROM occurrence_items WHERE kind = 'source_record'";
+        let sql = "SELECT workout_id FROM workout_items WHERE kind = 'source_record'";
         s.run("query", json!({"sql": sql}))["rows"].clone()
     };
-    let both_in = |o: &str| json!([{"occurrence_id": o}, {"occurrence_id": o}]);
+    let both_in = |o: &str| json!([{"workout_id": o}, {"workout_id": o}]);
     assert_eq!(joined(&mut s), both_in(&overlapping));
     let said = s.run("same_as", json!({"id": id, "other_id": later}));
     assert_eq!(joined(&mut s), both_in(&later));
     let workouts = |s: &mut Bench, source: &str| {
-        let out = s.run("list", json!({"kind": "workouts", "source": source}));
+        let out = s.run("list", json!({"kind": "workout", "source": source}));
         out["items"].as_array().unwrap().iter().map(|w| w["started_at"].clone()).collect::<Vec<_>>()
     };
     assert_eq!(workouts(&mut s, "whoop"), [json!("2026-11-20T20:00:00Z")]);
     assert!(workouts(&mut s, "garmin").is_empty());
     let from = json!({"kind": "source_record", "id": id});
     assert_eq!(
-        s.run("list", json!({"kind": "workouts", "source": "whoop"}))["items"][0]["metrics"],
+        s.run("list", json!({"kind": "workout", "source": "whoop"}))["items"][0]["metrics"],
         json!({"duration": {"value": 2700.0, "unit": "s", "from": from}, "whoop_strain": {"value": 8.1, "from": from}})
     );
     s.run("undo", json!({"event_id": said["events"][0]["id"]}));
@@ -567,7 +567,7 @@ fn source_priority_picks_which_source_gives_each_value() {
         "raw": {"heart_rate_avg_bpm": 150}});
     sources::ingest(&mut s.store, "apple_health", &[("workout".into(), "h1".into(), watch)], &[]).unwrap();
     let heart_rate = |s: &mut Bench| {
-        let sql = "SELECT value FROM occurrence_metrics WHERE code = 'heart_rate'";
+        let sql = "SELECT value FROM workout_metrics WHERE code = 'heart_rate'";
         s.run("query", json!({"sql": sql}))["rows"][0]["value"].clone()
     };
     s.log("setting", Some("source_priority"), json!({"value": {"default": []}}));
@@ -605,7 +605,7 @@ fn query_and_describe_read_the_store() {
     assert!(one["columns"].is_array() || one["columns"].is_object(), "{one}");
     let key = |s: &mut Bench, t: &str| s.run("describe", json!({"table": t}))["key"].clone();
     assert_eq!(key(&mut s, "daily"), json!(["date", "code"]));
-    assert_eq!(key(&mut s, "occurrence_items"), json!(["kind", "id"]));
+    assert_eq!(key(&mut s, "workout_items"), json!(["kind", "id"]));
 }
 
 #[test]
@@ -750,9 +750,9 @@ fn review_summarizes_recent_training() {
 
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));
-    assert_eq!(out["untrusted_text"]["in"], json!(["sessions", "plan_adherence", "exercises", "upcoming"]));
+    assert_eq!(out["untrusted_text"]["in"], json!(["workouts", "plan_adherence", "exercises", "upcoming"]));
     assert_eq!(
-        out["sessions"],
+        out["workouts"],
         json!([{"date": "2026-11-16", "name": "Pull", "location_id": "example_gym",
         "planned_session_id": MON, "sets": 2}])
     );
@@ -839,7 +839,7 @@ fn review_shows_recovery_and_imported_workouts() {
         "whoop_strain": {"value": 12.7}}])
     );
     assert_eq!(
-        out["sessions"],
+        out["workouts"],
         json!([{"date": "2026-11-20", "name": "running", "metrics": {"duration": "45 min"},
         "sources": ["whoop"]}])
     );
@@ -917,8 +917,8 @@ fn list_filters_by_type_and_source() {
     assert_eq!(count(&mut s, json!({"kind": "source_record", "type": "quantity_sample"})), 2);
     assert_eq!(count(&mut s, json!({"kind": "source_record", "type": "workout"})), 0);
     assert_eq!(count(&mut s, json!({"kind": "source_record", "source": "whoop"})), 0);
-    assert_eq!(count(&mut s, json!({"kind": "events", "type": "observation"})), 1);
-    let event = s.run("list", json!({"kind": "events", "type": "observation"}));
+    assert_eq!(count(&mut s, json!({"kind": "event", "type": "observation"})), 1);
+    let event = s.run("list", json!({"kind": "event", "type": "observation"}));
     assert_eq!(event["items"][0]["payload"]["code"], "body_mass");
     let truncated = |s: &mut Bench, limit: i64| {
         s.run("list", json!({"kind": "observation", "type": "body_mass", "limit": limit}))["truncated"].clone()

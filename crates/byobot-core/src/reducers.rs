@@ -12,7 +12,7 @@ use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
 use crate::library::Library;
 use crate::mappers::{self, dict, get, hashable, need};
 use crate::store::text;
-use crate::{occurrences, views};
+use crate::{views, workouts};
 
 const TABLES_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS activities (
@@ -124,13 +124,13 @@ pub(crate) fn ddl() -> &'static str {
     static DDL: OnceLock<String> = OnceLock::new();
     DDL.get_or_init(|| {
         let views: String = views::VIEWS.map(|(_, view)| view).concat();
-        format!("{TABLES_DDL}{}{views}\n", occurrences::DDL)
+        format!("{TABLES_DDL}{}{views}\n", workouts::DDL)
     })
 }
 
 fn derived() -> BTreeSet<&'static str> {
     let tables = TABLES.iter().flat_map(|(_, tables)| tables.iter().copied());
-    tables.chain(["metrics"]).chain(occurrences::TABLES).collect()
+    tables.chain(["metrics"]).chain(workouts::TABLES).collect()
 }
 
 /// Rewrite one record's rows from its payload, or remove them when it has none.

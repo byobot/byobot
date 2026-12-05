@@ -19,9 +19,9 @@ use crate::hlc::Reading;
 use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
 use crate::library::Library;
-use crate::occurrences::{self, Key};
 use crate::reducers::{self, Fault};
 use crate::time::Moment;
+use crate::workouts::{self, Key};
 
 pub const EXPORT_VERSION: i64 = 1;
 pub const STORE_VERSION: i64 = 1;
@@ -42,7 +42,7 @@ const COUNTED: [&str; 12] = [
     "observations",
     "source_records",
     "overlays",
-    "occurrences",
+    "workouts",
 ];
 const PEER_COLUMNS: &str = "id AS device_id, name, paired_at, last_seen_at, revoked_at";
 
@@ -545,7 +545,7 @@ impl Store {
     /// around it.
     fn project(&self, kind: &str, rid: &str, payload: Option<&Value>) -> Result<()> {
         let conn = &self.conn;
-        let mut touched = occurrences::links(conn, kind, rid)?;
+        let mut touched = workouts::links(conn, kind, rid)?;
         touched.insert((kind.into(), rid.into()));
         let before = self.overlay_target(kind, rid)?;
         let mut spans = self.spans(touched.union(&before))?;
@@ -577,18 +577,18 @@ impl Store {
                 self.reproject(dependent)?;
             }
         }
-        touched.extend(before.into_iter().chain(after).chain(occurrences::links(conn, kind, rid)?));
+        touched.extend(before.into_iter().chain(after).chain(workouts::links(conn, kind, rid)?));
         spans.extend(self.spans(touched.iter())?);
         if ["session", "source_record", "overlay"].contains(&kind) {
-            occurrences::resolve(conn, touched, spans)?;
+            workouts::resolve(conn, touched, spans)?;
         } else if kind == "setting" && rid == "source_priority" {
-            occurrences::rebuild(conn)?;
+            workouts::rebuild(conn)?;
         }
         Ok(())
     }
 
     fn spans<'a>(&self, keys: impl Iterator<Item = &'a Key>) -> Result<Vec<(i64, i64)>> {
-        let spans = keys.map(|(k, i)| occurrences::span(&self.conn, k, i));
+        let spans = keys.map(|(k, i)| workouts::span(&self.conn, k, i));
         Ok(spans.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
     }
 
@@ -639,7 +639,7 @@ impl Store {
             for (kind, rid) in records {
                 s.reindex(&kind, &rid)?;
             }
-            Ok(occurrences::rebuild(&s.conn)?)
+            Ok(workouts::rebuild(&s.conn)?)
         })
     }
 

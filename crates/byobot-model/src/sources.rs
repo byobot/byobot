@@ -1,4 +1,4 @@
-//! Source revisions, and workouts merged across sources into occurrences.
+//! Source revisions, and sessions merged across sources into workouts.
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -9,8 +9,8 @@ use crate::{Draft, Op, Prior, Replica, Result, Source, Write, canonical, instant
 
 /// Which source wins without a `source_priority` setting, best first.
 const PRIORITY: [&str; 2] = ["whoop", "apple_health"];
-/// The share of the shorter workout two items must overlap to be one occurrence.
-const SAME_OCCURRENCE: f64 = 0.5;
+/// The share of the shorter session two items must overlap to be one workout.
+const SAME_WORKOUT: f64 = 0.5;
 /// Occurrence metrics and the session metric each comes from.
 const METRICS: [(&str, &str); 3] =
     [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
@@ -169,8 +169,8 @@ impl Replica {
         (default.unwrap_or_else(|| PRIORITY.map(String::from).to_vec()), codes.collect())
     }
 
-    /// Workouts as reads see them: one per occurrence, each value from the best item that has it.
-    pub fn occurrences(&self) -> Vec<Value> {
+    /// Workouts as reads see them: one per workout, each value from the best item that has it.
+    pub fn workouts(&self) -> Vec<Value> {
         let mut items = vec![];
         for record in self.by_record.keys() {
             let (kind, rid) = record.split_once('/').unwrap_or_default();
@@ -297,7 +297,7 @@ fn overlap(a: &Item, b: &Item) -> bool {
     }
     let shared = sa.1.min(sb.1) - sa.0.max(sb.0);
     let shorter = (sa.1 - sa.0).min(sb.1 - sb.0);
-    shared > 0 && shared as f64 >= SAME_OCCURRENCE * shorter as f64
+    shared > 0 && shared as f64 >= SAME_WORKOUT * shorter as f64
 }
 
 /// Your sessions are one workout each. Source workouts that overlap or are tied by `same_as`, directly or through

@@ -152,7 +152,7 @@ fn replanning_keeps_planned_effort_ids_by_position() {
 }
 
 #[test]
-fn one_workout_from_three_sources_is_one_occurrence_with_gaps_filled() {
+fn one_workout_from_three_sources_is_one_workout_with_gaps_filled() {
     let mut w = World::new();
     w.replica("phone");
     let session = json!({"time": {"start": "2026-03-02T10:00:00.000Z", "end": "2026-03-02T11:00:00.000Z"}});

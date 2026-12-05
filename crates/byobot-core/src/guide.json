@@ -5,7 +5,7 @@
   "Measurements and metrics are one row per code, with the code's meaning and unit in `schema registry`. value, min, max and unit are as written; std_value, std_min, std_max are in the code's own unit (std_unit).",
   "Loads compare only within one location_id (gym): equipment differs between gyms.",
   "Everything comes from the logbook (`events`): who wrote what, when, and what undo took back. Sources' data (whoop, apple_health) is kept as source_records and read into observations and source_sessions.",
-  "Several sources can measure the same thing. daily and occurrences pick one: yours first, then the source_priority setting (whoop before apple_health unless you change it).",
+  "Several sources can measure the same thing. daily and workouts pick one: yours first, then the source_priority setting (whoop before apple_health unless you change it).",
   "JSON columns (tags, targets, equipment, raw, fields, payload) are read with json_extract and json_each."
  ],
  "objects": {
@@ -221,7 +221,7 @@
    }
   },
   "metrics": {
-   "about": "The metrics of sessions, efforts, planned sessions and source workouts, one row per code.",
+   "about": "The metrics of sessions, efforts, planned sessions and sessions read from sources, one row per code.",
    "columns": {
     "owner_kind": "effort, session, planned_session or source_record.",
     "owner_id": "The owner's id.",
@@ -239,8 +239,8 @@
     "overlay_id": "The correction (overlays.id) that set this value, if any."
    }
   },
-  "occurrences": {
-   "about": "Each workout once, across your sessions and every source's: items that overlap by half or that you marked same_as are one occurrence.",
+  "workouts": {
+   "about": "Each workout once, across your sessions and every source's: items that overlap by half or that you marked same_as are one workout.",
    "columns": {
     "id": "The id of its best item.",
     "started_at": "When it started.",
@@ -252,18 +252,18 @@
     "name": "Its name."
    }
   },
-  "occurrence_items": {
-   "about": "The sessions and source workouts in each occurrence.",
+  "workout_items": {
+   "about": "The sessions in each workout: yours and those read from sources.",
    "columns": {
-    "occurrence_id": "occurrences.id.",
+    "workout_id": "workouts.id.",
     "kind": "session or source_record.",
     "id": "sessions.id or source_records.id."
    }
   },
-  "occurrence_metrics": {
-   "about": "Each occurrence's metrics, each taken from its best item that has it.",
+  "workout_metrics": {
+   "about": "Each workout's metrics, each taken from its best session that has it.",
    "columns": {
-    "occurrence_id": "occurrences.id.",
+    "workout_id": "workouts.id.",
     "code": "What was measured: a registry code such as body_mass, or your own starting with x.",
     "value": "The value as written.",
     "text": "A text value, such as a tempo.",
@@ -295,7 +295,7 @@
    }
   },
   "source_sessions": {
-   "about": "Workouts read from sources. Their metrics are in metrics with owner_kind source_record.",
+   "about": "Sessions read from sources. Their metrics are in metrics with owner_kind source_record.",
    "columns": {
     "id": "source_records.id.",
     "source": "The source.",
@@ -417,7 +417,7 @@
   },
   {
    "question": "Workouts in the last 30 days, once each across sources",
-   "sql": "SELECT local_date, name, (SELECT std_value FROM occurrence_metrics m WHERE m.occurrence_id = o.id AND m.code = 'active_energy') AS kcal FROM occurrences o WHERE local_date >= date('now', '-30 days') ORDER BY start_ms"
+   "sql": "SELECT local_date, name, (SELECT std_value FROM workout_metrics m WHERE m.workout_id = o.id AND m.code = 'active_energy') AS kcal FROM workouts o WHERE local_date >= date('now', '-30 days') ORDER BY start_ms"
   }
  ]
 }

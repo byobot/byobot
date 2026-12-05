@@ -515,7 +515,7 @@ fn table() -> Vec<Command> {
             "correct",
             "Use your values over what a source imported, whatever the source later says.",
             vec![
-                param("id", Text, "The source record's id (see `list source_record` or `list workouts`).").required(),
+                param("id", Text, "The source record's id (see `list source_record` or `list workout`).").required(),
                 param(
                     "fields",
                     Json,
@@ -617,22 +617,22 @@ fn table() -> Vec<Command> {
         command(
             "list",
             "List records of one kind, newest first where they have a time: sessions you logged (session), sets (effort), measurements \
-             (observation), workouts as one per occasion across you and your sources (workouts), the logbook's \
-             events (events), and more.",
+             (observation), workouts as one per occasion across you and your sources (workout), the logbook's \
+             events (event), and more.",
             vec![
-                param("kind", Text, "What to list: a record kind, workouts or events.").required().choices(&list_kinds),
+                param("kind", Text, "What to list: a record kind, workout or event.").required().choices(&list_kinds),
                 param("id", Text, "Only the record, or event, with this id."),
                 param(
                     "type",
                     Text,
-                    "Only this record kind (events), code (observation) or source type \
+                    "Only this record kind (event), code (observation) or source type \
                        (source_record).",
                 ),
                 param("activity", Text, "Only this activity id (effort)."),
                 param(
                     "source",
                     Text,
-                    "Only this source, such as whoop (observation, source_record, workouts), or for \
+                    "Only this source, such as whoop (observation, source_record, workout), or for \
                        activities `library` (shipped with byobot) or `store` (yours).",
                 ),
                 param("muscle", Text, "Only activities that work this muscle, as main or synergist (activity)."),
@@ -742,7 +742,7 @@ fn table() -> Vec<Command> {
         .about(
             "Start with the views; `schema guide` says what every table, view and column means, and `describe` what \
                 each holds. Every metric is one row in `metrics`, with std_value in its code's own unit; \
-                `occurrences` holds each workout once, across you and your sources.",
+                `workouts` holds each workout once, across you and your sources.",
         ),
         command(
             "describe",
@@ -822,7 +822,7 @@ fn table() -> Vec<Command> {
         .about("An invalid document is an answer, not an error: valid is false and errors says why."),
         command(
             "review",
-            "Summarize recent training: sessions and workouts done, planned sessions done and missed, the last two \
+            "Summarize recent training: workouts done, planned sessions done and missed, the last two \
              days of sets for each exercise at each location, weekly sets per muscle, daily recovery, sleep, body, \
              activity, mobility and vitals, and what is planned from today on.",
             vec![
@@ -831,7 +831,7 @@ fn table() -> Vec<Command> {
             ],
             |store, _, args| {
                 let found = review::review(store, args.number("weeks") as u32, args.text("until"))?;
-                Ok(untrusted(found, &["sessions", "plan_adherence", "exercises", "upcoming"]))
+                Ok(untrusted(found, &["workouts", "plan_adherence", "exercises", "upcoming"]))
             },
         )
         .about(

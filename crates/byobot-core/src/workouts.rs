@@ -13,22 +13,22 @@ use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde_json::Value;
 
 pub(crate) const DDL: &str = r#"
-CREATE TABLE IF NOT EXISTS occurrences (
+CREATE TABLE IF NOT EXISTS workouts (
   id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER,
   offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, name TEXT);
-CREATE INDEX IF NOT EXISTS occurrences_start ON occurrences (start_ms);
-CREATE INDEX IF NOT EXISTS occurrences_day ON occurrences (local_date);
-CREATE TABLE IF NOT EXISTS occurrence_items (
-  occurrence_id TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id));
-CREATE INDEX IF NOT EXISTS occurrence_items_occurrence ON occurrence_items (occurrence_id);
-CREATE TABLE IF NOT EXISTS occurrence_metrics (
-  occurrence_id TEXT NOT NULL, code TEXT NOT NULL, value REAL, text TEXT, unit TEXT, std_value REAL, std_unit TEXT,
-  from_kind TEXT NOT NULL, from_id TEXT NOT NULL, overlay_id TEXT, PRIMARY KEY (occurrence_id, code));
+CREATE INDEX IF NOT EXISTS workouts_start ON workouts (start_ms);
+CREATE INDEX IF NOT EXISTS workouts_day ON workouts (local_date);
+CREATE TABLE IF NOT EXISTS workout_items (
+  workout_id TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id));
+CREATE INDEX IF NOT EXISTS workout_items_workout ON workout_items (workout_id);
+CREATE TABLE IF NOT EXISTS workout_metrics (
+  workout_id TEXT NOT NULL, code TEXT NOT NULL, value REAL, text TEXT, unit TEXT, std_value REAL, std_unit TEXT,
+  from_kind TEXT NOT NULL, from_id TEXT NOT NULL, overlay_id TEXT, PRIMARY KEY (workout_id, code));
 CREATE INDEX IF NOT EXISTS sessions_span ON sessions (coalesce(end_ms, start_ms) - start_ms);
 CREATE INDEX IF NOT EXISTS source_sessions_span ON source_sessions (coalesce(end_ms, start_ms) - start_ms);
 "#;
 
-pub(crate) const TABLES: [&str; 3] = ["occurrences", "occurrence_items", "occurrence_metrics"];
+pub(crate) const TABLES: [&str; 3] = ["workouts", "workout_items", "workout_metrics"];
 const DEFAULT_PRIORITY: [&str; 2] = ["whoop", "apple_health"];
 const SAME: f64 = 0.5;
 /// Each kind with workouts: its table, and whether they're yours.
@@ -167,14 +167,13 @@ pub(crate) fn resolve(conn: &Connection, touched: BTreeSet<Key>, spans: Vec<(i64
         }
         let mut held = BTreeSet::new();
         for (kind, rid) in &grown {
-            let mut stmt =
-                conn.prepare_cached("SELECT occurrence_id FROM occurrence_items WHERE kind = ? AND id = ?")?;
+            let mut stmt = conn.prepare_cached("SELECT workout_id FROM workout_items WHERE kind = ? AND id = ?")?;
             for oid in stmt.query_map([kind, rid], |r| r.get::<_, String>(0))? {
                 held.insert(oid?);
             }
         }
         for oid in &held {
-            let mut stmt = conn.prepare_cached("SELECT kind, id FROM occurrence_items WHERE occurrence_id = ?")?;
+            let mut stmt = conn.prepare_cached("SELECT kind, id FROM workout_items WHERE workout_id = ?")?;
             for key in stmt.query_map([oid], |r| Ok((r.get(0)?, r.get(1)?)))? {
                 grown.insert(key?);
             }
@@ -189,7 +188,7 @@ pub(crate) fn resolve(conn: &Connection, touched: BTreeSet<Key>, spans: Vec<(i64
     };
     for oid in &held {
         for table in TABLES {
-            let column = if table == "occurrences" { "id" } else { "occurrence_id" };
+            let column = if table == "workouts" { "id" } else { "workout_id" };
             conn.execute(&format!("DELETE FROM {table} WHERE {column} = ?"), [oid])?;
         }
     }
@@ -268,11 +267,11 @@ fn write(conn: &Connection, ranked: &[&Item], codes: &BTreeMap<String, Vec<Strin
     let best = ranked[0];
     let r = &best.row;
     conn.execute(
-        "INSERT INTO occurrences VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO workouts VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         params![best.id, r[0], r[1], r[2], best.end, r[4], r[5], r[6]],
     )?;
     for it in ranked {
-        conn.execute("INSERT INTO occurrence_items VALUES (?, ?, ?)", params![best.id, it.kind, it.id])?;
+        conn.execute("INSERT INTO workout_items VALUES (?, ?, ?)", params![best.id, it.kind, it.id])?;
     }
     let all: BTreeSet<&String> = ranked.iter().flat_map(|it| it.metrics.keys()).collect();
     for code in all {
@@ -283,7 +282,7 @@ fn write(conn: &Connection, ranked: &[&Item], codes: &BTreeMap<String, Vec<Strin
         let it = by.iter().find(|x| x.metrics.contains_key(code)).expect("some item has each code");
         let m = &it.metrics[code];
         conn.execute(
-            "INSERT INTO occurrence_metrics VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO workout_metrics VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![best.id, code, m[0], m[1], m[2], m[3], m[4], it.kind, it.id, m[5]],
         )?;
     }

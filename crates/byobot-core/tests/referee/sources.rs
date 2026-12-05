@@ -168,7 +168,7 @@ const ORDERS: [[&str; 3]; 6] = [
 ];
 
 #[test]
-fn one_workout_from_three_sources_is_one_occurrence_whatever_the_order() {
+fn one_workout_from_three_sources_is_one_workout_whatever_the_order() {
     let mut digests = std::collections::BTreeSet::new();
     for order in ORDERS {
         let mut w = World::new();

@@ -28,7 +28,7 @@ pub const START: &str = "2026-03-02T09:00:00Z";
 pub const VARIANTS: [&str; 3] = ["unknown_kind", "newer_version", "extra_field"];
 /// Tables that hold what one device received or noticed, not what the logbook says.
 const DEVICE_TABLES: [&str; 5] = ["events", "meta", "clocks", "devices", "rejections"];
-/// Occurrence metrics and their codes.
+/// Workout metrics and their codes.
 const FIELDS: [(&str, &str); 3] =
     [("duration_s", "duration"), ("distance_m", "distance"), ("heart_rate", "heart_rate")];
 
@@ -724,13 +724,13 @@ pub fn snapshot(store: &Store) -> Value {
         "derived": derived, "workouts": workouts(store)})
 }
 
-/// Occurrences with the provenance of each metric: you, or the source it came from.
+/// Workouts with the provenance of each metric: you, or the source it came from.
 pub fn workouts(store: &Store) -> Vec<Value> {
     let mut out = vec![];
-    for o in rows(store, "SELECT id, started_at, ended_at FROM occurrences", &[]) {
+    for o in rows(store, "SELECT id, started_at, ended_at FROM workouts", &[]) {
         let (mut got, mut by) = (Map::new(), Map::new());
-        let sql = "SELECT m.code, m.std_value, m.from_kind, m.overlay_id, s.source FROM occurrence_metrics m \
-                   LEFT JOIN source_records s ON s.id = m.from_id WHERE m.occurrence_id = ?";
+        let sql = "SELECT m.code, m.std_value, m.from_kind, m.overlay_id, s.source FROM workout_metrics m \
+                   LEFT JOIN source_records s ON s.id = m.from_id WHERE m.workout_id = ?";
         let metrics: BTreeMap<String, Vec<Value>> =
             rows(store, sql, &[Sql::Text(text(&o[0]))]).into_iter().map(|r| (text(&r[0]), r)).collect();
         for (name, code) in FIELDS {

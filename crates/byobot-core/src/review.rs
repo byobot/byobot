@@ -6,7 +6,7 @@ use jiff::Span;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Result, invalid};
-use crate::reads::{metrics, objects, occurrence_items, occurrence_metrics};
+use crate::reads::{metrics, objects, workout_items, workout_metrics};
 use crate::store::{Store, text};
 use crate::time;
 
@@ -209,10 +209,10 @@ fn exercises(store: &Store, first: &str, last: &str) -> Result<(Vec<Value>, Week
 }
 
 fn workouts(store: &Store, first: &str, last: &str) -> Result<Vec<Value>> {
-    let sql = "SELECT * FROM occurrences WHERE local_date >= ? AND local_date <= ? ORDER BY start_ms, id";
+    let sql = "SELECT * FROM workouts WHERE local_date >= ? AND local_date <= ? ORDER BY start_ms, id";
     let mut out = vec![];
     for o in objects(store, sql, &[text(first), text(last)])? {
-        let items = occurrence_items(store, o["id"].as_str().unwrap_or_default())?;
+        let items = workout_items(store, o["id"].as_str().unwrap_or_default())?;
         let mine = items.iter().find(|i| i["kind"] == "session").and_then(|i| i["id"].as_str());
         let mut entry =
             Map::from_iter([("date".to_string(), o["local_date"].clone()), ("name".into(), o["name"].clone())]);
@@ -222,7 +222,7 @@ fn workouts(store: &Store, first: &str, last: &str) -> Result<Vec<Value>> {
             let sets = objects(store, "SELECT count(*) AS n FROM efforts WHERE session_id = ?", &[text(session)])?;
             entry.insert("sets".into(), sets[0]["n"].clone());
         }
-        let found = compact(occurrence_metrics(store, o["id"].as_str().unwrap_or_default())?);
+        let found = compact(workout_metrics(store, o["id"].as_str().unwrap_or_default())?);
         if !found.is_empty() {
             entry.insert("metrics".into(), found.into());
         }
@@ -286,7 +286,7 @@ pub fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Valu
     Ok(json!({
         "from": first,
         "to": last,
-        "sessions": workouts(store, &first, &last)?,
+        "workouts": workouts(store, &first, &last)?,
         "plan_adherence": adherence,
         "exercises": exercises,
         "weekly_sets_per_muscle": weekly,
