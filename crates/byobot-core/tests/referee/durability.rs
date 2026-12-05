@@ -142,6 +142,11 @@ fn importing_another_logbook_twice_brings_its_events_in_once() {
     assert_eq!(b.head().unwrap(), before);
     let first = b.import(lines.iter().map(String::as_str)).unwrap();
     assert_eq!(first["events"], json!({"accepted": lines.len() - 1}));
+    for line in &lines[1..] {
+        let e: Value = serde_json::from_str(line).unwrap();
+        let signed = e["record"]["kind"] == "source_record" && e.get("erased_by").is_none();
+        assert!(signed || b.event(e["id"].as_str().unwrap()).unwrap().is_some(), "{} keeps its id", e["id"]);
+    }
     let again = b.import(lines.iter().map(String::as_str)).unwrap();
     assert_eq!(again["events"], json!({"duplicate": lines.len() - 1}));
     assert_ne!(b.head().unwrap(), before);
