@@ -532,6 +532,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_newer_payload_is_taken_unread() {
+        let event = |version: u64| {
+            json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
+                "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
+                "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"},
+                "prev": [], "payload": {"time": {"start": 5}}})
+        };
+        let contract = Contract::shipped();
+        assert_eq!(contract.check(&event(2)), Ok(()));
+        assert!(contract.check(&event(1)).is_err());
+    }
+
+    #[test]
     fn instants_need_an_offset() {
         let at = |s: &str| instant(&json!(s));
         assert_eq!(at("2026-01-01T01:00:00+01:00"), at("2026-01-01T00:00:00Z"));
