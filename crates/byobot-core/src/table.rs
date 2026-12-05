@@ -232,6 +232,11 @@ impl Command {
         self.name.replace(' ', "_")
     }
 
+    /// The summary, then the description if there is one.
+    pub fn help(&self) -> String {
+        if self.description.is_empty() { self.summary.into() } else { format!("{} {}", self.summary, self.description) }
+    }
+
     /// The arguments' JSON Schema.
     pub fn input_schema(&self) -> Value {
         let properties: Map<String, Value> = self.params.iter().map(|p| (p.name.to_string(), p.schema())).collect();

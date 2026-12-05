@@ -91,14 +91,12 @@ fn tools(remote: bool) -> impl Iterator<Item = &'static Command> {
 }
 
 fn tool(c: &Command) -> Tool {
-    let description =
-        if c.description.is_empty() { c.summary.to_string() } else { format!("{} {}", c.summary, c.description) };
     let schema: JsonObject = match c.input_schema() {
         Value::Object(o) => o,
         _ => unreachable!("an input schema is an object"),
     };
     let hints = ToolAnnotations::new().read_only(!c.writes).destructive(c.destructive).open_world(false);
-    Tool::new(c.tool(), description, Arc::new(schema)).with_annotations(hints)
+    Tool::new(c.tool(), c.help(), Arc::new(schema)).with_annotations(hints)
 }
 
 /// What a write gets from an app approved only to read.

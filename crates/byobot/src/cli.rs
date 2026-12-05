@@ -174,9 +174,7 @@ fn group_about(group: &str) -> &'static str {
 }
 
 fn leaf_command(c: &'static table::Command, leaf: &'static str) -> clap::Command {
-    let long =
-        if c.description.is_empty() { c.summary.to_string() } else { format!("{} {}", c.summary, c.description) };
-    let mut cmd = clap::Command::new(leaf).about(c.summary).long_about(long);
+    let mut cmd = clap::Command::new(leaf).about(c.summary).long_about(c.help());
     for p in &c.params {
         cmd = cmd.args(args(p));
     }
