@@ -165,4 +165,13 @@ mod tests {
         let index = index(&[event("a", "put", "1", &[], 1), event("b", "erase", "2", &["a"], 0)]);
         assert_eq!((index.erased, index.live, index.heads.len()), (true, false, 0));
     }
+
+    #[test]
+    fn a_source_revised_at_the_deletions_millisecond_is_not_revised_after_it() {
+        let revision =
+            |at: &str| json!({"payload": {"source": "whoop", "source_type": "sleep", "raw": {"updated_at": at}}});
+        let deletion = json!({"hlc": "1795100000000-000000"});
+        assert!(!revised_after(&revision("2026-11-19T14:53:20Z"), &deletion));
+        assert!(revised_after(&revision("2026-11-19T14:53:20.000001Z"), &deletion));
+    }
 }

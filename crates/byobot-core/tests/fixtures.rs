@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use byobot_core::canonical::{BadNumber, jcs};
 use byobot_core::contract::{Contract, Rejected, sync_errors};
 use byobot_core::ids::{derived, mac};
+use byobot_core::swaps;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -146,5 +147,26 @@ fn source_events_in_the_cases_use_the_derived_ids() {
             (_, false) => &s["tombstone_event_id"],
         };
         assert_eq!(&e["id"], want, "{}", case["name"]);
+    }
+}
+
+#[test]
+fn swaps_rank_as_the_fixtures_say() {
+    let fixture = read("schema/fixtures/v1/swaps.json");
+    let library: Vec<(String, Value)> = fixture["library"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["id"].as_str().unwrap().to_string(), a["payload"].clone()))
+        .collect();
+    for case in fixture["cases"].as_array().unwrap() {
+        let have: Option<BTreeSet<String>> = serde_json::from_value(case["equipment"].clone()).unwrap();
+        let limit = case["limit"].as_u64().unwrap_or(8) as usize;
+        let got: Vec<Value> =
+            swaps::alternatives(case["activity_id"].as_str().unwrap(), &library, have.as_ref(), limit)
+                .iter()
+                .map(|s| json!({"id": s.id, "score": s.score, "missing_equipment": s.missing_equipment}))
+                .collect();
+        assert_eq!(Value::from(got), case["expect"], "{}", case["name"]);
     }
 }

@@ -66,7 +66,7 @@ impl Reading {
     }
 
     pub fn runaway(self, wall_ms: u64) -> bool {
-        self.ms > wall_ms && self.ms - wall_ms > RUNAWAY_MS
+        self.ms.saturating_sub(wall_ms) > RUNAWAY_MS
     }
 
     pub fn out_of_range(self) -> bool {
@@ -95,14 +95,19 @@ mod tests {
 
     #[test]
     fn a_day_ahead_is_a_runaway_clock() {
-        assert!(Reading::new(RUNAWAY_MS + 2, 0).runaway(1));
-        assert!(!Reading::new(3_600_000, 0).runaway(0));
+        let wall = 1_795_100_000_000;
+        assert!(!Reading::new(wall + 86_400_000, 0).runaway(wall));
+        assert!(Reading::new(wall + 86_400_001, 0).runaway(wall));
+        assert!(!Reading::new(wall - 86_400_001, 0).runaway(wall));
     }
 
     #[test]
     fn refuses_readings_that_dont_fit() {
-        assert!(Reading::new(MS_LIMIT, 0).format().is_err());
-        assert!(Reading::parse("12-x").is_err());
+        assert_eq!(
+            Reading::new(MS_LIMIT, 0).format().unwrap_err().to_string(),
+            "hlc out of range: (10000000000000, 0)"
+        );
+        assert_eq!(Reading::parse("12-x").unwrap_err().to_string(), "not an hlc reading: 12-x");
         assert!(Reading::parse("+1-2").is_err());
     }
 }

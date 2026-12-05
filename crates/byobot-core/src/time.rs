@@ -22,8 +22,7 @@ impl Moment {
 
     /// The day the moment falls on in its own offset, as `YYYY-MM-DD`.
     pub fn date(self) -> String {
-        let (y, m, d) = civil(self.wall().div_euclid(DAY));
-        format!("{y:04}-{m:02}-{d:02}")
+        day(self.wall().div_euclid(DAY))
     }
 
     fn wall(self) -> i64 {
@@ -105,6 +104,12 @@ pub fn date(s: &str) -> Option<i64> {
     Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
 }
 
+/// The day `days` after 1970-01-01, as `YYYY-MM-DD`.
+pub fn day(days: i64) -> String {
+    let (y, m, d) = civil(days);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 /// Decimal digits, at most `max`.
 fn number(b: &[u8], max: i64) -> Option<i64> {
     let n = b.iter().try_fold(0_i64, |n, c| c.is_ascii_digit().then(|| n * 10 + i64::from(c - b'0')))?;
@@ -170,7 +175,7 @@ fn offset_at_wall(zone: &TimeZone, wall: i64) -> Option<i32> {
         (t / 3600 / SECOND) as i8,
         (t / MINUTE % 60) as i8,
         (t / SECOND % 60) as i8,
-        (t % SECOND * 1000) as i32,
+        0, // zones change on whole seconds
     )
     .ok()?;
     let offset = match zone.to_ambiguous_timestamp(at).offset() {
@@ -209,6 +214,9 @@ mod tests {
             "2026-03-02T10:00:00+0530",
             "2026-03-02T10:00:00+24:00",
             "2026-03-02T10:00:00Zjunk",
+            "2026-03-02T10x00:00Z",
+            "2026-03-02T10:00x00Z",
+            "2026-03-02x10:00:00Z",
             "２026-03-02T10:00:00Z",
         ] {
             assert_eq!(parse(bad), None, "{bad}");
@@ -221,7 +229,13 @@ mod tests {
         assert_eq!(date("2024-02-29"), Some(19_782));
         assert_eq!(date("0000-01-01"), Some(-719_528));
         assert_eq!(date("2026-02-29"), None);
-        for d in [-719_528, -1, 0, 19_782, 2_932_896] {
+        assert_eq!(date("1900-02-29"), None);
+        assert!(date("2000-02-29").is_some());
+        for bad in ["2026x03-02", "2026-03x02", "2026-03-02x", "2026-00-02", "2026-03-00", "2026-04-31"] {
+            assert_eq!(date(bad), None, "{bad}");
+        }
+        let whole_cycle = date("1600-01-01").unwrap()..=date("2001-01-01").unwrap();
+        for d in [-719_528, -1, 2_932_896].into_iter().chain(whole_cycle) {
             let (y, m, dd) = civil(d);
             assert_eq!(date(&format!("{y:04}-{m:02}-{dd:02}")), Some(d));
         }
@@ -247,7 +261,14 @@ mod tests {
         assert_eq!(local("2026-11-01T01:30:00").as_deref(), Some("2026-11-01T01:30:00.000-04:00"));
         assert_eq!(local("1850-01-01T00:00:00").as_deref(), Some("1850-01-01T00:00:00.000-04:56"));
         assert_eq!(local("2026-03-02T10:00:00-08:00"), None);
+        assert_eq!(local("2026-03-02T15:00:00+00:00"), None, "only Z is UTC; +00:00 is an offset someone wrote");
         assert_eq!(local("soon"), None);
+        assert_eq!(local("1883-11-18T12:03:57").as_deref(), Some("1883-11-18T12:03:57.000-04:56"), "to the second");
+        assert_eq!(local("1883-11-18T12:03:59").as_deref(), Some("1883-11-18T12:03:59.000-05:00"));
+        let howe = zone("Australia/Lord_Howe").unwrap();
+        let at_howe = |s| super::local(s, Some(&howe)).unwrap();
+        assert_eq!(at_howe("2026-10-04T02:15:00").as_deref(), Some("2026-10-04T02:15:00.000+10:30"), "in the gap");
+        assert_eq!(at_howe("2026-10-04T02:45:00").as_deref(), Some("2026-10-04T02:45:00.000+11:00"), "after it");
         assert_eq!(super::local("0000-01-01T00:00:00Z", Some(&ny)), Err(OutOfRange));
         assert_eq!(zone("america/new_york"), None);
     }

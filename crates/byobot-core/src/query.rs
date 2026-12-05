@@ -157,7 +157,7 @@ pub fn hint(error: &str) -> Option<Value> {
 }
 
 /// Up to five of `names` that contain `word` or are a few edits from it, nearest first, ignoring case.
-fn closest<'a>(word: &str, names: &[&'a str]) -> Vec<&'a str> {
+pub(crate) fn closest<'a>(word: &str, names: &[&'a str]) -> Vec<&'a str> {
     let word = word.to_lowercase();
     let near = (word.chars().count() / 3).max(2);
     let mut found: Vec<(usize, &str)> = names
@@ -193,7 +193,7 @@ fn interrupted(e: &rusqlite::Error) -> bool {
 }
 
 /// Stop statements on `conn` that run past `seconds` from now, checking every `steps` SQLite steps.
-pub fn limit_time(conn: &mut Connection, seconds: f64, steps: i32) -> rusqlite::Result<()> {
+fn limit_time(conn: &mut Connection, seconds: f64, steps: i32) -> rusqlite::Result<()> {
     let deadline = Duration::try_from_secs_f64(seconds).ok().and_then(|d| Instant::now().checked_add(d));
     conn.progress_handler(steps, Some(move || deadline.is_some_and(|d| Instant::now() > d)))
 }
@@ -260,7 +260,6 @@ fn run(conn: &Connection, sql: &str, limit: usize) -> std::result::Result<Value,
     if sql.contains('\0') {
         return Err(Stop::Refused("the query contains a null character".into()));
     }
-    let sql = sql.trim_start_matches(|c: char| c == ';' || c.is_whitespace());
     let mut stmt = match conn.prepare(sql) {
         Err(rusqlite::Error::Empty) => return Ok(json!({"columns": [], "rows": [], "truncated": false})),
         Err(rusqlite::Error::MultipleStatement) => return Err(Stop::Refused("only one statement at a time".into())),
@@ -391,8 +390,10 @@ mod tests {
         assert_eq!(closest("sesion", &names), ["session", "sessions"]);
         assert_eq!(closest("ession", &names), ["session", "sessions", "planned_session"]);
         assert_eq!(closest("EFORT", &names), ["effort"]);
+        assert_eq!(closest("observashun", &names), ["observation"]);
         assert!(closest("zzz", &names).is_empty());
         assert_eq!(edits("kitten", "sitting"), 3);
+        assert_eq!((edits("abc", ""), edits("", "ab"), edits("ab", "a"), edits("a", "ab")), (3, 2, 1, 1));
         let hinted = hint("no such column: sesion_id").unwrap();
         assert_eq!(hinted["column"], "sesion_id");
         assert!(hinted["did_you_mean"].as_array().unwrap().contains(&json!("session_id")));

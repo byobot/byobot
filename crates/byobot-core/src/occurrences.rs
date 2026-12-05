@@ -72,11 +72,8 @@ fn items_in(conn: &Connection, lo: i64, hi: i64) -> Result<BTreeSet<Key>> {
 }
 
 /// Yours first, then sources in `order`, then any other source by name.
-fn rank(source: Option<&str>, order: &[String]) -> (usize, String) {
-    match source {
-        None => (0, String::new()),
-        Some(s) => (1 + order.iter().position(|o| o == s).unwrap_or(order.len()), s.to_string()),
-    }
+fn rank(source: Option<&str>, order: &[String]) -> Option<(usize, String)> {
+    source.map(|s| (order.iter().position(|o| o == s).unwrap_or(order.len()), s.to_string()))
 }
 
 struct Item {
@@ -84,7 +81,7 @@ struct Item {
     id: String,
     you: bool,
     source: Option<String>,
-    order: (usize, String),
+    order: Option<(usize, String)>,
     /// started_at, ended_at, start_ms, the end or the start, offset_min, local_date, name
     row: Vec<Sql>,
     start: i64,
@@ -149,12 +146,12 @@ fn priority(conn: &Connection) -> Result<(Order, BTreeMap<String, Order>)> {
 }
 
 fn overlap(a: &Item, b: &Item) -> bool {
-    let (point, other) = if b.end - b.start < a.end - a.start { (b, a) } else { (a, b) };
+    let (point, other) = if a.end == a.start { (a, b) } else { (b, a) };
     if point.end == point.start {
         return other.start <= point.start && point.start < other.end;
     }
     let shared = a.end.min(b.end) - a.start.max(b.start);
-    shared > 0 && shared as f64 >= SAME * (a.end - a.start).min(b.end - b.start) as f64
+    shared as f64 >= SAME * (a.end - a.start).min(b.end - b.start) as f64
 }
 
 /// Recompute the merged workouts around `touched` records and the `spans` they covered or cover now.
@@ -277,4 +274,40 @@ pub fn rebuild(conn: &Connection) -> Result<()> {
         }
     }
     resolve(conn, everything, Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: i64, end: i64) -> Item {
+        Item {
+            kind: String::new(),
+            id: String::new(),
+            you: false,
+            source: None,
+            order: None,
+            row: Vec::new(),
+            start,
+            end,
+            metrics: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn workouts_overlap_by_half_the_shorter_and_a_point_joins_what_it_falls_within() {
+        let joins = |a: (i64, i64), b: (i64, i64)| {
+            let (a, b) = (at(a.0, a.1), at(b.0, b.1));
+            let one = overlap(&a, &b);
+            assert_eq!(one, overlap(&b, &a));
+            one
+        };
+        assert!(joins((50, 50), (50, 150)) && joins((100, 100), (50, 150)));
+        assert!(!joins((40, 40), (50, 150)) && !joins((150, 150), (50, 150)) && !joins((5, 5), (5, 5)));
+        assert!(
+            joins((1000, 1100), (1050, 1300))
+                && !joins((1000, 1100), (1051, 1300))
+                && !joins((1000, 1100), (1100, 1200))
+        );
+    }
 }

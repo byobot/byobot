@@ -32,22 +32,20 @@ pub fn ingest(
     deleted: &[(String, String)],
 ) -> Result<Vec<Value>> {
     let key = store.store_key();
-    let (mut changes, mut seen) = (vec![], BTreeSet::new());
+    let mut changes = vec![];
     for (source_type, source_id, raw) in records {
         let payload = json!({"source": source, "source_type": source_type, "source_id": source_id, "raw": raw});
         let rid = record_id(store, source, source_type, source_id)?;
         let payload = stamped(store, &rid, payload)?;
         let signed = mac(&key, &payload).map_err(|e| Error::Invalid(e.to_string()))?;
         let event_id = derived(store, "source_revision", json!([rid, signed]))?;
-        if seen.contains(&event_id)
-            || store.event(&event_id)?.is_some()
+        if store.event(&event_id)?.is_some()
             || store.record("source_record", &rid)?.is_some_and(|r| r.erased)
             || restamped(store, &rid, raw)?
             || tombstoned(store, &rid, &json!({"id": event_id, "payload": payload}))?
         {
             continue;
         }
-        seen.insert(event_id.clone());
         changes.push(Change {
             kind: "source_record".into(),
             id: rid,
@@ -65,15 +63,13 @@ pub fn ingest(
         let mut parts = vec![json!(rid)];
         parts.extend(prev.iter().map(|p| json!(p)));
         let event_id = derived(store, "source_deletion", Value::Array(parts))?;
-        if seen.contains(&event_id) || store.event(&event_id)?.is_some() || (found.is_some() && prev.is_empty()) {
+        if store.event(&event_id)?.is_some() || (found.is_some() && prev.is_empty()) {
             continue;
         }
-        seen.insert(event_id.clone());
         changes.push(Change {
             kind: "source_record".into(),
             id: rid,
             op: "retract".into(),
-            payload: Some(json!({})),
             prev: Some(prev),
             event_id: Some(event_id),
             ..Change::default()
@@ -90,16 +86,6 @@ pub fn ingest(
 
 fn derived(store: &Store, namespace: &str, parts: Value) -> Result<String> {
     store.contract.derived(namespace, &parts).map_err(|_| Error::Invalid("unreadable id".into()))
-}
-
-/// The latest start among a source's current revisions, where the next import picks up.
-pub fn last_start(store: &Store, source: &str) -> Result<Option<String>> {
-    let sql = "SELECT max(json_extract(raw, '$.start')) FROM source_records WHERE source = ?";
-    let found: Option<rusqlite::types::Value> = store.conn().query_row(sql, [source], |r| r.get(0))?;
-    Ok(found.and_then(|v| match v {
-        rusqlite::types::Value::Text(t) => Some(t),
-        _ => None,
-    }))
 }
 
 fn sample_fields() -> &'static BTreeSet<String> {
@@ -182,12 +168,12 @@ fn slot<'a>(by_source: &'a mut Vec<(String, Batch)>, source: &str) -> &'a mut Ba
 }
 
 /// Text another app wrote, on one line with no control or invisible characters, at most `limit` long.
-pub fn plain_text(text: &str, limit: usize) -> String {
+fn plain_text(text: &str, limit: usize) -> String {
     let shown: String = text.chars().map(|c| if hidden(c) { ' ' } else { c }).collect();
     shown.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
 }
 
-/// Unicode's control, format, private-use and line and paragraph separator characters (Cc, Cf, Co, Zl, Zp).
+/// Unicode's control, format and private-use characters (Cc, Cf, Co); separators are whitespace already.
 fn hidden(c: char) -> bool {
     const FORMAT: [(u32, u32); 21] = [
         (0x00AD, 0x00AD),
@@ -214,7 +200,7 @@ fn hidden(c: char) -> bool {
     ];
     let n = u32::from(c);
     c.is_control()
-        || matches!(n, 0x2028 | 0x2029 | 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD)
+        || matches!(n, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD)
         || FORMAT.iter().any(|&(a, b)| (a..=b).contains(&n))
 }
 
@@ -254,4 +240,21 @@ pub fn history(store: &Store, rid: &str) -> Result<Vec<Value>> {
         .collect();
     puts.sort_by(|a, b| RevisionOrder::of(a).cmp(&RevisionOrder::of(b)));
     Ok(puts)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_health_store_type_names_its_kind_of_sample() {
+        let types =
+            ["HKWorkoutTypeIdentifier", "HKCategoryTypeIdentifierSleepAnalysis", "HKQuantityTypeIdentifierStepCount"];
+        assert_eq!(types.map(super::sample_type), ["workout", "category_sample", "quantity_sample"]);
+    }
+
+    #[test]
+    fn plain_text_hides_controls_separators_private_and_format_characters() {
+        let shown = ["a\u{7}b", "a\u{2028}b", "a\u{e000}b", "a\u{200b}b", "a b"].map(|t| super::plain_text(t, 9));
+        assert_eq!(shown, ["a b"; 5]);
+        assert_eq!(super::plain_text(" Example  Watch ", 7), "Example");
+    }
 }

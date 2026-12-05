@@ -174,8 +174,7 @@ impl Contract {
                 let reason = reason.strip_prefix("payload: ").unwrap_or(&reason);
                 vec![reason.strip_prefix("payload/").unwrap_or(reason).to_string()]
             }
-            Ok(()) if payload.is_object() => self.refusals(kind, payload),
-            Ok(()) => vec![],
+            Ok(()) => self.refusals(kind, payload),
         }
     }
 
@@ -479,13 +478,10 @@ fn index<'a>(v: &'a Value, key: &str) -> Read<&'a Value> {
     get(v, key)?.ok_or(Unreadable)
 }
 
-/// The value, or an empty object if it is empty.
+/// The value, or an empty object if there is none.
 fn or_empty(v: Option<&Value>) -> &Value {
     static EMPTY: OnceLock<Value> = OnceLock::new();
-    match v {
-        Some(v) if truthy(v) => v,
-        _ => EMPTY.get_or_init(|| json!({})),
-    }
+    v.unwrap_or_else(|| EMPTY.get_or_init(|| json!({})))
 }
 
 /// Whether a value holds something: it isn't null, false, zero or empty.
@@ -500,13 +496,9 @@ pub(crate) fn truthy(v: &Value) -> bool {
     }
 }
 
-/// A list's items; null gives none.
+/// A list's items.
 pub(crate) fn items(v: &Value) -> Read<&[Value]> {
-    match v {
-        Value::Array(a) => Ok(a),
-        Value::Null => Ok(&[]),
-        _ => Err(Unreadable),
-    }
+    v.as_array().map(Vec::as_slice).ok_or(Unreadable)
 }
 
 /// An RFC 3339 timestamp, as microseconds since the Unix epoch.
@@ -530,6 +522,100 @@ pub(crate) fn text(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn payload_errors_name_what_the_schema_and_the_registry_refuse() {
+        let contract = Contract::shipped();
+        let effort = |metrics: Value| json!({"activity_id": "ab_wheel", "time": {"start": "2026-03-02T10:00:00-05:00"}, "metrics": metrics});
+        assert_eq!(
+            contract.payload_errors("effort", &effort(json!({"reps": {"value": 5}})), None),
+            Vec::<String>::new()
+        );
+        let errors = contract.payload_errors("effort", &effort(json!({"nope": {"value": 5}})), None);
+        assert_eq!(errors, ["unknown code nope; use a registry code or your own x. one"]);
+        assert_eq!(contract.payload_errors("effort", &json!([]), None).len(), 1);
+        let missing = contract.payload_errors("effort", &json!({"activity_id": "ab_wheel"}), None);
+        assert_eq!(missing, ["\"time\" is a required property"]);
+        let wrong = contract.payload_errors("effort", &json!({"activity_id": "ab_wheel", "time": {"start": 5}}), None);
+        assert!(wrong[0].starts_with("time/start: 5 "), "{wrong:?}");
+        let refused = |kind: &str, metrics: Value| contract.refusals(kind, &json!({"metrics": metrics}));
+        assert!(refused("effort", json!({"load": {"value": 100, "unit": "kg"}, "x.grip": {"value": 1}})).is_empty());
+        assert_eq!(
+            refused("effort", json!({"load": {"value": 100, "unit": "g"}})),
+            ["load has no unit g; use one of kg, [lb_av]"]
+        );
+        assert_eq!(refused("effort", json!({"sleep_stage": {"value": "nope"}}))[0], "sleep_stage isn't used on effort");
+        let overlay = json!({"fields": {"metrics": {"sleep_stage": {"value": "awake"}}}});
+        assert!(contract.refusals("overlay", &overlay).is_empty(), "an overlay corrects any kind's codes");
+        let unknown = json!({"fields": {"metrics": {"nope": {"value": 1}}}});
+        assert_eq!(contract.refusals("overlay", &unknown).len(), 1);
+        let stage = |value: &str| contract.refusals("observation", &json!({"code": "sleep_stage", "value": value}));
+        assert!(stage("awake").is_empty());
+        assert!(stage("nope")[0].starts_with("sleep_stage has no value nope; use one of in_bed, "));
+    }
+
+    #[test]
+    fn a_time_may_end_as_it_starts_and_a_plan_the_day_it_starts() {
+        let contract = Contract::shipped();
+        let at = "2026-03-02T10:00:00-05:00";
+        let effort = json!({"activity_id": "ab_wheel", "time": {"start": at, "end": at}});
+        assert!(contract.payload_errors("effort", &effort, None).is_empty());
+        let plan = json!({"name": "Strength", "starts_on": "2026-03-02", "ends_on": "2026-03-02"});
+        assert!(contract.payload_errors("plan", &plan, None).is_empty());
+    }
+
+    #[test]
+    fn a_range_runs_low_to_high_with_either_bound() {
+        let contract = Contract::shipped();
+        let errors = |reps: Value| {
+            let effort = json!({"activity_id": "ab_wheel", "time": {"start": "2026-03-02T10:00:00-05:00"},
+                "metrics": {"reps": reps}});
+            contract.payload_errors("effort", &effort, None)
+        };
+        assert!(errors(json!({"min": 8, "value": 8, "max": 8})).is_empty());
+        for reps in [json!({"min": 8, "value": 5}), json!({"value": 9, "max": 8}), json!({"min": 9, "max": 8})] {
+            assert_eq!(errors(reps.clone()), ["broken rule: range_order"], "{reps}");
+        }
+    }
+
+    #[test]
+    fn a_quantity_is_bounded_in_its_codes_own_unit() {
+        let contract = Contract::shipped();
+        let ok = |code: &str, value: f64, unit: &str| {
+            let m = json!({"value": value, "unit": unit});
+            contract.code_ok(&json!(code), m.as_object().unwrap()).unwrap()
+        };
+        assert!(ok("body_mass", 1500.0, "[lb_av]") && ok("body_mass", 700.0, "kg") && ok("body_mass", 0.5, "kg"));
+        assert!(!ok("body_mass", 1600.0, "[lb_av]") && !ok("body_mass", 701.0, "kg") && !ok("body_mass", 0.0, "kg"));
+        assert!(ok("load", 0.0, "kg") && ok("load", 1.0, "kg") && !ok("load", -1.0, "kg"));
+    }
+
+    #[test]
+    fn truthy_is_false_for_null_false_zero_and_empty() {
+        for v in [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})] {
+            assert!(!truthy(&v), "{v}");
+        }
+        for v in [json!(true), json!(-1), json!(0.5), json!("0"), json!([0]), json!({"a": null})] {
+            assert!(truthy(&v), "{v}");
+        }
+    }
+
+    #[test]
+    fn a_newer_payload_is_taken_unread() {
+        let event = |version: u64| {
+            json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
+                "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
+                "ts": "2026-01-01T00:00:00Z", "device_id": "check", "actor": {"kind": "human", "id": "check"},
+                "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": "2026-02-30T00:00:00Z"}}})
+        };
+        let contract = Contract::shipped();
+        assert_eq!(contract.check(&event(2)), Ok(()));
+        assert_eq!(contract.check(&event(1)), Err(Rejected("payload can't be read".into())));
+        let mut newer = event(2);
+        newer["payload"] = json!({"source": "whoop", "source_type": "workout", "source_id": "w1",
+            "effect": "exclude", "target": {"kind": "session", "id": "s1"}, "code": "body_mass", "value": 0});
+        assert_eq!(contract.check(&newer), Ok(()), "each kind's own rules are only its own");
+    }
 
     #[test]
     fn instants_need_an_offset() {

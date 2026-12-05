@@ -91,15 +91,24 @@ pub enum Error {
     Invalid(String),
     /// Invalid, with details for the caller, such as the names closest to one that doesn't exist.
     Hinted(String, Value),
-    /// Another connection held the write lock too long; what was settled before it stopped.
-    Busy(Vec<Value>),
 }
 
 impl Error {
-    /// Whether a call failed only because another connection held the write lock past the busy timeout.
-    pub fn busy(&self) -> bool {
-        matches!(self, Error::Busy(_))
-            || matches!(self, Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy))
+    /// What every caller is told: `{error, message, details?}`, `error` being one code per kind of failure.
+    pub fn to_json(&self) -> Value {
+        let code = match self {
+            Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => "busy",
+            Error::Sqlite(_) => "internal",
+            Error::Store(_) => "store",
+            Error::Conflict(_) => "conflict",
+            Error::NotFound(_) => "not_found",
+            Error::Invalid(_) | Error::Hinted(..) => "invalid",
+        };
+        let mut out = json!({"error": code, "message": self.to_string()});
+        if let Error::Hinted(_, d) = self {
+            out["details"] = d.clone();
+        }
+        out
     }
 }
 
@@ -110,7 +119,6 @@ impl std::fmt::Display for Error {
             Error::Store(m) | Error::Conflict(m) | Error::NotFound(m) | Error::Invalid(m) | Error::Hinted(m, _) => {
                 f.write_str(m)
             }
-            Error::Busy(_) => f.write_str("the store is busy"),
         }
     }
 }
@@ -343,6 +351,11 @@ impl Store {
         self.get(key).ok().flatten().unwrap_or_default()
     }
 
+    /// The file the store is kept in.
+    pub fn path(&self) -> &Path {
+        Path::new(self.conn.path().unwrap_or_default())
+    }
+
     pub fn store_id(&self) -> String {
         self.meta("store_id")
     }
@@ -389,10 +402,6 @@ impl Store {
 
     pub fn batch(&self, batch_id: &str) -> Result<Vec<Value>> {
         self.select(&format!("{SELECT_EVENTS} WHERE batch = ? ORDER BY seq"), [batch_id])
-    }
-
-    pub fn position(&self) -> Result<i64> {
-        Ok(self.conn.query_row("SELECT coalesce(max(seq), 0) FROM events", [], |r| r.get(0))?)
     }
 
     pub fn is_empty(&self) -> Result<bool> {
@@ -512,7 +521,7 @@ impl Store {
     fn source_event_id(&self, event: &Value) -> Option<String> {
         let (rid, prev) = (&event["record"]["id"], event["prev"].as_array()?);
         match event["op"].as_str()? {
-            "put" if prev.is_empty() => {
+            "put" => {
                 let mac = mac(&self.store_key(), &event["payload"]).ok()?;
                 self.contract.derived("source_revision", &json!([rid, mac])).ok()
             }
@@ -583,7 +592,7 @@ impl Store {
         let conn = &self.conn;
         let mut touched = occurrences::links(conn, kind, rid)?;
         touched.insert((kind.into(), rid.into()));
-        let before = self.overlay_targets(kind, rid)?;
+        let before = self.overlay_target(kind, rid)?;
         let mut spans = self.spans(touched.union(&before))?;
         conn.execute_batch("SAVEPOINT project")?;
         let projected = reducers::project(conn, &self.contract, &self.library, kind, rid, payload);
@@ -596,10 +605,9 @@ impl Store {
             Err(Fault::Unreadable) => reducers::project(conn, &self.contract, &self.library, kind, rid, None)?,
             other => other?,
         }
-        let after = self.overlay_targets(kind, rid)?;
-        let this = (kind.to_string(), rid.to_string());
+        let after = self.overlay_target(kind, rid)?;
         for (k, i) in before.union(&after) {
-            if k == "source_record" && (k, i) != (&this.0, &this.1) {
+            if k == "source_record" {
                 self.reproject(i)?;
             }
         }
@@ -625,19 +633,13 @@ impl Store {
         Ok(spans.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
     }
 
-    /// The records an overlay is about.
-    fn overlay_targets(&self, kind: &str, rid: &str) -> Result<BTreeSet<Key>> {
+    /// The record an overlay is about.
+    fn overlay_target(&self, kind: &str, rid: &str) -> Result<BTreeSet<Key>> {
         if kind != "overlay" {
             return Ok(BTreeSet::new());
         }
-        let sql = "SELECT target_kind, target_id, with_kind, with_id FROM overlays WHERE id = ?";
-        let row =
-            |r: &Row| -> rusqlite::Result<[Option<String>; 4]> { Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]) };
-        let Some([kind, id, with_kind, with_id]) = self.conn.query_row(sql, [rid], row).optional()? else {
-            return Ok(BTreeSet::new());
-        };
-        let with = with_id.filter(|i| !i.is_empty()).map(|i| (with_kind.unwrap_or_default(), i));
-        Ok([(kind.unwrap_or_default(), id.unwrap_or_default())].into_iter().chain(with).collect())
+        let sql = "SELECT target_kind, target_id FROM overlays WHERE id = ?";
+        Ok(self.conn.query_row(sql, [rid], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.into_iter().collect())
     }
 
     fn reproject(&self, rid: &str) -> Result<()> {
@@ -716,11 +718,11 @@ impl Store {
         }
     }
 
-    /// Records of `kind` (every kind when empty) that also hold a version written by a newer byobot.
-    pub fn newer(&self, kind: &str) -> Result<Vec<(String, String)>> {
-        let sql = "SELECT kind, id FROM records WHERE tips != heads AND (?1 = '' OR kind = ?1) ORDER BY kind, id";
+    /// The ids of records of `kind` that also hold a version written by a newer byobot.
+    pub fn newer(&self, kind: &str) -> Result<BTreeSet<String>> {
+        let sql = "SELECT id FROM records WHERE tips != heads AND kind = ?";
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let rows = stmt.query_map([kind], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }
 
@@ -782,12 +784,6 @@ impl Store {
             names.iter().enumerate().map(|(i, n)| Ok((n.clone(), r.get(i)?))).collect()
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    /// Stop statements on this store's connection that run past `seconds` from now, checking every `steps` SQLite
-    /// steps.
-    pub fn limit_time(&mut self, seconds: f64, steps: i32) -> Result<()> {
-        Ok(crate::query::limit_time(&mut self.conn, seconds, steps)?)
     }
 
     // -- backup ------------------------------------------------------------------------
@@ -1053,14 +1049,14 @@ impl Store {
     }
 }
 
-/// An event without what erase blanks.
 /// Everything derived tables are computed from besides the logbook: their DDL and rules, the contract and the
 /// library, plus the store's own DDL so a new table is made. Any change rebuilds them.
 fn shape(contract: &Contract, library: &Library) -> String {
-    let parts = json!([DDL, reducers::shape(), contract.fingerprint(), library.fingerprint()]);
+    let parts = json!([DDL, reducers::ddl(), reducers::RULES, contract.fingerprint(), library.fingerprint()]);
     sha256_hex(&jcs(&parts).expect("text is finite"))
 }
 
+/// An event without what erase blanks.
 fn header(event: &Value) -> String {
     let mut out = event.as_object().cloned().unwrap_or_default();
     out.shift_remove("payload");
@@ -1138,11 +1134,8 @@ fn private(path: &Path) -> std::io::Result<()> {
         for f in
             [path.to_path_buf(), format!("{}-wal", path.display()).into(), format!("{}-shm", path.display()).into()]
         {
-            match std::fs::metadata(&f) {
-                Ok(m) if m.permissions().mode() & 0o077 != 0 => {
-                    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600))?
-                }
-                _ => {}
+            if f.exists() {
+                std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600))?;
             }
         }
     }
@@ -1166,6 +1159,23 @@ fn unhex(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secrets_match_only_byte_for_byte() {
+        assert!(same_secret(b"abc", b"abc"));
+        assert!(!same_secret(b"ab", b"ba"), "differences must not cancel");
+        assert!(!same_secret(b"ab", b"abc"));
+    }
+
+    #[test]
+    fn a_locked_store_reads_as_busy() {
+        let locked = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None);
+        let failed = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR), None);
+        assert_eq!(
+            [locked, failed].map(|e| Error::from(e).to_json()["error"].clone()),
+            [json!("busy"), json!("internal")]
+        );
+    }
 
     fn open(path: &Path) -> Store {
         let mut at = Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 };
@@ -1203,6 +1213,40 @@ mod tests {
         assert_eq!(store.store_id(), store_id);
         assert_eq!(current.as_deref(), written[0]["id"].as_str());
         assert_eq!(store.events(0).unwrap(), written);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_store_in_shape_opens_while_another_connection_writes() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        drop(open(&path));
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        drop(open(&path));
+        drop(writer);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_clock_reading_from_2200_on_is_refused() {
+        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let mut store = open(&path);
+        let change = Change {
+            kind: "setting".into(),
+            id: "home_zone".into(),
+            op: "put".into(),
+            payload: Some(json!({"value": "Europe/Paris"})),
+            ..Change::default()
+        };
+        let written = store.write(&json!({"kind": "human", "id": "me"}), &[change]).unwrap();
+        let at = |hlc: &str| {
+            let mut event = written[0].clone();
+            event["id"] = uuid7().into();
+            event["hlc"] = hlc.into();
+            event
+        };
+        assert_eq!(store.accept(&at("7258118400000-000000")).unwrap().1, "clock reading past 2200");
+        assert_eq!(store.accept(&at("7258118399999-000000")).unwrap().0, Outcome::Accepted);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

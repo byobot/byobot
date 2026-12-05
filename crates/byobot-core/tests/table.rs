@@ -1,0 +1,950 @@
+//! The command table: what each command takes, refuses and answers.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use byobot_core::contract::{Contract, REGISTRY};
+use byobot_core::library::Library;
+use byobot_core::query;
+use byobot_core::reads;
+use byobot_core::review::readable_seconds;
+use byobot_core::sources;
+use byobot_core::store::{Error, Store};
+use byobot_core::table::{command_named, commands};
+use byobot_core::time::Moment;
+use serde_json::{Value, json};
+
+const MON: &str = "01a2147e-0000-7000-8000-000000000001";
+const WED: &str = "01a2147e-0000-7000-8000-000000000002";
+const NEXT: &str = "01a2147e-0000-7000-8000-000000000003";
+const TODAY: &str = "01a2147e-0000-7000-8000-000000000004";
+const S1: &str = "01a2147e-0000-7000-8000-000000000004";
+const PLAN: &str = "01a2147e-0000-7000-8000-000000000005";
+const NOW: i64 = 1_779_548_400_000_000; // 2026-11-23T15:00:00Z
+
+struct Scratch(PathBuf, Store);
+
+fn scratch(name: &str) -> Scratch {
+    let dir = std::env::temp_dir().join(format!("byobot-table-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let wall = Box::new(|| Moment { micros: NOW, offset_minutes: -300 });
+    let contract = Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap());
+    let store = Store::open(&dir.join("s.db"), contract, Library::shipped(), Some("a"), wall, None).unwrap();
+    Scratch(dir, store)
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Scratch {
+    fn try_run(&mut self, name: &str, args: Value) -> Result<Value, Error> {
+        let actor = json!({"kind": "human", "id": "me"});
+        command_named(name).unwrap().run(&mut self.1, &actor, args.as_object().unwrap().clone())
+    }
+
+    /// The answer, with whole numbers as integers, as the old tests compared them.
+    fn run(&mut self, name: &str, args: Value) -> Value {
+        whole(self.try_run(name, args).unwrap())
+    }
+
+    fn log(&mut self, kind: &str, id: Option<&str>, payload: Value) -> Value {
+        self.run("log", json!({"kind": kind, "id": id, "payload": payload}))
+    }
+
+    fn refused(&mut self, name: &str, args: Value) -> String {
+        match self.try_run(name, args) {
+            Err(Error::Invalid(m) | Error::NotFound(m)) => m,
+            Err(Error::Hinted(m, d)) => format!("{m} {d}"),
+            other => panic!("{name} wasn't refused: {other:?}"),
+        }
+    }
+}
+
+fn whole(v: Value) -> Value {
+    match v {
+        Value::Number(n) => match n.as_f64() {
+            Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => json!(f as i64),
+            _ => Value::Number(n),
+        },
+        Value::Array(a) => a.into_iter().map(whole).collect(),
+        Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, whole(v))).collect()),
+        v => v,
+    }
+}
+
+fn rid(out: &Value) -> String {
+    out["events"][0]["record"]["id"].as_str().unwrap().into()
+}
+
+#[test]
+fn names_are_lowercase_and_unique() {
+    let mut tools: Vec<String> = commands().iter().map(|c| c.tool()).collect();
+    assert!(tools.iter().all(|t| t.chars().all(|c| c.is_ascii_lowercase() || c == '_')), "{tools:?}");
+    let n = tools.len();
+    tools.sort();
+    tools.dedup();
+    assert_eq!(tools.len(), n);
+    for c in commands() {
+        let schema = c.input_schema();
+        assert_eq!(schema["additionalProperties"], false);
+        assert!(c.params.iter().all(|p| !p.help.is_empty()), "{}", c.name);
+        assert!(
+            c.params.iter().all(|p| p.positional || !p.required),
+            "{}: a required argument is given in order",
+            c.name
+        );
+        assert!(c.params.is_sorted_by_key(|p| !p.positional), "{}: arguments given in order come first", c.name);
+        assert!(!c.destructive || c.writes, "{}", c.name);
+    }
+    let named = |f: fn(&byobot_core::table::Command) -> bool| -> Vec<&str> {
+        commands().iter().filter(|c| f(c)).map(|c| c.name).collect()
+    };
+    assert_eq!(named(|c| c.destructive), ["remove", "erase", "undo", "resolve"]);
+    assert_eq!(
+        named(|c| c.writes && !c.destructive),
+        ["log", "edit", "correct", "exclude", "same_as", "import activities"]
+    );
+    assert_eq!(named(|c| !c.agents), ["erase"]);
+    assert!(command_named("describe").unwrap().description.starts_with("Run it before writing SQL"));
+    assert!(command_named("status").unwrap().description.is_empty());
+    let table = &command_named("describe").unwrap().params[0];
+    assert!(table.positional && !table.required, "an optional argument may be given in order");
+}
+
+#[test]
+fn each_argument_says_its_type_and_limits_to_agents() {
+    let props = |name: &str| command_named(name).unwrap().input_schema()["properties"].clone();
+    let describe = props("describe");
+    assert_eq!(describe["table"]["type"], "string");
+    assert_eq!(
+        describe["values"],
+        json!({"type": "integer", "description": "At most this many commonest values per column.",
+            "minimum": 0, "maximum": 100, "default": 10})
+    );
+    assert_eq!(props("erase")["efforts"]["type"], "boolean");
+    assert_eq!(props("resolve")["choice"]["type"], json!(["string", "object"]));
+    assert!(props("validate")["document"].get("type").is_none(), "any JSON");
+    assert!(props("log")["kind"]["enum"].as_array().unwrap().contains(&json!("effort")));
+    assert_eq!(command_named("resolve").unwrap().input_schema()["required"], json!(["kind", "id", "choice"]));
+}
+
+#[test]
+fn arguments_are_checked_before_a_command_runs() {
+    let mut s = scratch("args");
+    assert!(s.refused("status", json!({"x": 1})).contains("status doesn't take x; it takes none"));
+    assert!(s.refused("list", json!({"kind": "effort", "colour": 1})).contains("doesn't take colour; it takes kind"));
+    assert_eq!(s.refused("list", json!({})), "list needs kind");
+    assert!(s.refused("list", json!({"kind": "nope"})).starts_with("kind must be one of"));
+    assert_eq!(s.refused("list", json!({"kind": "effort", "limit": -1})), "limit must be from 0 to 1000000");
+    assert_eq!(s.refused("list", json!({"kind": "effort", "limit": "5"})), "limit must be a whole number");
+    assert_eq!(s.refused("list", json!({"kind": 5})), "kind must be text");
+    assert_eq!(
+        s.refused("erase", json!({"kind": "session", "id": "x", "efforts": 1})),
+        "efforts must be true or false"
+    );
+    assert_eq!(s.refused("log", json!({"kind": "plan", "payload": "x"})), "payload must be an object or a list");
+    assert_eq!(
+        s.refused("resolve", json!({"kind": "effort", "id": "x", "choice": 5})),
+        "choice must be text or an object"
+    );
+    assert_eq!(
+        s.refused("log", json!({"kind": "plan", "payload": []})),
+        "payload must be an object; a list is a batch"
+    );
+    assert_eq!(s.refused("log", json!({"kind": "batch", "payload": [1]})), "a batch is a list of {kind, id?, payload}");
+    let listed = s.run("list", json!({"kind": "effort", "id": null}));
+    assert_eq!((listed["count"].clone(), listed["truncated"].clone()), (json!(0), json!(false)));
+}
+
+#[test]
+fn a_planned_session_must_name_records_that_exist() {
+    let mut s = scratch("refs");
+    let plan = |activity: &str| {
+        json!({"scheduled_on": "2026-11-25", "name": "Legs", "location_id": "example_gim",
+            "blocks": [{"efforts": [{"activity_id": activity}]}], "links": {"part_of": {"kind": "plan", "id": PLAN}}})
+    };
+    let why = s.refused("log", json!({"kind": "planned_session", "payload": plan("back_squat")}));
+    assert!(why.contains("the planned session names records that don't exist"), "{why}");
+    assert!(why.contains("barbell_back_squat") && why.contains("example_gim") && why.contains("\"plan\""), "{why}");
+
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    let batch = json!([{"kind": "plan", "id": PLAN, "payload": {"name": "Strength", "starts_on": "2026-11-23"}},
+        {"kind": "planned_session", "payload": plan("barbell_back_squat")}]);
+    let why = s.refused("log", json!({"kind": "batch", "payload": batch}));
+    assert!(why.contains("example_gim") && why.contains("example_gym") && !why.contains("\"plan\""), "{why}");
+    batch_ok(&mut s, batch);
+}
+
+fn batch_ok(s: &mut Scratch, mut batch: Value) {
+    batch[1]["payload"]["location_id"] = "example_gym".into();
+    let out = s.log("batch", None, batch);
+    let batches: Vec<&Value> = out["events"].as_array().unwrap().iter().map(|e| &e["batch"]).collect();
+    assert!(batches[0].is_string() && batches.iter().all(|b| *b == batches[0]), "one batch: {batches:?}");
+    let ps = out["events"][1]["record"]["id"].as_str().unwrap().to_string();
+    let why = s.refused("edit", json!({"kind": "planned_session", "id": ps, "patch": {"location_id": "nowhere"}}));
+    assert!(why.contains("nowhere"), "{why}");
+}
+
+#[test]
+fn import_activities_keeps_yours_unless_told() {
+    let mut s = scratch("import");
+    let row = json!({"id": "x.row", "name": "Row", "targets": {"main": ["lats"]}});
+    let out = s.run("import activities", json!({"activities": [row]}));
+    assert_eq!(out, json!({"added": ["x.row"], "replaced": [], "kept": []}));
+    let mut renamed = row.clone();
+    renamed["name"] = "Cable row".into();
+    let out = s.run("import activities", json!({"activities": {"activities": [renamed.clone()]}}));
+    assert_eq!(out, json!({"added": [], "replaced": [], "kept": ["x.row"]}));
+    let out = s.run("import activities", json!({"activities": [renamed.clone()], "existing": "replace"}));
+    assert_eq!(out, json!({"added": [], "replaced": ["x.row"], "kept": []}));
+    let out = s.run("import activities", json!({"activities": [renamed], "existing": "replace"}));
+    assert_eq!(out["kept"], json!(["x.row"]));
+    let why = s.refused("import activities", json!({"activities": [{"name": "Row"}]}));
+    assert!(why.contains("activity 0 is not valid") && why.contains("it needs an id"), "{why}");
+    let why = s.refused("import activities", json!({"activities": [1]}));
+    assert!(why.starts_with("activities must be a list of objects"), "{why}");
+    assert!(s.try_run("import activities", json!({"activities": [{"id": "row", "name": "Row"}]})).is_err());
+    s.run("erase", json!({"kind": "activity", "id": "x.row"}));
+    let gone = s.try_run("import activities", json!({"activities": [row]}));
+    assert!(matches!(gone, Err(Error::Conflict(m)) if m.contains("was erased")));
+}
+
+#[test]
+fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
+    let mut s = scratch("list");
+    for reps in [5, 6, 7] {
+        let at = format!("2026-11-2{reps}T10:00:00-05:00");
+        s.log(
+            "effort",
+            None,
+            json!({"activity_id": "barbell_back_squat", "time": {"start": at},
+            "metrics": {"reps": {"value": reps}}}),
+        );
+    }
+    let why = s.refused("list", json!({"kind": "session", "muscle": "lats"}));
+    assert!(why.starts_with("muscle doesn't apply to list session; it fits activity"), "{why}");
+    assert!(s.refused("list", json!({"kind": "effort", "detail": "brief"})).starts_with("detail doesn't apply"));
+    let out = s.run("list", json!({"kind": "effort", "limit": 2}));
+    assert_eq!((out["count"].clone(), out["truncated"].clone()), (json!(2), json!(true)));
+    assert_eq!(out["items"][0]["metrics"]["reps"]["value"], 7);
+    assert_eq!(out["untrusted_text"]["in"], json!(["items"]));
+    let out = s.run("list", json!({"kind": "effort", "since": "2026-11-26", "until": "2026-11-27"}));
+    assert_eq!(out["count"], 1);
+    let out = s.run("list", json!({"kind": "effort", "since": "2026-11-26T14:59:59Z"}));
+    assert_eq!(out["count"], 2);
+    for bad in ["tomorrow", "2026-02-30"] {
+        let why = s.refused("list", json!({"kind": "effort", "until": bad}));
+        assert!(why.contains("is not a date (YYYY-MM-DD) or a timestamp"), "{why}");
+    }
+    let one = s.run("list", json!({"kind": "effort", "id": out["items"][1]["id"]}));
+    assert_eq!(one["count"], 1);
+    assert_eq!(s.run("list", json!({"kind": "effort", "activity": "x.none"}))["count"], 0);
+}
+
+#[test]
+fn list_activities_by_source_muscle_and_equipment() {
+    let mut s = scratch("activities");
+    s.run(
+        "import activities",
+        json!({"activities": [{"id": "x.fly", "name": "Fly", "load_type": "cable",
+        "targets": {"main": ["chest"]}}]}),
+    );
+    let mine = s.run("list", json!({"kind": "activity", "source": "store"}));
+    assert_eq!(mine["count"], 1);
+    let library = s.run("list", json!({"kind": "activity", "source": "library", "limit": 1000}))["count"].clone();
+    assert!(library.as_i64().unwrap() > 100);
+    let cable = s.run("list", json!({"kind": "activity", "equipment": "cable", "muscle": "chest", "limit": 1000}));
+    let ids: Vec<&str> = cable["items"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&"x.fly"), "{ids:?}");
+    for nothing in [json!({"muscle": "zzz"}), json!({"equipment": "zzz"})] {
+        let mut args = json!({"kind": "activity"});
+        args.as_object_mut().unwrap().extend(nothing.as_object().unwrap().clone());
+        assert_eq!(s.run("list", args)["count"], 0, "{nothing}");
+    }
+    let brief = s.run("list", json!({"kind": "activity", "detail": "brief", "limit": 1}));
+    let keys: Vec<&String> = brief["items"][0].as_object().unwrap().keys().collect();
+    assert!(keys.len() < 8 && keys.iter().any(|k| *k == "id"), "{keys:?}");
+    let full = s.run("list", json!({"kind": "activity", "limit": 1}));
+    assert!(full["items"][0].as_object().unwrap().len() > keys.len(), "{full}");
+}
+
+#[test]
+fn swap_list_uses_the_equipment_where_you_train() {
+    let mut s = scratch("swaps");
+    s.log("location", Some("example_gym"), json!({"name": "Example gym", "equipment": ["cable"]}));
+    s.log("location", Some("home"), json!({"name": "Home"}));
+    let at_gym = s.run("swap list", json!({"activity": "pull_up_overhand_grip", "location": "example_gym"}));
+    assert_eq!(at_gym["equipment"], json!(["cable"]));
+    let top = &at_gym["items"][0];
+    assert!(top["id"].as_str().unwrap().starts_with("cable_") && top["missing_equipment"] == json!([]), "{top}");
+    assert_eq!(
+        s.run("swap list", json!({"activity": "pull_up_overhand_grip", "location": "home"}))["equipment"],
+        Value::Null
+    );
+    s.log("setting", Some("equipment"), json!({"value": ["dumbbell"]}));
+    assert_eq!(
+        s.run("swap list", json!({"activity": "pull_up_overhand_grip", "location": "home"}))["equipment"],
+        json!(["dumbbell"])
+    );
+    assert_eq!(
+        s.run("swap list", json!({"activity": "pull_up_overhand_grip", "limit": 2}))["items"].as_array().unwrap().len(),
+        2
+    );
+    assert!(matches!(s.try_run("swap list", json!({"activity": "x.nothing"})), Err(Error::NotFound(_))));
+    let nowhere = s.try_run("swap list", json!({"activity": "pull_up_overhand_grip", "location": "nowhere"}));
+    assert!(matches!(nowhere, Err(Error::NotFound(_))));
+}
+
+fn squat(s: &mut Scratch, start: &str, location: Option<&str>, session: Option<&str>, load: Option<i64>) {
+    let mut payload = json!({"activity_id": "barbell_back_squat", "time": {"start": start},
+        "metrics": {"reps": {"value": 5}}});
+    if let Some(load) = load {
+        payload["metrics"]["load"] = json!({"value": load, "unit": "kg"});
+    }
+    if let Some(l) = location {
+        payload["location_id"] = l.into();
+    }
+    if let Some(id) = session {
+        payload["links"] = json!({"part_of": {"kind": "session", "id": id}});
+    }
+    s.log("effort", None, payload);
+}
+
+#[test]
+fn effort_history_compares_loads_only_at_one_location() {
+    let mut s = scratch("history");
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    s.log("location", Some("home"), json!({"name": "Home"}));
+    let sid = rid(&s.log(
+        "session",
+        None,
+        json!({"location_id": "example_gym",
+        "time": {"start": "2026-11-18T18:00:00Z"}}),
+    ));
+    squat(&mut s, "2026-11-18T18:00:00Z", None, Some(&sid), Some(100));
+    squat(&mut s, "2026-11-18T18:05:00Z", None, Some(&sid), Some(105));
+    squat(&mut s, "2026-11-20T18:00:00Z", Some("home"), None, Some(60));
+
+    let history = |s: &mut Scratch, args: Value| s.run("effort history", args);
+    let gym = history(&mut s, json!({"activity": "barbell_back_squat", "location": "example_gym"}));
+    assert_eq!(gym["elsewhere"], false);
+    let [time] = gym["times"].as_array().unwrap().as_slice() else { panic!("{gym}") };
+    assert_eq!(
+        (&time["session_id"], &time["location_id"], &time["date"]),
+        (&json!(sid), &json!("example_gym"), &json!("2026-11-18"))
+    );
+    let loads: Vec<&Value> = time["sets"].as_array().unwrap().iter().map(|s| &s["metrics"]["load"]["value"]).collect();
+    assert_eq!(loads, [&json!(100), &json!(105)]);
+
+    let anywhere = history(&mut s, json!({"activity": "barbell_back_squat"}));
+    let at: Vec<&Value> = anywhere["times"].as_array().unwrap().iter().map(|t| &t["location_id"]).collect();
+    assert_eq!(at, [&json!("home"), &json!("example_gym")]);
+    let one = history(&mut s, json!({"activity": "barbell_back_squat", "limit": 1}));
+    assert_eq!(one["times"].as_array().unwrap().len(), 1);
+    let new_gym = history(&mut s, json!({"activity": "barbell_back_squat", "location": "other_gym"}));
+    assert_eq!((&new_gym["elsewhere"], &new_gym["times"][0]["location_id"]), (&json!(true), &json!("home")));
+    assert!(matches!(s.try_run("effort history", json!({"activity": "x.nothing"})), Err(Error::NotFound(_))));
+    let never = history(&mut s, json!({"activity": "ab_wheel"}));
+    assert_eq!(never["times"], json!([]));
+}
+
+#[test]
+fn effort_history_without_loads_ignores_the_location() {
+    let mut s = scratch("unloaded");
+    squat(&mut s, "2026-11-20T18:00:00Z", Some("home"), None, None);
+    let out = s.run("effort history", json!({"activity": "barbell_back_squat", "location": "example_gym"}));
+    assert_eq!((&out["elsewhere"], &out["times"][0]["location_id"]), (&json!(false), &json!("home")));
+    let set = out["times"][0]["sets"][0].as_object().unwrap();
+    assert!(set.contains_key("metrics") && !set.contains_key("session_id") && set.values().all(|v| !v.is_null()));
+}
+
+#[test]
+fn the_guide_describes_every_table_view_and_column_and_its_examples_run() {
+    let mut s = scratch("guide");
+    let guide = reads::guide();
+    let mut described: Vec<&String> = guide["objects"].as_object().unwrap().keys().collect();
+    described.sort();
+    let objects = query::objects();
+    assert_eq!(described, objects.keys().collect::<Vec<_>>());
+    for (name, object) in objects {
+        let about = &guide["objects"][name];
+        let columns: Vec<&String> = about["columns"].as_object().unwrap().keys().collect();
+        let mut want: Vec<&String> = object.columns.iter().map(|(c, _)| c).collect();
+        let mut got = columns.clone();
+        want.sort();
+        got.sort();
+        assert_eq!(got, want, "{name}");
+        assert!(about["about"].as_str().is_some_and(|a| !a.is_empty()), "{name}");
+    }
+    for example in guide["examples"].as_array().unwrap() {
+        s.run("query", json!({"sql": example["sql"]}));
+    }
+    let served = s.run("schema", json!({"name": "guide"}));
+    assert_eq!(served["name"], "guide");
+    assert!(served["objects"]["daily"].is_object() && served["examples"].is_array());
+}
+
+#[test]
+fn schema_names_every_schema_and_serves_each() {
+    let mut s = scratch("schema");
+    let listed = s.run("schema", json!({}));
+    for name in listed["schemas"].as_array().unwrap() {
+        assert!(s.run("schema", json!({"name": name})).is_object(), "{name}");
+    }
+    for name in ["common", "records", "event", "sync"] {
+        let id = s.run("schema", json!({"name": name}))["$id"].as_str().unwrap().to_string();
+        assert!(id.ends_with(&format!("/{name}.schema.json")), "{name}: {id}");
+    }
+    assert!(s.run("schema", json!({"name": "registry"}))["kinds"].is_object());
+    assert!(s.run("schema", json!({"name": "sql"}))["ddl"].as_str().unwrap().contains("CREATE"));
+    assert!(s.run("schema", json!({"name": "vocabulary"}))["name"] == "vocabulary");
+}
+
+#[test]
+fn validate_answers_whether_a_document_would_be_taken() {
+    let mut s = scratch("validate");
+    let ok = s.run("validate", json!({"kind": "location", "document": {"name": "Example gym"}}));
+    assert_eq!(ok, json!({"valid": true, "kind": "location", "errors": []}));
+    let bad = s.run("validate", json!({"kind": "location", "document": {"name": 3}}));
+    assert_eq!(bad["valid"], false);
+    let batch = s.run("validate", json!({"kind": "batch", "document": [{"kind": "location", "payload": {}}]}));
+    assert!(batch["errors"][0].as_str().unwrap().starts_with("0: "), "{batch}");
+    let not = s.run("validate", json!({"kind": "batch", "document": {}}));
+    assert_eq!(not["errors"], json!(["a batch is a list of {kind, id?, payload}"]));
+    assert_eq!(
+        s.run("validate", json!({"kind": "event", "document": []}))["errors"],
+        json!(["an event is a JSON object"])
+    );
+    assert_eq!(s.run("validate", json!({"kind": "event", "document": {}}))["valid"], false);
+}
+
+#[test]
+fn writes_answer_with_their_events_and_take_back() {
+    let mut s = scratch("writes");
+    let out = s.log("plan", Some(PLAN), json!({"name": "Strength", "starts_on": "2026-11-23"}));
+    let event = out["events"][0]["id"].as_str().unwrap().to_string();
+    s.run("edit", json!({"kind": "plan", "id": PLAN, "patch": {"name": "Power"}}));
+    let versions = s.run("versions", json!({"kind": "plan", "id": PLAN}));
+    assert_eq!(versions["versions"].as_array().unwrap().len(), 2);
+    assert_eq!(versions["record"]["current"], versions["versions"][1]["id"]);
+    assert!(s.try_run("undo", json!({"event_id": event})).is_err());
+    s.run("remove", json!({"kind": "plan", "id": PLAN, "reason": "done"}));
+    assert_eq!(s.run("list", json!({"kind": "plan"}))["count"], 0);
+    assert!(matches!(s.try_run("versions", json!({"kind": "plan", "id": "q"})), Err(Error::NotFound(_))));
+    let status = s.run("status", json!({}));
+    assert_eq!(status["schema_version"], 1);
+    assert!(status["counts"].is_object() && status.get("clock_warnings").is_none());
+    assert_eq!(s.run("conflicts", json!({}))["count"], 0);
+}
+
+#[test]
+fn erase_says_what_still_links_to_the_record() {
+    let mut s = scratch("erase");
+    let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T18:00:00Z"}})));
+    squat(&mut s, "2026-11-20T18:00:00Z", None, Some(&sid), None);
+    s.log("plan", Some(&sid), json!({"name": "Strength", "starts_on": "2026-11-23"}));
+    let legs = json!({"name": "Legs", "scheduled_on": "2026-11-25",
+        "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}], "links": {"part_of": {"kind": "plan", "id": sid}}});
+    s.log("planned_session", None, legs);
+    let out = s.run("erase", json!({"kind": "session", "id": sid}));
+    let still: Vec<_> = out["still_linked"].as_array().unwrap().iter().map(|l| &l["kind"]).collect();
+    assert_eq!(still, ["effort"]);
+    assert!(out["note"].as_str().unwrap().starts_with("Phones keep"));
+    let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-21T18:00:00Z"}})));
+    squat(&mut s, "2026-11-21T18:00:00Z", None, Some(&sid), None);
+    let out = s.run("erase", json!({"kind": "session", "id": sid, "efforts": true}));
+    let kinds: Vec<_> = out["events"].as_array().unwrap().iter().map(|e| &e["record"]["kind"]).collect();
+    assert_eq!(kinds, ["session", "effort"], "efforts: true erases the session's efforts too");
+}
+
+#[test]
+fn imports_take_corrections_exclusions_and_matches() {
+    let mut s = scratch("imports");
+    let workout = json!({"id": "w1", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+        "timezone_offset": "-05:00", "sport_name": "running", "score_state": "SCORED",
+        "updated_at": "2026-11-20T18:00:00Z", "score": {"strain": 8.1}});
+    sources::ingest(&mut s.1, "whoop", &[("workout".into(), "w1".into(), workout)], &[]).unwrap();
+    let imported = s.run("list", json!({"kind": "source_record"}));
+    let id = imported["items"][0]["id"].as_str().unwrap().to_string();
+    assert!(matches!(s.try_run("correct", json!({"id": "nope", "fields": {}})), Err(Error::NotFound(_))));
+    s.run("correct", json!({"id": id, "fields": {"name": "Easy run"}}));
+    let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T17:00:00Z"}})));
+    assert!(matches!(s.try_run("same_as", json!({"id": id, "other_id": "x"})), Err(Error::NotFound(_))));
+    s.run("same_as", json!({"id": id, "other_id": sid}));
+    s.run("exclude", json!({"id": id}));
+    assert!(s.run("versions", json!({"kind": "source_record", "id": id}))["versions"].is_array());
+}
+
+#[test]
+fn a_workout_said_to_be_the_same_joins_that_one_not_one_it_overlaps() {
+    let mut s = scratch("same");
+    let workout = json!({"id": "w1", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+        "timezone_offset": "-05:00", "sport_name": "running", "score_state": "SCORED",
+        "updated_at": "2026-11-20T18:00:00Z", "score": {"strain": 8.1}});
+    sources::ingest(&mut s.1, "whoop", &[("workout".into(), "w1".into(), workout)], &[]).unwrap();
+    let id = s.run("list", json!({"kind": "source_record"}))["items"][0]["id"].as_str().unwrap().to_string();
+    let watch = json!({"value": "running", "start": "2026-11-20T17:05:00Z", "end": "2026-11-20T17:40:00Z", "raw": {}});
+    sources::ingest(&mut s.1, "apple_health", &[("workout".into(), "h1".into(), watch)], &[]).unwrap();
+    let overlapping = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T17:10:00Z"}})));
+    let later = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T20:00:00Z"}})));
+    let joined = |s: &mut Scratch| {
+        let sql = "SELECT occurrence_id FROM occurrence_items WHERE kind = 'source_record'";
+        s.run("query", json!({"sql": sql}))["rows"].clone()
+    };
+    let both_in = |o: &str| json!([{"occurrence_id": o}, {"occurrence_id": o}]);
+    assert_eq!(joined(&mut s), both_in(&overlapping));
+    let said = s.run("same_as", json!({"id": id, "other_id": later}));
+    assert_eq!(joined(&mut s), both_in(&later));
+    let workouts = |s: &mut Scratch, source: &str| {
+        let out = s.run("list", json!({"kind": "workouts", "source": source}));
+        out["items"].as_array().unwrap().iter().map(|w| w["started_at"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(workouts(&mut s, "whoop"), [json!("2026-11-20T20:00:00Z")]);
+    assert!(workouts(&mut s, "garmin").is_empty());
+    let from = json!({"kind": "source_record", "id": id});
+    assert_eq!(
+        s.run("list", json!({"kind": "workouts", "source": "whoop"}))["items"][0]["metrics"],
+        json!({"duration": {"value": 2700, "unit": "s", "from": from}, "whoop_strain": {"value": 8.1, "from": from}})
+    );
+    s.run("undo", json!({"event_id": said["events"][0]["id"]}));
+    assert_eq!(joined(&mut s), both_in(&overlapping));
+}
+
+#[test]
+fn source_priority_picks_which_source_gives_each_value() {
+    let mut s = scratch("priority");
+    let band = json!({"id": "w1", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+        "timezone_offset": "-05:00", "sport_name": "running", "score_state": "SCORED",
+        "updated_at": "2026-11-20T18:00:00Z", "score": {"average_heart_rate": 140}});
+    sources::ingest(&mut s.1, "whoop", &[("workout".into(), "w1".into(), band)], &[]).unwrap();
+    let watch = json!({"value": "running", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+        "raw": {"heart_rate_avg_bpm": 150}});
+    sources::ingest(&mut s.1, "apple_health", &[("workout".into(), "h1".into(), watch)], &[]).unwrap();
+    let heart_rate = |s: &mut Scratch| {
+        let sql = "SELECT value FROM occurrence_metrics WHERE code = 'heart_rate'";
+        s.run("query", json!({"sql": sql}))["rows"][0]["value"].clone()
+    };
+    s.log("setting", Some("source_priority"), json!({"value": {"default": []}}));
+    assert_eq!(heart_rate(&mut s), 140);
+    let codes = |s: &mut Scratch, order: Value| {
+        let patch = json!({"value": {"codes": {"heart_rate": order}}});
+        s.run("edit", json!({"kind": "setting", "id": "source_priority", "patch": patch}));
+        heart_rate(s)
+    };
+    assert_eq!(codes(&mut s, json!(["apple_health"])), 150);
+    assert_eq!(codes(&mut s, json!([])), 140);
+}
+
+#[test]
+fn query_and_describe_read_the_store() {
+    let mut s = scratch("query");
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    let rows = s.run("query", json!({"sql": "SELECT id FROM locations"}));
+    assert_eq!(rows["rows"], json!([{"id": "example_gym"}]));
+    let rows = s.run("query", json!({"sql": " ;\n SELECT id FROM locations"}));
+    assert_eq!(rows["rows"], json!([{"id": "example_gym"}]));
+    assert!(s.try_run("query", json!({"sql": "DELETE FROM locations"})).is_err());
+    for kept in ["SELECT token_sha256 FROM devices", "SELECT * FROM meta"] {
+        let refused = s.try_run("query", json!({"sql": kept})).unwrap_err().to_string();
+        assert!(refused.contains("query refused"), "{refused}");
+    }
+    s.run("query", json!({"sql": "SELECT name FROM devices"}));
+    let long =
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000000) SELECT count(*) FROM n";
+    let stopped = query::query(&s.0.join("s.db"), long, 10, 0.05).unwrap_err().to_string();
+    assert!(stopped.starts_with("query stopped after 0.05 s"), "{stopped}");
+    let all = s.run("describe", json!({}));
+    assert!(all.is_object());
+    let one = s.run("describe", json!({"table": "locations", "values": 1}));
+    assert!(one["columns"].is_array() || one["columns"].is_object(), "{one}");
+    let key = |s: &mut Scratch, t: &str| s.run("describe", json!({"table": t}))["key"].clone();
+    assert_eq!(key(&mut s, "daily"), json!(["date", "code"]));
+    assert_eq!(key(&mut s, "occurrence_items"), json!(["kind", "id"]));
+}
+
+#[test]
+fn describe_shows_each_columns_nulls_range_and_commonest_values() {
+    let mut s = scratch("describe");
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    s.log("location", Some("home"), json!({"name": "Home"}));
+    let name = |s: &mut Scratch, values: i64| {
+        s.run("describe", json!({"table": "locations", "values": values}))["columns"][1].clone()
+    };
+    assert_eq!(
+        name(&mut s, 1),
+        json!({"name": "name", "type": "TEXT", "nulls": 0, "distinct": 2, "min": "Example gym", "max": "Home",
+               "top": [{"value": "Example gym", "rows": 1}]})
+    );
+    assert!(name(&mut s, 0).get("top").is_none());
+    assert!(s.run("describe", json!({"table": "devices", "values": 5}))["columns"][0].get("top").is_none());
+    s.log("location", Some("long"), json!({"name": "x".repeat(100)}));
+    assert_eq!(name(&mut s, 1)["max"], json!("x".repeat(100)));
+    for i in 0..97 {
+        s.log("location", Some(&format!("gym_{i}")), json!({"name": format!("Gym {i}")}));
+    }
+    assert!(name(&mut s, 1).get("top").is_some());
+    s.log("location", Some("one_more"), json!({"name": "Gym 97"}));
+    assert!(name(&mut s, 1).get("top").is_none());
+    s.log("location", Some("longer"), json!({"name": "x".repeat(101)}));
+    assert_eq!(name(&mut s, 1), json!({"name": "name", "type": "TEXT", "nulls": 0, "distinct": 102}));
+    assert_eq!(s.run("describe", json!({"table": "daily"}))["columns"][0]["type"], Value::Null);
+    match s.try_run("describe", json!({"table": "location"})) {
+        Err(Error::Hinted(m, h)) => assert_eq!(
+            (m.as_str(), h),
+            ("no table or view named \"location\"", json!({"table": "location", "did_you_mean": ["locations"]}))
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn describe_stops_at_its_time_and_says_what_failed() {
+    let s = scratch("describe_time");
+    let path = s.0.join("s.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000)
+         INSERT INTO locations (id, name) SELECT 'gym_' || i, 'Gym' FROM n",
+    )
+    .unwrap();
+    let stopped = query::describe(&path, Some("locations"), 1, 0.0).unwrap_err().to_string();
+    assert!(stopped.starts_with("describe stopped after 0 s"), "{stopped}");
+    let junk = s.0.join("junk.db");
+    std::fs::write(&junk, "not a database".repeat(100)).unwrap();
+    let failed = query::describe(&junk, None, 1, 5.0).unwrap_err().to_string();
+    assert!(!failed.contains("stopped"), "{failed}");
+}
+
+#[test]
+fn a_query_past_its_limit_counts_the_rest_up_to_a_cap() {
+    let s = scratch("query_limit");
+    let path = s.0.join("s.db");
+    let numbers = |n: usize| {
+        format!("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n}) SELECT i FROM n")
+    };
+    let all = query::query(&path, &numbers(10), 10, 5.0).unwrap();
+    assert_eq!((all["rows"].as_array().unwrap().len(), &all["truncated"]), (10, &json!(false)));
+    assert!(all.get("total_rows").is_none());
+    let some = query::query(&path, &numbers(10), 3, 5.0).unwrap();
+    assert_eq!(some["rows"], json!([{"i": 1}, {"i": 2}, {"i": 3}]));
+    assert_eq!(
+        (&some["truncated"], &some["total_rows"], &some["total_rows_exact"]),
+        (&json!(true), &json!(10), &json!(true))
+    );
+    let many = query::query(&path, &numbers(query::COUNT_CAP + 10), 3, 5.0).unwrap();
+    assert_eq!((&many["total_rows"], &many["total_rows_exact"]), (&json!(query::COUNT_CAP + 3), &json!(false)));
+    let slow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000000) SELECT i FROM n WHERE i % 100000 = 0";
+    let stopped = query::query(&path, slow, 1, 0.5).unwrap();
+    assert_eq!((&stopped["truncated"], &stopped["total_rows_exact"]), (&json!(true), &json!(false)));
+    let fails_later = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9) SELECT CASE WHEN i < 5 THEN i ELSE json('bad') END FROM n";
+    assert!(query::query(&path, fails_later, 2, 5.0).unwrap_err().to_string().contains("malformed JSON"));
+}
+
+#[test]
+fn review_summarizes_recent_training() {
+    let mut s = scratch("review");
+    s.log(
+        "activity",
+        Some("x.barbell_row"),
+        json!({"name": "Barbell Row",
+        "targets": {"main": ["lats"], "synergists": ["biceps"]}}),
+    );
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    for (id, day, name) in [
+        (MON, "2026-11-16", "Pull"),
+        (WED, "2026-11-18", "Pull again"),
+        (TODAY, "2026-11-23", "Today"),
+        (NEXT, "2026-11-25", "Next"),
+    ] {
+        s.log(
+            "planned_session",
+            Some(id),
+            json!({"scheduled_on": day, "name": name, "location_id": "example_gym",
+            "blocks": [{"efforts": [{"activity_id": "x.barbell_row"}]}]}),
+        );
+    }
+    let first = json!({"reps": {"value": 8}, "load": {"value": 60, "unit": "kg"}, "rpe": {"value": 7.5}});
+    let second = json!({"reps": {"min": 8, "max": 10}});
+    let sets = [(1, first), (2, second)].map(|(r, metrics)| {
+        let mut set = json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "round": r,
+            "time": {"start": format!("2026-11-16T12:0{r}:00-05:00")},
+            "links": {"part_of": {"kind": "session", "id": S1},
+                "answers": {"kind": "planned_session", "id": MON, "part": format!("{MON}.0.0")}},
+            "metrics": metrics}});
+        if r == 2 {
+            set["payload"]["side"] = "left".into();
+        }
+        set
+    });
+    let session = json!({"kind": "session", "id": S1, "payload": {"name": "Pull", "location_id": "example_gym",
+        "links": {"answers": {"kind": "planned_session", "id": MON}},
+        "time": {"start": "2026-11-16T12:00:00-05:00", "end": "2026-11-16T12:45:00-05:00"}}});
+    s.log("batch", None, Value::Array(std::iter::once(session).chain(sets).collect()));
+
+    let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
+    assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));
+    assert_eq!(
+        out["sessions"],
+        json!([{"date": "2026-11-16", "name": "Pull", "location_id": "example_gym",
+        "planned_session_id": MON, "sets": 2}])
+    );
+    assert_eq!(
+        out["plan_adherence"],
+        json!({"planned": 2, "done": 1,
+        "missed": [{"id": WED, "scheduled_on": "2026-11-18", "name": "Pull again"}]})
+    );
+    let sets = json!([{"load": "60 kg", "reps": 8, "rpe": 7.5}, {"reps": "8-10", "side": "left"}]);
+    assert_eq!(
+        out["exercises"],
+        json!([{"activity_id": "x.barbell_row", "location_id": "example_gym",
+        "days_done": 1, "recent": [{"date": "2026-11-16", "sets": sets}]}])
+    );
+    assert_eq!(
+        out["weekly_sets_per_muscle"],
+        json!({"2026-11-16": {"biceps": {"main": 0, "synergist": 2},
+        "lats": {"main": 2, "synergist": 0}}})
+    );
+    let upcoming: Vec<&Value> = out["upcoming"].as_array().unwrap().iter().map(|p| &p["id"]).collect();
+    assert_eq!(upcoming, [&json!(TODAY), &json!(NEXT)]);
+
+    s.run("edit", json!({"kind": "planned_session", "id": WED, "patch": {"status": "skipped"}}));
+    let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
+    assert_eq!(out["plan_adherence"]["missed"], json!([]));
+    let why = s.refused("review", json!({"until": "tomorrow"}));
+    assert!(why.starts_with("until must be a date such as"), "{why}");
+}
+
+fn scored(mut raw: Value, score: Value) -> Value {
+    raw["updated_at"] = "2026-11-20T13:00:00Z".into();
+    raw["score_state"] = "SCORED".into();
+    raw["score"] = score;
+    raw
+}
+
+#[test]
+fn review_shows_recovery_and_imported_workouts() {
+    let mut s = scratch("recovery");
+    let records = [
+        (
+            "sleep",
+            "n1",
+            scored(
+                json!({"id": "n1", "start": "2026-11-20T03:00:00Z", "end": "2026-11-20T11:00:00Z",
+            "timezone_offset": "-05:00"}),
+                json!({"stage_summary": {"total_slow_wave_sleep_time_milli": 5_400_000,
+            "total_rem_sleep_time_milli": 7_200_000}}),
+            ),
+        ),
+        (
+            "recovery",
+            "7",
+            scored(
+                json!({"cycle_id": 7, "sleep_id": "n1", "created_at": "2026-11-20T12:00:00Z"}),
+                json!({"recovery_score": 68, "hrv_rmssd_milli": 61.24}),
+            ),
+        ),
+        (
+            "cycle",
+            "7",
+            scored(
+                json!({"id": 7, "start": "2026-11-20T11:00:00Z", "timezone_offset": "-05:00"}),
+                json!({"strain": 12.7}),
+            ),
+        ),
+        (
+            "workout",
+            "w1",
+            scored(
+                json!({"id": "w1", "start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:45:00Z",
+            "timezone_offset": "-05:00", "sport_name": "running"}),
+                json!({}),
+            ),
+        ),
+    ];
+    let records: Vec<(String, String, Value)> = records.into_iter().map(|(t, i, v)| (t.into(), i.into(), v)).collect();
+    sources::ingest(&mut s.1, "whoop", &records, &[]).unwrap();
+    let out = s.run("review", json!({"weeks": 1, "until": "2026-11-22"}));
+    assert_eq!(
+        out["recovery"],
+        json!([{"date": "2026-11-20", "asleep": {"value": 3.5, "unit": "h"},
+        "hrv_rmssd": {"value": 61.2, "unit": "ms"}, "whoop_recovery_score": {"value": 68, "unit": "%"},
+        "whoop_strain": {"value": 12.7}}])
+    );
+    assert_eq!(
+        out["sessions"],
+        json!([{"date": "2026-11-20", "name": "running", "metrics": {"duration": "45 min"},
+        "sources": ["whoop"]}])
+    );
+}
+
+fn quantity(kind: &str, start: &str, end: &str, value: f64, unit: &str) -> Value {
+    json!({"source": "apple_health", "source_id": format!("{kind}:{start}:{value}"),
+        "type": format!("HKQuantityTypeIdentifier{kind}"), "start": format!("{start}-05:00"),
+        "end": format!("{end}-05:00"), "value": value, "unit": unit})
+}
+
+#[test]
+fn review_shows_activity_mobility_vitals_and_your_own_measurement_first() {
+    let mut s = scratch("vitals");
+    let day = ("2026-11-20T00:00:00", "2026-11-21T00:00:00");
+    let samples = [
+        quantity("StepCount", day.0, day.1, 9412.0, "count"),
+        quantity("DistanceWalkingRunning", day.0, day.1, 7210.5, "m"),
+        quantity("AppleExerciseTime", day.0, day.1, 2520.0, "s"),
+        quantity("AppleStandTime", day.0, day.1, 1800.0, "s"),
+        quantity("HeartRate", day.0, day.1, 71.4, "count/min"),
+        quantity("WalkingSpeed", "2026-11-20T09:00:00", "2026-11-20T09:05:00", 1.4, "m/s"),
+        quantity("WalkingSpeed", "2026-11-20T17:00:00", "2026-11-20T17:05:00", 1.2, "m/s"),
+        quantity("BloodPressureSystolic", "2026-11-20T08:00:00", "2026-11-20T08:00:00", 120.0, "mmHg"),
+        quantity("BloodPressureSystolic", "2026-11-20T20:00:00", "2026-11-20T20:00:00", 116.0, "mmHg"),
+        quantity("WaistCircumference", "2026-11-20T08:00:00", "2026-11-20T08:00:00", 0.82, "m"),
+        quantity("BodyMass", "2026-11-20T07:00:00", "2026-11-20T07:00:00", 82.4, "kg"),
+    ];
+    sources::ingest_samples(&mut s.1, &samples, &[]).unwrap();
+    s.log(
+        "observation",
+        None,
+        json!({"code": "body_mass", "value": 81.5, "unit": "kg",
+        "time": {"start": "2026-11-20T08:00:00-05:00"}}),
+    );
+    let out = s.run("review", json!({"weeks": 1, "until": "2026-11-22"}));
+    assert_eq!(
+        out["activity"],
+        json!([{"date": "2026-11-20", "distance_walking_running": {"value": 7.2, "unit": "km"},
+        "exercise_time": {"value": 42, "unit": "min"}, "heart_rate": {"value": 71.4, "unit": "/min"},
+        "stand_time": {"value": 30, "unit": "min"}, "step_count": {"value": 9412}}])
+    );
+    assert_eq!(out["mobility"], json!([{"date": "2026-11-20", "walking_speed": {"value": 4.7, "unit": "km/h"}}]));
+    assert_eq!(
+        out["vitals"],
+        json!([{"date": "2026-11-20",
+        "blood_pressure_systolic": {"value": 118, "unit": "mm[Hg]"}}])
+    );
+    assert_eq!(
+        out["body"],
+        json!([{"date": "2026-11-20", "body_mass": {"value": 81.5, "unit": "kg"},
+        "waist_circumference": {"value": 82, "unit": "cm"}}])
+    );
+}
+
+#[test]
+fn list_filters_by_type_and_source() {
+    let mut s = scratch("list_filters");
+    let day = ("2026-11-20T00:00:00", "2026-11-21T00:00:00");
+    let samples = [
+        quantity("StepCount", day.0, day.1, 9412.0, "count"),
+        quantity("BodyMass", "2026-11-20T07:00:00", "2026-11-20T07:00:00", 82.4, "kg"),
+    ];
+    sources::ingest_samples(&mut s.1, &samples, &[]).unwrap();
+    s.log(
+        "observation",
+        None,
+        json!({"code": "body_mass", "value": 81.5, "unit": "kg",
+        "time": {"start": "2026-11-20T08:00:00-05:00"}}),
+    );
+    let count = |s: &mut Scratch, args: Value| s.run("list", args)["count"].clone();
+    assert_eq!(count(&mut s, json!({"kind": "observation"})), 3);
+    assert_eq!(count(&mut s, json!({"kind": "observation", "type": "body_mass"})), 2);
+    assert_eq!(count(&mut s, json!({"kind": "observation", "type": "body_mass", "source": "apple_health"})), 1);
+    assert_eq!(count(&mut s, json!({"kind": "source_record", "type": "quantity_sample"})), 2);
+    assert_eq!(count(&mut s, json!({"kind": "source_record", "type": "workout"})), 0);
+    assert_eq!(count(&mut s, json!({"kind": "source_record", "source": "whoop"})), 0);
+    assert_eq!(count(&mut s, json!({"kind": "events", "type": "observation"})), 1);
+    let event = s.run("list", json!({"kind": "events", "type": "observation"}));
+    assert_eq!(event["items"][0]["payload"]["code"], "body_mass");
+    let truncated = |s: &mut Scratch, limit: i64| {
+        s.run("list", json!({"kind": "observation", "type": "body_mass", "limit": limit}))["truncated"].clone()
+    };
+    assert_eq!((truncated(&mut s, 2), truncated(&mut s, 1)), (json!(false), json!(true)));
+    s.log("setting", Some("source_priority"), json!({"value": {"default": ["whoop"]}}));
+    let settings = s.run("list", json!({"kind": "setting"}));
+    assert_eq!(settings["items"][0]["value"], json!({"default": ["whoop"]}));
+}
+
+#[test]
+fn durations_read_as_people_say_them() {
+    let shown: Vec<String> = [45.0, 60.0, 90.0, 120.0, 600.0, 2295.5, 3600.0, 4320.0].map(readable_seconds).into();
+    assert_eq!(shown, ["45 s", "1 min", "1 min 30 s", "2 min", "10 min", "38 min", "1 h", "1 h 12 min"]);
+}
+
+#[test]
+fn every_failure_has_one_code() {
+    let mut s = scratch("codes");
+    let code = |r: Result<Value, Error>| r.unwrap_err().to_json();
+    let missing = code(s.try_run("versions", json!({"kind": "plan", "id": PLAN})));
+    assert_eq!(missing, json!({"error": "not_found", "message": format!("no plan {PLAN}")}));
+    let plan = json!({"scheduled_on": "2026-11-25", "blocks": [{"efforts": [{"activity_id": "back_squat"}]}]});
+    let hinted = code(s.try_run("log", json!({"kind": "planned_session", "payload": plan})));
+    assert_eq!(hinted["error"], "invalid");
+    assert!(hinted["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));
+    assert_eq!(code(s.try_run("status", json!({"x": 1})))["error"], "invalid");
+}
+
+#[test]
+fn a_correction_fixes_the_readings_it_names() {
+    let mut s = scratch("fix_readings");
+    let recovery = scored(
+        json!({"cycle_id": 7, "sleep_id": "n1", "created_at": "2026-11-20T12:00:00Z"}),
+        json!({"recovery_score": 68, "hrv_rmssd_milli": 61.24}),
+    );
+    sources::ingest(&mut s.1, "whoop", &[("recovery".into(), "7".into(), recovery)], &[]).unwrap();
+    let mut odd = quantity("BodyMass", "2026-11-20T07:00:00", "2026-11-20T07:00:00", 82.4, "kg");
+    odd["unit"] = json!(5);
+    let weight = quantity("BodyMass", "2026-11-21T07:00:00", "2026-11-21T07:00:00", 82.0, "kg");
+    sources::ingest_samples(&mut s.1, &[odd, weight], &[]).unwrap();
+    let sql = "SELECT id FROM source_records ORDER BY source DESC, source_id";
+    let ids: Vec<Value> =
+        s.run("query", json!({"sql": sql}))["rows"].as_array().unwrap().iter().map(|r| r["id"].clone()).collect();
+    let hrv = json!({"hrv_rmssd": {"value": 50, "unit": "ms"}});
+    s.run("correct", json!({"id": ids[0], "fields": {"value": 1, "metrics": hrv}}));
+    s.run("correct", json!({"id": ids[2], "fields": {"value": 80}}));
+    let sql = "SELECT code, value, overlay_id IS NOT NULL AS corrected FROM observations ORDER BY code, value";
+    assert_eq!(
+        s.run("query", json!({"sql": sql}))["rows"],
+        json!([{"code": "body_mass", "value": 80, "corrected": 1}, {"code": "hrv_rmssd", "value": 50, "corrected": 1},
+            {"code": "whoop_recovery_score", "value": 68, "corrected": 0}])
+    );
+}
+
+#[test]
+fn a_recovery_is_dated_by_its_sleep_once_the_sleep_arrives() {
+    let mut s = scratch("late_sleep");
+    let recovery = scored(
+        json!({"cycle_id": 7, "sleep_id": "n1", "created_at": "2026-11-20T12:00:00Z"}),
+        json!({"recovery_score": 68}),
+    );
+    let sleep = scored(
+        json!({"id": "n1", "start": "2026-11-20T03:00:00Z", "end": "2026-11-20T11:00:00Z", "timezone_offset": "-05:00"}),
+        json!({}),
+    );
+    let sql = "SELECT start_ms, offset_min FROM observations WHERE code = 'whoop_recovery_score'";
+    let mut dated = vec![];
+    for (source_type, id, raw) in [("recovery", "7", recovery), ("sleep", "n1", sleep)] {
+        sources::ingest(&mut s.1, "whoop", &[(source_type.into(), id.into(), raw)], &[]).unwrap();
+        dated.push(s.run("query", json!({"sql": sql}))["rows"][0].clone());
+    }
+    let (created, woke) = (1_795_176_000_000_i64, 1_795_172_400_000_i64);
+    assert_eq!(dated, [json!({"start_ms": created, "offset_min": 0}), json!({"start_ms": woke, "offset_min": -300})]);
+}
+
+#[test]
+fn a_deleted_recovery_stays_gone_when_its_sleep_arrives() {
+    let mut s = scratch("gone_recovery");
+    let recovery = scored(
+        json!({"cycle_id": 7, "sleep_id": "n1", "created_at": "2026-11-20T12:00:00Z"}),
+        json!({"recovery_score": 68}),
+    );
+    let sleep = scored(
+        json!({"id": "n1", "start": "2026-11-20T03:00:00Z", "end": "2026-11-20T11:00:00Z", "timezone_offset": "-05:00"}),
+        json!({}),
+    );
+    sources::ingest(&mut s.1, "whoop", &[("recovery".into(), "7".into(), recovery)], &[]).unwrap();
+    sources::ingest(&mut s.1, "whoop", &[], &[("recovery".into(), "7".into())]).unwrap();
+    sources::ingest(&mut s.1, "whoop", &[("sleep".into(), "n1".into(), sleep)], &[]).unwrap();
+    let sql = "SELECT count(*) AS n FROM observations WHERE code = 'whoop_recovery_score'";
+    assert_eq!(s.run("query", json!({"sql": sql}))["rows"], json!([{"n": 0}]));
+}

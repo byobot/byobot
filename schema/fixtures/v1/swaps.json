@@ -1,5 +1,5 @@
 {
- "description": "Swaps for an activity, ranked by the muscles they share and the equipment you have, as Swaps.swift and byobot/swaps.py rank them. equipment null means you have everything; limit defaults to 8.",
+ "description": "Swaps for an activity, ranked by the muscles they share and the equipment you have, as the core ranks them. equipment null means you have everything; limit defaults to 8.",
  "library": [
   {
    "id": "barbell_back_squat",

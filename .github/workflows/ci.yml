@@ -31,6 +31,24 @@ jobs:
       - name: A synthetic year against the model
         run: cargo test --locked --release -p byobot-core --test referee -- --ignored
 
+  mutants:
+    name: Mutants in the changed lines
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: cargo-mutants
+        run: cargo install --locked cargo-mutants@27.1.0
+      - name: The tests catch every mutant of a changed line
+        # The slowest tests run in the Rust core job.
+        run: |
+          git diff origin/${{ github.base_ref }}... > changed.diff
+          cargo mutants --in-diff changed.diff -p byobot-core -j 2 --timeout 300 \
+            -- -- --skip scale --skip crash --skip every_workout_counts_once
+
   model:
     name: Sync model
     runs-on: ubuntu-latest

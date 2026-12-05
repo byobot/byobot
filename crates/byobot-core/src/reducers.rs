@@ -9,7 +9,6 @@ use serde_json::{Map, Value};
 
 use crate::canonical::jcs;
 use crate::contract::{Contract, Read, Unreadable, items, moment, truthy};
-use crate::ids::sha256_hex;
 use crate::library::Library;
 use crate::mappers::{self, dict, get, hashable, need};
 use crate::{occurrences, views};
@@ -101,7 +100,7 @@ LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.plann
   AND l.part_id = e.planned_effort_id AND l.code = 'load'
 WHERE e.planned_effort_id IS NOT NULL;"#;
 /// Raise when records are derived differently, so stores rebuild on open.
-const RULES: u32 = 1;
+pub const RULES: u32 = 1;
 /// The tables each kind writes; its rows are those whose owner column (`id` unless named here) is the record's id.
 const TABLES: [(&str, &[&str]); 10] = [
     ("activity", &["activities"]),
@@ -149,11 +148,6 @@ pub fn ddl() -> &'static str {
         let views: String = all_views().map(|(_, view)| view).collect();
         format!("{TABLES_DDL}{}{views}\n", occurrences::DDL)
     })
-}
-
-/// What the derived tables are computed by besides the contract and the library: their DDL and rules.
-pub fn shape() -> String {
-    sha256_hex(&format!("{}{RULES}", ddl()))[..16].to_string()
 }
 
 fn all_views() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -240,15 +234,10 @@ fn sql(v: &Value) -> Read<Sql> {
     Ok(match v {
         Value::Null => Sql::Null,
         Value::Bool(b) => Sql::Integer(i64::from(*b)),
-        Value::Number(n) => number(n.as_f64().ok_or(Unreadable)?),
+        Value::Number(n) => n.as_i64().map_or(Sql::Real(n.as_f64().ok_or(Unreadable)?), Sql::Integer),
         Value::String(s) => Sql::Text(s.clone()),
         Value::Array(_) | Value::Object(_) => return Err(Unreadable),
     })
-}
-
-/// A whole number as an integer, as canonical JSON writes it.
-fn number(x: f64) -> Sql {
-    if x.fract() == 0.0 && x.abs() <= 9_007_199_254_740_992.0 { Sql::Integer(x as i64) } else { Sql::Real(x) }
 }
 
 /// A value kept as JSON text.
@@ -314,7 +303,7 @@ fn std(c: &Contract, code: Option<&str>, m: &Value) -> Read<[Sql; 4]> {
     } else {
         Sql::Null
     };
-    let num = |n: Option<f64>| n.map_or(Sql::Null, number);
+    let num = |n: Option<f64>| n.map_or(Sql::Null, Sql::Real);
     Ok([num(value), num(min), num(max), unit])
 }
 
@@ -352,10 +341,6 @@ fn metrics(
         )?;
     }
     Ok(())
-}
-
-fn none() -> BTreeMap<&'static str, &'static str> {
-    BTreeMap::new()
 }
 
 fn activity(conn: &Connection, rid: &str, p: &Value, source: &str) -> Out {
@@ -407,13 +392,13 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
         ],
     )?;
     let owner = ["planned_session", rid];
-    metrics(conn, c, owner, get(p, "metrics")?, text(""), &none())?;
+    metrics(conn, c, owner, get(p, "metrics")?, text(""), &BTreeMap::new())?;
     for (bi, block) in each(p, "blocks")?.iter().enumerate() {
         let id = sql(need(block, "id")?)?;
         let row =
             [text(rid), id.clone(), Sql::Integer(bi as i64), sql(get(block, "name")?)?, sql(get(block, "rounds")?)?];
         insert(conn, "planned_blocks", row)?;
-        metrics(conn, c, owner, get(block, "metrics")?, id.clone(), &none())?;
+        metrics(conn, c, owner, get(block, "metrics")?, id.clone(), &BTreeMap::new())?;
         for (ei, effort) in each(block, "efforts")?.iter().enumerate() {
             let effort_id = sql(need(effort, "id")?)?;
             insert(
@@ -428,7 +413,7 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
                     sql(get(effort, "side")?)?,
                 ],
             )?;
-            metrics(conn, c, owner, get(effort, "metrics")?, effort_id, &none())?;
+            metrics(conn, c, owner, get(effort, "metrics")?, effort_id, &BTreeMap::new())?;
         }
     }
     Ok(())
@@ -455,7 +440,7 @@ fn session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             sql(get(p, "status")?)?,
         ],
     )?;
-    metrics(conn, c, ["session", rid], get(p, "metrics")?, text(""), &none())
+    metrics(conn, c, ["session", rid], get(p, "metrics")?, text(""), &BTreeMap::new())
 }
 
 fn effort(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
@@ -482,7 +467,7 @@ fn effort(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             sql(get(p, "status")?)?,
         ],
     )?;
-    metrics(conn, c, ["effort", rid], get(p, "metrics")?, text(""), &none())
+    metrics(conn, c, ["effort", rid], get(p, "metrics")?, text(""), &BTreeMap::new())
 }
 
 /// An observation's row; `from` is the source, source record and overlay it was read from, if any.
@@ -577,7 +562,6 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             stored.push(o.as_object().ok_or(Unreadable)?);
         }
     }
-    let mut seen: HashMap<&str, usize> = HashMap::new();
     for &o in &stored {
         let code = o.get("code").and_then(Value::as_str).ok_or(Unreadable)?;
         let mut o = o.clone();
@@ -593,9 +577,7 @@ fn source_record(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
                 }
             }
         }
-        let n = seen.entry(code).or_default();
-        *n += 1;
-        let id = if *n > 1 { format!("{rid}:{code}:{n}") } else { format!("{rid}:{code}") };
+        let id = format!("{rid}:{code}");
         observation(conn, c, &id, &Value::Object(o), [sql(source)?, text(rid), opt(mine)])?;
     }
     let Some(session) = read.session.as_ref().filter(|s| truthy(s)) else { return Ok(()) };

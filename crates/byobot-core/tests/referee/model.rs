@@ -137,10 +137,10 @@ fn replanning_keeps_planned_effort_ids_by_position() {
     w.replica("phone");
     let p = rid("planned_session", "p1");
     let plan = json!({"scheduled_on": "2026-03-02", "name": "Legs",
-        "blocks": [{"id": "b1", "efforts": [{"id": "pe1", "activity_id": "back_squat"}]}]});
+        "blocks": [{"id": "b1", "efforts": [{"id": "pe1", "activity_id": "barbell_back_squat"}]}]});
     w.author("phone", Intent::Log(vec![("planned_session".into(), p.clone(), plan)]));
     let again = json!({"scheduled_on": "2026-03-02", "name": "Legs",
-        "blocks": [{"efforts": [{"activity_id": "back_squat", "metrics": {"reps": {"value": 3}}}]}]});
+        "blocks": [{"efforts": [{"activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 3}}}]}]});
     w.author("phone", Intent::Replan(p.clone(), again));
     w.check("phone");
     let block = &w.expected("phone")["records"][format!("planned_session/{p}")]["fields"]["blocks"][0];

@@ -14,6 +14,7 @@ CI runs all of these. A change is done when they pass.
 ## Rules
 
 - The core is the Rust crate `crates/byobot-core`; `crates/byobot-model` is the plain model its tests check it against.
+- Every data command is one entry in the core's command table (`crates/byobot-core/src/table.rs`), with every check and write rule in the core. The CLI, MCP, HTTP and the app's FFI only parse, call the table and format.
 - `schema/v1` is the source of truth. A schema change ships with fixtures in `schema/fixtures/v1`, regenerated Swift, and Rust and Swift tests.
 - Never edit generated files by hand: `apps/ios/ByobotKit/Sources/ByobotKit/Generated/`, `apps/ios/Byobot/Generated/` and `apps/ios/Byobot/Assets.xcassets`.
 - The `events` table, the byobot logbook, is append-only; erase only blanks payloads.

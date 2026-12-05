@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
+use crate::canonical::same;
 use crate::contract::{instant, text, truthy};
 use crate::library::Library;
 use crate::mappers;
@@ -17,13 +18,18 @@ pub const AUTHORED: [&str; 8] =
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
 
 /// What remove and undo work on.
+pub const TAKEN_BACK: [&str; 9] =
+    ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation", "overlay"];
+/// An erased id can't be written again, so a setting never is.
+pub const ERASABLE: [&str; 8] =
+    ["activity", "location", "plan", "planned_session", "session", "effort", "observation", "source_record"];
+
 fn taken_back(kind: &str) -> bool {
-    AUTHORED.contains(&kind) || kind == "overlay"
+    TAKEN_BACK.contains(&kind)
 }
 
-/// An erased id can't be written again, so a setting never is.
 fn erasable(kind: &str) -> bool {
-    (AUTHORED.contains(&kind) && kind != "setting") || kind == "source_record"
+    ERASABLE.contains(&kind)
 }
 
 fn invalid(m: impl Into<String>) -> Error {
@@ -104,7 +110,7 @@ fn times(store: &Store, mut fields: Map<String, Value>) -> Result<Map<String, Va
 /// `before` already held.
 fn written(store: &mut Store, kind: &str, payload: Value, before: Option<&Value>) -> Result<Value> {
     let payload = timed(store, kind, payload)?;
-    let mut refused = if payload.is_object() { store.contract.refusals(kind, &payload) } else { vec![] };
+    let mut refused = store.contract.refusals(kind, &payload);
     if let Some(before) = before.filter(|b| truthy(b)) {
         let held = store.contract.refusals(kind, before);
         refused.retain(|r| !held.contains(r));
@@ -140,8 +146,56 @@ fn one(mut written: Vec<Value>) -> Value {
     written.swap_remove(0)
 }
 
+/// A planned session must name activities, a location and a plan that exist, or written in the same log, or the app
+/// can't show it.
+fn check_references(store: &Store, records: &[(&str, Option<&str>, &Value)]) -> Result<()> {
+    let pending: BTreeSet<(&str, &str)> = records.iter().filter_map(|(kind, id, _)| Some((*kind, (*id)?))).collect();
+    let mut wanted: [(&str, &str, BTreeSet<&str>); 3] = [
+        ("activity", "activities", BTreeSet::new()),
+        ("location", "locations", BTreeSet::new()),
+        ("plan", "plans", BTreeSet::new()),
+    ];
+    for (_, _, p) in records.iter().filter(|(kind, _, _)| *kind == "planned_session") {
+        let blocks = p["blocks"].as_array().into_iter().flatten();
+        let efforts = blocks.flat_map(|b| b["efforts"].as_array().into_iter().flatten());
+        wanted[0].2.extend(efforts.filter_map(|e| e["activity_id"].as_str()));
+        wanted[1].2.extend(p["location_id"].as_str());
+        wanted[2].2.extend(p["links"]["part_of"]["id"].as_str());
+    }
+    let mut errors = vec![];
+    for (kind, table, ids) in wanted {
+        let ids: Vec<&str> = ids.into_iter().filter(|i| !pending.contains(&(kind, *i))).collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let known: Vec<String> = store
+            .rows(&format!("SELECT id FROM {table}"), &[])?
+            .into_iter()
+            .filter_map(|mut r| match r.pop() {
+                Some((_, rusqlite::types::Value::Text(id))) => Some(id),
+                _ => None,
+            })
+            .collect();
+        let names: Vec<&str> = known.iter().map(String::as_str).collect();
+        for missing in ids.into_iter().filter(|i| !names.contains(i)) {
+            let mut error = json!({"kind": kind, "id": missing});
+            let close: Vec<&str> = crate::query::closest(missing, &names).into_iter().take(3).collect();
+            if !close.is_empty() {
+                error["did_you_mean"] = json!(close);
+            }
+            errors.push(error);
+        }
+    }
+    if errors.is_empty() {
+        return Ok(());
+    }
+    Err(Error::Hinted("the planned session names records that don't exist".into(), errors.into()))
+}
+
 /// Create records, all or none. An id already in use is refused, never overwritten.
 pub fn log(store: &mut Store, actor: &Value, records: &[New]) -> Result<Vec<Value>> {
+    let named: Vec<_> = records.iter().map(|r| (r.kind.as_str(), r.id.as_deref(), &r.payload)).collect();
+    check_references(store, &named)?;
     let mut changes = vec![];
     for r in records {
         authored(&r.kind)?;
@@ -152,10 +206,7 @@ pub fn log(store: &mut Store, actor: &Value, records: &[New]) -> Result<Vec<Valu
         if r.kind == "activity" {
             check_activity_id(&store.library, &rid)?;
         }
-        let payload = match &r.payload {
-            p @ Value::Object(_) if r.kind == "planned_session" => parts(&rid, p.clone(), &[]),
-            p => p.clone(),
-        };
+        let payload = if r.kind == "planned_session" { parts(&rid, r.payload.clone(), &[]) } else { r.payload.clone() };
         let payload = written(store, &r.kind, payload, None)?;
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
     }
@@ -269,6 +320,7 @@ pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Val
 /// Write a planned session's new version. Blocks and planned efforts given without ids keep their old ids (see
 /// `parts`), so efforts already logged against them stay linked.
 pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Result<Value> {
+    check_references(store, &[("planned_session", Some(rid), &payload)])?;
     let current = store.current("planned_session", rid)?;
     let old = current.as_ref().and_then(|e| e["payload"]["blocks"].as_array().cloned()).unwrap_or_default();
     let payload = parts(rid, payload, &old);
@@ -494,12 +546,12 @@ pub fn undo(store: &mut Store, actor: &Value, event_id: &str) -> Result<Vec<Valu
         let base =
             Change { kind: kind.clone(), id: rid.clone(), reverts, prev: Some(ids.clone()), ..Change::default() };
         if before.is_empty() {
-            changes.push(Change { op: "retract".into(), payload: Some(json!({})), ..base });
+            changes.push(Change { op: "retract".into(), ..base });
             continue;
         }
         for b in before {
             changes.push(if b["op"] == "retract" {
-                Change { op: "retract".into(), payload: Some(json!({})), ..base.clone() }
+                Change { op: "retract".into(), ..base.clone() }
             } else {
                 let kind_version = b["kind_version"].as_u64();
                 Change { op: "put".into(), payload: Some(b["payload"].clone()), kind_version, ..base.clone() }
@@ -556,9 +608,72 @@ pub fn resolve(
     Ok(one(store.write(actor, &[Change { prev: Some(prev), ..change }])?))
 }
 
+/// Import your own activities, each with its id: added if new; one you already have is kept unless `replace`.
+pub fn import_activities(store: &mut Store, actor: &Value, items: &[Value], replace: bool) -> Result<Value> {
+    for (i, item) in items.iter().enumerate() {
+        let (rid, payload) = split_id(item);
+        let errors = match rid {
+            Some(rid) => store.contract.payload_errors("activity", &payload, Some(rid)),
+            None => vec!["it needs an id".into()],
+        };
+        if !errors.is_empty() {
+            return Err(Error::Hinted(format!("activity {i} is not valid"), errors.into()));
+        }
+        check_activity_id(&store.library, rid.unwrap_or_default())?;
+    }
+    let (mut added, mut replaced, mut kept, mut changes) = (vec![], vec![], vec![], vec![]);
+    for item in items {
+        let (rid, payload) = split_id(item);
+        let rid = rid.unwrap_or_default();
+        let found = store.current("activity", rid)?;
+        if found.as_ref().is_some_and(|f| !replace || same(&f["payload"], &payload)) {
+            kept.push(rid);
+            continue;
+        }
+        if found.is_some() {
+            replaced.push(rid)
+        } else {
+            added.push(rid)
+        }
+        changes.push(Change { create: found.is_none(), ..put("activity", rid, payload, found.as_ref()) });
+    }
+    if !changes.is_empty() {
+        store.write(actor, &changes)?;
+    }
+    Ok(json!({"added": added, "replaced": replaced, "kept": kept}))
+}
+
+fn split_id(item: &Value) -> (Option<&str>, Value) {
+    let payload = item.as_object().map(|o| o.iter().filter(|(k, _)| *k != "id").map(|(k, v)| (k.clone(), v.clone())));
+    (item["id"].as_str(), Value::Object(payload.into_iter().flatten().collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::Contract;
+    use crate::time::Moment;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_write_made_from_an_older_read_is_a_conflict() {
+        let path = std::env::temp_dir().join(crate::ids::uuid7()).join("byobot.db");
+        let open = || {
+            let wall = Box::new(|| Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 });
+            let contract = Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap());
+            Store::open(&path, contract, Library::shipped(), Some("example-laptop"), wall, None).unwrap()
+        };
+        let (mut cli, mut host) = (open(), open());
+        let me = json!({"kind": "human", "id": "me"});
+        let paris =
+            New { kind: "setting".into(), id: Some("home_zone".into()), payload: json!({"value": "Europe/Paris"}) };
+        log(&mut cli, &me, &[paris]).unwrap();
+        let read = cli.current("setting", "home_zone").unwrap();
+        edit(&mut host, &me, "setting", "home_zone", &json!({"value": "Europe/Rome"})).unwrap();
+        cli.write(&me, &[put("setting", "home_zone", json!({"value": "Europe/Oslo"}), read.as_ref())]).unwrap();
+        assert_eq!(cli.conflicts("setting", "home_zone").unwrap()[0].1.len(), 2);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
 
     #[test]
     fn the_rfc_7386_examples() {
