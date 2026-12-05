@@ -1,7 +1,8 @@
-// Protocol 2: the phone and the server as replicas of one store, sending each other the events the other lacks.
+// Sync: the phone and the server as replicas of one store, sending each other the events the other lacks.
 // A phone keeps the server's log head as of its last answer, how far into that log it has pulled, and how much of its
-// own log the server has confirmed. The head stands for the server's log length and a running hash of it, so any rewind
-// of the server, such as a restore from backup, is noticed and both sides start over by event id.
+// own log the server has confirmed. The head stands for the server's log length and a running hash of its event ids in
+// arrival order (not their content, which an erase blanks in place), so any rewind of the server, such as a restore
+// from backup, is noticed and both sides start over by event id.
 module sync {
   // "none" is the protocol; any other value puts back one bug, to show the rules catch it.
   const BUG: str
@@ -200,7 +201,8 @@ module sync {
     s' = { ...s, backup: { store: s.store.get(SERVER), held: s.held.get(SERVER), blank: s.blank.get(SERVER), log: s.log.get(SERVER) }, backedUp: true },
   }
 
-  // The server's files are put back from the backup, pairings and all.
+  // The server's events are put back from the backup in arrival order. Pairings stay behind: phones pair again,
+  // keeping what they hold.
   action restore: bool = all {
     not(s.settled),
     s.backedUp,
