@@ -28,6 +28,10 @@ struct Server {
 impl Server {
     fn start(home: &Home) -> Server {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        Server::at(home, port)
+    }
+
+    fn at(home: &Home, port: u16) -> Server {
         let url = format!("http://127.0.0.1:{port}");
         std::fs::create_dir_all(&home.0).unwrap();
         let log = std::fs::File::create(home.0.join("host.log")).unwrap();
@@ -197,9 +201,9 @@ fn token(answer: &Value) -> &str {
     answer["access_token"].as_str().unwrap()
 }
 
-fn phone(home: &Home) -> Store {
+fn phone(home: &Home, name: &str) -> Store {
     std::fs::create_dir_all(&home.0).unwrap();
-    Store::open(&home.0.join("phone.db"), Options::default()).unwrap()
+    Store::open(&home.0.join(format!("{name}.db")), Options::default()).unwrap()
 }
 
 fn effort(store: &mut Store, reps: i64) {
@@ -222,7 +226,7 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     account(&home, &server, "guest");
     let token = sign_in(&server, "guest", "sync");
     assert_eq!(token["scope"], "read write sync");
-    let mut phone = phone(&home);
+    let mut phone = phone(&home, "phone");
     let ask = |phone: &Store| server.post("/sync", Some(self::token(&token)), &sync::request(phone, 2).unwrap()).1;
 
     let joined = ask(&phone);
@@ -252,8 +256,7 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     assert_eq!(listed["items"].as_array().unwrap().len(), 5, "{listed}");
 
     drop(server);
-    let kept = Store::open(&home.0.join("profiles/guest/byobot.db"), Options::default()).unwrap();
-    assert_eq!(ids(&kept), ids(&phone));
+    assert_eq!(ids(&kept(&home)), ids(&phone));
 }
 
 #[test]
@@ -505,4 +508,119 @@ fn the_log_says_what_failed_where_in_plain_text() {
     assert!(!line.contains('\u{1b}'), "{line}");
     assert!(line.contains("account=guest") && line.contains("path=/api/status"), "{line}");
     assert!(!log.contains(self::token(&token)));
+}
+
+fn sample(store: &mut Store, id: &str, kg: f64) {
+    let sample = json!({"source": "apple_health", "source_id": id, "type": "HKQuantityTypeIdentifierBodyMass",
+        "start": "2026-03-01T07:00:00Z", "end": "2026-03-01T07:00:00Z", "value": kg, "unit": "kg",
+        "raw": {"modified_at": "2026-03-01T08:00:00Z"}});
+    byobot_core::sources::ingest_samples(store, &[sample], &[]).unwrap();
+}
+
+/// The account's store as the server kept it.
+fn kept(home: &Home) -> Store {
+    Store::open(&home.0.join("profiles/guest/byobot.db"), Options::default()).unwrap()
+}
+
+/// Each live record's current version and whether it's in conflict, and the erased records.
+fn records(store: &Store) -> Value {
+    let live = store.records("").unwrap().into_iter().map(|(r, _)| json!([r.kind, r.id, r.current, r.conflict]));
+    json!({"live": live.collect::<Vec<_>>(), "erased": store.erased().unwrap()})
+}
+
+/// Sync as the app does, until neither side has anything the other lacks.
+fn settle(server: &Server, token: &str, phone: &mut Store) {
+    let mut started_over = false;
+    for _ in 0..20 {
+        let answer = server.post("/sync", Some(token), &sync::request(phone, sync::BATCH).unwrap()).1;
+        match sync::apply(phone, &answer).unwrap() {
+            Applied::Synced { more: false } => return,
+            Applied::Synced { more: true } => {}
+            Applied::Reset | Applied::Joined if !started_over => started_over = true,
+            again => panic!("{again:?} twice"),
+        }
+    }
+    panic!("sync didn't settle");
+}
+
+#[test]
+fn two_phones_with_their_own_logbooks_and_an_imported_one_end_up_with_every_event() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    home.ok(&["--profile", "guest", "log", "location", "--id", "example_gym", r#"{"name": "Example gym"}"#]);
+    let other = Home::new();
+    let squat = r#"{"activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 5}}}"#;
+    other.ok(&["log", "effort", squat]);
+    let file = other.0.join("other.jsonl");
+    other.ok(&["export", file.to_str().unwrap()]);
+    let import = ["--profile", "guest", "import", "logbook", file.to_str().unwrap()];
+    assert_eq!(home.ok(&import)["events"], json!({"accepted": 1}));
+
+    let (mut a, mut b) = (phone(&home, "a"), phone(&home, "b"));
+    effort(&mut a, 1);
+    sample(&mut a, "a1", 80.5);
+    effort(&mut b, 2);
+    sample(&mut b, "b1", 81.0);
+    sample(&mut b, "a1", 81.5);
+    let (ta, tb) = (sign_in(&server, "guest", "sync"), sign_in(&server, "guest", "sync"));
+    let (ta, tb) = (token(&ta), token(&tb));
+    settle(&server, ta, &mut a);
+    settle(&server, tb, &mut b);
+    settle(&server, ta, &mut a);
+    assert_eq!(a.store_id(), b.store_id());
+
+    let late = server.post("/sync", Some(tb), &sync::request(&b, sync::BATCH).unwrap()).1;
+    effort(&mut b, 3);
+    let gone = a.records("effort").unwrap()[0].0.id.clone();
+    writes::erase(&mut a, &json!({"kind": "human", "id": "me"}), "effort", &gone, false).unwrap();
+    settle(&server, ta, &mut a);
+    settle(&server, tb, &mut b);
+    sync::apply(&mut b, &late).unwrap();
+    settle(&server, tb, &mut b);
+    settle(&server, ta, &mut a);
+
+    drop(server);
+    let kept = kept(&home);
+    assert_eq!(ids(&kept).len(), 9, "the server's 2 events, a's 2, b's 3, b's later effort and a's erase");
+    for phone in [&a, &b] {
+        assert_eq!(ids(phone), ids(&kept));
+        assert_eq!(records(phone), records(&kept));
+    }
+    assert_eq!(kept.erased().unwrap(), [("effort".to_string(), gone)]);
+}
+
+#[test]
+fn a_server_stopped_mid_sync_loses_and_doubles_nothing() {
+    let home = Home::new();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut server = Server::at(&home, port);
+    account(&home, &server, "guest");
+    home.ok(&["--profile", "guest", "log", "location", "--id", "example_gym", r#"{"name": "Example gym"}"#]);
+    let app = sign_in(&server, "guest", "sync");
+    let mut phone = phone(&home, "phone");
+    for reps in 0..1200 {
+        effort(&mut phone, reps);
+    }
+    sample(&mut phone, "a1", 80.5);
+    for after in [0, 20, 100, 200, 400, 600, 900] {
+        let request = sync::request(&phone, sync::BATCH).unwrap();
+        let (agent, url, token) = (server.agent.clone(), format!("{}/sync", server.url), token(&app).to_string());
+        let call = std::thread::spawn(move || {
+            let mut r = agent.post(url).header("Authorization", &format!("Bearer {token}")).send_json(&request).ok()?;
+            serde_json::from_str::<Value>(&r.body_mut().read_to_string().ok()?).ok()
+        });
+        std::thread::sleep(Duration::from_millis(after));
+        drop(server);
+        if let Some(answer) = call.join().unwrap() {
+            sync::apply(&mut phone, &answer).unwrap();
+        }
+        server = Server::at(&home, port);
+    }
+    settle(&server, token(&app), &mut phone);
+    drop(server);
+    let kept = kept(&home);
+    assert_eq!(ids(&kept).len(), 1202);
+    assert_eq!(ids(&kept), ids(&phone));
+    assert_eq!(records(&kept), records(&phone));
 }
