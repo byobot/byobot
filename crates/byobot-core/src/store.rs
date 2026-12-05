@@ -431,19 +431,20 @@ impl Store {
         let checkpoint = |s: &mut Store| -> Result<i64> {
             Ok(s.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?)
         };
-        let busy = self.no_wait(|s| {
+        let read = self.no_wait(|s| {
             if checkpoint(s)? != 0 {
                 return Ok(true); // a reader holds an older snapshot; a rewrite now would only grow the WAL
             }
             s.conn.execute_batch("VACUUM")?;
             Ok(checkpoint(s)? != 0)
         });
-        match busy {
+        match read {
             Ok(false) => {
                 self.conn.execute("DELETE FROM meta WHERE key = 'compact_pending'", [])?;
                 Ok(())
             }
-            Ok(true) | Err(Error::Sqlite(rusqlite::Error::SqliteFailure(_, _))) => Ok(()), // another connection is reading
+            Ok(true) => Ok(()),
+            Err(Error::Sqlite(e)) if busy(&e) => Ok(()), // another connection is reading
             Err(e) => Err(e),
         }
     }
@@ -1118,6 +1119,10 @@ fn peer(row: &Row) -> rusqlite::Result<Value> {
         |i: usize| -> rusqlite::Result<Value> { Ok(row.get::<_, Option<String>>(i)?.map_or(Value::Null, Value::from)) };
     Ok(json!({"device_id": text(0)?, "name": text(1)?, "paired_at": text(2)?, "last_seen_at": text(3)?,
         "revoked_at": text(4)?}))
+}
+
+fn busy(e: &rusqlite::Error) -> bool {
+    matches!(e.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
 }
 
 fn same_secret(a: &[u8], b: &[u8]) -> bool {
