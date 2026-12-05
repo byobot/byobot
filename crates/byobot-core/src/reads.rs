@@ -190,10 +190,7 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, brief: bool
     let mut rows = objects(store, &format!("{sql}{filter} ORDER BY {order} LIMIT ?"), &w.args)?;
     let truncated = rows.len() > limit;
     rows.truncate(limit);
-    let newer: BTreeSet<String> = match kind {
-        "events" | "workouts" => BTreeSet::new(),
-        _ => store.newer(kind)?.into_iter().map(|(_, id)| id).collect(),
-    };
+    let newer: BTreeSet<String> = store.newer(kind)?.into_iter().map(|(_, id)| id).collect();
     let items = rows.into_iter().map(|row| shape(store, kind, row, brief, &newer)).collect::<Result<Vec<_>>>()?;
     Ok(json!({"kind": kind, "count": items.len(), "truncated": truncated, "items": items}))
 }
