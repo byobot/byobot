@@ -213,7 +213,8 @@ impl Store {
         wall: Box<dyn FnMut() -> Moment>,
         trace: Option<Trace>,
     ) -> Result<Store> {
-        private(path).map_err(|e| Error::Store(format!("{}: {e}", path.display())))?;
+        let unusable = |e: std::io::Error| Error::Store(format!("{}: {e}", path.display()));
+        create(path).map_err(unusable)?;
         let mut conn = Connection::open(path)?;
         conn.busy_timeout(BUSY)?;
         if let Some(mut f) = trace {
@@ -224,6 +225,18 @@ impl Store {
             };
             conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(each))?;
         }
+        let version = user_version(&conn)?;
+        let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+        if version == 0 && tables > 0 {
+            return Err(Error::Store(format!("{} is not a byobot store", path.display())));
+        }
+        if version > STORE_VERSION {
+            return Err(Error::Store(format!(
+                "{} was written by a newer byobot (store version {version}); upgrade byobot",
+                path.display()
+            )));
+        }
+        private(path).map_err(unusable)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         // A write acknowledged to a phone must survive power loss, so every commit is flushed; on Apple systems
         // only fullfsync reaches the disk itself.
@@ -234,7 +247,7 @@ impl Store {
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
         let mut store = Store { conn, contract, library, wall, new_id: Box::new(uuid7) };
-        store.prepare(path, device_id)?;
+        store.prepare(device_id)?;
         store.compact()?;
         Ok(store)
     }
@@ -245,18 +258,8 @@ impl Store {
         self
     }
 
-    fn user_version(&self) -> Result<i64> {
-        Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
-    }
-
-    fn prepare(&mut self, path: &Path, device_id: Option<&str>) -> Result<()> {
-        let version = self.user_version()?;
-        if version > STORE_VERSION {
-            return Err(Error::Store(format!(
-                "{} was written by a newer byobot (store version {version}); upgrade byobot",
-                path.display()
-            )));
-        }
+    fn prepare(&mut self, device_id: Option<&str>) -> Result<()> {
+        let version = user_version(&self.conn)?;
         // A store already in shape opens without the write lock, so a read never waits on a writer.
         if version != 0
             && !self.reshaped()?
@@ -266,7 +269,7 @@ impl Store {
         }
         self.transaction(|s| {
             // Another process may have created the store while this one waited for the write lock.
-            let version = s.user_version()?;
+            let version = user_version(&s.conn)?;
             let reshaped = version != 0 && s.reshaped()?;
             if reshaped {
                 reducers::drop(&s.conn)?;
@@ -1121,9 +1124,12 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-/// Health data: the folder and the files are the owner's alone. SQLite gives its -wal and -shm files the
-/// database file's mode.
-fn private(path: &Path) -> std::io::Result<()> {
+fn user_version(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+/// Health data: the folder and the file are the owner's alone from the start.
+fn create(path: &Path) -> std::io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
@@ -1133,8 +1139,17 @@ fn private(path: &Path) -> std::io::Result<()> {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        use std::os::unix::fs::OpenOptionsExt;
         std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path)?;
+    }
+    Ok(())
+}
+
+/// A store's files made before that, too. SQLite gives its -wal and -shm files the database file's mode.
+fn private(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
         for f in
             [path.to_path_buf(), format!("{}-wal", path.display()).into(), format!("{}-shm", path.display()).into()]
         {
@@ -1212,6 +1227,28 @@ mod tests {
         assert_eq!(nested.unwrap_err().to_string(), full().to_string());
         assert!(store.conn.is_autocommit());
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_file_it_cant_use_is_refused_unchanged() {
+        let dir = std::env::temp_dir().join(uuid7());
+        std::fs::create_dir(&dir).unwrap();
+        for (name, version) in [("other.db", 0), ("newer.db", STORE_VERSION + 1)] {
+            let path = dir.join(name);
+            let other = Connection::open(&path).unwrap();
+            other.execute_batch("CREATE TABLE notes (text TEXT)").unwrap();
+            other.pragma_update(None, "user_version", version).unwrap();
+            drop(other);
+            let contract = Arc::new(Contract::new(Contract::shipped().registry().clone()).unwrap());
+            let wall = Box::new(|| Moment { micros: 0, offset_minutes: 0 });
+            let open = Store::open(&path, contract, Library::shipped(), None, wall, None);
+            assert!(matches!(open, Err(Error::Store(_))), "{name}");
+            let other = Connection::open(&path).unwrap();
+            let mode: String = other.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+            let tables: i64 = other.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0)).unwrap();
+            assert_eq!((mode.as_str(), tables), ("delete", 1), "{name}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
