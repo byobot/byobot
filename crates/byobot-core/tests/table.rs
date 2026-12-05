@@ -469,10 +469,17 @@ fn query_and_describe_read_the_store() {
     let rows = s.run("query", json!({"sql": "SELECT id FROM locations"}));
     assert_eq!(rows["rows"], json!([{"id": "example_gym"}]));
     assert!(s.try_run("query", json!({"sql": "DELETE FROM locations"})).is_err());
+    for kept in ["SELECT token_sha256 FROM devices", "SELECT * FROM meta"] {
+        assert!(s.try_run("query", json!({"sql": kept})).is_err(), "{kept}");
+    }
+    s.run("query", json!({"sql": "SELECT name FROM devices"}));
     let all = s.run("describe", json!({}));
     assert!(all.is_object());
     let one = s.run("describe", json!({"table": "locations", "values": 1}));
     assert!(one["columns"].is_array() || one["columns"].is_object(), "{one}");
+    let key = |s: &mut Scratch, t: &str| s.run("describe", json!({"table": t}))["key"].clone();
+    assert_eq!(key(&mut s, "daily"), json!(["date", "code"]));
+    assert_eq!(key(&mut s, "occurrence_items"), json!(["kind", "id"]));
 }
 
 #[test]
