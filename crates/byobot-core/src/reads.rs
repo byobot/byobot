@@ -87,7 +87,7 @@ fn bound(at: &str) -> Result<SqlValue> {
 
 /// A record's metrics by code, for the record itself or one part of it.
 pub fn metrics(store: &Store, kind: &str, rid: &str, part: &str) -> Result<Map<String, Value>> {
-    let sql = "SELECT code, value, min, max, unit, text, overlay_id FROM metrics \
+    let sql = "SELECT code, value, min, max, unit, text FROM metrics \
                WHERE owner_kind = ? AND owner_id = ? AND part_id = ? ORDER BY code";
     let mut out = Map::new();
     for mut r in objects(store, sql, &[text(kind), text(rid), text(part)])? {
@@ -99,9 +99,6 @@ pub fn metrics(store: &Store, kind: &str, rid: &str, part: &str) -> Result<Map<S
             .collect();
         if !r["text"].is_null() {
             m.insert("value".into(), r["text"].clone());
-        }
-        if r["overlay_id"].as_str().is_some_and(|o| !o.is_empty()) {
-            m.insert("corrected_by".into(), r["overlay_id"].clone());
         }
         out.insert(code, m.into());
     }
