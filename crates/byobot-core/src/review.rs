@@ -29,8 +29,7 @@ pub fn readable_seconds(seconds: f64) -> String {
 /// A number as it reads: whole numbers without a fraction.
 fn number(v: &Value) -> String {
     match v.as_f64() {
-        Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", f as i64),
-        Some(f) => format!("{f}"),
+        Some(f) => f.to_string(),
         None => v.as_str().map_or_else(|| v.to_string(), String::from),
     }
 }
