@@ -546,6 +546,9 @@ mod tests {
         let second = db.refresh(token, &id).unwrap();
         assert_ne!(second["access_token"], first["access_token"]);
         assert!(db.caller(first["access_token"].as_str().unwrap()).unwrap().is_some(), "until it expires");
+        let sql = "SELECT expires_at FROM tokens WHERE refresh AND spent = 0";
+        let expires: i64 = db.conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        assert!((now() + 90 * 86400 - 60..=now() + 90 * 86400).contains(&expires), "a refresh token lasts 90 days");
 
         let next = second["refresh_token"].as_str().unwrap();
         db.conn.execute("UPDATE tokens SET expires_at = ? WHERE refresh AND spent = 0", [now()]).unwrap();
