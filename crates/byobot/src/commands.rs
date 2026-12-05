@@ -1,10 +1,12 @@
 //! The core's commands and the program's own data commands, as one table: the CLI and MCP read them from here.
 
+use std::path::Path;
 use std::sync::OnceLock;
 
 use byobot_core::error::Error;
 use byobot_core::table::{self, Command, Type, command, param};
 
+use crate::backup;
 use crate::whoop::Whoop;
 
 pub fn all() -> impl Iterator<Item = &'static Command> {
@@ -33,6 +35,18 @@ fn own() -> &'static [Command] {
                 "The first import reads 90 days; later ones start a week before the latest record, so rescores are \
                  picked up, and importing again changes nothing. Every record is kept as WHOOP sent it. Needs \
                  `byobot connect whoop` once, in a terminal.",
+            )
+            .writes(),
+            command(
+                "import logbook",
+                "Import another logbook's events from its export file.",
+                vec![param("path", Type::Text, "The export file.").required().positional()],
+                |store, _, args| backup::import(store, Path::new(args.text("path").unwrap_or_default())),
+            )
+            .about(
+                "For a logbook kept apart from this one, such as on another server. Importing the same file again \
+                 changes nothing. To make a store with nothing in it the one an export came from, use `byobot \
+                 restore`.",
             )
             .writes(),
         ]
