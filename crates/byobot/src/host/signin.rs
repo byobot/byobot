@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
 use byobot_core::error::Error;
+use tokio::sync::Semaphore;
 
 use super::accounts::now;
 
@@ -14,6 +15,19 @@ const LONGEST: usize = 200;
 /// Wrong passwords an account takes in one window before it refuses more until the window ends.
 const TRIES: u32 = 10;
 const WINDOW_SECONDS: i64 = 15 * 60;
+/// Password hashes and checks at once. Each takes about 19 MiB, and goes on after its request is dropped.
+static HASHING: Semaphore = Semaphore::const_new(4);
+
+/// `f`, a password hash or check, on a blocking thread once there is room; None if the thread failed.
+pub async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let room = HASHING.acquire().await.expect("never closed");
+    tokio::task::spawn_blocking(move || {
+        let _room = room;
+        f()
+    })
+    .await
+    .ok()
+}
 
 pub fn hash(password: &str) -> Result<String, Error> {
     let n = password.chars().count();

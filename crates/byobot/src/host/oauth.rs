@@ -237,7 +237,7 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         Err(e) => return refusal(&e),
     };
     let known = kept.is_some();
-    let right = tokio::task::spawn_blocking(move || match kept {
+    let right = signin::hashing(move || match kept {
         Some(hash) => signin::matches(&hash, &password),
         None => {
             let _ = signin::matches(stand_in(), &password);
@@ -399,10 +399,10 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
     if Some(&password) != again {
         return password_form(&account, "The two passwords aren't the same.");
     }
-    let hashed = match tokio::task::spawn_blocking(move || signin::hash(&password)).await {
-        Ok(Ok(h)) => h,
-        Ok(Err(e)) => return password_form(&account, &e.to_string()),
-        Err(_) => return refusal(&Error::Store("can't hash the password".into())),
+    let hashed = match signin::hashing(move || signin::hash(&password)).await {
+        Some(Ok(h)) => h,
+        Some(Err(e)) => return password_form(&account, &e.to_string()),
+        None => return refusal(&Error::Store("can't hash the password".into())),
     };
     match host.accounts(|a| a.accept(&code, &hashed)) {
         Ok(account) => {
