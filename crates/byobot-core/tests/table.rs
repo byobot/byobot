@@ -101,6 +101,8 @@ fn names_are_lowercase_and_unique() {
         assert!(!c.destructive || c.writes, "{}", c.name);
     }
     assert!(!command_named("erase").unwrap().agents);
+    let table = &command_named("describe").unwrap().params[0];
+    assert!(table.positional && !table.required, "an optional argument may be given in order");
 }
 
 #[test]
