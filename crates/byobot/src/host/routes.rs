@@ -19,6 +19,7 @@ use http_body_util::Limited;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use serde_json::{Map, Value, json};
+use tracing::Instrument;
 
 use super::accounts::Access;
 use super::{Host, oauth};
@@ -74,8 +75,9 @@ fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
 /// Only a live access token gets past here, and no request from another site, so a page someone visits can't use
 /// a token their browser holds. The body isn't read until both pass.
 async fn sign_in(State(host): State<Arc<Host>>, request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_string();
     match admit(&host, request) {
-        Ok(request) => next.run(request).await,
+        Ok((request, account)) => next.run(request).instrument(tracing::error_span!("request", %account, %path)).await,
         Err(mut refused) => {
             // The unread body leaves the connection unusable, so the client mustn't reuse it.
             refused.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
@@ -84,7 +86,8 @@ async fn sign_in(State(host): State<Arc<Host>>, request: Request, next: Next) ->
     }
 }
 
-fn admit(host: &Host, mut request: Request) -> Result<Request, Response> {
+/// The request with what it may reach, and its account.
+fn admit(host: &Host, mut request: Request) -> Result<(Request, String), Response> {
     if let Some(origin) = request.headers().get(header::ORIGIN)
         && origin.as_bytes() != host.origin().as_bytes()
     {
@@ -127,7 +130,7 @@ fn admit(host: &Host, mut request: Request) -> Result<Request, Response> {
     request.extensions_mut().insert(caller.access);
     let body = std::mem::take(request.body_mut());
     *request.body_mut() = Body::new(Limited::new(body, BODY));
-    Ok(request)
+    Ok((request, caller.account))
 }
 
 async fn deadline(request: Request, next: Next) -> Response {

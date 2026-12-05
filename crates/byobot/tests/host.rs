@@ -492,7 +492,7 @@ fn password_checks_a_client_gives_up_on_dont_pile_up() {
 }
 
 #[test]
-fn the_log_says_what_failed_in_plain_text() {
+fn the_log_says_what_failed_where_in_plain_text() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
@@ -503,5 +503,6 @@ fn the_log_says_what_failed_in_plain_text() {
     let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
     let line = log.lines().find(|l| l.contains("not a database")).expect("the fault is logged");
     assert!(!line.contains('\u{1b}'), "{line}");
+    assert!(line.contains("account=guest") && line.contains("path=/api/status"), "{line}");
     assert!(!log.contains(self::token(&token)));
 }
