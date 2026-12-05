@@ -164,10 +164,9 @@ pub fn day(n: i64, hour: i64, minute: i64) -> String {
     time::format(((n * 24 + hour) * 60 + minute) * 60_000_000 + ms("2026-03-01T00:00:00Z") * 1000, 0)
 }
 
+/// Event ids that sort like the model's: by device id, then by count.
 fn device_ids(name: &str, counter: Rc<Cell<u64>>) -> Box<dyn FnMut() -> String> {
-    let mut prefix = [0u8; 10];
-    assert!(name.len() <= 10, "replica name too long for the id scheme: {name}");
-    prefix[..name.len()].copy_from_slice(name.as_bytes());
+    let prefix: [u8; 10] = Uuid::parse_str(&device(name)).unwrap().as_bytes()[..10].try_into().unwrap();
     Box::new(move || {
         counter.set(counter.get() + 1);
         id_of(prefix, counter.get())
