@@ -184,3 +184,28 @@ fn a_whoop_night_and_the_day_it_starts_count_toward_the_morning_you_woke() {
         ]),
     );
 }
+
+#[test]
+fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
+    let f = fixture("plan");
+    let mut s = open(&f.0);
+    let plan = "01a2147e-0000-7000-8000-000000000001";
+    let target = json!({"reps": {"min": 8, "max": 12}, "load": {"min": 100, "max": 110, "unit": "[lb_av]"}});
+    let payload = json!({"scheduled_on": "2026-03-11", "name": "Pull",
+        "blocks": [{"id": "b", "efforts": [{"id": "row", "activity_id": "x.row", "metrics": target}]}]});
+    let mut set = lift("x.row", "2026-03-11T10:00:00-05:00", 7, Some(45.0), None, "example_gym");
+    set.payload["metrics"]["rir"] = json!({"value": 1});
+    set.payload["round"] = json!(1);
+    set.payload["links"] = json!({"answers": {"kind": "planned_session", "id": plan, "part": "row"}});
+    let planned = New { kind: "planned_session".into(), id: Some(plan.into()), payload };
+    let logged = commands::log(&mut s, &me(), &[planned, set]).unwrap();
+    drop(s);
+    let lb = 0.45359237;
+    assert_rows(
+        rows(&f.0, "SELECT * FROM plan_vs_actual"),
+        json!([{"effort_id": logged[1]["record"]["id"], "planned_session_id": plan, "planned_effort_id": "row", "activity_id": "x.row", "round": 1,
+            "local_date": "2026-03-11", "target_reps": null, "target_reps_min": 8.0, "target_reps_max": 12.0,
+            "target_load_kg": null, "target_load_kg_min": 100.0 * lb, "target_load_kg_max": 110.0 * lb,
+            "actual_reps": 7.0, "actual_load_kg": 45.0, "actual_rir": 1.0}]),
+    );
+}
