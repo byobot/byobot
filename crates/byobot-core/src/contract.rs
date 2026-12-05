@@ -310,10 +310,15 @@ impl Contract {
         Ok(true)
     }
 
-    /// Why a command won't write this payload: codes, units and values outside the registry, or a code
-    /// on a kind it isn't for. Delivery still keeps them; only writers are held to the registry.
+    /// Why a command won't write this payload: codes, units and values outside the registry, a code on a kind it
+    /// isn't for, or a zone this install doesn't know. Delivery still keeps them; only writers are held to them.
     pub fn refusals(&self, kind: &str, p: &Value) -> Vec<String> {
         let mut out = vec![];
+        if let (true, Some(Value::String(name))) = (kind == "setting", p.get("value")) {
+            if zone_shaped(name) && time::zone(name).is_none() {
+                out.push(format!("{name} isn't a time zone; use an IANA name such as America/New_York"));
+            }
+        }
         for (code, m) in measures(kind, p).unwrap_or_default() {
             let Some(code) = code.as_str() else { continue };
             let Some(spec) = self.codes.get(code) else {
@@ -399,6 +404,13 @@ impl Code {
 /// Whether the event is of a later schema_version: kept and relayed, never applied (except an erase).
 pub fn later(event: &Value) -> bool {
     event.get("schema_version").and_then(Value::as_f64).is_some_and(|v| v > SCHEMA_VERSION as f64)
+}
+
+/// Whether a setting's value is written as a zone name; only home_zone's is.
+fn zone_shaped(value: &str) -> bool {
+    static ZONE: OnceLock<Regex> = OnceLock::new();
+    let pattern = || Regex::new(shipped_schema("common.schema.json")["$defs"]["zone"]["pattern"].as_str().unwrap());
+    ZONE.get_or_init(|| pattern().unwrap()).is_match(value)
 }
 
 /// A shipped schema document by its file name, such as `sync.schema.json`.
@@ -549,6 +561,12 @@ mod tests {
         assert!(contract.refusals("overlay", &overlay).is_empty(), "an overlay corrects any kind's codes");
         let unknown = json!({"fields": {"metrics": {"nope": {"value": 1}}}});
         assert_eq!(contract.refusals("overlay", &unknown).len(), 1);
+        let zone = |name: &str| contract.payload_errors("setting", &json!({"value": name}), Some("home_zone"));
+        assert!(zone("Europe/Paris").is_empty() && zone("UTC").is_empty());
+        assert_eq!(
+            zone("Europe/Pariss"),
+            ["Europe/Pariss isn't a time zone; use an IANA name such as America/New_York"]
+        );
         let stage = |value: &str| contract.refusals("observation", &json!({"code": "sleep_stage", "value": value}));
         assert!(stage("awake").is_empty());
         assert!(stage("nope")[0].starts_with("sleep_stage has no value nope; use one of in_bed, "));

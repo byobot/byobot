@@ -66,8 +66,9 @@ pub fn check_activity_id(library: &Library, rid: &str) -> Result<()> {
 
 fn home_zone(store: &Store) -> Result<Option<TimeZone>> {
     let found = store.current("setting", "home_zone")?;
-    let name = found.as_ref().and_then(|e| e["payload"]["value"].as_str());
-    Ok(name.and_then(time::zone))
+    let Some(name) = found.as_ref().and_then(|e| e["payload"]["value"].as_str()) else { return Ok(None) };
+    let unknown = || invalid(format!("home_zone {name} isn't a time zone this byobot knows; set it again"));
+    time::zone(name).map(Some).ok_or_else(unknown)
 }
 
 fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {

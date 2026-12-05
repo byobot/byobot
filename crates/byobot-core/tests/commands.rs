@@ -166,6 +166,25 @@ fn times_without_an_offset_take_the_home_zone() {
 }
 
 #[test]
+fn a_home_zone_naming_no_zone_is_refused_and_never_falls_back() {
+    let d = Scratch::new("bad_zone");
+    let mut s = d.open("a");
+    let refused = commands::log(&mut s, &me(), &[new("setting", Some("home_zone"), json!({"value": "Europe/Pariss"}))]);
+    assert_eq!(invalid(refused), "Europe/Pariss isn't a time zone; use an IANA name such as America/New_York");
+    let delivered = Change {
+        kind: "setting".into(),
+        id: "home_zone".into(),
+        op: "put".into(),
+        payload: Some(json!({"value": "Europe/Pariss"})),
+        ..Change::default()
+    };
+    s.write(&me(), &[delivered]).unwrap();
+    let local = json!({"name": "Run", "time": {"start": "2026-03-02T10:00:00"}});
+    let refused = commands::log(&mut s, &me(), &[new("session", None, local)]);
+    assert!(invalid(refused).starts_with("home_zone Europe/Pariss isn't a time zone"));
+}
+
+#[test]
 fn a_timed_record_without_a_time_is_now() {
     let d = Scratch::new("now");
     let mut s = d.open("a");
