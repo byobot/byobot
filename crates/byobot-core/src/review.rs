@@ -11,11 +11,11 @@ use crate::time;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
 pub fn readable_seconds(seconds: f64) -> String {
-    if seconds < 60.0 {
-        return format!("{} s", seconds.round());
+    let s = seconds.round() as i64;
+    if s < 60 {
+        return format!("{s} s");
     }
-    if seconds < 600.0 {
-        let s = seconds.round() as i64;
+    if s < 600 {
         return if s % 60 == 0 { format!("{} min", s / 60) } else { format!("{} min {} s", s / 60, s % 60) };
     }
     let m = (seconds / 60.0).round() as i64;
