@@ -1,7 +1,7 @@
 //! Restoring from an export, and erasing.
 
-use byobot_core::commands::{self, New};
 use byobot_core::store::EXPORT_VERSION;
+use byobot_core::writes::{self, New};
 use byobot_model::Source;
 use serde_json::{Map, Value, json};
 
@@ -92,7 +92,7 @@ fn a_week_old_backup_catches_up_from_the_phone() {
 fn place(store: &mut byobot_core::store::Store, n: u32) {
     let new =
         New { kind: "location".into(), id: Some(format!("place_{n}")), payload: json!({"name": format!("Place {n}")}) };
-    commands::log(store, &json!({"kind": "human", "id": "me"}), &[new]).unwrap();
+    writes::log(store, &json!({"kind": "human", "id": "me"}), &[new]).unwrap();
 }
 
 #[test]

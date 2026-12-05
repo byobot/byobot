@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 pub mod canonical;
-pub mod commands;
 pub mod contract;
 pub mod error;
 pub mod hlc;
@@ -21,3 +20,4 @@ pub mod store;
 pub mod table;
 pub mod time;
 pub mod views;
+pub mod writes;

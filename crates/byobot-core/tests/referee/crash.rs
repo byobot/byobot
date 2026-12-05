@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use byobot_core::commands::{self, New};
 use byobot_core::library::Library;
 use byobot_core::sources;
 use byobot_core::store::Store;
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -88,7 +88,7 @@ fn work(op: &str, root: &Path, kill_at: u64) {
         "reshape" => {} // opening rebuilt it
         "erase" => {
             if !store.record("session", SESSION).unwrap().unwrap().erased {
-                commands::erase(&mut store, &me(), "session", SESSION, true).unwrap();
+                writes::erase(&mut store, &me(), "session", SESSION, true).unwrap();
             }
         }
         "sync" => _ = store.accept_many(&phone_events(20, 100)).unwrap(),
@@ -119,7 +119,7 @@ fn seed(root: &Path, op: &str) {
             "notes": "example-secret-note", "links": {"part_of": {"kind": "session", "id": SESSION}},
             "metrics": {"reps": {"value": 5}, "load": {"value": 100 + i, "unit": "kg"}}}),
     }));
-    commands::log(&mut store, &me(), &news).unwrap();
+    writes::log(&mut store, &me(), &news).unwrap();
     store.accept_many(&phone_events(5, 0)).unwrap();
     let export = store.export().unwrap();
     drop(store);

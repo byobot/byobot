@@ -1,15 +1,15 @@
-//! The authoring commands' own rules: what each refuses and what it writes.
+//! The writes' own rules: what each refuses and what it writes.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::error::Error;
 use byobot_core::library::Library;
 use byobot_core::store::{Change, MAX_PREV, Outcome, Store};
 use byobot_core::table::command_named;
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use byobot_core::{reads, sources};
 use serde_json::{Map, Value, json};
 
@@ -20,7 +20,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("byobot-commands-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("byobot-writes-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
@@ -71,7 +71,7 @@ fn effort(reps: i64) -> Value {
 }
 
 fn log(s: &mut Store, kind: &str, id: Option<&str>, payload: Value) -> Value {
-    commands::log(s, &me(), &[new(kind, id, payload)]).unwrap().remove(0)
+    writes::log(s, &me(), &[new(kind, id, payload)]).unwrap().remove(0)
 }
 
 fn rid(event: &Value) -> String {
@@ -105,9 +105,9 @@ fn workout(s: &mut Store) -> String {
 fn only_authored_kinds_are_logged_by_hand() {
     let d = Scratch::new("authored");
     let mut s = d.open("a");
-    let m = invalid(commands::log(&mut s, &me(), &[new("source_record", None, json!({}))]));
+    let m = invalid(writes::log(&mut s, &me(), &[new("source_record", None, json!({}))]));
     assert!(m == "source_record isn't written by hand", "{m}");
-    let m = invalid(commands::edit(&mut s, &me(), "overlay", "x", &json!({})));
+    let m = invalid(writes::edit(&mut s, &me(), "overlay", "x", &json!({})));
     assert_eq!(m, "overlay isn't written by hand");
 }
 
@@ -115,13 +115,13 @@ fn only_authored_kinds_are_logged_by_hand() {
 fn an_activity_is_the_librarys_or_your_own() {
     let d = Scratch::new("activity");
     let mut s = d.open("a");
-    let m = invalid(commands::log(&mut s, &me(), &[new("activity", Some("rowing_thing"), json!({"name": "Thing"}))]));
+    let m = invalid(writes::log(&mut s, &me(), &[new("activity", Some("rowing_thing"), json!({"name": "Thing"}))]));
     assert!(m.contains("x.rowing_thing"), "{m}");
     log(&mut s, "activity", Some("x.rowing_thing"), json!({"name": "Thing"}));
     log(&mut s, "activity", Some("ab_wheel"), json!({"name": "Ab wheel, mine"}));
     log(&mut s, "location", Some("ab_wheel"), json!({"name": "Same id, other kind"}));
-    commands::remove(&mut s, &me(), "location", "ab_wheel", None).unwrap();
-    commands::remove(&mut s, &me(), "activity", "ab_wheel", None).unwrap();
+    writes::remove(&mut s, &me(), "location", "ab_wheel", None).unwrap();
+    writes::remove(&mut s, &me(), "activity", "ab_wheel", None).unwrap();
     let source = "SELECT source FROM activities WHERE id = 'ab_wheel'";
     let conn = rusqlite::Connection::open(d.0.join("a.db")).unwrap();
     assert_eq!(conn.query_row(source, [], |r| r.get::<_, String>(0)).unwrap(), "library");
@@ -132,7 +132,7 @@ fn one_log_writes_a_record_once() {
     let d = Scratch::new("twice");
     let mut s = d.open("a");
     let twice = [new("location", Some("home"), json!({"name": "Home"})), new("location", Some("home"), json!({}))];
-    assert!(invalid(commands::log(&mut s, &me(), &twice)).contains("twice"));
+    assert!(invalid(writes::log(&mut s, &me(), &twice)).contains("twice"));
     assert!(s.is_empty().unwrap());
 }
 
@@ -162,7 +162,7 @@ fn times_without_an_offset_take_the_home_zone() {
         after["payload"]["time"],
         json!({"start": "2026-03-02T10:00:00.000-05:00", "end": "2026-03-02T11:00:00.000-05:00"})
     );
-    let edited = commands::edit(&mut s, &me(), "session", &rid(&before), &json!({"time": time})).unwrap();
+    let edited = writes::edit(&mut s, &me(), "session", &rid(&before), &json!({"time": time})).unwrap();
     assert_eq!(edited["payload"]["time"], after["payload"]["time"]);
 }
 
@@ -170,7 +170,7 @@ fn times_without_an_offset_take_the_home_zone() {
 fn a_home_zone_naming_no_zone_is_refused_and_never_falls_back() {
     let d = Scratch::new("bad_zone");
     let mut s = d.open("a");
-    let refused = commands::log(&mut s, &me(), &[new("setting", Some("home_zone"), json!({"value": "Europe/Pariss"}))]);
+    let refused = writes::log(&mut s, &me(), &[new("setting", Some("home_zone"), json!({"value": "Europe/Pariss"}))]);
     assert_eq!(invalid(refused), "Europe/Pariss isn't a time zone; use an IANA name such as America/New_York");
     let delivered = Change {
         kind: "setting".into(),
@@ -181,7 +181,7 @@ fn a_home_zone_naming_no_zone_is_refused_and_never_falls_back() {
     };
     s.write(&me(), &[delivered]).unwrap();
     let local = json!({"name": "Run", "time": {"start": "2026-03-02T10:00:00"}});
-    let refused = commands::log(&mut s, &me(), &[new("session", None, local)]);
+    let refused = writes::log(&mut s, &me(), &[new("session", None, local)]);
     assert!(invalid(refused).starts_with("home_zone Europe/Pariss isn't a time zone"));
 }
 
@@ -204,7 +204,7 @@ fn a_log_names_no_version_and_an_edit_names_the_one_it_read() {
     let mut s = d.open("a");
     let first = log(&mut s, "effort", None, effort(5));
     assert_eq!(first["prev"], json!([]));
-    let second = commands::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
+    let second = writes::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
     assert_eq!(second["prev"], json!([first["id"]]));
     assert_eq!(second["payload"]["metrics"], first["payload"]["metrics"]);
 }
@@ -238,9 +238,9 @@ fn an_edit_keeps_what_the_registry_refuses_but_adds_nothing_new() {
     let change =
         Change { kind: "effort".into(), id: P.into(), op: "put".into(), payload: Some(payload), ..Change::default() };
     s.write(&me(), &[change]).unwrap();
-    commands::edit(&mut s, &me(), "effort", P, &json!({"notes": "easy"})).unwrap();
+    writes::edit(&mut s, &me(), "effort", P, &json!({"notes": "easy"})).unwrap();
     let patch = json!({"metrics": {"another_code": {"value": 1}}});
-    assert!(invalid(commands::edit(&mut s, &me(), "effort", P, &patch)).contains("unknown code another_code"));
+    assert!(invalid(writes::edit(&mut s, &me(), "effort", P, &patch)).contains("unknown code another_code"));
 }
 
 #[test]
@@ -262,14 +262,14 @@ fn a_correction_merges_and_is_refused_when_it_would_run_backwards() {
     let mut s = d.open("a");
     let target = workout(&mut s);
     let fields = |v: Value| v.as_object().unwrap().clone();
-    let m = invalid(commands::correct(
+    let m = invalid(writes::correct(
         &mut s,
         &me(),
         &target,
         &fields(json!({"time": {"start": "2026-03-02T12:00:00-05:00"}})),
     ));
     assert!(m.contains("end before it starts"), "{m}");
-    let m = invalid(commands::correct(
+    let m = invalid(writes::correct(
         &mut s,
         &me(),
         &target,
@@ -277,10 +277,10 @@ fn a_correction_merges_and_is_refused_when_it_would_run_backwards() {
     ));
     assert!(m.contains("end before it starts"), "{m}");
     let both = json!({"time": {"start": "2026-03-02T12:00:00-05:00", "end": "2026-03-02T13:00:00-05:00"}});
-    commands::correct(&mut s, &me(), &target, &fields(both.clone())).unwrap();
-    let later = commands::correct(&mut s, &me(), &target, &fields(json!({"notes": "felt good"}))).unwrap();
+    writes::correct(&mut s, &me(), &target, &fields(both.clone())).unwrap();
+    let later = writes::correct(&mut s, &me(), &target, &fields(json!({"notes": "felt good"}))).unwrap();
     assert_eq!(later["payload"]["fields"], json!({"time": both["time"], "notes": "felt good"}));
-    let m = invalid(commands::correct(&mut s, &me(), &target, &fields(json!({"time": null, "notes": null}))));
+    let m = invalid(writes::correct(&mut s, &me(), &target, &fields(json!({"time": null, "notes": null}))));
     assert!(m.contains("nothing left to correct"), "{m}");
 }
 
@@ -291,13 +291,13 @@ fn a_corrected_time_may_end_as_it_starts_but_never_before() {
     let fields = |v: Value| v.as_object().unwrap().clone();
     let target = workout(&mut s);
     let instant = json!({"time": {"start": "2026-03-02T11:00:00-05:00"}});
-    commands::correct(&mut s, &me(), &target, &fields(instant)).unwrap();
+    writes::correct(&mut s, &me(), &target, &fields(instant)).unwrap();
     let cycle = json!({"id": "c1", "start": "2026-03-02T05:00:00Z", "timezone_offset": "-05:00",
         "updated_at": "2026-03-02T17:00:00Z", "score_state": "SCORED", "score": {"strain": 9.5}});
     sources::ingest(&mut s, "whoop", &[("cycle".into(), "c1".into(), cycle)], &[]).unwrap();
     let (record, _) = s.records("source_record").unwrap().into_iter().find(|(r, _)| r.id != target).unwrap();
     let backwards = json!({"time": {"start": "2026-03-02T12:00:00-05:00", "end": "2026-03-02T09:00:00-05:00"}});
-    let m = invalid(commands::correct(&mut s, &me(), &record.id, &fields(backwards)));
+    let m = invalid(writes::correct(&mut s, &me(), &record.id, &fields(backwards)));
     assert!(m.contains("end before it starts"), "{m}");
 }
 
@@ -306,9 +306,9 @@ fn an_exclusion_keeps_its_notes_only_when_there_are_some() {
     let d = Scratch::new("exclude");
     let mut s = d.open("a");
     let target = workout(&mut s);
-    let e = commands::exclude(&mut s, &me(), &target, Some("")).unwrap();
+    let e = writes::exclude(&mut s, &me(), &target, Some("")).unwrap();
     assert!(e["payload"].get("notes").is_none());
-    let e = commands::exclude(&mut s, &me(), &target, Some("a duplicate")).unwrap();
+    let e = writes::exclude(&mut s, &me(), &target, Some("a duplicate")).unwrap();
     assert_eq!(e["payload"]["notes"], "a duplicate");
 }
 
@@ -317,10 +317,10 @@ fn only_authored_kinds_and_overlays_are_removed() {
     let d = Scratch::new("remove");
     let mut s = d.open("a");
     let target = workout(&mut s);
-    let m = invalid(commands::remove(&mut s, &me(), "source_record", &target, None));
+    let m = invalid(writes::remove(&mut s, &me(), "source_record", &target, None));
     assert!(m.contains("isn't removed by hand"), "{m}");
-    let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
-    let gone = commands::remove(&mut s, &me(), "overlay", &rid(&overlay), Some("changed my mind")).unwrap();
+    let overlay = writes::exclude(&mut s, &me(), &target, None).unwrap();
+    let gone = writes::remove(&mut s, &me(), "overlay", &rid(&overlay), Some("changed my mind")).unwrap();
     assert_eq!((gone["op"].as_str(), &gone["payload"]), (Some("retract"), &json!({"reason": "changed my mind"})));
 }
 
@@ -330,16 +330,14 @@ fn what_can_be_erased() {
     let mut s = d.open("a");
     log(&mut s, "setting", Some("home_zone"), json!({"value": "America/New_York"}));
     log(&mut s, "activity", Some("ab_wheel"), json!({"name": "Mine"}));
-    assert!(
-        invalid(commands::erase(&mut s, &me(), "setting", "home_zone", false)).contains("a setting can't be erased")
-    );
-    assert!(invalid(commands::erase(&mut s, &me(), "activity", "ab_wheel", false)).contains("library activity"));
+    assert!(invalid(writes::erase(&mut s, &me(), "setting", "home_zone", false)).contains("a setting can't be erased"));
+    assert!(invalid(writes::erase(&mut s, &me(), "activity", "ab_wheel", false)).contains("library activity"));
     let target = workout(&mut s);
-    let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
-    assert!(invalid(commands::erase(&mut s, &me(), "overlay", &rid(&overlay), false)).contains("on its own"));
+    let overlay = writes::exclude(&mut s, &me(), &target, None).unwrap();
+    assert!(invalid(writes::erase(&mut s, &me(), "overlay", &rid(&overlay), false)).contains("on its own"));
     let e = log(&mut s, "effort", None, effort(5));
-    assert!(invalid(commands::erase(&mut s, &me(), "effort", &rid(&e), true)).contains("only a session"));
-    let erased = commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    assert!(invalid(writes::erase(&mut s, &me(), "effort", &rid(&e), true)).contains("only a session"));
+    let erased = writes::erase(&mut s, &me(), "source_record", &target, false).unwrap();
     let ops: Vec<_> =
         erased.iter().map(|e| (e["record"]["kind"].as_str().unwrap(), e["op"].as_str().unwrap())).collect();
     assert_eq!(ops, [("source_record", "erase"), ("overlay", "erase")]);
@@ -350,12 +348,12 @@ fn an_overlay_needs_its_targets() {
     let d = Scratch::new("targets");
     let mut s = d.open("a");
     let missing = |r: Result<Value, Error>| assert!(matches!(r, Err(Error::NotFound(_))), "{r:?}");
-    missing(commands::exclude(&mut s, &me(), P, None));
-    missing(commands::correct(&mut s, &me(), P, &Map::new()));
+    missing(writes::exclude(&mut s, &me(), P, None));
+    missing(writes::correct(&mut s, &me(), P, &Map::new()));
     let target = workout(&mut s);
-    missing(commands::same_as(&mut s, &me(), &target, "session", P));
-    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
-    let r = commands::exclude(&mut s, &me(), &target, None);
+    missing(writes::same_as(&mut s, &me(), &target, "session", P));
+    writes::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    let r = writes::exclude(&mut s, &me(), &target, None);
     assert!(matches!(&r, Err(Error::Conflict(m)) if m.ends_with("was erased")), "{r:?}");
 }
 
@@ -366,10 +364,10 @@ fn an_edit_of_a_conflicted_record_keeps_the_conflict() {
     let mut b = d.peer(&a, "b");
     let e = log(&mut a, "effort", None, effort(5));
     sync(&mut a, &mut b);
-    commands::edit(&mut a, &me(), "effort", &rid(&e), &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
-    commands::edit(&mut b, &me(), "effort", &rid(&e), &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
+    writes::edit(&mut a, &me(), "effort", &rid(&e), &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    writes::edit(&mut b, &me(), "effort", &rid(&e), &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
     sync(&mut a, &mut b);
-    commands::edit(&mut a, &me(), "effort", &rid(&e), &json!({"notes": "easy"})).unwrap();
+    writes::edit(&mut a, &me(), "effort", &rid(&e), &json!({"notes": "easy"})).unwrap();
     let conflicts = a.conflicts("effort", &rid(&e)).unwrap();
     let mut reps: Vec<_> = conflicts[0].1.iter().map(|v| v["payload"]["metrics"]["reps"]["value"].clone()).collect();
     reps.sort_by_key(|r| r.as_i64());
@@ -381,9 +379,9 @@ fn a_removal_keeps_its_reason_only_when_there_is_one() {
     let d = Scratch::new("reason");
     let mut s = d.open("a");
     let e = log(&mut s, "effort", None, effort(5));
-    let gone = commands::remove(&mut s, &me(), "effort", &rid(&e), Some("")).unwrap();
+    let gone = writes::remove(&mut s, &me(), "effort", &rid(&e), Some("")).unwrap();
     assert_eq!(gone["payload"], json!({}));
-    assert!(matches!(commands::remove(&mut s, &me(), "effort", &rid(&e), None), Err(Error::NotFound(_))));
+    assert!(matches!(writes::remove(&mut s, &me(), "effort", &rid(&e), None), Err(Error::NotFound(_))));
 }
 
 #[test]
@@ -393,9 +391,9 @@ fn an_edit_checks_only_what_it_newly_names() {
     log(&mut s, "activity", Some("x.cable_fly"), json!({"name": "Cable fly"}));
     let push = json!({"scheduled_on": "2026-03-04", "name": "Push", "blocks": [{"efforts": [{"activity_id": "x.cable_fly"}]}]});
     log(&mut s, "planned_session", Some(P), push);
-    commands::remove(&mut s, &me(), "activity", "x.cable_fly", None).unwrap();
-    commands::edit(&mut s, &me(), "planned_session", P, &json!({"name": "Push A"})).unwrap();
-    let moved = commands::edit(&mut s, &me(), "planned_session", P, &json!({"location_id": "nowhere"}));
+    writes::remove(&mut s, &me(), "activity", "x.cable_fly", None).unwrap();
+    writes::edit(&mut s, &me(), "planned_session", P, &json!({"name": "Push A"})).unwrap();
+    let moved = writes::edit(&mut s, &me(), "planned_session", P, &json!({"location_id": "nowhere"}));
     assert!(matches!(moved, Err(Error::Hinted(m, d)) if m.contains("don't exist") && d[0]["id"] == "nowhere"));
 }
 
@@ -411,7 +409,7 @@ fn a_new_planned_effort_takes_the_next_unused_id() {
     log(&mut s, "planned_session", Some(P), block(&["0", "0.2", "0.3"]));
     let mut more = block(&["0", "0.2", "0.3"]);
     more["blocks"][0]["efforts"].as_array_mut().unwrap().insert(0, json!({"activity_id": "barbell_back_squat"}));
-    let e = commands::replan(&mut s, &me(), P, more).unwrap();
+    let e = writes::replan(&mut s, &me(), P, more).unwrap();
     assert_eq!(e["payload"]["blocks"][0]["efforts"][0]["id"], format!("{P}.0.0.4"));
 }
 
@@ -420,10 +418,10 @@ fn undo_writes_a_version_back_at_the_kind_version_it_was_written_in() {
     let d = Scratch::new("kind_version");
     let mut s = d.open("a");
     let first = log(&mut s, "effort", None, effort(5));
-    let second = commands::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
+    let second = writes::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
     drop(s);
     let mut s = d.reopen_with_effort_v2("a");
-    let undone = commands::undo(&mut s, &me(), second["id"].as_str().unwrap()).unwrap();
+    let undone = writes::undo(&mut s, &me(), second["id"].as_str().unwrap()).unwrap();
     assert_eq!(undone[0]["kind_version"], 1);
 }
 
@@ -432,22 +430,22 @@ fn undo_takes_back_only_the_current_version() {
     let d = Scratch::new("undo");
     let mut s = d.open("a");
     let first = log(&mut s, "effort", None, effort(5));
-    let second = commands::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
-    assert!(matches!(commands::undo(&mut s, &me(), first["id"].as_str().unwrap()), Err(Error::Conflict(_))));
-    let undone = commands::undo(&mut s, &me(), second["id"].as_str().unwrap()).unwrap();
+    let second = writes::edit(&mut s, &me(), "effort", &rid(&first), &json!({"notes": "easy"})).unwrap();
+    assert!(matches!(writes::undo(&mut s, &me(), first["id"].as_str().unwrap()), Err(Error::Conflict(_))));
+    let undone = writes::undo(&mut s, &me(), second["id"].as_str().unwrap()).unwrap();
     assert_eq!((&undone[0]["payload"], &undone[0]["reverts"]), (&first["payload"], &second["id"]));
     assert_eq!(undone[0]["prev"], json!([second["id"]]));
-    let retracted = commands::undo(&mut s, &me(), undone[0]["id"].as_str().unwrap()).unwrap();
+    let retracted = writes::undo(&mut s, &me(), undone[0]["id"].as_str().unwrap()).unwrap();
     assert_eq!(retracted[0]["payload"], second["payload"], "undoing an undo writes the version back");
     let target = workout(&mut s);
-    let erased = commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    let erased = writes::erase(&mut s, &me(), "source_record", &target, false).unwrap();
     assert!(
-        invalid(commands::undo(&mut s, &me(), erased[0]["id"].as_str().unwrap())).contains("can be undone, not erase")
+        invalid(writes::undo(&mut s, &me(), erased[0]["id"].as_str().unwrap())).contains("can be undone, not erase")
     );
     let put = s.history("source_record", &target).unwrap().remove(0);
-    let m = invalid(commands::undo(&mut s, &me(), put["id"].as_str().unwrap()));
+    let m = invalid(writes::undo(&mut s, &me(), put["id"].as_str().unwrap()));
     assert!(m.contains("can be undone, not erase") || m.contains("isn't undone by hand"), "{m}");
-    assert!(matches!(commands::undo(&mut s, &me(), "no-such-event"), Err(Error::NotFound(_))));
+    assert!(matches!(writes::undo(&mut s, &me(), "no-such-event"), Err(Error::NotFound(_))));
 }
 
 #[test]
@@ -456,7 +454,7 @@ fn undoing_a_log_retracts_the_record() {
     let mut s = d.open("a");
     let first = log(&mut s, "effort", None, effort(5));
     assert!(first.get("batch").is_none(), "a write of one event is no batch");
-    let undone = commands::undo(&mut s, &me(), first["id"].as_str().unwrap()).unwrap();
+    let undone = writes::undo(&mut s, &me(), first["id"].as_str().unwrap()).unwrap();
     assert_eq!((undone[0]["op"].as_str(), &undone[0]["payload"]), (Some("retract"), &json!({})));
     assert!(s.current("effort", &rid(&first)).unwrap().is_none());
 }
@@ -468,13 +466,13 @@ fn a_resolve_keeps_the_kind_version_of_the_version_it_picks() {
     let mut b = d.peer(&a, "b");
     let r = rid(&log(&mut a, "effort", None, effort(5)));
     sync(&mut a, &mut b);
-    let six = commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
-    let seven = commands::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
+    let six = writes::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    let seven = writes::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
     sync(&mut a, &mut b);
     drop(a);
     let mut a = d.reopen_with_effort_v2("a");
     let seen = json!([six["id"], seven["id"]]);
-    let kept = commands::resolve(&mut a, &me(), "effort", &r, &six["id"], &seen).unwrap();
+    let kept = writes::resolve(&mut a, &me(), "effort", &r, &six["id"], &seen).unwrap();
     assert_eq!(kept["kind_version"], 1);
 }
 
@@ -486,23 +484,23 @@ fn a_resolve_names_a_version_it_saw() {
     let e = log(&mut a, "effort", None, effort(5));
     let r = rid(&e);
     sync(&mut a, &mut b);
-    let six = commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
-    let seven = commands::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
+    let six = writes::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    let seven = writes::edit(&mut b, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 7}}})).unwrap();
     sync(&mut a, &mut b);
     assert!(a.counts().unwrap().contains(&("conflicts", 1)));
     assert!(matches!(
-        commands::resolve(&mut a, &me(), "effort", "other", &json!("remove"), &json!([e["id"]])),
+        writes::resolve(&mut a, &me(), "effort", "other", &json!("remove"), &json!([e["id"]])),
         Err(Error::NotFound(_))
     ));
     let both = json!([six["id"], seven["id"]]);
-    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &e["id"], &both)).contains("is not a version"));
-    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &json!(5), &both)).contains("is not a version"));
+    assert!(invalid(writes::resolve(&mut a, &me(), "effort", &r, &e["id"], &both)).contains("is not a version"));
+    assert!(invalid(writes::resolve(&mut a, &me(), "effort", &r, &json!(5), &both)).contains("is not a version"));
     let seen = json!([six["id"]]);
-    assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &seven["id"], &seen)).contains("you saw"));
+    assert!(invalid(writes::resolve(&mut a, &me(), "effort", &r, &seven["id"], &seen)).contains("you saw"));
     for seen in [json!([]), json!(["nope"]), json!(null)] {
-        assert!(invalid(commands::resolve(&mut a, &me(), "effort", &r, &six["id"], &seen)).contains("seen must"));
+        assert!(invalid(writes::resolve(&mut a, &me(), "effort", &r, &six["id"], &seen)).contains("seen must"));
     }
-    let kept = commands::resolve(&mut a, &me(), "effort", &r, &seven["id"], &both).unwrap();
+    let kept = writes::resolve(&mut a, &me(), "effort", &r, &seven["id"], &both).unwrap();
     assert_eq!(kept["payload"], seven["payload"]);
     let mut prev: Vec<_> = kept["prev"].as_array().unwrap().clone();
     prev.sort_by(|x, y| x.as_str().cmp(&y.as_str()));
@@ -520,17 +518,17 @@ fn a_resolve_can_remove_or_combine() {
     let e = log(&mut a, "effort", None, effort(5));
     let r = rid(&e);
     sync(&mut a, &mut b);
-    let six = commands::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
-    let removed = commands::remove(&mut b, &me(), "effort", &r, None).unwrap();
+    let six = writes::edit(&mut a, &me(), "effort", &r, &json!({"metrics": {"reps": {"value": 6}}})).unwrap();
+    let removed = writes::remove(&mut b, &me(), "effort", &r, None).unwrap();
     sync(&mut a, &mut b);
     let seen = json!([six["id"], removed["id"]]);
     let mut combined = effort(8);
     combined["notes"] = "both".into();
-    let written = commands::resolve(&mut a, &me(), "effort", &r, &combined, &seen).unwrap();
+    let written = writes::resolve(&mut a, &me(), "effort", &r, &combined, &seen).unwrap();
     assert_eq!(written["payload"]["notes"], "both");
-    let edit = commands::edit(&mut b, &me(), "effort", &r, &json!({"notes": "again"}));
+    let edit = writes::edit(&mut b, &me(), "effort", &r, &json!({"notes": "again"}));
     assert!(matches!(edit, Err(Error::NotFound(_))), "a removed record isn't edited");
-    let removed = commands::resolve(&mut b, &me(), "effort", &r, &json!("remove"), &seen).unwrap();
+    let removed = writes::resolve(&mut b, &me(), "effort", &r, &json!("remove"), &seen).unwrap();
     assert_eq!(removed["op"], "retract");
 }
 
@@ -542,8 +540,8 @@ fn an_overlay_conflict_is_listed_and_resolved() {
     let target = workout(&mut a);
     sync(&mut a, &mut b);
     let name = |n: &str| json!({"name": n}).as_object().unwrap().clone();
-    commands::correct(&mut a, &me(), &target, &name("Morning lift")).unwrap();
-    commands::correct(&mut b, &me(), &target, &name("Evening lift")).unwrap();
+    writes::correct(&mut a, &me(), &target, &name("Morning lift")).unwrap();
+    writes::correct(&mut b, &me(), &target, &name("Evening lift")).unwrap();
     sync(&mut a, &mut b);
     let run = |s: &mut Store, name: &str, args: Value| {
         command_named(name).unwrap().run(s, &me(), args.as_object().unwrap().clone())
@@ -569,15 +567,15 @@ fn a_combined_planned_session_is_held_to_the_planned_session_rules() {
         "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]});
     log(&mut a, "planned_session", Some(P), legs.clone());
     sync(&mut a, &mut b);
-    let one = commands::edit(&mut a, &me(), "planned_session", P, &json!({"name": "A"})).unwrap();
-    let two = commands::edit(&mut b, &me(), "planned_session", P, &json!({"name": "B"})).unwrap();
+    let one = writes::edit(&mut a, &me(), "planned_session", P, &json!({"name": "A"})).unwrap();
+    let two = writes::edit(&mut b, &me(), "planned_session", P, &json!({"name": "B"})).unwrap();
     sync(&mut a, &mut b);
     let seen = json!([one["id"], two["id"]]);
     let mut nowhere = legs.clone();
     nowhere["location_id"] = "nowhere".into();
-    let refused = commands::resolve(&mut a, &me(), "planned_session", P, &nowhere, &seen);
+    let refused = writes::resolve(&mut a, &me(), "planned_session", P, &nowhere, &seen);
     assert!(matches!(&refused, Err(Error::Hinted(_, d)) if d[0]["id"] == "nowhere"), "{refused:?}");
-    let kept = commands::resolve(&mut a, &me(), "planned_session", P, &legs, &seen).unwrap();
+    let kept = writes::resolve(&mut a, &me(), "planned_session", P, &legs, &seen).unwrap();
     assert_eq!(kept["payload"]["blocks"][0]["efforts"][0]["id"], format!("{P}.0.0"));
     assert!(a.conflicts("planned_session", P).unwrap().is_empty());
 }
@@ -594,8 +592,8 @@ fn a_session_erased_with_its_efforts_leaves_one_moved_away() {
         p
     };
     let (kept, moved) = (log(&mut s, "effort", None, in_session(&one)), log(&mut s, "effort", None, in_session(&one)));
-    commands::edit(&mut s, &me(), "effort", &rid(&moved), &json!({"links": {"part_of": {"id": rid(&two)}}})).unwrap();
-    let erased: Vec<_> = commands::erase(&mut s, &me(), "session", &rid(&one), true).unwrap().iter().map(rid).collect();
+    writes::edit(&mut s, &me(), "effort", &rid(&moved), &json!({"links": {"part_of": {"id": rid(&two)}}})).unwrap();
+    let erased: Vec<_> = writes::erase(&mut s, &me(), "session", &rid(&one), true).unwrap().iter().map(rid).collect();
     assert_eq!(erased, [rid(&one), rid(&kept)]);
 }
 
@@ -605,9 +603,9 @@ fn a_planned_session_can_be_removed_and_erased() {
     let mut s = d.open("a");
     let plan = || json!({"scheduled_on": "2026-03-04", "name": "Legs", "blocks": [{"efforts": [{"activity_id": "ab_wheel"}]}]});
     let removed = log(&mut s, "planned_session", None, plan());
-    commands::remove(&mut s, &me(), "planned_session", &rid(&removed), None).unwrap();
+    writes::remove(&mut s, &me(), "planned_session", &rid(&removed), None).unwrap();
     let erased = log(&mut s, "planned_session", None, plan());
-    commands::erase(&mut s, &me(), "planned_session", &rid(&erased), false).unwrap();
+    writes::erase(&mut s, &me(), "planned_session", &rid(&erased), false).unwrap();
 }
 
 #[test]
@@ -615,7 +613,7 @@ fn a_new_registry_rebuilds_what_is_read_from_the_logbook() {
     let d = Scratch::new("reshaped");
     let mut s = d.open("a");
     let zone = new("setting", Some("home_zone"), json!({"value": "Europe/Paris"}));
-    commands::log(&mut s, &me(), &[zone]).unwrap();
+    writes::log(&mut s, &me(), &[zone]).unwrap();
     drop(s);
     let mut registry: Value = serde_json::from_str(REGISTRY).unwrap();
     registry["settings"].as_object_mut().unwrap().remove("home_zone");
@@ -685,7 +683,7 @@ fn a_corrected_start_drops_an_end_the_source_later_moves_before_it() {
     let mut s = d.open("a");
     let target = workout(&mut s);
     let start = json!({"time": {"start": "2026-03-02T10:30:00-05:00"}});
-    commands::correct(&mut s, &me(), &target, start.as_object().unwrap()).unwrap();
+    writes::correct(&mut s, &me(), &target, start.as_object().unwrap()).unwrap();
     let path = d.0.join("a.db");
     let ended = |s: &mut Store, end: &str, updated: &str| {
         let w = json!({"id": "w1", "start": "2026-03-02T15:00:00Z", "end": end, "timezone_offset": "-05:00",
@@ -732,7 +730,7 @@ fn an_import_skips_what_was_erased_deleted_or_already_taken() {
     assert_eq!(taken(&mut s, &sent("w2", "2026-03-03T17:00:00Z"), &[]), 1);
     assert_eq!(taken(&mut s, &[], &gone("w1")), 1);
     assert_eq!(taken(&mut s, &[], &gone("w1")), 0);
-    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    writes::erase(&mut s, &me(), "source_record", &target, false).unwrap();
     assert_eq!(taken(&mut s, &sent("w1", "2026-03-03T17:00:00Z"), &[]), 0);
 }
 
@@ -741,9 +739,9 @@ fn a_workout_its_source_deleted_stays_gone_when_its_overlay_goes() {
     let d = Scratch::new("deleted_overlay");
     let mut s = d.open("a");
     let target = workout(&mut s);
-    let overlay = commands::exclude(&mut s, &me(), &target, None).unwrap();
+    let overlay = writes::exclude(&mut s, &me(), &target, None).unwrap();
     sources::ingest(&mut s, "whoop", &[], &[("workout".into(), "w1".into())]).unwrap();
-    commands::remove(&mut s, &me(), "overlay", &rid(&overlay), None).unwrap();
+    writes::remove(&mut s, &me(), "overlay", &rid(&overlay), None).unwrap();
     assert_eq!(s.rows("SELECT id FROM source_records", &[]).unwrap(), Vec::<Vec<_>>::new());
 }
 
@@ -849,7 +847,7 @@ fn an_erase_leaves_none_of_the_content_on_disk() {
     let mut s = d.open("a");
     let target = secret_workout(&mut s);
     assert!(secret_on_disk(&d, "a"));
-    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    writes::erase(&mut s, &me(), "source_record", &target, false).unwrap();
     assert!(!s.compact_pending().unwrap());
     assert!(!secret_on_disk(&d, "a"));
 }
@@ -862,7 +860,7 @@ fn an_erase_while_another_program_reads_finishes_on_the_next_write() {
     let reader = rusqlite::Connection::open(d.0.join("a.db")).unwrap();
     reader.execute_batch("BEGIN").unwrap();
     let _: i64 = reader.query_row("SELECT count(*) FROM events", [], |r| r.get(0)).unwrap();
-    commands::erase(&mut s, &me(), "source_record", &target, false).unwrap();
+    writes::erase(&mut s, &me(), "source_record", &target, false).unwrap();
     assert!(s.compact_pending().unwrap());
     reader.execute_batch("COMMIT").unwrap();
     drop(reader);
@@ -879,8 +877,8 @@ fn a_second_erase_with_nothing_left_to_blank_leaves_nothing_pending() {
     let mut b = d.peer(&a, "b");
     let id = rid(&log(&mut a, "effort", None, effort(5)));
     b.accept_many(&a.events(0).unwrap()).unwrap();
-    commands::erase(&mut a, &me(), "effort", &id, false).unwrap();
-    commands::erase(&mut b, &me(), "effort", &id, false).unwrap();
+    writes::erase(&mut a, &me(), "effort", &id, false).unwrap();
+    writes::erase(&mut b, &me(), "effort", &id, false).unwrap();
     let theirs: Vec<Value> = b.events(0).unwrap().into_iter().filter(|e| e["op"] == "erase").collect();
     let reader = rusqlite::Connection::open(d.0.join("a.db")).unwrap();
     reader.execute_batch("BEGIN").unwrap();
@@ -898,7 +896,7 @@ fn a_list_marks_a_record_a_newer_byobot_also_wrote() {
     drop(b);
     let mut b = d.reopen_with_effort_v2("b");
     sync(&mut a, &mut b);
-    commands::edit(&mut b, &me(), "effort", &edited, &json!({"notes": "easy"})).unwrap();
+    writes::edit(&mut b, &me(), "effort", &edited, &json!({"notes": "easy"})).unwrap();
     sync(&mut a, &mut b);
     let listed = reads::list(&a, "effort", &Map::new(), true, 10).unwrap();
     let marked: Vec<(&str, bool)> =
@@ -995,7 +993,7 @@ fn an_erased_event_sent_again_whole_is_a_duplicate() {
     let mut other = put.clone();
     other["payload"]["source_id"] = json!("other");
     assert_eq!(a.accept(&other).unwrap().0, Outcome::Rejected);
-    commands::erase(&mut a, &me(), "source_record", &target, false).unwrap();
+    writes::erase(&mut a, &me(), "source_record", &target, false).unwrap();
     let taken: Vec<Outcome> = whole.iter().map(|e| a.accept(e).unwrap().0).collect();
     assert!(taken.iter().all(|o| *o == Outcome::Duplicate), "{taken:?}");
     let mut changed = effort.clone();
@@ -1046,6 +1044,6 @@ fn a_planned_session_is_checked_whole_before_what_it_names() {
     let long = "a".repeat(200_000);
     let efforts: Vec<Value> = (0..5).map(|i| json!({"activity_id": format!("{long}{i}")})).collect();
     let plan = json!({"scheduled_on": "2026-11-25", "name": "Legs", "blocks": [{"efforts": efforts}]});
-    let m = invalid(commands::log(&mut s, &me(), &[new("planned_session", None, plan)]));
+    let m = invalid(writes::log(&mut s, &me(), &[new("planned_session", None, plan)]));
     assert!(m.starts_with("blocks/0/efforts/0/activity_id: "), "the schema refuses it before any id is looked up");
 }

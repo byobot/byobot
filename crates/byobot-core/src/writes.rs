@@ -1,4 +1,4 @@
-//! The authoring commands over the store. Each write names the version it was made from as `prev`, so a version
+//! The writes behind the authoring commands. Each names the version it was made from as `prev`, so a version
 //! written meanwhile stays a visible conflict.
 
 use std::collections::{BTreeMap, BTreeSet};

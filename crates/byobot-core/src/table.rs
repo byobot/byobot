@@ -5,7 +5,6 @@ use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::commands::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::error::{Error, Result, invalid};
 use crate::query;
@@ -13,6 +12,7 @@ use crate::reads;
 use crate::review;
 use crate::sources;
 use crate::store::Store;
+use crate::writes::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
 
 /// How long `query` and `describe` may run.
 const SECONDS: f64 = 10.0;
@@ -396,7 +396,7 @@ fn table() -> Vec<Command> {
             ],
             |store, actor, args| {
                 let records = records(args.need("kind"), args.json("payload"), args.text("id"))?;
-                Ok(events(commands::log(store, actor, &records)?))
+                Ok(events(writes::log(store, actor, &records)?))
             },
         )
         .about(WRITE_HELP)
@@ -412,7 +412,7 @@ fn table() -> Vec<Command> {
                     .types(&["object"]),
             ],
             |store, actor, args| {
-                Ok(events(vec![commands::edit(store, actor, args.need("kind"), args.need("id"), args.json("patch"))?]))
+                Ok(events(vec![writes::edit(store, actor, args.need("kind"), args.need("id"), args.json("patch"))?]))
             },
         )
         .about(
@@ -431,7 +431,7 @@ fn table() -> Vec<Command> {
                 param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
-                let removed = commands::remove(store, actor, args.need("kind"), args.need("id"), args.text("reason"))?;
+                let removed = writes::remove(store, actor, args.need("kind"), args.need("id"), args.text("reason"))?;
                 Ok(events(vec![removed]))
             },
         )
@@ -446,11 +446,11 @@ fn table() -> Vec<Command> {
             ],
             |store, actor, args| {
                 let (kind, id) = (args.need("kind"), args.need("id"));
-                let mut out = events(commands::erase(store, actor, kind, id, args.flag("efforts"))?);
+                let mut out = events(writes::erase(store, actor, kind, id, args.flag("efforts"))?);
                 if store.compact_pending()? {
                     out["cleanup"] = "pending: another program has the store open; it finishes on a later write".into();
                 }
-                let still: Vec<Value> = commands::linked(store, kind, id, None)?
+                let still: Vec<Value> = writes::linked(store, kind, id, None)?
                     .into_iter()
                     .map(|(k, r)| json!({"kind": k, "id": r}))
                     .collect();
@@ -470,7 +470,7 @@ fn table() -> Vec<Command> {
             "undo",
             "Take back a write: its record goes back to the version before it. The undo is a write too.",
             vec![param("event_id", Text, "The id of the event to undo.").required()],
-            |store, actor, args| Ok(events(commands::undo(store, actor, args.need("event_id"))?)),
+            |store, actor, args| Ok(events(writes::undo(store, actor, args.need("event_id"))?)),
         )
         .about("An event written in a batch is undone with the rest of its batch.")
         .destructive(),
@@ -507,7 +507,7 @@ fn table() -> Vec<Command> {
             |store, actor, args| {
                 let (kind, id, choice, seen) =
                     (args.need("kind"), args.need("id"), args.json("choice"), args.json("seen"));
-                Ok(events(vec![commands::resolve(store, actor, kind, id, choice, seen)?]))
+                Ok(events(vec![writes::resolve(store, actor, kind, id, choice, seen)?]))
             },
         )
         .destructive(),
@@ -527,7 +527,7 @@ fn table() -> Vec<Command> {
             ],
             |store, actor, args| {
                 let fields = args.json("fields").as_object().cloned().unwrap_or_default();
-                Ok(events(vec![commands::correct(store, actor, args.need("id"), &fields)?]))
+                Ok(events(vec![writes::correct(store, actor, args.need("id"), &fields)?]))
             },
         )
         .writes(),
@@ -539,7 +539,7 @@ fn table() -> Vec<Command> {
                 param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
-                Ok(events(vec![commands::exclude(store, actor, args.need("id"), args.text("reason"))?]))
+                Ok(events(vec![writes::exclude(store, actor, args.need("id"), args.text("reason"))?]))
             },
         )
         .writes(),
@@ -555,7 +555,7 @@ fn table() -> Vec<Command> {
             ],
             |store, actor, args| {
                 let (id, other_kind, other_id) = (args.need("id"), args.need("other_kind"), args.need("other_id"));
-                Ok(events(vec![commands::same_as(store, actor, id, other_kind, other_id)?]))
+                Ok(events(vec![writes::same_as(store, actor, id, other_kind, other_id)?]))
             },
         )
         .writes(),
@@ -606,7 +606,7 @@ fn table() -> Vec<Command> {
                         "activities must be a list of objects, or an object with an `activities` list",
                     ));
                 };
-                commands::import_activities(store, actor, items, args.need("existing") == "replace")
+                writes::import_activities(store, actor, items, args.need("existing") == "replace")
             },
         )
         .about(
@@ -804,7 +804,7 @@ fn table() -> Vec<Command> {
                     "event" if id.is_some() => Err(invalid("an event has its own id")),
                     "event" if !document.is_object() => Err(invalid("an event is a JSON object")),
                     "event" => store.contract.check(document).map_err(|r| invalid(r.0)),
-                    _ => records(kind, document, id).and_then(|r| commands::prepared(store, &r).map(drop)),
+                    _ => records(kind, document, id).and_then(|r| writes::prepared(store, &r).map(drop)),
                 };
                 let mut out = json!({"valid": checked.is_ok(), "kind": kind, "errors": []});
                 match checked {

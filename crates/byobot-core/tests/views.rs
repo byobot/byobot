@@ -3,11 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::library::Library;
 use byobot_core::store::Store;
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use byobot_core::{query, sources};
 use serde_json::{Value, json};
 
@@ -52,7 +52,7 @@ fn fixture(name: &str) -> Fixture {
         id: Some("x.row".into()),
         payload: json!({"name": "Row", "targets": {"main": ["lats"], "synergists": ["biceps", "rear_delts"]}}),
     };
-    commands::log(
+    writes::log(
         &mut s,
         &me(),
         &[
@@ -140,7 +140,7 @@ fn daily_takes_each_value_from_one_source_yours_first() {
     sources::ingest_samples(&mut s, &samples, &[]).unwrap();
     let observed = json!({"code": "body_mass", "value": 81.5, "unit": "kg",
         "time": {"start": "2026-03-04T08:00:00-05:00"}, "modality": "self_reported"});
-    commands::log(&mut s, &me(), &[New { kind: "observation".into(), id: None, payload: observed }]).unwrap();
+    writes::log(&mut s, &me(), &[New { kind: "observation".into(), id: None, payload: observed }]).unwrap();
     drop(s);
     assert_rows(
         rows(&f.0, "SELECT date, code, round(value, 2) AS value, unit, source FROM daily ORDER BY date, code"),
@@ -198,7 +198,7 @@ fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
     set.payload["round"] = json!(1);
     set.payload["links"] = json!({"answers": {"kind": "planned_session", "id": plan, "part": "row"}});
     let planned = New { kind: "planned_session".into(), id: Some(plan.into()), payload };
-    let logged = commands::log(&mut s, &me(), &[planned, set]).unwrap();
+    let logged = writes::log(&mut s, &me(), &[planned, set]).unwrap();
     drop(s);
     let lb = 0.45359237;
     assert_rows(

@@ -5,10 +5,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use byobot_core::commands::{self, New};
 use byobot_core::library::Library;
 use byobot_core::store::Store;
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use serde_json::{Value, json};
 
 use crate::world::{Scratch, ms, shipped};
@@ -52,7 +52,7 @@ impl Install {
         let id = crate::world::rid("effort", &format!("{}-{}", self.store.device_id(), self.n));
         let payload = json!({"activity_id": "x.row", "time": {"start": "2026-03-02T10:00:00.000Z"},
             "metrics": {"reps": {"value": 5}}});
-        commands::log(&mut self.store, &me(), &[New { kind: "effort".into(), id: Some(id), payload }]).unwrap()
+        writes::log(&mut self.store, &me(), &[New { kind: "effort".into(), id: Some(id), payload }]).unwrap()
     }
 }
 
@@ -88,7 +88,7 @@ fn late_event(h: &mut History) -> f64 {
 
 fn undo(h: &mut History) -> f64 {
     let picks: Vec<String> = (0..TRIES).filter_map(|_| h.logged.pop()).collect();
-    picks.iter().map(|id| timed(|| _ = commands::undo(&mut h.hub.store, &me(), id).unwrap())).fold(f64::MAX, f64::min)
+    picks.iter().map(|id| timed(|| _ = writes::undo(&mut h.hub.store, &me(), id).unwrap())).fold(f64::MAX, f64::min)
 }
 
 fn offline_sync(h: &mut History) -> f64 {

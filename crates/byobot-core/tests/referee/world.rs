@@ -10,13 +10,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use byobot_core::commands::{self, New};
 use byobot_core::contract::{Contract, REGISTRY};
 use byobot_core::error::Error;
 use byobot_core::library::Library;
 use byobot_core::sources;
 use byobot_core::store::{Outcome, Store};
 use byobot_core::time::Moment;
+use byobot_core::writes::{self, New};
 use byobot_model::{AUTHORED, Choice, Replica, Source, Write, canonical, instant_key, num, time};
 use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value, json};
@@ -582,14 +582,14 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
                 .iter()
                 .map(|(kind, id, payload)| New { kind: kind.clone(), id: Some(id.clone()), payload: payload.clone() })
                 .collect();
-            commands::log(store, actor, &records)
+            writes::log(store, actor, &records)
         }
-        Intent::Replan(rid, payload) => commands::replan(store, actor, rid, payload.clone()).map(|e| vec![e]),
-        Intent::Edit(kind, rid, patch) => commands::edit(store, actor, kind, rid, patch).map(|e| vec![e]),
-        Intent::Remove(kind, rid) => commands::remove(store, actor, kind, rid, None).map(|e| vec![e]),
+        Intent::Replan(rid, payload) => writes::replan(store, actor, rid, payload.clone()).map(|e| vec![e]),
+        Intent::Edit(kind, rid, patch) => writes::edit(store, actor, kind, rid, patch).map(|e| vec![e]),
+        Intent::Remove(kind, rid) => writes::remove(store, actor, kind, rid, None).map(|e| vec![e]),
         Intent::Undo(_) => {
             let last = targets.last().ok_or_else(|| Error::NotFound("nothing to undo".into()))?;
-            commands::undo(store, actor, last["id"].as_str().unwrap())
+            writes::undo(store, actor, last["id"].as_str().unwrap())
         }
         Intent::Resolve(kind, rid, choice) => {
             let rid = &if kind == "overlay" { overlay_id(store, rid)? } else { rid.clone() };
@@ -612,24 +612,24 @@ fn core_author(store: &mut Store, actor: &Value, intent: &Intent, targets: &[Val
             };
             let found = store.conflicts(kind, rid)?;
             let seen: Value = found.iter().flat_map(|(_, versions)| versions.iter().map(|v| v["id"].clone())).collect();
-            commands::resolve(store, actor, kind, rid, &choice, &seen).map(|e| vec![e])
+            writes::resolve(store, actor, kind, rid, &choice, &seen).map(|e| vec![e])
         }
-        Intent::Erase(kind, rid) => commands::erase(store, actor, kind, rid, false),
+        Intent::Erase(kind, rid) => writes::erase(store, actor, kind, rid, false),
         Intent::EraseSource(s) => {
             let rid = source(store, s)?;
-            commands::erase(store, actor, "source_record", &rid, false)
+            writes::erase(store, actor, "source_record", &rid, false)
         }
         Intent::Correct(s, patch) => {
             let rid = source(store, s)?;
-            commands::correct(store, actor, &rid, patch.as_object().unwrap()).map(|e| vec![e])
+            writes::correct(store, actor, &rid, patch.as_object().unwrap()).map(|e| vec![e])
         }
         Intent::Exclude(s) => {
             let rid = source(store, s)?;
-            commands::exclude(store, actor, &rid, None).map(|e| vec![e])
+            writes::exclude(store, actor, &rid, None).map(|e| vec![e])
         }
         Intent::SameAs(s, session) => {
             let rid = source(store, s)?;
-            commands::same_as(store, actor, &rid, "session", session).map(|e| vec![e])
+            writes::same_as(store, actor, &rid, "session", session).map(|e| vec![e])
         }
     }
 }
