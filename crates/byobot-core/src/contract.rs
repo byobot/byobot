@@ -568,6 +568,18 @@ mod tests {
     }
 
     #[test]
+    fn a_quantity_is_bounded_in_its_codes_own_unit() {
+        let contract = Contract::shipped();
+        let ok = |code: &str, value: f64, unit: &str| {
+            let m = json!({"value": value, "unit": unit});
+            contract.code_ok(&json!(code), m.as_object().unwrap()).unwrap()
+        };
+        assert!(ok("body_mass", 1500.0, "[lb_av]") && ok("body_mass", 700.0, "kg") && ok("body_mass", 0.5, "kg"));
+        assert!(!ok("body_mass", 1600.0, "[lb_av]") && !ok("body_mass", 701.0, "kg") && !ok("body_mass", 0.0, "kg"));
+        assert!(ok("load", 0.0, "kg") && ok("load", 1.0, "kg") && !ok("load", -1.0, "kg"));
+    }
+
+    #[test]
     fn a_newer_payload_is_taken_unread() {
         let event = |version: u64| {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
