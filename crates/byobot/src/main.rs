@@ -4,6 +4,7 @@
 
 mod backup;
 mod cli;
+mod credentials;
 mod home;
 mod mascot;
 mod mcp;

@@ -176,8 +176,11 @@ version = "0.1.0"
 dependencies = [
  "byobot-core",
  "clap",
+ "data-encoding",
+ "getrandom 0.4.3",
  "rmcp",
  "serde_json",
+ "sha2",
  "tokio",
  "tracing-subscriber",
 ]
