@@ -460,4 +460,22 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn a_whoop_recovery_is_dated_when_its_sleep_ended() {
+        let raw = |sleep_id: Value| {
+            let score = json!({"recovery_score": 64, "hrv_rmssd_milli": null});
+            json!({"source": "whoop", "source_type": "recovery", "raw": {
+                "sleep_id": sleep_id, "created_at": "2026-03-02T13:00:00Z", "score_state": "SCORED", "score": score,
+            }})
+        };
+        let sleep = json!({"end": "2026-03-02T12:00:00Z", "timezone_offset": "-05:00"});
+        let mapped = read(&raw(json!("s1")), |t, id| (t == "sleep" && id == "s1").then(|| sleep.clone())).unwrap();
+        assert_eq!(mapped.related, [("sleep".to_string(), "s1".to_string())]);
+        assert_eq!(mapped.observations.len(), 1);
+        assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T07:00:00.000-05:00");
+        let mapped = read(&raw(Value::Null), |_, _| None).unwrap();
+        assert!(mapped.related.is_empty());
+        assert_eq!(mapped.observations[0]["time"]["start"], "2026-03-02T13:00:00.000Z");
+    }
 }
