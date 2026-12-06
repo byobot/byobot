@@ -1,5 +1,5 @@
-//! Developer commands: `cargo xtask gen [--check]`, `cargo xtask traces [--check]`, `cargo xtask ios` and
-//! `cargo xtask whoop-snapshot <openapi.json>`.
+//! Developer commands: `cargo xtask gen [--check]`, `cargo xtask traces [--check]`, `cargo xtask ios`,
+//! `cargo xtask rules [<base>]` and `cargo xtask whoop-snapshot <openapi.json>`.
 
 #[cfg(test)]
 mod contrast;
@@ -7,6 +7,7 @@ mod ios;
 mod mascot;
 #[cfg(test)]
 mod release;
+mod rules;
 mod swift;
 mod traces;
 mod whoop;
@@ -129,6 +130,8 @@ fn main() -> ExitCode {
         ["traces"] => trace(false),
         ["traces", "--check"] => trace(true),
         ["ios"] => ios::build(),
+        ["rules"] => rules::check(None),
+        ["rules", base] => rules::check(Some(base)),
         ["whoop-snapshot", openapi] => {
             let doc: Value = serde_json::from_str(&std::fs::read_to_string(openapi).unwrap()).unwrap();
             let out = whoop::snapshot(&doc);
@@ -138,7 +141,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask gen [--check] | cargo xtask traces [--check] | cargo xtask ios | cargo xtask whoop-snapshot <openapi.json>"
+                "usage: cargo xtask gen [--check] | cargo xtask traces [--check] | cargo xtask ios | cargo xtask rules [<base>] | cargo xtask whoop-snapshot <openapi.json>"
             );
             ExitCode::FAILURE
         }

@@ -8,6 +8,7 @@ cargo xtask traces                       # after any change to spec/sync.qnt: wa
 cargo xtask ios                          # macOS: builds the core for the app; before swift test or Xcode
 cd apps/ios/ByobotKit && swift test      # macOS only
 cargo test                               # from the repo root
+cargo xtask rules origin/main            # personal information, commits, wording and names since main
 cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; bun add -g @informalsystems/quint@0.35.0
 cd spec && quint run access.qnt --main=server --invariant=rules --backend=rust   # the access model
 cd spec && quint verify sync.qnt --main=small --backend=tlc --invariant=rules   # every state of the sync model, about 17 min
@@ -30,6 +31,7 @@ CI runs all of these. A change is done when they pass.
 - Every version is 1 and no store has been kept yet, so a change edits version 1 in place, with no migration code. Ask first before raising `SCHEMA_VERSION`, `STORE_VERSION` or the sync protocol's version.
 - One logical change per commit, messages as Conventional Commits (see `CONTRIBUTING.md`). Minimal comments.
 - A pull request body stays short, in three parts. **Before:** what was wrong or missing. **After:** what changes. **How:** the approach, and how you tested.
+- Every correction becomes a check that fails on the mistake, not a line here: a rule in `xtask/src/rules.rs` or a test beside the code it's about, with a test that plants the mistake.
 - Merging, force-pushing and releases are for maintainers.
 
 ## Versions
@@ -47,4 +49,4 @@ Each marker guards one boundary. Most changes move none of them.
 
 ## Privacy
 
-This repo is public and handles health data. Use only example data: device `Example iPhone`, hostname `example-laptop`, addresses in `192.0.2.0/24`, location id `example_gym`. No real names, emails, devices, hostnames, IPs, places or health data in code, tests, commits, commit metadata, branch names or PRs. Commit with a noreply email.
+This repo is public and handles health data. Use only example data: device `Example iPhone`, hostname `example-laptop`, addresses in `192.0.2.0/24`, location id `example_gym`. No real names, emails, devices, hostnames, IPs, places or health data in code, tests, commits, commit metadata, branch names or PRs. Commit with a noreply email. `cargo xtask rules` catches the patterns it can; the rest is on you.
