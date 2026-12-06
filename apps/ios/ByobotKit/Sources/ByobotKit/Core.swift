@@ -92,7 +92,7 @@ public actor Core {
         let day = { (offset: Int) in JSONValue.string(LocalDate.adding(days: offset, to: LocalDate.date(today) ?? Date())) }
         let settings: [Setting] = try list("setting")
         let sessions: [PerformedSession] = try list("session")
-        var planned: [PlannedSession] = try list("planned_session", ["since": day(-7), "until": day(15)])
+        var planned: [PlannedSession] = try list("planned_session", ["since": day(-7), "until": day(14)])
         let answered = sessions.first { $0.status == .inProgress }?.plannedSessionId
         if let answered, !planned.contains(where: { $0.id == answered }) {
             planned += try list("planned_session", ["id": .string(answered)])
@@ -136,7 +136,7 @@ public actor Core {
     public func efforts(in session: PerformedSession) throws -> [PerformedEffort] {
         var args: [String: JSONValue] = ["since": .string(String(session.startedAt.prefix(10)))]
         if let end = session.endedAt.flatMap(Timestamp.date) {
-            args["until"] = .string(LocalDate.adding(days: 2, to: end))
+            args["until"] = .string(LocalDate.adding(days: 1, to: end))
         }
         let all: [PerformedEffort] = try list("effort", args)
         return Book(efforts: all.filter { $0.sessionId == session.id }).efforts
