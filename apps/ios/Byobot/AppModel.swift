@@ -223,12 +223,12 @@ final class AppModel: ObservableObject {
     /// Sign out and remove this phone's copy of the logbook. Your server keeps its own, so anything still unsent
     /// is lost unless you export it first.
     func signOut() async {
-        syncSoon?.cancel()
-        await syncRun?.value
         await writing?.value
+        syncSoon?.cancel()
         rest = nil
         stopClock()
         store = nil
+        await syncRun?.value
         hasLogbook = false
         book = Book()
         await signedIn.signOut()
