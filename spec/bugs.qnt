@@ -25,3 +25,5 @@ module late { import access(BUG = "late", IDS = 9).* from "./access" }
 module used { import access(BUG = "used", IDS = 9).* from "./access" }
 module fork { import access(BUG = "fork", IDS = 9).* from "./access" }
 module native { import access(BUG = "native", IDS = 9).* from "./access" }
+module signout { import access(BUG = "signout", IDS = 9).* from "./access" }
+module reset { import access(BUG = "reset", IDS = 9).* from "./access" }

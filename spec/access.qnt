@@ -43,6 +43,10 @@ module access {
 
   // ---- actions
 
+  // `s.grants` with `gs` ended.
+  def end(gs: Set[int]): int -> Grant =
+    s.grants.keys().mapBy(g => if (gs.contains(g)) { ...s.grants.get(g), live: false } else s.grants.get(g))
+
   action init = s' = {
     password: Set(),
     invites: Map(),
@@ -56,7 +60,8 @@ module access {
     next: 1,
   }
 
-  // The server's owner invites a person to an account; the invite sets its password once.
+  // The server's owner invites a person to an account; the invite sets its password once, and ends the account's
+  // approvals, so a new password shuts out whoever knew the old one.
   action invite(a: str): bool = all {
     s.next <= IDS,
     s' = { ...s, invites: s.invites.put(s.next, { account: a, used: false }), next: s.next + 1 },
@@ -64,9 +69,12 @@ module access {
 
   action accept(i: int): bool = all {
     not(s.invites.get(i).used) or BUG == "invite",
+    val a = s.invites.get(i).account
     val n = if (s.accepted.keys().contains(i)) s.accepted.get(i) + 1 else 1
-    s' = { ...s, password: s.password.union(Set(s.invites.get(i).account)),
-           invites: s.invites.set(i, { ...s.invites.get(i), used: true }), accepted: s.accepted.put(i, n) },
+    val before = s.grants.keys().filter(g => s.grants.get(g).account == a and s.grants.get(g).live)
+    s' = { ...s, password: s.password.union(Set(a)),
+           invites: s.invites.set(i, { ...s.invites.get(i), used: true }), accepted: s.accepted.put(i, n),
+           grants: if (BUG == "reset") s.grants else end(before), ended: s.ended.union(before) },
   }
 
   // Someone approves `app` on account `a`'s sign-in page; `knows` is whether they typed its password. Only a native
@@ -122,7 +130,7 @@ module access {
                next: s.next + 2 },
       }
       else s' = { ...s, ended: s.ended.union(Set(tok.grant)),
-                  grants: if (BUG == "replay") s.grants else s.grants.set(tok.grant, { ...g, live: false }) },
+                  grants: if (BUG == "replay") s.grants else end(Set(tok.grant)) },
     },
   }
 
@@ -148,10 +156,20 @@ module access {
     },
   }
 
+  // An app signs out with any token it holds (RFC 7009); its approval ends.
+  action signOut(t: int, app: str): bool = all {
+    val g = s.tokens.get(t).grant
+    all {
+      s.grants.get(g).app == app,
+      s.grants.get(g).live,
+      s' = { ...s, grants: if (BUG == "signout") s.grants else end(Set(g)), ended: s.ended.union(Set(g)) },
+    },
+  }
+
   // The account's owner removes an app; its codes and tokens stop working with it.
   action revoke(g: int): bool = all {
     s.grants.get(g).live,
-    s' = { ...s, grants: s.grants.set(g, { ...s.grants.get(g), live: false }) },
+    s' = { ...s, grants: end(Set(g)) },
   }
 
   action inviteAny = {
@@ -190,12 +208,18 @@ module access {
     nondet t = s.tokens.keys().oneOf()
     all { s.tokens.keys().size() > 0, wait(t) }
   }
+  action signOutAny = {
+    nondet t = s.tokens.keys().oneOf()
+    nondet app = APPS.oneOf()
+    all { s.tokens.keys().size() > 0, signOut(t, app) }
+  }
   action revokeAny = {
     nondet g = s.grants.keys().oneOf()
     all { s.grants.keys().size() > 0, revoke(g) }
   }
 
-  action step = any { inviteAny, acceptAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, revokeAny, s' = s }
+  action step = any { inviteAny, acceptAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny,
+    s' = s }
 
   // ---- rules
 
@@ -213,7 +237,8 @@ module access {
     val tok = s.tokens.get(t)
     tok.proved and tok.holder == s.grants.get(tok.grant).app)
 
-  // A grant ends when a spent refresh token is presented again after its minute or once its new pair was touched.
+  // A grant ends when a spent refresh token is presented again after its minute or once its new pair was touched,
+  // when its app signs out, and when its account's password is set again.
   val endsStick = s.ended.forall(g => not(s.grants.get(g).live))
 
   // A grant has at most one refresh token that works, so an app and a copy of its tokens can't both go on.
