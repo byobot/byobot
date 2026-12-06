@@ -60,8 +60,16 @@ module access {
     next: 1,
   }
 
-  // The server's owner invites a person to an account; the invite sets its password once, and ends the account's
-  // approvals, so a new password shuts out whoever knew the old one.
+  // `s` with account `a`'s password set, which ends its approvals, so a new password shuts out whoever knew the old
+  // one; `keep` leaves them.
+  def withPassword(a: str, keep: bool): State =
+    val before = s.grants.keys().filter(g => s.grants.get(g).account == a and s.grants.get(g).live)
+    { ...s, password: s.password.union(Set(a)), grants: if (keep) s.grants else end(before),
+      ended: s.ended.union(before) }
+
+  // The server's owner sets an account's password there, or invites a person to set it once.
+  action setPassword(a: str): bool = s' = withPassword(a, BUG == "owner")
+
   action invite(a: str): bool = all {
     s.next <= IDS,
     s' = { ...s, invites: s.invites.put(s.next, { account: a, used: false }), next: s.next + 1 },
@@ -71,10 +79,8 @@ module access {
     not(s.invites.get(i).used) or BUG == "invite",
     val a = s.invites.get(i).account
     val n = if (s.accepted.keys().contains(i)) s.accepted.get(i) + 1 else 1
-    val before = s.grants.keys().filter(g => s.grants.get(g).account == a and s.grants.get(g).live)
-    s' = { ...s, password: s.password.union(Set(a)),
-           invites: s.invites.set(i, { ...s.invites.get(i), used: true }), accepted: s.accepted.put(i, n),
-           grants: if (BUG == "reset") s.grants else end(before), ended: s.ended.union(before) },
+    s' = { ...withPassword(a, BUG == "reset"), invites: s.invites.set(i, { ...s.invites.get(i), used: true }),
+           accepted: s.accepted.put(i, n) },
   }
 
   // Someone approves `app` on account `a`'s sign-in page; `knows` is whether they typed its password. Only a native
@@ -174,6 +180,10 @@ module access {
     s' = { ...s, grants: end(Set(g)) },
   }
 
+  action setPasswordAny = {
+    nondet a = ACCOUNTS.oneOf()
+    setPassword(a)
+  }
   action inviteAny = {
     nondet a = ACCOUNTS.oneOf()
     invite(a)
@@ -220,7 +230,7 @@ module access {
     all { s.grants.keys().size() > 0, revoke(g) }
   }
 
-  action step = any { inviteAny, acceptAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny,
+  action step = any { setPasswordAny, inviteAny, acceptAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny,
     s' = s }
 
   // ---- rules

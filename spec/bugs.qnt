@@ -28,3 +28,4 @@ module native { import access(BUG = "native", IDS = 9).* from "./access" }
 module signout { import access(BUG = "signout", IDS = 9).* from "./access" }
 module reset { import access(BUG = "reset", IDS = 9).* from "./access" }
 module again { import access(BUG = "again", IDS = 9).* from "./access" }
+module owner { import access(BUG = "owner", IDS = 9).* from "./access" }
