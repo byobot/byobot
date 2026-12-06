@@ -443,10 +443,10 @@ fn table() -> Vec<Command> {
             },
         )
         .about(
-            "A logged set is corrected this way: `edit effort <id> '{\"metrics\": {\"reps\": {\"value\": 6}}}'`. A \
-             list such as a planned session's blocks is replaced whole; blocks and efforts left without ids keep the \
-             ids at their positions, so sets already logged against them stay linked. To change what a source \
-             imported, use `correct`.",
+            "A logged set is corrected by editing its effort with a patch such as {\"metrics\": {\"reps\": \
+             {\"value\": 6}}}. A list such as a planned session's blocks is replaced whole; blocks and efforts left \
+             without ids keep the ids at their positions, so sets already logged against them stay linked. To \
+             change what a source imported, use `correct`.",
         )
         .writes(),
         command(

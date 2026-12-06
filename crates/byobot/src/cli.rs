@@ -127,6 +127,7 @@ fn parser() -> clap::Command {
             .about(ABOUT)
             .disable_help_subcommand(true)
             .subcommand_value_name("command")
+            .next_display_order(100)
             .arg(
                 Arg::new("home")
                     .long("home")
@@ -204,7 +205,9 @@ fn args(p: &Param) -> Vec<Arg> {
                 Arg::new(no).long(format!("no-{flag}")).action(ArgAction::SetTrue).hide(true).overrides_with(p.name),
             ]
         }
-        (false, _) => vec![arg.long(flag).value_name(p.name.to_uppercase())],
+        (false, kind) => {
+            vec![arg.long(flag).value_name(p.name.to_uppercase()).allow_negative_numbers(kind == Type::Integer)]
+        }
     }
 }
 
@@ -434,17 +437,27 @@ fn new_password() -> Result<String, Error> {
 fn usage_error(e: &clap::Error) -> Value {
     let text = e.render().to_string();
     let usage = text.lines().find_map(|l| l.strip_prefix("Usage: ")).unwrap_or_default();
-    let name: Vec<&str> = usage.split(' ').skip(1).take_while(|w| w.chars().all(|c| c.is_ascii_lowercase())).collect();
+    let name: Vec<&str> =
+        usage.split(' ').skip(1).take_while(|w| w.chars().all(|c| c.is_ascii_lowercase() || c == '_')).collect();
     let flag = e.get(ContextKind::InvalidArg).map(|a| a.to_string()).unwrap_or_default();
-    if let (ErrorKind::UnknownArgument, Some(c), Some(arg)) =
-        (e.kind(), commands::named(&name.join(" ")), flag.strip_prefix("--"))
+    let arg = flag.strip_prefix("--").and_then(|a| a.split('=').next()).unwrap_or_default();
+    let a_flag = !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if e.kind() == ErrorKind::UnknownArgument
+        && a_flag
+        && let Some(c) = commands::named(&name.join(" "))
+        && let Err(core) = c.check(Map::from_iter([(arg.replace('-', "_"), Value::Bool(true))]))
     {
-        let arg = arg.split('=').next().unwrap_or_default().replace('-', "_");
-        if let Err(core) = c.check(Map::from_iter([(arg, Value::Bool(true))])) {
-            return core.to_json();
-        }
+        return core.to_json();
     }
-    let message = text.lines().next().unwrap_or_default().trim_start_matches("error: ").to_string();
+    let message: Vec<String> = text
+        .split("\n\n")
+        .take_while(|p| !p.starts_with("Usage: ") && !p.starts_with("For more information"))
+        .map(|p| p.lines().map(str::trim).collect::<Vec<_>>().join(" "))
+        .collect();
+    let message = message.join("; ").trim_start_matches("error: ").to_string();
+    if usage.is_empty() {
+        return json!({"error": "invalid", "message": message});
+    }
     json!({"error": "invalid", "message": message, "details": {"usage": usage}})
 }
 

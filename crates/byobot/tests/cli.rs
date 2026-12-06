@@ -45,6 +45,14 @@ fn help_lists_every_command_once() {
 }
 
 #[test]
+fn a_commands_help_lists_its_own_options_before_the_shared_ones() {
+    let help = text(&Home::new().run(&["effort", "history", "--help"]));
+    let at = |flag: &str| help.find(flag).unwrap_or_else(|| panic!("{flag}: {help}"));
+    assert!(at("--location") < at("--limit") && at("--limit") < at("--home"), "{help}");
+    assert!(at("--home") < at("--profile") && at("--profile") < at("--actor"), "{help}");
+}
+
+#[test]
 fn init_is_idempotent_and_profiles_keep_their_own_stores() {
     let home = Home::new();
     let first = home.ok(&["init"]);
@@ -300,6 +308,22 @@ fn errors_on_stderr_are_parseable_even_for_usage() {
     let e = refusal(&home.run(&["list", "a", "b"]));
     assert_eq!(e["error"], "invalid");
     assert!(e["details"]["usage"].as_str().unwrap().starts_with("byobot list"));
+    let missing = home.err(&["app", "remove"]);
+    assert!(missing["message"].as_str().unwrap().ends_with("not provided: <ID>"), "{missing}");
+    let no_value = home.err(&["list", "location", "--id"]);
+    assert_eq!(no_value["details"], Value::Null, "{no_value}");
+}
+
+#[test]
+fn an_unknown_flag_gets_the_cores_answer_for_every_command() {
+    let home = Home::new();
+    home.ok(&["init"]);
+    let e = home.err(&["same_as", "a", "b", "--bogus"]);
+    assert!(e["message"].as_str().unwrap().starts_with("same_as doesn't take bogus"), "{e}");
+    let sql = "-- the newest\nselect 1 as one";
+    let e = home.err(&["query", sql]);
+    assert!(e["message"].as_str().unwrap().contains("tip: to pass"), "{e}");
+    assert_eq!(home.ok(&["query", "--", sql])["rows"][0]["one"], 1);
 }
 
 #[test]
