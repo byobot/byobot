@@ -220,11 +220,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Sign out and remove this phone's copy of the logbook. Your server keeps its own, so anything still unsent
+    /// is lost unless you export it first.
     func signOut() async {
+        syncSoon?.cancel()
+        await syncRun?.value
+        await writing?.value
+        rest = nil
+        stopClock()
+        store = nil
+        hasLogbook = false
+        book = Book()
         await signedIn.signOut()
         server = nil
         syncedAt = nil
         syncProblem = nil
+        do {
+            if let dir = Self.url(Self.directory) { try FileManager.default.removeItem(at: dir) }
+            store = try await Self.open(Self.directory, origin: origin)
+        } catch {
+            message = "Couldn't remove byobot's data from this phone: \(error.localizedDescription)"
+        }
+        await refresh()
+    }
+
+    /// Events your server doesn't have yet.
+    func unsent() async -> UInt64 {
+        (try? await store?.unsent()) ?? 0
     }
 
     /// Send your server what's new here and take in what it has; once more after a sync under way. The demo's

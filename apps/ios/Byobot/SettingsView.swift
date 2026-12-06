@@ -72,6 +72,7 @@ struct SettingsView: View {
 private struct ServerSection: View {
     @EnvironmentObject var model: AppModel
     @State private var export: URL?
+    @State private var leaving: UInt64?
 
     var body: some View {
         Section {
@@ -80,9 +81,6 @@ private struct ServerSection: View {
                 LabeledContent("Last synced", value: Format.ago(model.syncedAt))
                 Button("Sync now") { Task { await model.sync() } }
                     .disabled(model.syncing)
-                Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-                    .tint(Style.danger)
-                    .foregroundStyle(Style.danger)
                 if let problem = model.syncProblem {
                     Text(problem).foregroundStyle(Style.danger)
                 }
@@ -90,10 +88,24 @@ private struct ServerSection: View {
                 SignInForm()
             }
             Button("Export logbook") { Task { export = await model.exportLogbook() } }
+            Button("Sign out", role: .destructive) { Task { leaving = await model.unsent() } }
+                .tint(Style.danger)
+                .foregroundStyle(Style.danger)
         } header: {
             Text("Server")
         } footer: {
             Text("Your byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the store's key, so keep it private.")
+        }
+        .confirmationDialog("Sign out?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                            titleVisibility: .visible) {
+            if leaving ?? 0 > 0 {
+                Button("Export logbook") { Task { export = await model.exportLogbook() } }
+            }
+            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+        } message: {
+            Text(leaving ?? 0 > 0
+                 ? "\(leaving ?? 0) changes haven't reached your server, and signing out removes them from this phone. Export the logbook first to keep them."
+                 : "This phone's copy of your logbook goes. Your server keeps it.")
         }
         .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { done() } })) {
             if let export { ShareSheet(file: export, finished: done) }

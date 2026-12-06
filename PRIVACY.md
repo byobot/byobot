@@ -15,4 +15,4 @@ byobot's maintainers receive none of your data, and byobot collects no analytics
 
 ## Deleting your data
 
-Erasing something destroys its content in the store for good. A phone keeps its copy until it next syncs, and an export made earlier still holds it. Deleting the app deletes the phone's copy.
+Erasing something destroys its content in the store for good. A phone keeps its copy until it next syncs, and an export made earlier still holds it. Signing out of the app or deleting it deletes the phone's copy.
