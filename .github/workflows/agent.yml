@@ -1,19 +1,9 @@
 name: Agent
 
 # A real agent answers the eval questions about a fixed store through `byobot mcp`, as a person's agent would, and
-# each answer must hold the values the eval's SQL gives. It runs on a change to what agents see, and by hand.
-on:
-  pull_request:
-    paths:
-      - crates/byobot/src/mcp.rs
-      - crates/byobot/src/commands.rs
-      - crates/byobot-core/src/table.rs
-      - crates/byobot-core/src/views.rs
-      - crates/byobot-core/src/guide.json
-      - crates/byobot-core/tests/evals/**
-      - schema/**
-      - .github/workflows/agent.yml
-  workflow_dispatch:
+# each answer must hold the values the eval's SQL gives. A maintainer runs it by hand, before a release or after a
+# change to what agents see, since it spends their Claude plan.
+on: workflow_dispatch
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
