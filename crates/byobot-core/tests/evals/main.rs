@@ -1,5 +1,6 @@
 //! Questions an agent is asked, each with SQL over the views that answers it, checked against a fixed store. Add a
-//! case to cases.json; `build` says what the store holds.
+//! case to cases.json; `build` says what the store holds. A real agent answers them through `byobot mcp`
+//! (`.github/workflows/agent.yml`), and `an_agent_answers_every_question` grades it.
 //!
 //! Nov 2 to 20, 2026, in UTC-05:00. Squat, bench press and row on Mondays, Wednesdays and Fridays, all at
 //! example_gym but Wednesday Nov 11 at home. A plan for every one of those days; Friday Nov 20 was missed. Apple
@@ -256,4 +257,58 @@ fn every_question_gets_its_answer() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Every value in `want`'s rows, each found among `got`: a number to within 0.05 or half a percent, a string
+/// ignoring case. The agent may round, order and shape its answer as it likes, but not list every number it saw.
+fn holds(got: &[Value], want: &Value) -> bool {
+    let want: Vec<&Value> = want.as_array().unwrap().iter().flat_map(|row| row.as_array().unwrap()).collect();
+    let found = |w: &Value| {
+        got.iter().any(|g| match (g.as_f64(), w.as_f64()) {
+            (Some(g), Some(w)) => (g - w).abs() <= 0.05_f64.max(w.abs() * 0.005),
+            _ => g.as_str().zip(w.as_str()).is_some_and(|(g, w)| g.eq_ignore_ascii_case(w)),
+        })
+    };
+    got.len() <= 2 * want.len() && want.into_iter().all(found)
+}
+
+#[test]
+fn a_wrong_or_partial_answer_fails() {
+    let want = json!([["2026-11-02", 4612.5], ["2026-11-09", 4200.0]]);
+    assert!(holds(&[json!(4200), json!("2026-11-09"), json!(4612.48), json!("2026-11-02")], &want));
+    assert!(!holds(&[json!("2026-11-02"), json!(4612.5), json!("2026-11-09")], &want), "a value missing");
+    assert!(!holds(&[json!("2026-11-02"), json!(4612.5), json!("2026-11-09"), json!(4250)], &want), "a wrong value");
+    assert!(!holds(&(4000..4700).map(|n| json!(n as f64 + 0.5)).collect::<Vec<_>>(), &json!([[4612.5]])), "a dump");
+    assert!(holds(&[json!("WHOOP"), json!(49)], &json!([[49.0, "whoop"]])));
+}
+
+/// The store the agent is asked about, written as the `example` profile of the byobot home `BYOBOT_EVALS_HOME`.
+#[test]
+#[ignore]
+fn the_store_agents_are_asked_about() {
+    let home = std::env::var("BYOBOT_EVALS_HOME").expect("BYOBOT_EVALS_HOME");
+    let profile = Path::new(&home).join("profiles/example");
+    std::fs::create_dir_all(&profile).unwrap();
+    build(&profile.join("byobot.db"));
+}
+
+/// The agent's answers in `BYOBOT_EVALS_ANSWERS`: a list of {question, values}, one per case.
+#[test]
+#[ignore]
+fn an_agent_answers_every_question() {
+    let answers: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(std::env::var("BYOBOT_EVALS_ANSWERS").unwrap()).unwrap())
+            .unwrap();
+    let cases: Vec<Value> = serde_json::from_str(include_str!("cases.json")).unwrap();
+    let wrong: Vec<String> = cases
+        .iter()
+        .filter_map(|case| {
+            let answer = answers.iter().find(|a| a["question"] == case["question"]);
+            let values = answer.and_then(|a| a["values"].as_array()).map(Vec::as_slice).unwrap_or_default();
+            (!holds(values, &case["answer"])).then(|| {
+                format!("{}\n  got {}\n  want {}", case["question"], answer.unwrap_or(&Value::Null), case["answer"])
+            })
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{} of {} wrong:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
