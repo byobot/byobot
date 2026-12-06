@@ -22,6 +22,7 @@ CI runs all of these. A change is done when they pass and its pull request shows
 - `crates/byobot` is the program: the CLI (flags hyphenated) and MCP (names with underscores) over the core's command table.
 - Every data command is one entry in the core's command table (`crates/byobot-core/src/table.rs`), with every check and write rule in the core. The CLI, MCP, HTTP and the app's FFI only parse, call the table and format.
 - A command reaches `byobot host` only when marked `on_server`, and only if it touches nothing outside its own account's store. Anything the host serves, a route or a served command, ships with an attacker-side test in `crates/byobot/tests/host.rs`: another account, a read-only app, hostile arguments, size and time limits, and many requests at once. `SERVED` and `hostile` there list every served command.
+- A change to how the app is used updates `apps/ios/ByobotUITests`, which CI runs on a simulator against a real `byobot host`.
 - `schema/v1` is the source of truth. A schema change ships with fixtures in `schema/fixtures/v1`, regenerated Swift, and Rust and Swift tests.
 - Never edit generated files by hand: the paths `.gitattributes` marks `linguist-generated`.
 - The `events` table, the byobot logbook, is append-only; erase only blanks payloads.
