@@ -269,7 +269,7 @@ fn holds(got: &[Value], want: &Value) -> bool {
             _ => g.as_str().zip(w.as_str()).is_some_and(|(g, w)| g.eq_ignore_ascii_case(w)),
         })
     };
-    got.len() <= 2 * want.len() && want.into_iter().all(found)
+    got.len() <= want.len() + 10 && want.into_iter().all(found)
 }
 
 #[test]
@@ -280,6 +280,10 @@ fn a_wrong_or_partial_answer_fails() {
     assert!(!holds(&[json!("2026-11-02"), json!(4612.5), json!("2026-11-09"), json!(4250)], &want), "a wrong value");
     assert!(!holds(&(4000..4700).map(|n| json!(n as f64 + 0.5)).collect::<Vec<_>>(), &json!([[4612.5]])), "a dump");
     assert!(holds(&[json!("WHOOP"), json!(49)], &json!([[49.0, "whoop"]])));
+    assert!(
+        holds(&[json!(8), json!("2026-11-02"), json!("2026-11-18"), json!("Full body")], &json!([[8]])),
+        "with its facts"
+    );
 }
 
 /// The store the agent is asked about, written as the `example` profile of the byobot home `BYOBOT_EVALS_HOME`.
