@@ -364,6 +364,29 @@ fn strangers_are_refused_before_their_body_is_read() {
 }
 
 #[test]
+fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let app = sign_in(&server, "guest", "read write");
+    for path in ["/api/no_such_tool", "/sync"] {
+        let mut stream = TcpStream::connect(server.url.trim_start_matches("http://")).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let headers = format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Length: 2\r\n\r\n",
+            token(&app)
+        );
+        stream.write_all(headers.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = stream.write_all(b"{}GET /api/openapi.json HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+        let mut out = Vec::new();
+        let _ = stream.read_to_end(&mut out);
+        let both = String::from_utf8_lossy(&out);
+        assert_eq!(both.matches("HTTP/1.1 ").count(), 2, "{path}: {both}");
+    }
+}
+
+#[test]
 fn commands_that_read_the_server_s_own_files_stay_off_the_server() {
     let home = Home::new();
     let server = Server::start(&home);
