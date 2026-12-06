@@ -260,7 +260,8 @@ fn every_question_gets_its_answer() {
 }
 
 /// Every value in `want`'s rows, each found among `got`: a number to within 0.05 or half a percent, a string
-/// ignoring case. The agent may round, order and shape its answer as it likes, but not list every number it saw.
+/// ignoring case. The agent may round, order and shape its answer as it likes, and give up to ten facts beyond the
+/// ones asked for, but not list every number it saw.
 fn holds(got: &[Value], want: &Value) -> bool {
     let want: Vec<&Value> = want.as_array().unwrap().iter().flat_map(|row| row.as_array().unwrap()).collect();
     let found = |w: &Value| {
