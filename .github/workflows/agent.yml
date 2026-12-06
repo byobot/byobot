@@ -1,0 +1,78 @@
+name: Agent
+
+# A real agent answers the eval questions about a fixed store through `byobot mcp`, as a person's agent would, and
+# each answer must hold the values the eval's SQL gives. It runs on the smallest Claude model, as the floor for the
+# agents people bring, on a change to what agents see, and by hand. Pull requests from forks get no secrets, so it
+# skips them.
+on:
+  pull_request:
+    paths:
+      - crates/byobot/src/commands.rs
+      - crates/byobot/src/mcp.rs
+      - crates/byobot-core/src/table.rs
+      - crates/byobot-core/src/views.rs
+      - crates/byobot-core/src/guide.json
+      - crates/byobot-core/tests/evals/**
+      - .github/workflows/agent.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    name: An agent answers the eval questions
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BYOBOT_EVALS_HOME: ${{ github.workspace }}/target/evals
+      BYOBOT_EVALS_ANSWERS: ${{ github.workspace }}/target/answers.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: byobot and the store
+        run: |
+          cargo build --locked -p byobot
+          cargo test --locked -p byobot-core --test evals -- --ignored the_store_agents_are_asked_about
+      - name: Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.332
+      # Only byobot's tools, from a folder with no settings, so the answers come from the store.
+      - name: Ask every question
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          mcp=$(jq -n --arg bin "$PWD/target/debug/byobot" --arg home "$BYOBOT_EVALS_HOME" \
+            '{mcpServers: {byobot: {command: $bin, args: ["mcp", "--home", $home, "--profile", "example"]}}}')
+          ask="You are the agent of a person asking about their own health and training; answer with the byobot tools,
+          in a sentence or two, with dates as YYYY-MM-DD."
+          cd "$RUNNER_TEMP"
+          jq -r '.[].question' "$GITHUB_WORKSPACE/crates/byobot-core/tests/evals/cases.json" | while read -r question; do
+            claude -p "$question" \
+              --model claude-haiku-5-5 \
+              --append-system-prompt "$ask" \
+              --tools "" \
+              --mcp-config "$mcp" \
+              --strict-mcp-config \
+              --allowedTools mcp__byobot \
+              --setting-sources user \
+              --max-turns 30 \
+              --output-format json < /dev/null \
+              | jq --arg q "$question" '{question: $q} + (if .subtype == "success" then {answer: .result} else {error: .subtype} end)
+                + {tokens: (.usage | [.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens, .output_tokens] | map(. // 0) | add)}'
+          done | jq -s . > "$BYOBOT_EVALS_ANSWERS"
+      - name: Tokens used
+        run: |
+          jq -r '"Tokens used: \(map(.tokens // 0) | add), over \(length) questions"' "$BYOBOT_EVALS_ANSWERS" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Every answer holds its values
+        run: cargo test --locked -p byobot-core --test evals -- --ignored an_agent_answers_every_question
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: agent-answers
+          path: target/answers.json
