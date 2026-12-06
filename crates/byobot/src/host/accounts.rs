@@ -154,7 +154,7 @@ impl Accounts {
         Ok(self.conn.query_row(sql, params![hash(code), now()], |r| r.get(0)).optional()?)
     }
 
-    /// Spend an invite to set its account's password; the account it was for.
+    /// Spend an invite to set its account's password, which ends the account's approvals; the account it was for.
     pub fn accept(&mut self, code: &str, password_hash: &str) -> Result<String, Error> {
         let tx = self.conn.transaction()?;
         let sql = "DELETE FROM invites WHERE hash = ? AND expires_at > ? RETURNING account";
@@ -164,6 +164,7 @@ impl Accounts {
             "INSERT INTO accounts VALUES (?1, ?2) ON CONFLICT DO UPDATE SET password = ?2",
             [&account, password_hash],
         )?;
+        tx.execute("DELETE FROM grants WHERE account = ?", [&account])?;
         tx.commit()?;
         Ok(account)
     }
@@ -720,6 +721,21 @@ mod tests {
         assert!(db.invited(&late).unwrap().is_none());
         assert!(db.accept(&late, "late").is_err());
         assert_eq!(db.password("guest_2").unwrap().as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn a_password_set_from_an_invite_ends_only_its_account_s_approvals() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (_, tokens) = signed_in(db, Access::Write);
+        db.set_password("guest_2", "hash").unwrap();
+        let (other, _) = app(db, false);
+        db.approve("guest_2", &other, Access::Read, &challenge(), BACK).unwrap();
+        let code = db.invite("guest").unwrap();
+        db.accept(&code, "new").unwrap();
+        assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
+        assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
+        assert_eq!(db.grants("guest_2").unwrap().len(), 1);
     }
 
     #[test]
