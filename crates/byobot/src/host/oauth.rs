@@ -431,10 +431,11 @@ fn client(host: &Host, headers: &HeaderMap, given: &HashMap<String, String>) -> 
         Err(e) => return Err(refusal(&e)),
     };
     if app.confidential {
-        match secret.map(|s| host.accounts(|a| a.app_secret_is(&id, &s))) {
-            Some(Ok(true)) => {}
-            Some(Err(e)) => return Err(refusal(&e)),
-            _ => return Err(unknown()),
+        let Some(secret) = secret else { return Err(unknown()) };
+        match host.accounts(|a| a.app_secret_is(&id, &secret)) {
+            Ok(true) => {}
+            Ok(false) => return Err(unknown()),
+            Err(e) => return Err(refusal(&e)),
         }
     }
     Ok(id)
