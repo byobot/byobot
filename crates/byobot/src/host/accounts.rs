@@ -134,9 +134,11 @@ impl Accounts {
         Ok(self.conn.query_row(sql, [account], |r| r.get(0)).optional()?)
     }
 
-    pub fn set_password(&self, account: &str, hash: &str) -> Result<(), Error> {
-        let sql = "INSERT INTO accounts VALUES (?1, ?2) ON CONFLICT DO UPDATE SET password = ?2";
-        self.conn.execute(sql, [account, hash])?;
+    /// Set `account`'s password, which ends the account's approvals.
+    pub fn set_password(&mut self, account: &str, hash: &str) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        password(&tx, account, hash)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -160,11 +162,7 @@ impl Accounts {
         let sql = "DELETE FROM invites WHERE hash = ? AND expires_at > ? RETURNING account";
         let account: Option<String> = tx.query_row(sql, params![hash(code), now()], |r| r.get(0)).optional()?;
         let account = account.ok_or_else(|| Error::NotFound("this invite was used or has expired".into()))?;
-        tx.execute(
-            "INSERT INTO accounts VALUES (?1, ?2) ON CONFLICT DO UPDATE SET password = ?2",
-            [&account, password_hash],
-        )?;
-        tx.execute("DELETE FROM grants WHERE account = ?", [&account])?;
+        password(&tx, &account, password_hash)?;
         tx.commit()?;
         Ok(account)
     }
@@ -400,6 +398,13 @@ fn private(path: &Path) -> std::io::Result<()> {
     file.open(path).map(drop)
 }
 
+/// A new password shuts out whoever knew the old one, so it ends the account's approvals.
+fn password(tx: &Transaction, account: &str, hash: &str) -> Result<(), Error> {
+    tx.execute("INSERT INTO accounts VALUES (?1, ?2) ON CONFLICT DO UPDATE SET password = ?2", [account, hash])?;
+    tx.execute("DELETE FROM grants WHERE account = ?", [account])?;
+    Ok(())
+}
+
 /// A fresh access and refresh token for `grant`, as the token endpoint answers them, got for the refresh token
 /// whose hash is `parent`, if any.
 fn issue(tx: &Transaction, grant: &str, parent: Option<&[u8]>) -> Result<Value, Error> {
@@ -508,7 +513,7 @@ mod tests {
 
     fn db() -> Db {
         let dir = std::env::temp_dir().join(format!("byobot-accounts-{}", grant_id().unwrap()));
-        let db = Accounts::open(&dir.join("host.db")).unwrap();
+        let mut db = Accounts::open(&dir.join("host.db")).unwrap();
         db.set_password("guest", "hash").unwrap();
         Db(db, dir)
     }
@@ -763,18 +768,24 @@ mod tests {
     }
 
     #[test]
-    fn a_password_set_from_an_invite_ends_only_its_account_s_approvals() {
-        let mut kept = db();
-        let db = &mut kept.0;
-        let (_, tokens) = signed_in(db, Access::Write);
-        db.set_password("guest_2", "hash").unwrap();
-        let (other, _) = app(db, false);
-        db.approve("guest_2", &other, Access::Read, &challenge(), BACK).unwrap();
-        let code = db.invite("guest").unwrap();
-        db.accept(&code, "new").unwrap();
-        assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
-        assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
-        assert_eq!(db.grants("guest_2").unwrap().len(), 1);
+    fn a_new_password_ends_only_its_account_s_approvals() {
+        for invited in [false, true] {
+            let mut kept = db();
+            let db = &mut kept.0;
+            let (_, tokens) = signed_in(db, Access::Write);
+            db.set_password("guest_2", "hash").unwrap();
+            let (other, _) = app(db, false);
+            db.approve("guest_2", &other, Access::Read, &challenge(), BACK).unwrap();
+            if invited {
+                let code = db.invite("guest").unwrap();
+                db.accept(&code, "new").unwrap();
+            } else {
+                db.set_password("guest", "new").unwrap();
+            }
+            assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none(), "invited: {invited}");
+            assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
+            assert_eq!(db.grants("guest_2").unwrap().len(), 1);
+        }
     }
 
     #[test]

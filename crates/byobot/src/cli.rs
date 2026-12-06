@@ -108,7 +108,10 @@ fn own() -> Vec<clap::Command> {
                 clap::Command::new("invite")
                     .about("A link for the person whose --profile this is to set their password. Used once."),
             )
-            .subcommand(clap::Command::new("password").about("Set --profile's password here. Asked for, never shown.")),
+            .subcommand(
+                clap::Command::new("password")
+                    .about("Set --profile's password here, which signs out its apps. Asked for, never shown."),
+            ),
         clap::Command::new("app")
             .about(group_about("app"))
             .subcommand(clap::Command::new("list").about("The apps --profile approved."))
