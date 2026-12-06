@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL RE
   app TEXT NOT NULL REFERENCES apps ON DELETE CASCADE, access TEXT NOT NULL, created_at INTEGER NOT NULL,
   used_at INTEGER) STRICT;
 CREATE TABLE IF NOT EXISTS codes (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
-  challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+  challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, spent INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS tokens (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
   refresh INTEGER NOT NULL, parent BLOB, used_at INTEGER, expires_at INTEGER NOT NULL) STRICT;
 CREATE INDEX IF NOT EXISTS tokens_by_parent ON tokens (parent);
@@ -222,15 +222,16 @@ impl Accounts {
             params![grant, account, app, access.name(), now()],
         )?;
         tx.execute(
-            "INSERT INTO codes VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO codes VALUES (?, ?, ?, ?, 0, ?)",
             params![hash(&code), grant, challenge, redirect_uri, now() + CODE_SECONDS],
         )?;
         tx.commit()?;
         Ok(code)
     }
 
-    /// Trade a code for tokens. The code goes whatever happens; it works once, for the app it was made for, with
-    /// the verifier whose hash the app sent when it asked, at the same redirect, within five minutes.
+    /// Trade a code for tokens. The code is spent whatever happens; it works once, for the app it was made for, with
+    /// the verifier whose hash the app sent when it asked, at the same redirect, within five minutes. A spent code
+    /// presented again ends its grant: only a copy of it could be.
     pub fn exchange(
         &mut self,
         code: &str,
@@ -239,14 +240,20 @@ impl Accounts {
         redirect_uri: Option<&str>,
     ) -> Result<Value, Error> {
         let tx = self.conn.transaction()?;
-        let sql = "DELETE FROM codes WHERE hash = ? RETURNING grant_id, challenge, redirect_uri, expires_at";
-        let row: Option<(String, String, String, i64)> =
-            tx.query_row(sql, [hash(code)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+        let sql = "SELECT grant_id, challenge, redirect_uri, spent, expires_at FROM codes WHERE hash = ?";
+        let row: Option<(String, String, String, bool, i64)> = tx
+            .query_row(sql, [hash(code)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .optional()?;
+        tx.execute("UPDATE codes SET spent = 1 WHERE hash = ?", [hash(code)])?;
         let refused = |why: &str| Error::Forbidden(format!("invalid_grant: {why}"));
         let result = match row {
-            None => Err(refused("the code was used or never given")),
-            Some((_, _, _, expires)) if expires <= now() => Err(refused("the code has expired")),
-            Some((grant, challenge, uri, _)) => {
+            None => Err(refused("the code isn't known")),
+            Some((grant, _, _, true, _)) => {
+                tx.execute("DELETE FROM grants WHERE id = ?", [&grant])?;
+                Err(refused("the code was already used, so this app was signed out"))
+            }
+            Some((_, _, _, _, expires)) if expires <= now() => Err(refused("the code has expired")),
+            Some((grant, challenge, uri, _, _)) => {
                 let owner: Option<String> =
                     tx.query_row("SELECT app FROM grants WHERE id = ?", [&grant], |r| r.get(0)).optional()?;
                 if owner.as_deref() != Some(app) {
@@ -546,6 +553,18 @@ mod tests {
         let tokens = db.exchange(&code, &id, VERIFIER, None).unwrap();
         assert_eq!((tokens["scope"].as_str(), tokens["expires_in"].as_i64()), (Some("read"), Some(ACCESS_SECONDS)));
         assert!(refused(db.exchange(&code, &id, VERIFIER, None)).contains("used"));
+    }
+
+    #[test]
+    fn a_code_presented_again_ends_what_it_got() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (id, _) = app(db, false);
+        let code = db.approve("guest", &id, Access::Read, &challenge(), BACK).unwrap();
+        let tokens = db.exchange(&code, &id, VERIFIER, None).unwrap();
+        assert!(refused(db.exchange(&code, &id, VERIFIER, None)).contains("signed out"));
+        assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
+        assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
     }
 
     #[test]

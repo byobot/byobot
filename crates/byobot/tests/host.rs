@@ -660,11 +660,14 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
     let right = code();
     let (status, tokens) = exchange(&right, &id, VERIFIER);
     assert_eq!(status, 200, "{tokens}");
-    assert_eq!(exchange(&right, &id, VERIFIER).0, 400, "a code works once");
     let refresh = tokens["refresh_token"].as_str().unwrap();
-    let by = |app: &str| trade(&[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", app)]).0;
-    assert_eq!(by(&other), 400, "only its own app spends a refresh token");
-    assert_eq!(by(&id), 200);
+    let by = |app: &str| trade(&[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", app)]);
+    assert_eq!(by(&other).0, 400, "only its own app spends a refresh token");
+    let (status, tokens) = by(&id);
+    assert_eq!(status, 200);
+    assert_eq!(server.post("/api/status", Some(token(&tokens)), &json!({})).0, 200);
+    assert_eq!(exchange(&right, &id, VERIFIER).0, 400, "a code works once");
+    assert_eq!(server.post("/api/status", Some(token(&tokens)), &json!({})).0, 401, "and ends what it got");
 }
 
 #[test]
