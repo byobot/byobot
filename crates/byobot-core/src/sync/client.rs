@@ -100,6 +100,13 @@ pub fn unsent(store: &Store) -> Result<i64> {
     Ok(store.conn().query_row(sql, [pushed], |r| r.get(0))?)
 }
 
+/// The phone's events its server refused, each with the server's reason, by id.
+pub fn refused(store: &Store) -> Result<Vec<(String, String)>> {
+    let mut stmt = store.conn().prepare("SELECT event_id, reason FROM refused ORDER BY event_id")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
 fn restart(store: &Store) -> Result<()> {
     store.set("sync", &json!({"head": null, "pulled": 0, "pushed": 0}).to_string())
 }

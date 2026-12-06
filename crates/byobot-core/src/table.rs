@@ -12,6 +12,7 @@ use crate::reads::{self, Detail};
 use crate::review;
 use crate::sources;
 use crate::store::Store;
+use crate::sync;
 use crate::writes::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
 
 /// How long `query` and `describe` may run.
@@ -780,6 +781,12 @@ fn table() -> Vec<Command> {
             "A time is one session's sets, or a set logged without a session. This is the app's last time at the gym.",
         )
         .on_server(),
+        command("sync refused", "List the events this phone's server refused, and why.", vec![], |store, _, _| {
+            let items: Vec<Value> =
+                sync::refused(store)?.into_iter().map(|(id, reason)| json!({"id": id, "reason": reason})).collect();
+            Ok(untrusted(json!({"count": items.len(), "items": items}), &["items"]))
+        })
+        .about("Only a phone syncs, so only a phone has any."),
         command(
             "query",
             "Run one read-only SQL query against the store.",

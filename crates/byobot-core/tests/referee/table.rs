@@ -86,7 +86,7 @@ fn names_are_lowercase_and_unique() {
         ["log", "edit", "correct", "exclude", "same_as", "import activities"]
     );
     assert_eq!(named(|c| !c.agents), ["erase"]);
-    assert_eq!(named(|c| c.agents && !c.server), Vec::<&str>::new(), "the core's agent commands touch only the store");
+    assert_eq!(named(|c| c.agents && !c.server), ["sync refused"], "a server keeps no refusals");
     assert!(!command("new", "", vec![], |_, _, _| Ok(Value::Null)).server, "a new command stays off servers");
     assert!(command_named("describe").unwrap().description.starts_with("Run it before writing SQL"));
     assert!(command_named("status").unwrap().description.is_empty());

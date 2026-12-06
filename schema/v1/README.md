@@ -68,7 +68,7 @@ A phone and its server are replicas of one store (`request` and `answer` in `syn
 
 - Each exchange sends up to 500 events each way, in arrival order, fewer once they pass 4 MiB. `pulled` is a position in the server's log, `pushed` one in the phone's own.
 - Each event's `chain` is the SHA-256 of the previous event's chain followed by its id (the first's is of its id alone). The phone sends the server's last `seq` and `chain` it saw as `head`; if the server's log no longer has that chain there, as after a restore from an older backup, it answers `reset` and the phone sends and takes everything again by id.
-- The server checks what it takes like any delivery and refuses nothing else: a well-formed erase from a phone of its store is always taken. Refused events come back with a reason, which the phone keeps in its `refused` table.
+- The server checks what it takes like any delivery and refuses nothing else: a well-formed erase from a phone of its store is always taken. Refused events come back with a reason, which the phone keeps in its `refused` table and `sync refused` lists.
 - A phone that has never synced names no store and sends nothing; the server answers with its store id and key, and the phone holds that store from then on. The app logs nothing before this.
 - A phone of another store, as after the server's store was replaced, is answered `other_store`. It keeps every event and counts them all unsent; `byobot restore` or `import logbook` of its export brings them to the server.
 
