@@ -693,7 +693,7 @@ fn table() -> Vec<Command> {
                 .choices(&["full", "brief", "payload"])
                     .default("full".into()),
                 param("since", Text, "Only records on or after this date, or at or after this timestamp."),
-                param("until", Text, "Only records before this date or timestamp."),
+                param("until", Text, "Only records on or before this date, or before this timestamp."),
                 param("limit", Integer, "At most this many records.").default(50.into()).bounds(0, MAX_LIMIT),
             ],
             |store, _, args| {
@@ -769,7 +769,11 @@ fn table() -> Vec<Command> {
                     "Where you train now. Sets with a load compare only within one location, so \
                        only sets there come back; with none there, the latest anywhere, marked elsewhere.",
                 ),
-                param("until", Text, "Only sets before this date or timestamp, such as when today's session started."),
+                param(
+                    "until",
+                    Text,
+                    "Only sets on or before this date, or before this timestamp, such as when today's session started.",
+                ),
                 param("limit", Integer, "At most this many times.").default(3.into()).bounds(1, 1000),
             ],
             |store, _, args| {

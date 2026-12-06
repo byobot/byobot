@@ -32,6 +32,7 @@ jobs:
     env:
       BYOBOT_EVALS_HOME: ${{ github.workspace }}/target/evals
       BYOBOT_EVALS_ANSWERS: ${{ github.workspace }}/target/answers.json
+      MODEL: claude-haiku-5-5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,7 +55,7 @@ jobs:
           cd "$RUNNER_TEMP"
           jq -r '.[].question' "$GITHUB_WORKSPACE/crates/byobot-core/tests/evals/cases.json" | while read -r question; do
             claude -p "$question" \
-              --model claude-haiku-5-5 \
+              --model "$MODEL" \
               --append-system-prompt "$ask" \
               --tools "" \
               --mcp-config "$mcp" \
@@ -64,11 +65,16 @@ jobs:
               --max-turns 30 \
               --output-format json < /dev/null \
               | jq --arg q "$question" '{question: $q} + (if .subtype == "success" then {answer: .result} else {error: .subtype} end)
-                + {tokens: (.usage | [.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens, .output_tokens] | map(. // 0) | add)}'
+                + {tokens: (.usage | {input: .input_tokens, cache_write: .cache_creation_input_tokens,
+                  cache_read: .cache_read_input_tokens, output: .output_tokens} | map_values(. // 0))}'
           done | jq -s . > "$BYOBOT_EVALS_ANSWERS"
       - name: Tokens used
         run: |
-          jq -r '"Tokens used: \(map(.tokens // 0) | add), over \(length) questions"' "$BYOBOT_EVALS_ANSWERS" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r --arg model "$MODEL" '
+            (reduce (.[].tokens // {} | to_entries[]) as $e ({}; .[$e.key] += $e.value)) as $t
+            | "\($model), over \(length) questions\n\n| Tokens | Count |\n| --- | ---: |",
+              "| Input | \($t.input) |", "| Cache write | \($t.cache_write) |", "| Cache read | \($t.cache_read) |",
+              "| Output | \($t.output) |", "| Total | \($t | add) |"' "$BYOBOT_EVALS_ANSWERS" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Every answer holds its values
         run: cargo test --locked -p byobot-core --test evals -- --ignored an_agent_answers_every_question
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
