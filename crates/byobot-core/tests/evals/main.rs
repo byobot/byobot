@@ -259,13 +259,13 @@ fn every_question_gets_its_answer() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Every value in `want`'s rows, each found among `got`: a number to within 0.05 or half a percent, a string
-/// ignoring case. The agent may round, order and shape its answer as it likes, and give up to ten facts beyond the
-/// ones asked for, but not list every number it saw.
+/// Every value in `want`'s rows, each found among `got`: a number, or a number written as text, to within 0.05 or
+/// half a percent, and a string ignoring case. The agent may round, order and shape its answer as it likes, and give
+/// up to ten facts beyond the ones asked for, but not list every number it saw.
 fn holds(got: &[Value], want: &Value) -> bool {
     let want: Vec<&Value> = want.as_array().unwrap().iter().flat_map(|row| row.as_array().unwrap()).collect();
     let found = |w: &Value| {
-        got.iter().any(|g| match (g.as_f64(), w.as_f64()) {
+        got.iter().any(|g| match (g.as_f64().or_else(|| g.as_str()?.parse().ok()), w.as_f64()) {
             (Some(g), Some(w)) => (g - w).abs() <= 0.05_f64.max(w.abs() * 0.005),
             _ => g.as_str().zip(w.as_str()).is_some_and(|(g, w)| g.eq_ignore_ascii_case(w)),
         })
@@ -281,6 +281,7 @@ fn a_wrong_or_partial_answer_fails() {
     assert!(!holds(&[json!("2026-11-02"), json!(4612.5), json!("2026-11-09"), json!(4250)], &want), "a wrong value");
     assert!(!holds(&(4000..4700).map(|n| json!(n as f64 + 0.5)).collect::<Vec<_>>(), &json!([[4612.5]])), "a dump");
     assert!(holds(&[json!("WHOOP"), json!(49)], &json!([[49.0, "whoop"]])));
+    assert!(holds(&[json!("2026-11-10"), json!("5.0")], &json!([["2026-11-10", 5.0]])), "a number as text");
     assert!(
         holds(&[json!(8), json!("2026-11-02"), json!("2026-11-18"), json!("Full body")], &json!([[8]])),
         "with its facts"
