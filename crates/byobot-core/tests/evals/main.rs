@@ -279,7 +279,9 @@ fn a_wrong_or_partial_answer_fails() {
     assert!(holds(&[json!(4200), json!("2026-11-09"), json!(4612.48), json!("2026-11-02")], &want));
     assert!(!holds(&[json!("2026-11-02"), json!(4612.5), json!("2026-11-09")], &want), "a value missing");
     assert!(!holds(&[json!("2026-11-02"), json!(4612.5), json!("2026-11-09"), json!(4250)], &want), "a wrong value");
-    assert!(!holds(&(4000..4700).map(|n| json!(n as f64 + 0.5)).collect::<Vec<_>>(), &json!([[4612.5]])), "a dump");
+    let facts = |n: i32| (0..=n).map(|n| json!(4612.5 + n as f64)).collect::<Vec<_>>();
+    assert!(holds(&facts(10), &json!([[4612.5]])), "ten facts beyond the answer");
+    assert!(!holds(&facts(11), &json!([[4612.5]])), "a dump");
     assert!(holds(&[json!("WHOOP"), json!(49)], &json!([[49.0, "whoop"]])));
     assert!(holds(&[json!("2026-11-10"), json!("5.0")], &json!([["2026-11-10", 5.0]])), "a number as text");
     assert!(
