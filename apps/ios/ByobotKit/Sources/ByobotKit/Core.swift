@@ -308,8 +308,8 @@ public actor Core {
 
     // MARK: Sync
 
-    /// Exchange with the server until neither side has anything the other lacks. A sync already running
-    /// covers this one.
+    /// Exchange with the server until neither side has anything the other lacks, or the task is cancelled. A sync
+    /// already running covers this one.
     public func sync(with server: Server) async throws {
         try await sync { try await server.exchange($0) }
     }
@@ -320,6 +320,7 @@ public actor Core {
         defer { syncing = false }
         var startedOver = false
         while true {
+            try Task.checkCancellation()
             let request = try refusing { try store.syncRequest() }
             let answer = String(decoding: try await exchange(Data(request.utf8)), as: UTF8.self)
             switch try refusing({ try store.syncApply(answer: answer) }) {

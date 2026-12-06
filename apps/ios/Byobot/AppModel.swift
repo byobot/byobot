@@ -249,21 +249,22 @@ final class AppModel: ObservableObject {
         (try? await store?.unsent()) ?? 0
     }
 
-    /// Send your server what's new here and take in what it has; once more after a sync under way. The demo's
-    /// store never syncs.
+    /// Send your server what's new here and take in what it has; once more after a sync under way. Cancelling the
+    /// caller, as iOS does when background time ends, stops it. The demo's store never syncs.
     func sync() async {
         syncAgain = true
-        if let syncRun { return await syncRun.value }
-        let run = Task {
-            await opening?.value
-            while syncAgain {
-                syncAgain = false
-                await syncOnce()
+        if syncRun == nil {
+            syncRun = Task {
+                await opening?.value
+                while syncAgain, !Task.isCancelled {
+                    syncAgain = false
+                    await syncOnce()
+                }
+                syncRun = nil
             }
-            syncRun = nil
         }
-        syncRun = run
-        await run.value
+        guard let run = syncRun else { return }
+        await withTaskCancellationHandler { await run.value } onCancel: { run.cancel() }
     }
 
     private func syncOnce() async {
@@ -282,7 +283,7 @@ final class AppModel: ObservableObject {
             syncedAt = Timestamp.string(Date())
             syncProblem = nil
         } catch {
-            syncProblem = error.localizedDescription
+            if !Task.isCancelled { syncProblem = error.localizedDescription }
         }
         hasLogbook = (try? await store.synced()) ?? false
         server = await signedIn.account?.server

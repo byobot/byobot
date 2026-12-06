@@ -89,6 +89,22 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(unsent, 1)
     }
 
+    func testACancelledSyncStopsBeforeItsNextExchange() async throws {
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        let script = Script([Self.first])
+        let run = Task {
+            _ = withUnsafeCurrentTask { $0?.cancel() }
+            try await core.sync { try script.exchange($0) }
+        }
+        do {
+            try await run.value
+            XCTFail("synced after it was cancelled")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertTrue(script.requests.isEmpty)
+    }
+
     func testTheLogbookExportsAsByobotExportWritesIt() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.run("log", Self.home)
