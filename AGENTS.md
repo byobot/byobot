@@ -8,7 +8,7 @@ cargo xtask traces                       # after any change to spec/sync.qnt: wa
 cargo xtask ios                          # macOS: builds the core for the app; before swift test or Xcode
 cd apps/ios/ByobotKit && swift test      # macOS only
 cargo test                               # from the repo root
-cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; npm i -g @informalsystems/quint@0.35.0
+cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; bun add -g @informalsystems/quint@0.35.0
 cd spec && quint run access.qnt --main=server --invariant=rules --backend=rust   # the access model
 ```
 
