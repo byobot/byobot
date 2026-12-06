@@ -9,6 +9,7 @@ module orphan { import sync(BUG = "orphan", EVENTS = 3, FAULTS = 2, BATCH = 2).*
 module refuse { import sync(BUG = "refuse", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module skip { import sync(BUG = "skip", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module drop { import sync(BUG = "drop", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
+module short { import sync(BUG = "short", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 
 // The same for access: each bug undoes one check, and `rules` in access.qnt must catch it.
 module invite { import access(BUG = "invite", IDS = 9).* from "./access" }

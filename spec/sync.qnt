@@ -7,8 +7,8 @@
 module sync {
   // "none" is the protocol; any other value puts back one bug, to show the rules catch it.
   const BUG: str
-  // How many events a run may write, how many answers may be lost, repeated or cut short, and how many events
-  // an exchange carries each way.
+  // How many events a run may write, how many answers may be lost or repeated and pushes cut short, and how many
+  // events an exchange carries each way at most.
   const EVENTS: int
   const FAULTS: int
   const BATCH: int
@@ -105,8 +105,8 @@ module sync {
 
   // The server answers one exchange: a phone of another store is told so; otherwise check the head, take up to a
   // batch, refuse what fails its checks, then send back what comes after what the phone has pulled. `taken` below the
-  // batch size is a busy store cutting the push short.
-  pure def serve(st0: State, p: str, taken: int): (State, Answer) =
+  // batch size is a busy store cutting the push short, and `given` below it the answer cut short, as by size.
+  pure def serve(st0: State, p: str, taken: int, given: int): (State, Answer) =
     val c = st0.head.get(p)
     val pulled = st0.pulled.get(p)
     val pushed = st0.pushed.get(p)
@@ -123,9 +123,11 @@ module sync {
       val refused = offered.foldl(Set(), (acc, e) => if (st.bad.contains(e)) acc.union(Set(e)) else acc)
       val after = outgoing(st, p, offered).foldl(st, (acc, ev) => if (st.bad.contains(ev._1)) acc else take(acc, SERVER, ev._1, ev._2))
       val log = after.log.get(SERVER)
-      val out = log.slice(pulled, min(pulled + BATCH, log.length()))
+      val due = log.slice(pulled, min(pulled + BATCH, log.length()))
+      val out = due.slice(0, min(given, due.length()))
       val confirmed = if (BUG == "cut") pushed + batch.length() else pushed + offered.length()
-      (after, { ...none, kind: "ok", head: log, pulled: pulled + out.length(), pushed: confirmed,
+      val reach = if (BUG == "short") pulled + due.length() else pulled + out.length()
+      (after, { ...none, kind: "ok", head: log, pulled: reach, pushed: confirmed,
                 events: outgoing(after, SERVER, out),
                 refused: if (BUG == "forget") Set() else refused })
 
@@ -152,7 +154,7 @@ module sync {
         refused: got.refused.set(p, got.refused.get(p).union(a.refused)), crossed: got.crossed or other }
 
   pure def exchange(st: State, p: str): State =
-    val r = serve(st, p, BATCH)
+    val r = serve(st, p, BATCH, BATCH)
     apply(r._1, r._2)
 
   // Once faults stop: every phone syncs, round after round.
@@ -201,11 +203,11 @@ module sync {
     s' = take(st, r, e, false),
   }
 
-  action ask(p: str, taken: int): bool = all {
+  action ask(p: str, taken: int, given: int): bool = all {
     not(s.settled),
     s.inflight.size() < MAX_INFLIGHT,
     taken == BATCH or s.faults < FAULTS,
-    val r = serve(s, p, taken)
+    val r = serve(s, p, taken, given)
     s' = { ...r._1, inflight: r._1.inflight.union(Set(r._2)), faults: if (taken == BATCH) r._1.faults else r._1.faults + 1 },
   }
 
@@ -260,7 +262,8 @@ module sync {
   action askAny = {
     nondet p = PHONES.oneOf()
     nondet taken = 0.to(BATCH).oneOf()
-    ask(p, taken)
+    nondet given = 1.to(BATCH).oneOf()
+    ask(p, taken, given)
   }
   action answerAny = {
     nondet a = s.inflight.oneOf()

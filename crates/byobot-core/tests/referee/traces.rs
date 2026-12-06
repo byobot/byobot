@@ -205,7 +205,8 @@ impl Replay {
             "askAny" => {
                 let p = pick("p").as_str().unwrap();
                 let request = sync::request(&self.stores[p], pick("taken").as_u64().unwrap() as usize).unwrap();
-                let answer = sync::serve(self.store("server"), &request, BATCH).unwrap();
+                let answer =
+                    sync::serve(self.store("server"), &request, pick("given").as_u64().unwrap() as usize).unwrap();
                 let model = self.as_model(p, &answer, &before["head"][p]);
                 assert!(
                     after["inflight"].as_array().unwrap().contains(&model),
