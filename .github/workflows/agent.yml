@@ -1,8 +1,8 @@
 name: Agent
 
 # A real agent answers the eval questions about a fixed store through `byobot mcp`, as a person's agent would, and
-# each answer must hold the values the eval's SQL gives. A maintainer runs it by hand, before a release or after a
-# change to what agents see, since it spends their Claude plan.
+# each answer must hold the values the eval's SQL gives. It runs on the smallest Claude model, as the floor for the
+# agents people bring. A maintainer runs it by hand, before a release or after a change to what agents see.
 on: workflow_dispatch
 
 concurrency:
@@ -45,6 +45,7 @@ jobs:
           cd "$RUNNER_TEMP"
           jq -r '.[].question' "$GITHUB_WORKSPACE/crates/byobot-core/tests/evals/cases.json" | while read -r question; do
             claude -p "$question" \
+              --model claude-haiku-5-5 \
               --append-system-prompt "$ask" \
               --tools "" \
               --mcp-config "$mcp" \
