@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL RE
 CREATE TABLE IF NOT EXISTS codes (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
   challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS tokens (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
-  refresh INTEGER NOT NULL, spent INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+  refresh INTEGER NOT NULL, parent BLOB, used_at INTEGER, expires_at INTEGER NOT NULL) STRICT;
+CREATE INDEX IF NOT EXISTS tokens_by_parent ON tokens (parent);
 CREATE INDEX IF NOT EXISTS grants_by_account ON grants (account);
 ";
 
@@ -31,6 +32,8 @@ pub const INVITE_SECONDS: i64 = 7 * 24 * 3600;
 const CODE_SECONDS: i64 = 300;
 pub const ACCESS_SECONDS: i64 = 3600;
 const REFRESH_SECONDS: i64 = 90 * 24 * 3600;
+/// How long a spent refresh token may get a new pair again, for an app whose answer was lost.
+const LOST_SECONDS: i64 = 60;
 /// Apps that registered but were never approved are forgotten after this long.
 const UNAPPROVED_SECONDS: i64 = 24 * 3600;
 /// At most this many apps wait unapproved at once, so registering can't fill the disk.
@@ -246,7 +249,7 @@ impl Accounts {
                 } else if redirect_uri.is_some_and(|r| r != uri) {
                     Err(refused("the redirect URI doesn't match"))
                 } else {
-                    issue(&tx, &grant)
+                    issue(&tx, &grant, None)
                 }
             }
         };
@@ -254,26 +257,37 @@ impl Accounts {
         result
     }
 
-    /// Spend a refresh token for a new pair. One presented again after it was spent ends its grant: only a copy of
-    /// it could be.
+    /// Spend a refresh token for a new pair. One presented again after it was spent ends its grant, since only a
+    /// copy of it could be, unless its answer was lost: within a minute, while the pair it got is untouched, it gets
+    /// a new pair once more and that pair ends.
     pub fn refresh(&mut self, token: &str, app: &str) -> Result<Value, Error> {
         let tx = self.conn.transaction()?;
-        let sql = "SELECT t.grant_id, t.spent, t.expires_at, g.app FROM tokens t JOIN grants g ON g.id = t.grant_id \
+        let presented = hash(token);
+        let sql = "SELECT t.grant_id, t.used_at, t.expires_at, g.app FROM tokens t JOIN grants g ON g.id = t.grant_id \
                    WHERE t.hash = ? AND t.refresh";
-        let row: Option<(String, bool, i64, String)> =
-            tx.query_row(sql, [hash(token)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+        let row: Option<(String, Option<i64>, i64, String)> =
+            tx.query_row(sql, [&presented], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
         let refused = |why: &str| Error::Forbidden(format!("invalid_grant: {why}"));
+        let lost = "SELECT EXISTS (SELECT 1 FROM tokens WHERE parent = ?1) \
+                    AND NOT EXISTS (SELECT 1 FROM tokens WHERE parent = ?1 AND used_at IS NOT NULL)";
         let result = match row {
             None => Err(refused("the refresh token isn't known")),
             Some((_, _, _, owner)) if owner != app => Err(refused("the refresh token was given to another app")),
-            Some((grant, true, _, _)) => {
+            Some((grant, Some(at), _, _))
+                if at > now() - LOST_SECONDS && tx.query_row(lost, [&presented], |r| r.get(0))? =>
+            {
+                tx.execute("DELETE FROM tokens WHERE parent = ? AND NOT refresh", [&presented])?;
+                tx.execute("UPDATE tokens SET used_at = ? WHERE parent = ?", params![now(), presented])?;
+                issue(&tx, &grant, Some(&presented))
+            }
+            Some((grant, Some(_), _, _)) => {
                 tx.execute("DELETE FROM grants WHERE id = ?", [&grant])?;
                 Err(refused("the refresh token was already used, so this app was signed out"))
             }
             Some((_, _, expires, _)) if expires <= now() => Err(refused("the refresh token has expired")),
-            Some((grant, false, _, _)) => {
-                tx.execute("UPDATE tokens SET spent = 1 WHERE hash = ?", [hash(token)])?;
-                issue(&tx, &grant)
+            Some((grant, None, _, _)) => {
+                tx.execute("UPDATE tokens SET used_at = ? WHERE hash = ?", params![now(), presented])?;
+                issue(&tx, &grant, Some(&presented))
             }
         };
         tx.commit()?;
@@ -294,8 +308,11 @@ impl Accounts {
             })
             .optional()?;
         let Some((grant, caller)) = row else { return Ok(None) };
-        // Only `app list` reads it, so a full disk mustn't turn every app away.
+        // Best effort: a full disk mustn't turn every app away.
         let _ = self.conn.execute("UPDATE grants SET used_at = ? WHERE id = ?", params![now(), grant]);
+        let _ = self
+            .conn
+            .execute("UPDATE tokens SET used_at = ? WHERE hash = ? AND used_at IS NULL", params![now(), hash(token)]);
         Ok(Some(caller))
     }
 
@@ -359,12 +376,13 @@ fn private(path: &Path) -> std::io::Result<()> {
     file.open(path).map(drop)
 }
 
-/// A fresh access and refresh token for `grant`, as the token endpoint answers them.
-fn issue(tx: &Transaction, grant: &str) -> Result<Value, Error> {
+/// A fresh access and refresh token for `grant`, as the token endpoint answers them, got for the refresh token
+/// whose hash is `parent`, if any.
+fn issue(tx: &Transaction, grant: &str, parent: Option<&[u8]>) -> Result<Value, Error> {
     let (access, refresh) = (secret()?, secret()?);
-    let sql = "INSERT INTO tokens VALUES (?, ?, ?, 0, ?)";
-    tx.execute(sql, params![hash(&access), grant, false, now() + ACCESS_SECONDS])?;
-    tx.execute(sql, params![hash(&refresh), grant, true, now() + REFRESH_SECONDS])?;
+    let sql = "INSERT INTO tokens VALUES (?, ?, ?, ?, NULL, ?)";
+    tx.execute(sql, params![hash(&access), grant, false, parent, now() + ACCESS_SECONDS])?;
+    tx.execute(sql, params![hash(&refresh), grant, true, parent, now() + REFRESH_SECONDS])?;
     let reach: String = tx.query_row("SELECT access FROM grants WHERE id = ?", [grant], |r| r.get(0))?;
     Ok(json!({
         "access_token": access,
@@ -570,17 +588,67 @@ mod tests {
         let second = db.refresh(token, &id).unwrap();
         assert_ne!(second["access_token"], first["access_token"]);
         assert!(db.caller(first["access_token"].as_str().unwrap()).unwrap().is_some(), "until it expires");
-        let sql = "SELECT expires_at FROM tokens WHERE refresh AND spent = 0";
+        let sql = "SELECT expires_at FROM tokens WHERE refresh AND used_at IS NULL";
         let expires: i64 = db.conn.query_row(sql, [], |r| r.get(0)).unwrap();
         assert!((now() + 90 * 86400 - 60..=now() + 90 * 86400).contains(&expires), "a refresh token lasts 90 days");
 
         let next = second["refresh_token"].as_str().unwrap();
-        db.conn.execute("UPDATE tokens SET expires_at = ? WHERE refresh AND spent = 0", [now()]).unwrap();
+        db.conn.execute("UPDATE tokens SET expires_at = ? WHERE refresh AND used_at IS NULL", [now()]).unwrap();
         assert!(refused(db.refresh(next, &id)).contains("expired"));
         assert!(refused(db.refresh("not a token", &id)).contains("isn't known"));
+        assert!(db.caller(second["access_token"].as_str().unwrap()).unwrap().is_some());
         assert!(refused(db.refresh(token, &id)).contains("signed out"));
         assert!(db.caller(second["access_token"].as_str().unwrap()).unwrap().is_none());
         assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn a_lost_refresh_answer_is_given_again_once_within_a_minute() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let tokens = |answer: &Value| {
+            (
+                answer["access_token"].as_str().unwrap().to_string(),
+                answer["refresh_token"].as_str().unwrap().to_string(),
+            )
+        };
+        let ended = |db: &mut Accounts, id: &str, spent: &str| {
+            assert!(refused(db.refresh(spent, id)).contains("signed out"));
+            assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
+        };
+
+        let (id, first) = signed_in(db, Access::Sync);
+        let (_, spent) = tokens(&first);
+        let (lost_access, lost_refresh) = tokens(&db.refresh(&spent, &id).unwrap());
+        let (access, refresh) = tokens(&db.refresh(&spent, &id).unwrap());
+        assert!(db.caller(&lost_access).unwrap().is_none(), "the lost pair ends");
+        assert!(db.caller(&access).unwrap().is_some());
+        db.refresh(&refresh, &id).unwrap();
+        ended(db, &id, &lost_refresh);
+
+        let (id, first) = signed_in(db, Access::Sync);
+        let (_, spent) = tokens(&first);
+        db.refresh(&spent, &id).unwrap();
+        db.refresh(&spent, &id).unwrap();
+        ended(db, &id, &spent);
+
+        let (id, first) = signed_in(db, Access::Sync);
+        let (_, spent) = tokens(&first);
+        db.refresh(&spent, &id).unwrap();
+        db.conn.execute("UPDATE tokens SET used_at = ? WHERE used_at IS NOT NULL", [now() - 60]).unwrap();
+        ended(db, &id, &spent);
+
+        let (id, first) = signed_in(db, Access::Sync);
+        let (_, spent) = tokens(&first);
+        let (access, _) = tokens(&db.refresh(&spent, &id).unwrap());
+        db.caller(&access).unwrap();
+        ended(db, &id, &spent);
+
+        let (id, first) = signed_in(db, Access::Sync);
+        let (_, spent) = tokens(&first);
+        let (_, refresh) = tokens(&db.refresh(&spent, &id).unwrap());
+        db.refresh(&refresh, &id).unwrap();
+        ended(db, &id, &spent);
     }
 
     #[test]

@@ -311,8 +311,11 @@ fn a_spent_refresh_token_used_again_ends_the_approval() {
             server.form("/oauth/token", &[("grant_type", "refresh_token"), ("refresh_token", t), ("client_id", id)]);
         (r.status().as_u16(), serde_json::from_str::<Value>(&r.body_mut().read_to_string().unwrap()).unwrap())
     };
-    let (status, second) = refresh(first["refresh_token"].as_str().unwrap());
+    let (status, lost) = refresh(first["refresh_token"].as_str().unwrap());
     assert_eq!(status, 200);
+    let (status, second) = refresh(first["refresh_token"].as_str().unwrap());
+    assert_eq!(status, 200, "an answer lost on the way is given again");
+    assert_eq!(server.post("/api/status", Some(token(&lost)), &json!({})).0, 401, "the lost pair ends");
     assert_eq!(server.post("/api/status", Some(token(&second)), &json!({})).0, 200);
     let (status, replay) = refresh(first["refresh_token"].as_str().unwrap());
     assert_eq!((status, replay["error"].as_str()), (400, Some("invalid_grant")));
