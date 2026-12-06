@@ -598,15 +598,15 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
         challenge()
     );
     let refused = server.agent.get(format!("{}{plain}", server.url)).call().unwrap();
-    assert!(refused.headers()["location"].to_str().unwrap().contains("error=invalid_request"), "S256 only");
+    assert!(refused.status() == 400 && refused.headers().get("location").is_none(), "S256 only, and shown, not sent");
     let sync = format!(
         "/oauth/authorize?client_id={id}&redirect_uri={RETURN}&response_type=code&code_challenge_method=S256\
          &code_challenge={}&scope=sync",
         challenge()
     );
-    let refused = server.agent.get(format!("{}{sync}", server.url)).call().unwrap();
-    let to = refused.headers()["location"].to_str().unwrap().to_string();
-    assert!(to.contains("error=invalid_scope"), "only an app on its own scheme syncs: {to}");
+    let mut refused = server.agent.get(format!("{}{sync}", server.url)).call().unwrap();
+    assert_eq!(refused.status(), 400);
+    assert!(refused.body_mut().read_to_string().unwrap().contains("may sync"), "only an app on its own scheme syncs");
     let code = || {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
         let back = request.content_type("application/x-www-form-urlencoded").send(approval(&id, "guest", PASSWORD));

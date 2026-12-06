@@ -133,30 +133,57 @@ struct Asked {
     fields: Vec<(String, String)>,
 }
 
-/// Check an authorization request. A request from an app that isn't registered, or to a return address it didn't
-/// register, gets a page here; any other mistake goes back to the app.
-fn asked(host: &Host, given: &HashMap<String, String>) -> Result<Asked, Response> {
+/// A refused authorization request. An unknown app or return address only ever gets a page; any other mistake goes
+/// back to the app, but only once the person has answered (RFC 9700 4.11.2).
+enum Refused {
+    Page(Response),
+    App { redirect: String, state: Option<String>, error: &'static str, why: &'static str },
+}
+
+impl Refused {
+    /// The refusal shown to the person, as `GET /oauth/authorize` answers it.
+    fn shown(self) -> Response {
+        match self {
+            Refused::Page(response) => response,
+            Refused::App { why, .. } => {
+                message(StatusCode::BAD_REQUEST, "Can't sign in", &format!("The app asked wrongly: {why}."))
+            }
+        }
+    }
+
+    /// The refusal sent back to the app, as the sign-in page's answer gets it.
+    fn sent(self, host: &Host) -> Response {
+        match self {
+            Refused::Page(response) => response,
+            Refused::App { redirect, state, error, why } => {
+                back_to(host, &redirect, &state, &[("error", error), ("error_description", why)])
+            }
+        }
+    }
+}
+
+/// Check an authorization request.
+fn asked(host: &Host, given: &HashMap<String, String>) -> Result<Asked, Refused> {
     let field = |k: &str| given.get(k).filter(|v| !v.is_empty()).cloned();
     let app_id = field("client_id").unwrap_or_default();
     let app = match host.accounts(|a| a.app(&app_id)) {
         Ok(Some(app)) => app,
         Ok(None) => {
             let why = "This app isn't registered with this server. Start connecting it again from the app.";
-            return Err(message(StatusCode::BAD_REQUEST, "Can't sign in", why));
+            return Err(Refused::Page(message(StatusCode::BAD_REQUEST, "Can't sign in", why)));
         }
-        Err(e) => return Err(refusal(&e)),
+        Err(e) => return Err(Refused::Page(refusal(&e))),
     };
     let redirect = match field("redirect_uri") {
         Some(r) if app.redirect_uris.contains(&r) => r,
         None if app.redirect_uris.len() == 1 => app.redirect_uris[0].clone(),
         _ => {
             let why = "The address this app asked to return to isn't one it registered, so it isn't sent anywhere.";
-            return Err(message(StatusCode::BAD_REQUEST, "Can't sign in", why));
+            return Err(Refused::Page(message(StatusCode::BAD_REQUEST, "Can't sign in", why)));
         }
     };
     let state = field("state");
-    let back =
-        |code: &str, why: &str| Err(back_to(host, &redirect, &state, &[("error", code), ("error_description", why)]));
+    let back = |error, why| Err(Refused::App { redirect: redirect.clone(), state: state.clone(), error, why });
     if field("response_type").as_deref() != Some("code") {
         return back("unsupported_response_type", "only response_type=code is supported");
     }
@@ -201,7 +228,7 @@ pub async fn ask(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) -> Re
     };
     match asked(&host, &given) {
         Ok(a) => sign_in(&a, StatusCode::OK, "", a.access),
-        Err(response) => response,
+        Err(refused) => refused.shown(),
     }
 }
 
@@ -213,7 +240,7 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     };
     let a = match asked(&host, &given) {
         Ok(a) => a,
-        Err(response) => return response,
+        Err(refused) => return refused.sent(&host),
     };
     if given.get("decision").map(String::as_str) != Some("allow") {
         return back_to(
@@ -610,7 +637,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_mistaken_authorization_request_goes_back_to_the_app() {
+    async fn a_mistaken_authorization_request_goes_back_to_the_app_only_once_answered() {
         let Test(host, _dir) = &host();
         let (_, app) = register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
         let id = app["client_id"].as_str().unwrap();
@@ -635,7 +662,11 @@ mod tests {
             (&[("scope", "read admin")], "invalid_scope"),
             (&[("scope", "read sync")], "invalid_scope"),
         ] {
-            let (status, headers, _) = read(ask(changes).await).await;
+            let (status, headers, page) = read(ask(changes).await).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{changes:?}");
+            assert!(headers.get(header::LOCATION).is_none() && page.contains("asked wrongly"), "{changes:?}");
+            let denied = format!("{}&decision=deny", query(id, changes));
+            let (status, headers, _) = read(answer(State(host.clone()), Bytes::from(denied)).await).await;
             assert_eq!(status, StatusCode::SEE_OTHER, "{changes:?}");
             let back = location(&headers);
             assert_eq!(back.get("error").map(String::as_str), Some(error), "{changes:?}");
@@ -684,8 +715,8 @@ mod tests {
                     json_of(token(State(host.clone()), HeaderMap::new(), Bytes::from(form(&trade))).await).await;
                 assert_eq!(tokens["scope"], "read write sync", "a whole copy needs no box ticked");
             } else {
-                let to = headers[header::LOCATION].to_str().unwrap();
-                assert!(to.contains("error=invalid_scope"), "{uris:?}: {to}");
+                assert!(status == StatusCode::BAD_REQUEST && headers.get(header::LOCATION).is_none(), "{uris:?}");
+                assert!(page.contains("may sync"), "{page}");
             }
         }
     }
