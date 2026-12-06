@@ -3,7 +3,7 @@ name: Agent
 # A real agent answers the eval questions about a fixed store through `byobot mcp`, as a person's agent would, and
 # each answer must hold the values the eval's SQL gives. It runs on the smallest Claude model, as the floor for the
 # agents people bring. A maintainer runs it by hand, before a release or after a change to what agents see.
-on: workflow_dispatch
+on: [workflow_dispatch, pull_request]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
