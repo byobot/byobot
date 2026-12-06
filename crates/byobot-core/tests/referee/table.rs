@@ -65,7 +65,20 @@ fn names_are_lowercase_and_unique() {
     tools.sort();
     tools.dedup();
     assert_eq!(tools.len(), n);
+    let name = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
     for c in commands() {
+        assert!(
+            c.name.split(' ').count() <= 2 && c.name.split(' ').all(name),
+            "{:?}: one or two lowercase words",
+            c.name
+        );
+        for p in &c.params {
+            assert!(name(p.name), "{} {:?}: lowercase with underscores", c.name, p.name);
+            assert!(p.choices.iter().all(|v| name(v)), "{} {}: {:?}", c.name, p.name, p.choices);
+        }
         let schema = c.input_schema();
         assert_eq!(schema["additionalProperties"], false);
         assert!(c.params.iter().all(|p| !p.help.is_empty()), "{}", c.name);
