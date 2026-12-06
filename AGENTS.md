@@ -32,6 +32,7 @@ CI runs all of these. A change is done when they pass and its pull request shows
 - One logical change per commit, messages as Conventional Commits (see `CONTRIBUTING.md`). Minimal comments.
 - A pull request body follows its template, short: **Before**, **After**, **How** and **Proof**. Proof shows the change doing what After says, as a person or agent would see it: a CLI or MCP transcript, or simulator screenshots for the app. Passing tests aren't proof.
 - Every correction becomes a check that fails on the mistake, not a line here: a rule in `xtask/src/rules.rs` or a test beside the code it's about, with a test that plants the mistake.
+- Every pull request gets a fresh review from a Claude that didn't write it, following `.github/review.md` as it is on main.
 - Merging, force-pushing and releases are for maintainers.
 
 ## Versions
