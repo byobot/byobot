@@ -60,7 +60,8 @@ final class FirstWorkoutTests: XCTestCase {
 
         app.tabBars.buttons["settings"].tap()
         let sync = app.buttons["Sync now"]
-        XCTAssertTrue(sync.waitForExistence(timeout: 10))
+        for _ in 0..<10 where !sync.isHittable { app.swipeUp() }
+        XCTAssertTrue(sync.isHittable, "your server, at the end of settings")
         sync.tap()
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
