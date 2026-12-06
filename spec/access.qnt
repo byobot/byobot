@@ -13,6 +13,8 @@ module access {
 
   pure val ACCOUNTS = Set("a1", "a2")
   pure val APPS = Set("app1", "app2")
+  // Apps that return only to their own scheme, as byobot for iPhone does, not to a web address.
+  pure val NATIVE = Set("app1")
 
   pure val REACH = Set(0, 1, 2)
 
@@ -67,11 +69,13 @@ module access {
            invites: s.invites.set(i, { ...s.invites.get(i), used: true }), accepted: s.accepted.put(i, n) },
   }
 
-  // Someone approves `app` on account `a`'s sign-in page; `knows` is whether they typed its password.
+  // Someone approves `app` on account `a`'s sign-in page; `knows` is whether they typed its password. Only a native
+  // app may ask to sync.
   action approve(a: str, app: str, reach: int, knows: bool): bool = all {
     s.next + 1 <= IDS,
     s.password.contains(a),
     knows or BUG == "password",
+    reach < 2 or NATIVE.contains(app) or BUG == "native",
     val g = s.next
     s' = { ...s, grants: s.grants.put(g, { account: a, app: app, reach: reach, live: true, byOwner: knows }),
            codes: s.codes.put(g + 1, { grant: g, verifier: g + 1, used: false }), next: s.next + 2 },
@@ -216,13 +220,16 @@ module access {
   val oneRefresh = s.grants.keys().forall(g =>
     s.tokens.keys().filter(t => s.tokens.get(t).grant == g and s.tokens.get(t).refresh and not(s.tokens.get(t).spent)).size() <= 1)
 
+  // Only a native app keeps a whole copy, so an assistant can't push what only a person may, such as an erase.
+  val syncNative = s.grants.keys().forall(g => s.grants.get(g).reach < 2 or NATIVE.contains(s.grants.get(g).app))
+
   // A token reaches its own account's store only, only as far as its approval allowed, and nothing once the app
   // is removed.
   val storesApart = s.uses.forall(u => u.store == u.account)
   val reachGranted = s.uses.forall(u => u.need <= u.granted)
   val removedStaysOut = s.uses.forall(u => u.live)
 
-  val rules = invitesOnce and ownerApproves and codesOnce and tokensStay and endsStick and oneRefresh and storesApart
+  val rules = invitesOnce and ownerApproves and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
     and reachGranted and removedStaysOut
 }
 
