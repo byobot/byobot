@@ -4,12 +4,13 @@ exclude_re = [
     'canonical\.rs:\d+:21: replace < with <= in es$',
     # Timing can't tell > from >= at the deadline.
     'replace > with >= in limit_time$',
-    # No time limit: the slow query in a_query_is_held_to_its_size_and_time runs past the timeout.
-    'replace limit_time -> rusqlite::Result<\(\)> with Ok\(\(\)\)$',
-    'replace > with == in limit_time$',
-    # These loop forever, so they time out.
-    'workouts\.rs:\d+:18: replace == with != in resolve$',
-    'replace != with == in root$',
+    'replace > with >= in Tokens::fresh$',
+    'replace < with <= in catch$',
+    # Sleeps the long wait it should refuse, so only a timeout ends it.
+    'replace \|\| with && in Whoop::call$',
+    'replace > with == in Whoop::call$',
+    # Telling them apart takes a two-minute wait.
+    'replace > with >= in Whoop::call$',
     # The open flags are separate bits.
     'replace \| with \^ in reader$',
     # "10 min" either way at 600 s; the 60 s check shares the name and the column.
@@ -20,4 +21,9 @@ exclude_re = [
     'replace && with \|\| in Store::project$',
     # Starting the window at a workout itself pairs it with itself, which joins nothing.
     'replace \+ with \* in clusters$',
+    # No boolean argument is positional.
+    'replace match guard !p.positional with true in values$',
+    # Loops forever, so only a timeout can end it.
+    'workouts\.rs:\d+:18: replace == with != in resolve$',
+    'replace != with == in root$',
 ]

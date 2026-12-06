@@ -142,17 +142,37 @@ impl Store {
 mod tests {
     use super::*;
 
-    fn open() -> (Arc<Store>, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("byobot-ffi-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{}.db", std::thread::current().name().unwrap_or("t").replace("::", "-")));
-        let _ = std::fs::remove_file(&path);
-        (Store::open(path.to_string_lossy().into()).unwrap(), path)
+    /// A folder for one test's stores, removed when dropped.
+    struct Dir(std::path::PathBuf);
+
+    impl Dir {
+        fn new() -> Dir {
+            let test = std::thread::current().name().unwrap_or("t").replace("::", "-");
+            let dir = std::env::temp_dir().join(format!("byobot-ffi-{}-{test}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Dir(dir)
+        }
+
+        fn phone(&self) -> Arc<Store> {
+            Store::open(self.0.join("phone.db").to_string_lossy().into()).unwrap()
+        }
+
+        fn server(&self, name: &str) -> store::Store {
+            store::Store::open(&self.0.join(format!("{name}.db")), store::Options::default()).unwrap()
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 
     #[test]
     fn a_write_moves_the_generation_and_a_read_does_not() {
-        let (s, _) = open();
+        let d = Dir::new();
+        let s = d.phone();
         s.run("list".into(), r#"{"kind": "location"}"#.into()).unwrap();
         assert_eq!(s.generation(), 0);
         let args = r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#;
@@ -165,24 +185,27 @@ mod tests {
 
     #[test]
     fn failures_carry_the_core_code() {
-        let (s, _) = open();
+        let d = Dir::new();
+        let s = d.phone();
         let Err(Failure::Refused { code, .. }) = s.run("list".into(), r#"{"kind": "nothing"}"#.into()) else {
             panic!("listed nothing")
         };
         assert_eq!(code, "invalid");
-        assert!(s.run("nothing".into(), "{}".into()).is_err());
+        let Err(e) = s.run("nothing".into(), "{}".into()) else { panic!("ran nothing") };
+        assert_eq!(e.to_string(), "no command nothing");
         assert!(s.run("list".into(), "[]".into()).is_err());
     }
 
     #[test]
     fn writes_after_a_caught_panic_are_kept() {
-        let (s, path) = open();
+        let d = Dir::new();
+        let s = d.phone();
         let panicked =
             std::panic::catch_unwind(|| s.lock().snapshot(|_| -> byobot_core::error::Result<()> { panic!() }));
         assert!(panicked.is_err());
         s.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
         drop(s);
-        let again = Store::open(path.to_string_lossy().into()).unwrap();
+        let again = d.phone();
         assert_eq!(again.lock().records("location").unwrap().len(), 1);
     }
 
@@ -198,16 +221,11 @@ mod tests {
         }
     }
 
-    fn server(name: &str) -> store::Store {
-        let path = std::env::temp_dir().join(format!("byobot-ffi-{}", std::process::id())).join(format!("{name}.db"));
-        let _ = std::fs::remove_file(&path);
-        store::Store::open(&path, store::Options::default()).unwrap()
-    }
-
     #[test]
     fn a_phone_joins_a_server_and_both_end_with_every_event() {
-        let (phone, _) = open();
-        let mut home = server("sync-home");
+        let d = Dir::new();
+        let phone = d.phone();
+        let mut home = d.server("home");
         let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
         table::command_named("log")
             .unwrap()
@@ -232,16 +250,17 @@ mod tests {
         let mut names: Vec<_> = listed["items"].as_array().unwrap().iter().map(|l| l["name"].clone()).collect();
         names.sort_by_key(|n| n.to_string());
         assert_eq!(names, [json!("Gym"), json!("Home")]);
-        let mut other = server("sync-other");
+        let mut other = d.server("other");
         assert_eq!(sync_with(&phone, &mut other), Applied::Synced { more: false });
         assert_eq!(phone.lock().store_id(), other.store_id());
     }
 
     #[test]
     fn a_phone_with_its_own_events_brings_them_to_a_server_with_its_own() {
-        let (phone, _) = open();
+        let d = Dir::new();
+        let phone = d.phone();
         phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
-        let mut home = server("sync-both");
+        let mut home = d.server("home");
         let me = json!({"kind": "human", "id": "me"});
         let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
         table::command_named("log").unwrap().run(&mut home, &me, gym.as_object().unwrap().clone()).unwrap();
@@ -261,7 +280,8 @@ mod tests {
 
     #[test]
     fn a_phone_whose_export_was_imported_joins_without_doubling_anything() {
-        let (phone, _) = open();
+        let d = Dir::new();
+        let phone = d.phone();
         phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
         phone
             .run("edit".into(), r#"{"kind": "location", "id": "home", "patch": {"name": "Home gym"}}"#.into())
@@ -269,7 +289,7 @@ mod tests {
         let weight = json!([{"source": "apple_health", "source_id": "a1", "type": "HKQuantityTypeIdentifierBodyMass",
             "start": "2026-03-01T07:00:00Z", "end": "2026-03-01T07:00:00Z", "value": 80.5, "unit": "kg"}]);
         phone.ingest(weight.to_string(), "[]".into()).unwrap();
-        let mut home = server("export-home");
+        let mut home = d.server("home");
         let me = json!({"kind": "human", "id": "me"});
         let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
         table::command_named("log").unwrap().run(&mut home, &me, gym.as_object().unwrap().clone()).unwrap();
@@ -286,7 +306,8 @@ mod tests {
 
     #[test]
     fn health_samples_are_taken_in() {
-        let (s, _) = open();
+        let d = Dir::new();
+        let s = d.phone();
         let sample = json!([{"source": "apple_health", "source_id": "a1", "type": "HKQuantityTypeIdentifierBodyMass",
             "start": "2026-03-01T07:00:00Z", "end": "2026-03-01T07:00:00Z", "value": 80.5, "unit": "kg"}]);
         let out: Value = serde_json::from_str(&s.ingest(sample.to_string(), "[]".into()).unwrap()).unwrap();

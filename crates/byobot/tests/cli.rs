@@ -41,6 +41,8 @@ fn help_lists_every_command_once() {
     assert_eq!(text(&home.run(&[])), help, "a bare byobot prints its help");
     assert!(text(&home.run(&["swap"])).contains("list"), "a group alone prints its help");
     assert_eq!(text(&home.run(&["--version"])).trim(), format!("byobot {}", env!("CARGO_PKG_VERSION")));
+    let whoop = text(&home.run(&["connect", "whoop", "--help"]));
+    assert!(whoop.contains("http://localhost:8766/whoop/callback"), "the address the README gives: {whoop}");
     assert!(!home.0.exists(), "help makes no store");
 }
 

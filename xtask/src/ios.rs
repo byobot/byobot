@@ -86,15 +86,12 @@ mod tests {
 
     #[test]
     fn bindings_name_the_module_the_package_imports() {
-        let built = Command::new(env!("CARGO"))
-            .args(["build", "-p", "byobot-ffi", "--release"])
-            .current_dir(root())
-            .status()
-            .unwrap();
+        let built =
+            Command::new(env!("CARGO")).args(["build", "-p", "byobot-ffi"]).current_dir(root()).status().unwrap();
         assert!(built.success());
         let out = std::env::temp_dir().join(format!("xtask-ios-{}", std::process::id()));
         let (swift, headers) = (out.join("Swift"), out.join("Headers"));
-        bindings(&target_dir().join("release/libbyobot_ffi.a"), &swift, &headers);
+        bindings(&target_dir().join("debug/libbyobot_ffi.a"), &swift, &headers);
         let source = std::fs::read_to_string(swift.join("ByobotCore.swift")).unwrap();
         assert!(source.contains(&format!("import {FFI}")) && source.contains("class Store"));
         let map = std::fs::read_to_string(headers.join("module.modulemap")).unwrap();

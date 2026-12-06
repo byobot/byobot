@@ -27,7 +27,6 @@ const PAGE: &str = "25";
 const TRIES: u32 = 5;
 /// WHOOP's limit is per minute; a longer Retry-After means try again later.
 const LONGEST_WAIT: Duration = Duration::from_secs(120);
-const SIGN_IN_WAIT: Duration = Duration::from_secs(300);
 const CONNECT: &str = "run `byobot connect whoop` in a terminal";
 const SNAPSHOT: &str = include_str!("whoop.schema.json");
 
@@ -49,8 +48,9 @@ pub struct Whoop {
     api: String,
     auth: String,
     token: String,
-    /// Where the sign-in's redirect is caught.
+    /// Where the sign-in's redirect is caught, and for how long.
     catch_at: Vec<SocketAddr>,
+    sign_in_wait: Duration,
     /// The least time between requests, to stay under WHOOP's 100 a minute.
     pace: Duration,
     /// The first wait before trying a busy WHOOP again, doubled each time.
@@ -119,6 +119,7 @@ impl Whoop {
             auth: "https://api.prod.whoop.com/oauth/oauth2/auth".into(),
             token: "https://api.prod.whoop.com/oauth/oauth2/token".into(),
             catch_at: loopback.into(),
+            sign_in_wait: Duration::from_secs(300),
             pace: Duration::from_millis(650),
             backoff: Duration::from_secs(1),
             last: None,
@@ -148,7 +149,7 @@ impl Whoop {
             ("code_challenge_method", "S256"),
         ];
         show(&format!("{}?{}", self.auth, form(&query)));
-        let code = catch(&listeners, &state, SIGN_IN_WAIT)?;
+        let code = catch(&listeners, &state, self.sign_in_wait)?;
         let answer = self.post_token(&[
             ("grant_type", "authorization_code"),
             ("code", &code),
@@ -465,7 +466,7 @@ fn why(body: &str) -> String {
         let parts: Vec<String> = ["error", "error_description", "message"]
             .iter()
             .filter_map(|k| match &m.get(*k)? {
-                Value::String(s) if !s.is_empty() => Some(s.clone()),
+                Value::String(s) => Some(s.clone()),
                 Value::Number(n) => Some(n.to_string()),
                 _ => None,
             })
@@ -601,6 +602,7 @@ mod tests {
             auth: format!("{}/auth", w.url),
             token: format!("{}/token", w.url),
             catch_at: vec![SocketAddr::from(([127, 0, 0, 1], 0))],
+            sign_in_wait: Duration::from_secs(10),
             pace: Duration::ZERO,
             backoff: Duration::ZERO,
             last: None,
@@ -693,7 +695,9 @@ mod tests {
         assert_eq!(again["written"], 0);
         assert_eq!(again["since"], "2026-02-23T01:00:00.000Z");
         let days = whoop(&dir, &w).import(&mut store, Some(3)).unwrap();
-        assert_ne!(days["since"], again["since"]);
+        let back = |d: i64| Moment { micros: Moment::now().micros - d * 86_400_000_000, offset_minutes: 0 }.stamp();
+        let since = days["since"].as_str().unwrap();
+        assert!(back(4).as_str() < since && since <= back(3).as_str(), "{since}");
     }
 
     #[test]
@@ -772,6 +776,15 @@ mod tests {
         );
         assert_eq!(*tries.lock().unwrap(), 3);
 
+        for after in ["Retry-After: -1\r\n", "Retry-After: inf\r\n", "Retry-After: NaN\r\n"] {
+            let first = Mutex::new(true);
+            let odd = StandIn::new(move |_, _, _| match std::mem::replace(&mut *first.lock().unwrap(), false) {
+                true => (503, after, String::new()),
+                false => page(json!([]), None),
+            });
+            assert!(whoop(&dir, &odd).call("GET", "/v2/cycle", &[]).is_ok(), "{after}");
+        }
+
         let long = StandIn::new(|_, _, _| (429, "Retry-After: 500\r\n", String::new()));
         let e = whoop(&dir, &long).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert!(e.to_string().contains("too many requests"), "{e}");
@@ -781,10 +794,73 @@ mod tests {
         let e = whoop(&dir, &refused).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert_eq!(e.to_string(), "WHOOP answered 400 for /v2/cycle: bad start");
         assert_eq!(refused.seen().len(), 1);
+        let silent = StandIn::new(|_, _, _| (403, "", String::new()));
+        let e = whoop(&dir, &silent).call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert_eq!(e.to_string(), "WHOOP answered 403 for /v2/cycle");
 
         let busy = StandIn::new(|_, _, _| (502, "", String::new()));
-        assert!(whoop(&dir, &busy).call("GET", "/v2/cycle", &[]).is_err());
+        let mut slow = whoop(&dir, &busy);
+        slow.backoff = Duration::from_millis(10);
+        let started = Instant::now();
+        let e = slow.call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert_eq!(e.to_string(), "WHOOP answered 502 for /v2/cycle; try again later");
         assert_eq!(busy.seen().len(), TRIES as usize);
+        assert!(started.elapsed() >= Duration::from_millis(10 + 20 + 40 + 80), "each wait twice the last");
+    }
+
+    #[test]
+    fn a_dropped_connection_is_tried_once_more() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let gone = StandIn { url: format!("http://{}", listener.local_addr().unwrap()), seen: Arc::default() };
+        let log = gone.seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                log.lock().unwrap().push(String::new());
+                drop(stream);
+            }
+        });
+        let mut slow = whoop(&dir, &gone);
+        slow.backoff = Duration::from_millis(10);
+        let started = Instant::now();
+        let e = slow.call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert!(e.to_string().starts_with("can't reach WHOOP for /v2/cycle"), "{e}");
+        assert_eq!(gone.seen().len(), 2);
+        assert!(started.elapsed() >= Duration::from_millis(20), "twice the backoff");
+    }
+
+    #[test]
+    fn the_snapshot_pins_an_api_version() {
+        let parts: Vec<&str> = version().split('.').collect();
+        assert!(parts.len() == 3 && parts.iter().all(|n| n.parse::<u32>().is_ok()), "{}", version());
+    }
+
+    #[test]
+    fn whoops_reason_is_read_from_json_or_text() {
+        assert_eq!(why(r#"{"error": 429, "error_description": "", "message": "slow\ndown"}"#), "429 slow down");
+        assert_eq!(why("<HTML><body>Attention required</body></HTML>"), "turned away by WHOOP's firewall");
+        assert_eq!(why("upstream timed out"), "upstream timed out");
+        assert_eq!(why(r#"{"other": 1}"#), "");
+    }
+
+    #[test]
+    fn now_is_seconds_since_1970() {
+        assert!(now() > 1_772_463_600, "after March 2026");
+    }
+
+    #[test]
+    fn calls_are_paced() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let w = StandIn::new(|_, _, _| page(json!([]), None));
+        let mut paced = whoop(&dir, &w);
+        paced.pace = Duration::from_millis(50);
+        let started = Instant::now();
+        for _ in 0..3 {
+            paced.call("GET", "/v2/cycle", &[]).unwrap();
+        }
+        assert!(started.elapsed() >= Duration::from_millis(100));
     }
 
     #[test]
@@ -801,7 +877,7 @@ mod tests {
         assert!(seen[0].ends_with("scope=offline"), "{seen:?}");
         let kept = saved(&dir);
         assert_eq!((kept["access_token"].clone(), kept["refresh_token"].clone()), (json!("a2"), json!("r1")));
-        assert!(kept["expires_at"].as_i64().unwrap() > now() + 3000);
+        assert!((now() + 3000..=now() + 3600).contains(&kept["expires_at"].as_i64().unwrap()), "{kept}");
     }
 
     #[test]
@@ -824,6 +900,13 @@ mod tests {
         let e = whoop(&dir, &signed_out).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert_eq!(e.to_json()["error"], "not_found");
         assert!(e.to_string().contains("byobot connect whoop"), "{e}");
+
+        let refused = StandIn::new(|_, target, _| match target {
+            "/token" => (400, "", json!({"error": "invalid_request"}).to_string()),
+            _ => (401, "", String::new()),
+        });
+        let e = whoop(&dir, &refused).call("GET", "/v2/cycle", &[]).unwrap_err();
+        assert!(e.to_string().starts_with("WHOOP refused the sign-in (400"), "only invalid_grant signs out: {e}");
     }
 
     #[test]

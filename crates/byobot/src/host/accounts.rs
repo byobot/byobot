@@ -449,4 +449,211 @@ mod tests {
             let _ = std::fs::remove_file(format!("{}{end}", path.display()));
         }
     }
+
+    const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-long";
+    const BACK: &str = "http://127.0.0.1:9/cb";
+
+    /// A fresh host.db, removed when dropped.
+    struct Db(Accounts, std::path::PathBuf);
+
+    impl Drop for Db {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.1);
+        }
+    }
+
+    fn db() -> Db {
+        let dir = std::env::temp_dir().join(format!("byobot-accounts-{}", grant_id().unwrap()));
+        let db = Accounts::open(&dir.join("host.db")).unwrap();
+        db.set_password("guest", "hash").unwrap();
+        Db(db, dir)
+    }
+
+    fn app(db: &Accounts, confidential: bool) -> (String, Option<String>) {
+        db.register(&App { name: "Example coach".into(), redirect_uris: vec![BACK.into()], confidential }).unwrap()
+    }
+
+    fn challenge() -> String {
+        BASE64URL_NOPAD.encode(&Sha256::digest(VERIFIER.as_bytes()))
+    }
+
+    /// An approved app's tokens.
+    fn signed_in(db: &mut Accounts, access: Access) -> (String, Value) {
+        let (id, _) = app(db, false);
+        let code = db.approve("guest", &id, access, &challenge(), BACK).unwrap();
+        (id.clone(), db.exchange(&code, &id, VERIFIER, Some(BACK)).unwrap())
+    }
+
+    fn refused(result: Result<Value, Error>) -> String {
+        match result {
+            Err(Error::Forbidden(m)) => m,
+            other => panic!("not refused: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_code_works_once_for_its_app_verifier_and_redirect() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (id, _) = app(db, false);
+        let (other, _) = app(db, false);
+        let approve = |db: &mut Accounts| db.approve("guest", &id, Access::Read, &challenge(), BACK).unwrap();
+
+        let code = approve(db);
+        assert!(refused(db.exchange(&code, &other, VERIFIER, None)).contains("another app"));
+        assert!(refused(db.exchange(&code, &id, VERIFIER, None)).contains("used"), "a refused try spends it");
+        let code = approve(db);
+        assert!(refused(db.exchange(&code, &id, "another-verifier", None)).contains("verifier"));
+        let code = approve(db);
+        assert!(refused(db.exchange(&code, &id, VERIFIER, Some("http://127.0.0.1:9/elsewhere"))).contains("redirect"));
+        let code = approve(db);
+        db.conn.execute("UPDATE codes SET expires_at = ?", [now()]).unwrap();
+        assert!(refused(db.exchange(&code, &id, VERIFIER, None)).contains("expired"));
+
+        let code = approve(db);
+        let tokens = db.exchange(&code, &id, VERIFIER, None).unwrap();
+        assert_eq!((tokens["scope"].as_str(), tokens["expires_in"].as_i64()), (Some("read"), Some(ACCESS_SECONDS)));
+        assert!(refused(db.exchange(&code, &id, VERIFIER, None)).contains("used"));
+    }
+
+    #[test]
+    fn only_a_live_access_token_speaks_for_its_account() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (_, tokens) = signed_in(db, Access::Write);
+        let access = tokens["access_token"].as_str().unwrap();
+        let caller = db.caller(access).unwrap().unwrap();
+        assert_eq!(
+            (caller.account.as_str(), caller.app.as_str(), caller.access),
+            ("guest", "Example coach", Access::Write)
+        );
+        assert!(db.grants("guest").unwrap()[0]["used_at"].is_string());
+        assert!(db.caller(tokens["refresh_token"].as_str().unwrap()).unwrap().is_none(), "a refresh token isn't one");
+        assert!(db.caller("not a token").unwrap().is_none());
+        db.conn.execute("UPDATE tokens SET expires_at = ? WHERE NOT refresh", [now()]).unwrap();
+        assert!(db.caller(access).unwrap().is_none());
+    }
+
+    #[test]
+    fn times_are_seconds_since_1970_shown_in_utc() {
+        assert_eq!(when(1_772_463_600), "2026-03-02T15:00:00.000Z");
+        assert!(now() > 1_772_463_600);
+    }
+
+    #[test]
+    fn a_setting_reads_back_what_was_set() {
+        let kept = db();
+        assert_eq!(kept.0.setting("url").unwrap(), None);
+        kept.0.set_setting("url", "https://byobot.example.com").unwrap();
+        assert_eq!(kept.0.setting("url").unwrap().as_deref(), Some("https://byobot.example.com"));
+    }
+
+    #[test]
+    fn a_host_db_from_a_newer_byobot_is_left_alone() {
+        let kept = db();
+        let path = kept.1.join("host.db");
+        assert!(Accounts::open(&path).is_ok(), "its own version opens again");
+        kept.0.conn.pragma_update(None, "user_version", VERSION + 1).unwrap();
+        let Err(e) = Accounts::open(&path) else { panic!("opened a newer host.db") };
+        assert_eq!(e.to_string(), format!("host.db is from a newer byobot (version {})", VERSION + 1));
+    }
+
+    #[test]
+    fn a_refresh_token_is_spent_once_by_its_own_app_before_it_expires() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (id, first) = signed_in(db, Access::Sync);
+        assert_eq!(first["scope"], "read write sync");
+        let token = first["refresh_token"].as_str().unwrap();
+        let (other, _) = app(db, false);
+        assert!(refused(db.refresh(token, &other)).contains("another app"));
+        let second = db.refresh(token, &id).unwrap();
+        assert_ne!(second["access_token"], first["access_token"]);
+        assert!(db.caller(first["access_token"].as_str().unwrap()).unwrap().is_some(), "until it expires");
+        let sql = "SELECT expires_at FROM tokens WHERE refresh AND spent = 0";
+        let expires: i64 = db.conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        assert!((now() + 90 * 86400 - 60..=now() + 90 * 86400).contains(&expires), "a refresh token lasts 90 days");
+
+        let next = second["refresh_token"].as_str().unwrap();
+        db.conn.execute("UPDATE tokens SET expires_at = ? WHERE refresh AND spent = 0", [now()]).unwrap();
+        assert!(refused(db.refresh(next, &id)).contains("expired"));
+        assert!(refused(db.refresh("not a token", &id)).contains("isn't known"));
+        assert!(refused(db.refresh(token, &id)).contains("signed out"));
+        assert!(db.caller(second["access_token"].as_str().unwrap()).unwrap().is_none());
+        assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn a_confidential_app_has_a_secret_and_a_public_one_none() {
+        let kept = db();
+        let db = &kept.0;
+        let (id, secret) = app(db, true);
+        let secret = secret.unwrap();
+        assert!(db.app(&id).unwrap().unwrap().confidential);
+        assert!(db.app_secret_is(&id, &secret).unwrap());
+        assert!(!db.app_secret_is(&id, "wrong").unwrap());
+        let (public, none) = app(db, false);
+        assert_eq!(none, None);
+        assert!(!db.app(&public).unwrap().unwrap().confidential);
+        assert!(!db.app_secret_is(&public, "").unwrap());
+        assert!(db.app("no such app").unwrap().is_none());
+    }
+
+    #[test]
+    fn apps_nobody_approves_are_capped_and_forgotten() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (approved, _) = signed_in(db, Access::Read);
+        for _ in 0..UNAPPROVED {
+            app(db, false);
+        }
+        assert!(matches!(
+            db.register(&App { name: "One more".into(), redirect_uris: vec![], confidential: false }),
+            Err(Error::Conflict(_))
+        ));
+        let left = |db: &Accounts, age: i64| {
+            db.conn.execute("UPDATE apps SET created_at = ?", [now() - age]).unwrap();
+            db.prune().unwrap();
+            db.conn.query_row("SELECT count(*) FROM apps", [], |r| r.get::<_, i64>(0)).unwrap()
+        };
+        assert_eq!(left(db, 86400 - 60), UNAPPROVED + 1, "kept for a day");
+        assert_eq!(left(db, 86400), 1);
+        assert!(db.app(&approved).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_invite_sets_a_password_once_within_its_week() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let code = db.invite("guest_2").unwrap();
+        let expires: i64 = db.conn.query_row("SELECT expires_at FROM invites", [], |r| r.get(0)).unwrap();
+        assert!((now() + 7 * 86400 - 60..=now() + 7 * 86400).contains(&expires), "a week");
+        assert_eq!(db.invited(&code).unwrap().as_deref(), Some("guest_2"));
+        assert_eq!(db.accept(&code, "new").unwrap(), "guest_2");
+        assert_eq!(db.password("guest_2").unwrap().as_deref(), Some("new"));
+        assert!(db.invited(&code).unwrap().is_none());
+        assert!(matches!(db.accept(&code, "again"), Err(Error::NotFound(_))));
+
+        let late = db.invite("guest_2").unwrap();
+        db.conn.execute("UPDATE invites SET expires_at = ?", [now()]).unwrap();
+        assert!(db.invited(&late).unwrap().is_none());
+        assert!(db.accept(&late, "late").is_err());
+        assert_eq!(db.password("guest_2").unwrap().as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn an_account_removes_only_its_own_approvals() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        signed_in(db, Access::Read);
+        let (_, tokens) = signed_in(db, Access::Write);
+        let listed = db.grants("guest").unwrap();
+        assert_eq!(listed.len(), 2);
+        let id = listed.iter().find(|g| g["access"] == "write").unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(id.len(), 8);
+        assert!(!db.revoke("guest_2", &id).unwrap());
+        assert!(db.revoke("guest", &id).unwrap());
+        assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
+        assert_eq!(db.grants("guest").unwrap().len(), 1);
+    }
 }

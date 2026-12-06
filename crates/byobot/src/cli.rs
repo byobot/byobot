@@ -497,6 +497,29 @@ mod tests {
         let mut sorted = listed.clone();
         sorted.sort_unstable();
         assert_eq!(names, sorted);
+        for (group, about) in GROUPS {
+            assert_eq!(root.find_subcommand(group).unwrap().get_about().unwrap().to_string(), about, "{group}");
+        }
+    }
+
+    #[test]
+    fn an_argument_lists_its_choices_and_says_how_to_give_json() {
+        let root = parser();
+        let help = |command: &str, arg: &str| {
+            let c = root.find_subcommand(command).unwrap();
+            c.get_arguments().find(|a| a.get_id() == arg).unwrap().get_help().unwrap().to_string()
+        };
+        assert!(help("list", "kind").contains(" One of: "), "{}", help("list", "kind"));
+        assert!(!help("undo", "event_id").contains("One of"), "{}", help("undo", "event_id"));
+        assert!(help("validate", "document").ends_with(" JSON, @path to read a file, or - to read stdin."));
+    }
+
+    #[test]
+    fn a_json_argument_may_be_text_only_where_text_is_allowed() {
+        assert_eq!(read_json("remove", true).unwrap(), json!("remove"));
+        assert_eq!(read_json(r#"{"a": 1}"#, true).unwrap(), json!({"a": 1}));
+        let e = read_json("remove", false).unwrap_err().to_string();
+        assert!(e.starts_with("could not read JSON from the argument"), "{e}");
     }
 
     #[test]

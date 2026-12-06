@@ -111,6 +111,16 @@ fn resending_identical_data_changes_nothing() {
 }
 
 #[test]
+fn the_same_data_with_only_a_newer_revision_time_changes_nothing() {
+    let mut w = World::new();
+    w.replica("laptop");
+    w.ingest("laptop", "whoop", &[("sleep", SLEEP_ID, sleep(&t("08:00"), 80))], &[]);
+    let again = w.ingest("laptop", "whoop", &[("sleep", SLEEP_ID, sleep(&t("09:00"), 80))], &[]);
+    assert!(w.changes[again].events.is_empty());
+    assert_eq!(values(&w, "laptop", "whoop", SLEEP_ID, &["updated_at"]), [json!(t("08:00"))]);
+}
+
+#[test]
 fn a_workout_deleted_at_the_source_leaves_the_reads() {
     let mut w = World::new();
     w.replica("phone");

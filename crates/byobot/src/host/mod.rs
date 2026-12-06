@@ -30,7 +30,8 @@ use signin::Tries;
 pub const LISTEN: &str = "127.0.0.1:8765";
 
 pub struct Host {
-    /// Where people and apps reach the server, such as https://byobot.example.com, with no slash at the end.
+    /// Where people and apps reach the server, such as https://byobot.example.com: no path and no slash at the end, so
+    /// it is also the `Origin` a browser sends.
     url: String,
     root: PathBuf,
     accounts: Mutex<Accounts>,
@@ -56,12 +57,6 @@ impl Host {
         let mut stores = self.stores.lock().expect("not poisoned");
         let home = Home::named(&self.root, account);
         stores.entry(account.to_string()).or_insert_with(|| Owner::start(move || home.open(false))).clone()
-    }
-
-    /// `scheme://host[:port]`, as a browser sends it in `Origin`.
-    fn origin(&self) -> &str {
-        let after = self.url.find("://").map_or(0, |i| i + 3);
-        &self.url[..self.url[after..].find('/').map_or(self.url.len(), |i| after + i)]
     }
 }
 

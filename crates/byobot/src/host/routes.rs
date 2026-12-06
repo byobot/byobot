@@ -59,7 +59,7 @@ pub fn router(host: Arc<Host>) -> Router {
 }
 
 fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
-    let authority = host.origin().split_once("://").map_or("", |(_, a)| a).to_string();
+    let authority = host.url.split_once("://").map_or("", |(_, a)| a).to_string();
     let name = authority
         .rsplit_once(':')
         .filter(|(_, p)| p.parse::<u16>().is_ok())
@@ -68,7 +68,7 @@ fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
     config.legacy_session_mode = false;
     config.json_response = true;
     config.allowed_hosts = vec![name, authority];
-    config.allowed_origins = vec![host.origin().to_string()];
+    config.allowed_origins = vec![host.url.clone()];
     config.enforce_origin_validation()
 }
 
@@ -89,7 +89,7 @@ async fn sign_in(State(host): State<Arc<Host>>, request: Request, next: Next) ->
 /// The request with what it may reach, and its account.
 fn admit(host: &Host, mut request: Request) -> Result<(Request, String), Response> {
     if let Some(origin) = request.headers().get(header::ORIGIN)
-        && origin.as_bytes() != host.origin().as_bytes()
+        && origin.as_bytes() != host.url.as_bytes()
     {
         return Err(refusal(&Error::Forbidden("requests from other sites are refused".into())));
     }
@@ -254,4 +254,110 @@ pub fn refusal(e: &Error) -> Response {
         }
     };
     (status, Json(body)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderName;
+    use data_encoding::BASE64URL_NOPAD;
+    use sha2::{Digest, Sha256};
+
+    use super::super::accounts::App;
+    use super::*;
+
+    /// A server's state in a fresh home, removed when dropped.
+    struct Test(Host, std::path::PathBuf);
+
+    impl Drop for Test {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.1);
+        }
+    }
+
+    /// A host and an access token for an app approved for `access`.
+    fn signed_in(access: Access) -> (Test, String) {
+        let dir = std::env::temp_dir().join(format!("byobot-routes-{}", super::super::accounts::secret().unwrap()));
+        let host = Host::new(dir.clone(), "https://byobot.example.com").unwrap();
+        let verifier = "a-verifier-of-at-least-forty-three-characters-long";
+        let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
+        let back = "http://127.0.0.1:9/cb";
+        let tokens = host
+            .accounts(|a| {
+                a.set_password("guest", "hash")?;
+                let app = App { name: "Example coach".into(), redirect_uris: vec![back.into()], confidential: false };
+                let (id, _) = a.register(&app)?;
+                let code = a.approve("guest", &id, access, &challenge, back)?;
+                a.exchange(&code, &id, verifier, None)
+            })
+            .unwrap();
+        (Test(host, dir), tokens["access_token"].as_str().unwrap().to_string())
+    }
+
+    fn request(headers: &[(HeaderName, &str)]) -> Request {
+        let mut r = Request::new(Body::empty());
+        for (name, value) in headers {
+            r.headers_mut().insert(name, HeaderValue::from_str(value).unwrap());
+        }
+        r
+    }
+
+    #[test]
+    fn a_live_token_from_this_site_is_admitted_with_its_reach() {
+        let (test, token) = signed_in(Access::Read);
+        let host = &test.0;
+        let (admitted, account) =
+            admit(host, request(&[(header::AUTHORIZATION, &format!("bearer  {token} "))])).unwrap();
+        assert_eq!(account, "guest");
+        assert_eq!(admitted.extensions().get::<Access>(), Some(&Access::Read));
+        let reach = admitted.extensions().get::<Reach>().unwrap();
+        assert!(!reach.write);
+        assert_eq!(reach.actor, Some(json!({"kind": "agent", "id": "Example coach"})));
+
+        let bearer = format!("Bearer {token}");
+        let own = [(header::AUTHORIZATION, bearer.as_str()), (header::ORIGIN, "https://byobot.example.com")];
+        assert!(admit(host, request(&own)).is_ok());
+        let largest = BODY.to_string();
+        assert!(admit(host, request(&[(header::AUTHORIZATION, &bearer), (header::CONTENT_LENGTH, &largest)])).is_ok());
+        let over = (BODY + 1).to_string();
+        let refused = admit(host, request(&[(header::AUTHORIZATION, &bearer), (header::CONTENT_LENGTH, &over)]));
+        assert_eq!(refused.unwrap_err().status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let elsewhere = [(header::AUTHORIZATION, bearer.as_str()), (header::ORIGIN, "https://byobot.example.com.evil")];
+        assert_eq!(admit(host, request(&elsewhere)).unwrap_err().status(), StatusCode::FORBIDDEN);
+        for unsigned in [&[][..], &[(header::AUTHORIZATION, "Basic abc")], &[(header::AUTHORIZATION, "Bearer abc")]] {
+            let refused = admit(host, request(unsigned)).unwrap_err();
+            assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+            assert!(refused.headers()[header::WWW_AUTHENTICATE].to_str().unwrap().contains("resource_metadata"));
+        }
+    }
+
+    #[test]
+    fn write_and_sync_approvals_reach_writes() {
+        for access in [Access::Write, Access::Sync] {
+            let (test, token) = signed_in(access);
+            let (admitted, _) =
+                admit(&test.0, request(&[(header::AUTHORIZATION, &format!("Bearer {token}"))])).unwrap();
+            assert!(admitted.extensions().get::<Reach>().unwrap().write, "{access:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn each_error_has_its_status_and_a_fault_keeps_its_text_in_the_log() {
+        for (e, status) in [
+            (Error::Invalid("x".into()), StatusCode::BAD_REQUEST),
+            (Error::Forbidden("x".into()), StatusCode::FORBIDDEN),
+            (Error::NotFound("x".into()), StatusCode::NOT_FOUND),
+            (Error::Conflict("x".into()), StatusCode::CONFLICT),
+            (Error::Upstream("x".into()), StatusCode::BAD_GATEWAY),
+            (
+                Error::Sqlite(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(5), None)),
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (Error::Store("a secret path".into()), StatusCode::INTERNAL_SERVER_ERROR),
+        ] {
+            assert_eq!(refusal(&e).status(), status, "{e}");
+        }
+        let body = refusal(&Error::Store("a secret path".into())).into_body();
+        let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        assert!(!String::from_utf8_lossy(&body).contains("secret"));
+    }
 }

@@ -718,6 +718,20 @@ mod tests {
     }
 
     #[test]
+    fn a_record_logged_elsewhere_since_the_check_is_not_logged_again() {
+        let path = std::env::temp_dir().join(crate::ids::uuid7()).join("byobot.db");
+        let open = || Store::open(&path, Options::default()).unwrap();
+        let (mut cli, mut host) = (open(), open());
+        let me = json!({"kind": "human", "id": "me"});
+        let gym = || New { kind: "location".into(), id: Some("gym".into()), payload: json!({"name": "Gym"}) };
+        let changes = prepared(&mut cli, &[gym()]).unwrap();
+        log(&mut host, &me, &[gym()]).unwrap();
+        let err = cli.write(&me, &changes).unwrap_err();
+        assert_eq!(err.to_string(), "location gym already exists");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn the_rfc_7386_examples() {
         let cases = [
             (json!({"a": "b"}), json!({"a": "c"}), json!({"a": "c"})),
