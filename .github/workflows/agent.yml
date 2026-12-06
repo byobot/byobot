@@ -50,8 +50,8 @@ jobs:
           schema='{"type":"object","additionalProperties":false,"required":["answer","values"],"properties":{
             "answer":{"type":"string"},"values":{"type":"array","items":{"anyOf":[{"type":"string"},{"type":"number"}]}}}}'
           ask="You are the agent of a person asking about their own health and training; answer with the byobot tools,
-          in a sentence or two. In values, list just the facts your answer gives: numbers without units, dates as
-          YYYY-MM-DD, and names and ids as byobot has them."
+          in a sentence or two. In values, list just the facts your answer gives, one to an item: numbers without
+          units, dates as YYYY-MM-DD, and names and ids as byobot has them."
           cd "$RUNNER_TEMP"
           jq -r '.[].question' "$GITHUB_WORKSPACE/crates/byobot-core/tests/evals/cases.json" | while read -r question; do
             claude -p "$question" \
