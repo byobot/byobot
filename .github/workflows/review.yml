@@ -87,4 +87,9 @@ jobs:
             "$REVIEW/answer.json"
           jq -r '.structured_output | "## Fresh review: \(.verdict)\n\n" + ([.findings[] | "- **\(.severity)** `\(.file)`\(if .line then ":\(.line)" else "" end): \(.text)"] | join("\n"))' \
             "$REVIEW/answer.json" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"\n\(.modelUsage // {} | keys | join(", "))\n\n| Tokens | Count |\n| --- | ---: |",
+            (.usage | "| Input | \(.input_tokens // 0) |", "| Cache write | \(.cache_creation_input_tokens // 0) |",
+              "| Cache read | \(.cache_read_input_tokens // 0) |", "| Output | \(.output_tokens // 0) |",
+              "| Total | \([.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens, .output_tokens] | map(. // 0) | add) |")' \
+            "$REVIEW/answer.json" >> "$GITHUB_STEP_SUMMARY"
           test "$(jq -r '.structured_output.verdict' "$REVIEW/answer.json")" = pass
