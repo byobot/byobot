@@ -89,13 +89,15 @@ module access {
            codes: s.codes.put(g + 1, { grant: g, verifier: g + 1, used: false }), next: s.next + 2 },
   }
 
-  // Any app presents a code with a verifier; only the approved app knows the right one.
+  // Any app presents a code with a verifier; only the approved app knows the right one. A code presented again ends
+  // its grant, since only a copy of it could be.
   action exchange(c: int, app: str, verifier: int): bool = all {
-    s.next + 1 <= IDS,
     val code = s.codes.get(c)
     val g = s.grants.get(code.grant)
-    all {
-      not(code.used) or BUG == "reuse",
+    if (code.used and BUG != "reuse")
+      s' = { ...s, grants: if (BUG == "again") s.grants else end(Set(code.grant)), ended: s.ended.union(Set(code.grant)) }
+    else all {
+      s.next + 1 <= IDS,
       g.app == app or BUG == "app",
       verifier == code.verifier or BUG == "verifier",
       g.live,
@@ -237,8 +239,8 @@ module access {
     val tok = s.tokens.get(t)
     tok.proved and tok.holder == s.grants.get(tok.grant).app)
 
-  // A grant ends when a spent refresh token is presented again after its minute or once its new pair was touched,
-  // when its app signs out, and when its account's password is set again.
+  // A grant ends when its code is presented again, when a spent refresh token is presented again after its minute or
+  // once its new pair was touched, when its app signs out, and when its account's password is set again.
   val endsStick = s.ended.forall(g => not(s.grants.get(g).live))
 
   // A grant has at most one refresh token that works, so an app and a copy of its tokens can't both go on.
