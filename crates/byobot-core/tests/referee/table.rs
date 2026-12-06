@@ -268,6 +268,8 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
     assert_eq!(out["untrusted_text"]["in"], json!(["items"]));
     let out = s.run("list", json!({"kind": "effort", "since": "2026-11-26", "until": "2026-11-26"}));
     assert_eq!(out["count"], 1, "until takes the day it names");
+    let out = s.run("list", json!({"kind": "effort", "until": "2026-11-26T15:00:00Z"}));
+    assert_eq!(out["count"], 1, "until stops before a timestamp");
     let out = s.run("list", json!({"kind": "effort", "since": "2026-11-26T14:59:59Z"}));
     assert_eq!(out["count"], 2);
     for bad in ["tomorrow", "2026-02-30"] {
@@ -277,6 +279,25 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
     let one = s.run("list", json!({"kind": "effort", "id": out["items"][1]["id"]}));
     assert_eq!(one["count"], 1);
     assert_eq!(s.run("list", json!({"kind": "effort", "activity": "x.none"}))["count"], 0);
+}
+
+#[test]
+fn list_bounds_a_kind_with_only_a_date_by_that_date() {
+    let mut s = bench();
+    s.log("plan", Some("01a2147e-0000-7000-8000-000000000001"), json!({"name": "Block", "starts_on": "2026-11-23"}));
+    for day in [25, 26, 27] {
+        s.log(
+            "planned_session",
+            None,
+            json!({"scheduled_on": format!("2026-11-{day}"), "name": "Full body",
+            "links": {"part_of": {"kind": "plan", "id": "01a2147e-0000-7000-8000-000000000001"}}, "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]}),
+        );
+    }
+    let on = |s: &mut Bench, since: &str, until: &str| {
+        s.run("list", json!({"kind": "planned_session", "since": since, "until": until}))["count"].clone()
+    };
+    assert_eq!(on(&mut s, "2026-11-26", "2026-11-26"), 1, "until takes the day it names");
+    assert_eq!(on(&mut s, "2026-11-25", "2026-11-26T12:00:00-05:00"), 1, "until stops before a timestamp's day");
 }
 
 #[test]
