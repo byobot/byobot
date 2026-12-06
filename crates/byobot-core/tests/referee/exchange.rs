@@ -5,8 +5,8 @@ use byobot_core::error::Error;
 use byobot_core::sources;
 use byobot_core::store::Store;
 use byobot_core::sync::{self, Applied};
+use byobot_core::table::command_named;
 use byobot_core::writes::{self, New};
-use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
 
 use crate::scenarios::whoop_workout;
@@ -274,20 +274,17 @@ fn a_refused_event_is_kept_on_the_phone_with_a_short_reason() {
     forged["payload"]["notes"] = json!("other");
     server.accept(&forged).unwrap();
     settle(&mut phone, &mut server);
-    let refused = |phone: &Store| -> Vec<(String, String)> {
-        let rows = phone.rows("SELECT event_id, reason FROM refused", &[]).unwrap();
-        let text = |v: &Sql| match v {
-            Sql::Text(t) => t.clone(),
-            other => panic!("{other:?}"),
-        };
-        rows.iter().map(|r| (text(&r[0].1), text(&r[1].1))).collect()
+    let refused = |phone: &mut Store| -> Value {
+        let me = json!({"kind": "agent", "id": "coach"});
+        command_named("sync refused").unwrap().run(phone, &me, Default::default()).unwrap()
     };
-    let id = mine["id"].as_str().unwrap().to_string();
-    assert_eq!(refused(&phone), [(id.clone(), "id reused with other content".to_string())]);
+    let id = mine["id"].clone();
+    assert_eq!(refused(&mut phone)["items"], json!([{"id": id, "reason": "id reused with other content"}]));
     let mut long = answer(&mut server, &ask(&phone));
     long["refused"] = json!([{"id": id, "reason": "y".repeat(1000)}]);
     sync::apply(&mut phone, &long).unwrap();
-    assert_eq!(refused(&phone)[0].1.len(), 200);
+    assert_eq!(refused(&mut phone)["items"][0]["reason"].as_str().unwrap().len(), 200);
+    assert_eq!(refused(&mut server)["count"], 0, "a server keeps no refusals");
 }
 
 #[test]

@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-pub use client::{Applied, apply, request, synced, unsent};
+pub use client::{Applied, apply, refused, request, synced, unsent};
 pub use server::serve;
 
 use crate::contract::sync_errors;

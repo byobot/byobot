@@ -27,10 +27,10 @@ const SECTIONS: [(&str, &[&str]); 5] = [
         &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],
     ),
     ("setup", &["export", "restore", "rebuild", "schema", "validate", "disconnect"]),
-    ("server", &["host", "account", "app"]),
+    ("server", &["host", "account", "app", "sync"]),
 ];
 
-const GROUPS: [(&str, &str); 7] = [
+const GROUPS: [(&str, &str); 8] = [
     ("account", "A profile as an account on this machine's server"),
     ("app", "Apps an account approved on this machine's server"),
     ("connect", "Sign in to a service to import from, such as WHOOP"),
@@ -38,6 +38,7 @@ const GROUPS: [(&str, &str); 7] = [
     ("effort", "What you did of one activity"),
     ("import", "Bring in data from elsewhere"),
     ("swap", "Activities that can stand in for one another"),
+    ("sync", "What this phone's server refused"),
 ];
 
 /// The program's own commands, which only people at a terminal run.
