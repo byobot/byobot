@@ -217,7 +217,7 @@ pub struct Command {
     pub description: &'static str,
     pub params: Vec<Param>,
     pub writes: bool,
-    /// It removes or overwrites something.
+    /// It removes something or takes a write back.
     pub destructive: bool,
     /// Agents may call it.
     pub agents: bool,
