@@ -342,3 +342,17 @@ fn a_phone_whose_logbook_was_imported_then_joins_and_adds_nothing_twice() {
     assert_eq!(ids(&server), imported, "every event the phone brings is one the import brought");
     same(&phone, &server);
 }
+
+#[test]
+fn an_exchange_stops_adding_events_past_four_mib() {
+    let d = Scratch::new();
+    let mut phone = open(&d, "phone");
+    let text = "💪".repeat(3999);
+    let plan = json!({"name": "Example plan", "goal": text, "notes": text, "starts_on": "2026-03-02"});
+    let plans: Vec<New> = (0..200).map(|_| New { kind: "plan".into(), id: None, payload: plan.clone() }).collect();
+    writes::log(&mut phone, &json!({"kind": "human", "id": "me"}), &plans).unwrap();
+    let request = sync::request(&phone, sync::BATCH).unwrap();
+    let sent = request["events"].as_array().unwrap();
+    let bytes: usize = sent.iter().map(|e| e.to_string().len()).sum();
+    assert!(sent.len() < 200 && (4 << 20..5 << 20).contains(&bytes), "{} events, {bytes} bytes", sent.len());
+}

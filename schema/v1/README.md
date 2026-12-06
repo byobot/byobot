@@ -66,7 +66,7 @@ Codes are open too. A code, unit or category value this replica's registry doesn
 
 A phone and its server are replicas of one store (`request` and `answer` in `sync.schema.json`, modeled in [`spec/sync.qnt`](../../spec/sync.qnt)).
 
-- Each exchange sends up to 500 events each way, in arrival order. `pulled` is a position in the server's log, `pushed` one in the phone's own.
+- Each exchange sends up to 500 events each way, in arrival order, fewer once they pass 4 MiB. `pulled` is a position in the server's log, `pushed` one in the phone's own.
 - Each event's `chain` is the SHA-256 of the previous event's chain followed by its id (the first's is of its id alone). The phone sends the server's last `seq` and `chain` it saw as `head`; if the server's log no longer has that chain there, as after a restore from an older backup, it answers `reset` and the phone sends and takes everything again by id.
 - The server checks what it takes like any delivery and refuses nothing else: a well-formed erase from a phone of its store is always taken. Refused events come back with a reason, which the phone keeps in its `refused` table.
 - A phone of another store, empty or not, is answered `join` with the server's store id and key. It takes up that store, keeps every event it held, signing its source revisions again with the new key, and starts over, so the server ends with both logbooks.
