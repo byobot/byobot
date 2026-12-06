@@ -51,7 +51,7 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: |
           git diff "origin/$BASE..." > changed.diff
-          cargo mutants --in-diff changed.diff -p byobot-core -j 2 --timeout 300 -- -- --skip scale
+          cargo mutants --in-diff changed.diff -p byobot-core -p byobot -p byobot-ffi -j 2 --timeout 300 -- -- --skip scale
 
   model:
     name: Sync model
