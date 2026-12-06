@@ -77,6 +77,9 @@ pub fn run(host: Host, listen: &str) -> Result<Value, Error> {
         let listener =
             TcpListener::bind(at).await.map_err(|e| Error::Conflict(format!("can't listen on {at}: {e}")))?;
         eprintln!("byobot host: serving {} from {at}", host.url);
+        if let Some(warning) = exposed(at) {
+            eprintln!("byobot host: warning: {warning}");
+        }
         let router = routes::router(Arc::new(host));
         let room = Arc::new(Semaphore::new(CONNECTIONS));
         loop {
@@ -95,6 +98,15 @@ pub fn run(host: Host, listen: &str) -> Result<Value, Error> {
                 drop(permit);
             });
         }
+    })
+}
+
+/// A warning when other machines can reach `at`, since the server speaks plain HTTP.
+fn exposed(at: SocketAddr) -> Option<String> {
+    (!at.ip().is_loopback()).then(|| {
+        format!(
+            "{at} reaches beyond this machine in plain HTTP, passwords and tokens too; listen on 127.0.0.1 behind HTTPS"
+        )
     })
 }
 
@@ -165,7 +177,17 @@ fn public_url(url: &str) -> Result<String, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::public_url;
+    use super::{exposed, public_url};
+
+    #[test]
+    fn listening_beyond_this_machine_is_warned_of() {
+        for here in ["127.0.0.1:8765", "[::1]:8765"] {
+            assert_eq!(exposed(here.parse().unwrap()), None, "{here}");
+        }
+        for there in ["0.0.0.0:8765", "192.0.2.1:8765", "[::]:8765"] {
+            assert!(exposed(there.parse().unwrap()).unwrap().contains("plain HTTP"), "{there}");
+        }
+    }
 
     #[test]
     fn the_address_is_https_or_http_on_this_machine() {

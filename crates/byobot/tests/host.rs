@@ -17,6 +17,8 @@ use support::Home;
 
 const PASSWORD: &str = "correct horse battery";
 const RETURN: &str = "http://127.0.0.1:9/callback";
+/// Where a phone app returns: its own scheme, which only such an app has, so only it may sync.
+const PHONE: &str = "com.example.phone:/signin";
 
 /// A running server, stopped when dropped.
 struct Server {
@@ -128,12 +130,12 @@ fn account(home: &Home, server: &Server, name: &str) {
 
 const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-long";
 
-/// A public app registered; its id.
-fn register(server: &Server) -> String {
+/// A public app registered to return to `back`; its id.
+fn register(server: &Server, back: &str) -> String {
     let (status, app) = server.post(
         "/oauth/register",
         None,
-        &json!({"client_name": "Example coach", "redirect_uris": [RETURN], "token_endpoint_auth_method": "none"}),
+        &json!({"client_name": "Example coach", "redirect_uris": [back], "token_endpoint_auth_method": "none"}),
     );
     assert_eq!(status, 201, "{app}");
     app["client_id"].as_str().unwrap().into()
@@ -161,13 +163,14 @@ fn approval(id: &str, account: &str, password: &str) -> String {
 
 /// An app registered, approved by `account` for `scope` and signed in; its token answer.
 fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
-    let id = register(server);
+    let returns = if scope.contains("sync") { PHONE } else { RETURN };
+    let id = register(server, returns);
     let id = id.as_str();
     let verifier = VERIFIER;
     let challenge = challenge();
     let mut fields = vec![
         ("client_id", id),
-        ("redirect_uri", RETURN),
+        ("redirect_uri", returns),
         ("response_type", "code"),
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
@@ -183,7 +186,7 @@ fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
     let back = server.form("/oauth/authorize", &fields);
     assert_eq!(back.status(), 303);
     let to = back.headers()["location"].to_str().unwrap();
-    assert!(to.starts_with(RETURN) && to.contains("state=example-state"), "{to}");
+    assert!(to.starts_with(returns) && to.contains("state=example-state"), "{to}");
     let code = to.split(['?', '&']).find_map(|p| p.strip_prefix("code=")).unwrap();
     let mut token = server.form(
         "/oauth/token",
@@ -192,7 +195,7 @@ fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
             ("code", code),
             ("code_verifier", verifier),
             ("client_id", id),
-            ("redirect_uri", RETURN),
+            ("redirect_uri", returns),
         ],
     );
     assert_eq!(token.status(), 200);
@@ -311,13 +314,48 @@ fn a_spent_refresh_token_used_again_ends_the_approval() {
             server.form("/oauth/token", &[("grant_type", "refresh_token"), ("refresh_token", t), ("client_id", id)]);
         (r.status().as_u16(), serde_json::from_str::<Value>(&r.body_mut().read_to_string().unwrap()).unwrap())
     };
-    let (status, second) = refresh(first["refresh_token"].as_str().unwrap());
+    let (status, lost) = refresh(first["refresh_token"].as_str().unwrap());
     assert_eq!(status, 200);
+    let (status, second) = refresh(first["refresh_token"].as_str().unwrap());
+    assert_eq!(status, 200, "an answer lost on the way is given again");
+    assert_eq!(server.post("/api/status", Some(token(&lost)), &json!({})).0, 401, "the lost pair ends");
     assert_eq!(server.post("/api/status", Some(token(&second)), &json!({})).0, 200);
     let (status, replay) = refresh(first["refresh_token"].as_str().unwrap());
     assert_eq!((status, replay["error"].as_str()), (400, Some("invalid_grant")));
     assert_eq!(server.post("/api/status", Some(token(&second)), &json!({})).0, 401, "the whole approval is gone");
     assert_eq!(refresh(second["refresh_token"].as_str().unwrap()).0, 400);
+}
+
+#[test]
+fn an_app_signs_out_with_any_token_it_holds() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let metadata: Value = serde_json::from_str(&server.get("/.well-known/oauth-authorization-server").1).unwrap();
+    assert_eq!(metadata["revocation_endpoint"], format!("{}/oauth/revoke", server.url));
+    let (one, two) = (sign_in(&server, "guest", "read write"), sign_in(&server, "guest", "read"));
+    let (one_id, two_id) = (one["client_id"].as_str().unwrap(), two["client_id"].as_str().unwrap());
+    let revoke = |fields: &[(&str, &str)]| server.form("/oauth/revoke", fields).status().as_u16();
+    let works = |app: &Value| server.post("/api/status", Some(token(app)), &json!({})).0 == 200;
+
+    assert_eq!(revoke(&[("token", token(&one)), ("client_id", two_id)]), 200, "as if unknown");
+    assert!(works(&one), "another app's token ends nothing");
+    assert_eq!(revoke(&[("token", "not a token"), ("client_id", one_id)]), 200);
+    assert_eq!(revoke(&[("client_id", one_id)]), 400);
+    assert_eq!(revoke(&[("token", token(&one)), ("client_id", "unknown")]), 401);
+    assert_eq!(revoke(&[("token", &"a".repeat(70_000)), ("client_id", one_id)]), 413);
+    assert!(works(&one));
+
+    let refresh = one["refresh_token"].as_str().unwrap();
+    assert_eq!(revoke(&[("token", refresh), ("token_type_hint", "refresh_token"), ("client_id", one_id)]), 200);
+    assert!(!works(&one), "the whole approval ends");
+    let again = server
+        .form("/oauth/token", &[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", one_id)]);
+    assert_eq!(again.status(), 400);
+    assert!(works(&two));
+    assert_eq!(revoke(&[("token", token(&two)), ("client_id", two_id)]), 200);
+    assert!(!works(&two));
+    assert_eq!(home.ok(&["--profile", "guest", "app", "list"])["apps"], json!([]));
 }
 
 #[test]
@@ -585,14 +623,22 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    let (id, other) = (register(&server), register(&server));
+    let (id, other) = (register(&server, RETURN), register(&server, RETURN));
     let plain = format!(
         "/oauth/authorize?client_id={id}&redirect_uri={RETURN}&response_type=code&code_challenge_method=plain\
          &code_challenge={}",
         challenge()
     );
     let refused = server.agent.get(format!("{}{plain}", server.url)).call().unwrap();
-    assert!(refused.headers()["location"].to_str().unwrap().contains("error=invalid_request"), "S256 only");
+    assert!(refused.status() == 400 && refused.headers().get("location").is_none(), "S256 only, and shown, not sent");
+    let sync = format!(
+        "/oauth/authorize?client_id={id}&redirect_uri={RETURN}&response_type=code&code_challenge_method=S256\
+         &code_challenge={}&scope=sync",
+        challenge()
+    );
+    let mut refused = server.agent.get(format!("{}{sync}", server.url)).call().unwrap();
+    assert_eq!(refused.status(), 400);
+    assert!(refused.body_mut().read_to_string().unwrap().contains("may sync"), "only an app on its own scheme syncs");
     let code = || {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
         let back = request.content_type("application/x-www-form-urlencoded").send(approval(&id, "guest", PASSWORD));
@@ -614,11 +660,14 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
     let right = code();
     let (status, tokens) = exchange(&right, &id, VERIFIER);
     assert_eq!(status, 200, "{tokens}");
-    assert_eq!(exchange(&right, &id, VERIFIER).0, 400, "a code works once");
     let refresh = tokens["refresh_token"].as_str().unwrap();
-    let by = |app: &str| trade(&[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", app)]).0;
-    assert_eq!(by(&other), 400, "only its own app spends a refresh token");
-    assert_eq!(by(&id), 200);
+    let by = |app: &str| trade(&[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", app)]);
+    assert_eq!(by(&other).0, 400, "only its own app spends a refresh token");
+    let (status, tokens) = by(&id);
+    assert_eq!(status, 200);
+    assert_eq!(server.post("/api/status", Some(token(&tokens)), &json!({})).0, 200);
+    assert_eq!(exchange(&right, &id, VERIFIER).0, 400, "a code works once");
+    assert_eq!(server.post("/api/status", Some(token(&tokens)), &json!({})).0, 401, "and ends what it got");
 }
 
 #[test]
@@ -626,7 +675,7 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    let id = register(&server);
+    let id = register(&server, RETURN);
     let attempt = |account: &str, password: &str| {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
         let body = approval(&id, account, password);
@@ -668,7 +717,7 @@ fn password_checks_a_client_gives_up_on_dont_pile_up() {
         let status = std::fs::read_to_string(format!("/proc/{}/status", server.child.id())).unwrap();
         status.lines().find_map(|l| l.strip_prefix("Threads:")).unwrap().trim().parse::<usize>().unwrap()
     };
-    let id = register(&server);
+    let id = register(&server, RETURN);
     let before = threads();
     for n in 0..100 {
         let body = approval(&id, &format!("guest_{n}"), "not the password");

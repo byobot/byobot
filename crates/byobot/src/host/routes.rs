@@ -46,6 +46,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/oauth/register", post(oauth::register))
         .route("/oauth/authorize", get(oauth::ask).post(oauth::answer))
         .route("/oauth/token", post(oauth::token))
+        .route("/oauth/revoke", post(oauth::revoke))
         .route("/invite/{code}", get(oauth::invite).post(oauth::accept))
         .route("/api/openapi.json", get(openapi))
         .layer(DefaultBodyLimit::max(SMALL));

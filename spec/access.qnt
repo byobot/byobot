@@ -2,7 +2,9 @@
 // their password to approve an app (a phone or an assistant); the approval is a grant, and the app trades a
 // one-time code, with the verifier only it knows, for tokens that reach that account's store alone, as far as the
 // grant allows: to read (0), to make changes (1), or to sync a whole copy (2). Refresh tokens rotate: a spent one
-// presented again revokes the grant, since only a copy of it could be presented again.
+// presented again revokes the grant, since only a copy of it could be presented again. The one exception is an app
+// whose answer was lost: within a minute of spending a token, and while the pair it got for it is untouched, the
+// token gets a new pair once more, and the untouched pair ends.
 module access {
   // "none" is the design; any other value puts back one bug, to show the rules catch it.
   const BUG: str
@@ -11,12 +13,17 @@ module access {
 
   pure val ACCOUNTS = Set("a1", "a2")
   pure val APPS = Set("app1", "app2")
+  // Apps that return only to their own scheme, as byobot for iPhone does, not to a web address.
+  pure val NATIVE = Set("app1")
 
   pure val REACH = Set(0, 1, 2)
 
   type Grant = { account: str, app: str, reach: int, live: bool, byOwner: bool }
   type Code = { grant: int, verifier: int, used: bool }
-  type Token = { grant: int, holder: str, proved: bool, refresh: bool, spent: bool }
+  // `parent` is the refresh token spent for it (0 for a code's), `used` whether an access token reached a store,
+  // `spent` whether a refresh token was spent or an access token ended with its lost pair, and `late` whether a spent
+  // refresh token's minute is over.
+  type Token = { grant: int, holder: str, proved: bool, refresh: bool, spent: bool, parent: int, used: bool, late: bool }
   type Use = { account: str, store: str, need: int, granted: int, live: bool }
 
   type State = {
@@ -28,13 +35,17 @@ module access {
     issued: int -> int,
     tokens: int -> Token,
     uses: Set[Use],
-    replayed: Set[int],
+    ended: Set[int],
     next: int,
   }
 
   var s: State
 
   // ---- actions
+
+  // `s.grants` with `gs` ended.
+  def end(gs: Set[int]): int -> Grant =
+    s.grants.keys().mapBy(g => if (gs.contains(g)) { ...s.grants.get(g), live: false } else s.grants.get(g))
 
   action init = s' = {
     password: Set(),
@@ -45,11 +56,20 @@ module access {
     issued: Map(),
     tokens: Map(),
     uses: Set(),
-    replayed: Set(),
+    ended: Set(),
     next: 1,
   }
 
-  // The server's owner invites a person to an account; the invite sets its password once.
+  // `s` with account `a`'s password set, which ends its approvals, so a new password shuts out whoever knew the old
+  // one; `keep` leaves them.
+  def withPassword(a: str, keep: bool): State =
+    val before = s.grants.keys().filter(g => s.grants.get(g).account == a and s.grants.get(g).live)
+    { ...s, password: s.password.union(Set(a)), grants: if (keep) s.grants else end(before),
+      ended: s.ended.union(before) }
+
+  // The server's owner sets an account's password there, or invites a person to set it once.
+  action setPassword(a: str): bool = s' = withPassword(a, BUG == "owner")
+
   action invite(a: str): bool = all {
     s.next <= IDS,
     s' = { ...s, invites: s.invites.put(s.next, { account: a, used: false }), next: s.next + 1 },
@@ -57,57 +77,76 @@ module access {
 
   action accept(i: int): bool = all {
     not(s.invites.get(i).used) or BUG == "invite",
+    val a = s.invites.get(i).account
     val n = if (s.accepted.keys().contains(i)) s.accepted.get(i) + 1 else 1
-    s' = { ...s, password: s.password.union(Set(s.invites.get(i).account)),
-           invites: s.invites.set(i, { ...s.invites.get(i), used: true }), accepted: s.accepted.put(i, n) },
+    s' = { ...withPassword(a, BUG == "reset"), invites: s.invites.set(i, { ...s.invites.get(i), used: true }),
+           accepted: s.accepted.put(i, n) },
   }
 
-  // Someone approves `app` on account `a`'s sign-in page; `knows` is whether they typed its password.
+  // Someone approves `app` on account `a`'s sign-in page; `knows` is whether they typed its password. Only a native
+  // app may ask to sync.
   action approve(a: str, app: str, reach: int, knows: bool): bool = all {
     s.next + 1 <= IDS,
     s.password.contains(a),
     knows or BUG == "password",
+    reach < 2 or NATIVE.contains(app) or BUG == "native",
     val g = s.next
     s' = { ...s, grants: s.grants.put(g, { account: a, app: app, reach: reach, live: true, byOwner: knows }),
            codes: s.codes.put(g + 1, { grant: g, verifier: g + 1, used: false }), next: s.next + 2 },
   }
 
-  // Any app presents a code with a verifier; only the approved app knows the right one.
+  // Any app presents a code with a verifier; only the approved app knows the right one. A code presented again ends
+  // its grant, since only a copy of it could be.
   action exchange(c: int, app: str, verifier: int): bool = all {
-    s.next + 1 <= IDS,
     val code = s.codes.get(c)
     val g = s.grants.get(code.grant)
-    all {
-      not(code.used) or BUG == "reuse",
+    if (code.used and BUG != "reuse")
+      s' = { ...s, grants: if (BUG == "again") s.grants else end(Set(code.grant)), ended: s.ended.union(Set(code.grant)) }
+    else all {
+      s.next + 1 <= IDS,
       g.app == app or BUG == "app",
       verifier == code.verifier or BUG == "verifier",
       g.live,
       val n = if (s.issued.keys().contains(c)) s.issued.get(c) + 1 else 1
+      val tok = { grant: code.grant, holder: app, proved: verifier == code.verifier, refresh: false, spent: false,
+                  parent: 0, used: false, late: false }
       s' = { ...s, codes: s.codes.set(c, { ...code, used: true }), issued: s.issued.put(c, n),
-             tokens: s.tokens.put(s.next, { grant: code.grant, holder: app, proved: verifier == code.verifier, refresh: false, spent: false })
-                             .put(s.next + 1, { grant: code.grant, holder: app, proved: verifier == code.verifier, refresh: true, spent: false }),
-             next: s.next + 2 },
+             tokens: s.tokens.put(s.next, tok).put(s.next + 1, { ...tok, refresh: true }), next: s.next + 2 },
     },
   }
 
-  // Any app presents a refresh token. A spent one revokes the grant; a live one is spent for a new pair.
+  // Any app presents a refresh token. A live one is spent for a new pair. A spent one gets a new pair again within
+  // its minute while the pair it got is untouched, and that pair ends; otherwise it revokes the grant.
   action refresh(t: int, app: str): bool = all {
     val tok = s.tokens.get(t)
     val g = s.grants.get(tok.grant)
+    val got = s.tokens.keys().filter(k => s.tokens.get(k).parent == t)
+    val untouched = got.forall(k => not(s.tokens.get(k).used or s.tokens.get(k).spent))
+    val lost = got.size() > 0 and not(tok.late) and untouched
+    val again = got.size() > 0 and (not(tok.late) or BUG == "late") and (untouched or BUG == "used")
+    val pair = { ...tok, holder: app, refresh: false, spent: false, parent: t, used: false, late: false }
     all {
       tok.refresh,
       g.live,
       g.app == app or BUG == "app",
-      if (tok.spent) s' = { ...s, replayed: s.replayed.union(Set(tok.grant)),
-                            grants: if (BUG == "replay") s.grants else s.grants.set(tok.grant, { ...g, live: false }) }
-      else all {
+      if (not(tok.spent) or again) all {
         s.next + 1 <= IDS,
-        s' = { ...s, tokens: s.tokens.set(t, { ...tok, spent: true })
-                              .put(s.next, { ...tok, holder: app, refresh: false })
-                              .put(s.next + 1, { ...tok, holder: app }),
+        val ending = if (tok.spent and BUG != "fork") got else Set()
+        val kept = s.tokens.keys().mapBy(k => if (ending.contains(k)) { ...s.tokens.get(k), spent: true } else s.tokens.get(k))
+        s' = { ...s, tokens: kept.set(t, { ...tok, spent: true }).put(s.next, pair).put(s.next + 1, { ...pair, refresh: true }),
+               ended: if (tok.spent and not(lost)) s.ended.union(Set(tok.grant)) else s.ended,
                next: s.next + 2 },
-      },
+      }
+      else s' = { ...s, ended: s.ended.union(Set(tok.grant)),
+                  grants: if (BUG == "replay") s.grants else end(Set(tok.grant)) },
     },
+  }
+
+  // A minute passes after a refresh token was spent.
+  action wait(t: int): bool = all {
+    s.tokens.get(t).spent,
+    not(s.tokens.get(t).late),
+    s' = { ...s, tokens: s.tokens.set(t, { ...s.tokens.get(t), late: true }) },
   }
 
   // An access token reaches a store, as far as `need`.
@@ -116,19 +155,35 @@ module access {
     val g = s.grants.get(tok.grant)
     all {
       not(tok.refresh),
+      not(tok.spent),
       g.live or BUG == "revoked",
       store == g.account or BUG == "store",
       need <= g.reach or BUG == "reach",
-      s' = { ...s, uses: s.uses.union(Set({ account: g.account, store: store, need: need, granted: g.reach, live: g.live })) },
+      s' = { ...s, tokens: s.tokens.set(t, { ...tok, used: true }),
+             uses: s.uses.union(Set({ account: g.account, store: store, need: need, granted: g.reach, live: g.live })) },
+    },
+  }
+
+  // An app signs out with any token it holds (RFC 7009); its approval ends.
+  action signOut(t: int, app: str): bool = all {
+    val g = s.tokens.get(t).grant
+    all {
+      s.grants.get(g).app == app,
+      s.grants.get(g).live,
+      s' = { ...s, grants: if (BUG == "signout") s.grants else end(Set(g)), ended: s.ended.union(Set(g)) },
     },
   }
 
   // The account's owner removes an app; its codes and tokens stop working with it.
   action revoke(g: int): bool = all {
     s.grants.get(g).live,
-    s' = { ...s, grants: s.grants.set(g, { ...s.grants.get(g), live: false }) },
+    s' = { ...s, grants: end(Set(g)) },
   }
 
+  action setPasswordAny = {
+    nondet a = ACCOUNTS.oneOf()
+    setPassword(a)
+  }
   action inviteAny = {
     nondet a = ACCOUNTS.oneOf()
     invite(a)
@@ -161,12 +216,22 @@ module access {
     nondet need = REACH.oneOf()
     all { s.tokens.keys().size() > 0, use(t, store, need) }
   }
+  action waitAny = {
+    nondet t = s.tokens.keys().oneOf()
+    all { s.tokens.keys().size() > 0, wait(t) }
+  }
+  action signOutAny = {
+    nondet t = s.tokens.keys().oneOf()
+    nondet app = APPS.oneOf()
+    all { s.tokens.keys().size() > 0, signOut(t, app) }
+  }
   action revokeAny = {
     nondet g = s.grants.keys().oneOf()
     all { s.grants.keys().size() > 0, revoke(g) }
   }
 
-  action step = any { inviteAny, acceptAny, approveAny, exchangeAny, refreshAny, useAny, revokeAny, s' = s }
+  action step = any { setPasswordAny, inviteAny, acceptAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny,
+    s' = s }
 
   // ---- rules
 
@@ -184,8 +249,16 @@ module access {
     val tok = s.tokens.get(t)
     tok.proved and tok.holder == s.grants.get(tok.grant).app)
 
-  // A spent refresh token presented again ends its grant.
-  val replayRevokes = s.replayed.forall(g => not(s.grants.get(g).live))
+  // A grant ends when its code is presented again, when a spent refresh token is presented again after its minute or
+  // once its new pair was touched, when its app signs out, and when its account's password is set again.
+  val endsStick = s.ended.forall(g => not(s.grants.get(g).live))
+
+  // A grant has at most one refresh token that works, so an app and a copy of its tokens can't both go on.
+  val oneRefresh = s.grants.keys().forall(g =>
+    s.tokens.keys().filter(t => s.tokens.get(t).grant == g and s.tokens.get(t).refresh and not(s.tokens.get(t).spent)).size() <= 1)
+
+  // Only a native app keeps a whole copy, so an assistant can't push what only a person may, such as an erase.
+  val syncNative = s.grants.keys().forall(g => s.grants.get(g).reach < 2 or NATIVE.contains(s.grants.get(g).app))
 
   // A token reaches its own account's store only, only as far as its approval allowed, and nothing once the app
   // is removed.
@@ -193,7 +266,7 @@ module access {
   val reachGranted = s.uses.forall(u => u.need <= u.granted)
   val removedStaysOut = s.uses.forall(u => u.live)
 
-  val rules = invitesOnce and ownerApproves and codesOnce and tokensStay and replayRevokes and storesApart
+  val rules = invitesOnce and ownerApproves and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
     and reachGranted and removedStaysOut
 }
 
