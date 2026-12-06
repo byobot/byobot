@@ -317,23 +317,26 @@ impl Accounts {
 
     /// Who an unexpired access token speaks for.
     pub fn caller(&self, token: &str) -> Result<Option<Caller>, Error> {
-        let sql = "SELECT g.id, g.account, a.name, g.access FROM tokens t JOIN grants g ON g.id = t.grant_id \
-                   JOIN apps a ON a.id = g.app WHERE t.hash = ? AND NOT t.refresh AND t.expires_at > ?";
-        let row: Option<(String, Caller)> = self
+        let sql = "SELECT g.id, t.used_at IS NULL, g.account, a.name, g.access FROM tokens t \
+                   JOIN grants g ON g.id = t.grant_id JOIN apps a ON a.id = g.app \
+                   WHERE t.hash = ? AND NOT t.refresh AND t.expires_at > ?";
+        let row: Option<(String, bool, Caller)> = self
             .conn
             .query_row(sql, params![hash(token), now()], |r| {
                 Ok((
                     r.get(0)?,
-                    Caller { account: r.get(1)?, app: r.get(2)?, access: Access::named(&r.get::<_, String>(3)?)? },
+                    r.get(1)?,
+                    Caller { account: r.get(2)?, app: r.get(3)?, access: Access::named(&r.get::<_, String>(4)?)? },
                 ))
             })
             .optional()?;
-        let Some((grant, caller)) = row else { return Ok(None) };
-        // Best effort: a full disk mustn't turn every app away.
+        let Some((grant, first, caller)) = row else { return Ok(None) };
+        // A used pair is never given again, so a first use is refused unless it's recorded.
+        if first {
+            self.conn.execute("UPDATE tokens SET used_at = ? WHERE hash = ?", params![now(), hash(token)])?;
+        }
+        // Best effort: a full disk mustn't turn away an app already in.
         let _ = self.conn.execute("UPDATE grants SET used_at = ? WHERE id = ?", params![now(), grant]);
-        let _ = self
-            .conn
-            .execute("UPDATE tokens SET used_at = ? WHERE hash = ? AND used_at IS NULL", params![now(), hash(token)]);
         Ok(Some(caller))
     }
 
@@ -470,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn an_app_gets_in_when_host_db_cant_be_written() {
+    fn an_app_already_in_stays_in_when_host_db_cant_be_written() {
         let path = std::env::temp_dir().join(format!("byobot-host-{}.db", secret().unwrap()));
         let mut accounts = Accounts::open(&path).unwrap();
         accounts.set_password("guest", "a hash").unwrap();
@@ -480,8 +483,10 @@ mod tests {
         let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
         let code = accounts.approve("guest", &app, Access::Read, &challenge, "http://127.0.0.1/cb").unwrap();
         let tokens = accounts.exchange(&code, &app, &verifier, None).unwrap();
+        let access = tokens["access_token"].as_str().unwrap();
+        accounts.caller(access).unwrap();
         accounts.conn.pragma_update(None, "query_only", true).unwrap();
-        let caller = accounts.caller(tokens["access_token"].as_str().unwrap()).unwrap();
+        let caller = accounts.caller(access).unwrap();
         assert_eq!(caller.map(|c| c.account).as_deref(), Some("guest"));
         drop(accounts);
         for end in ["", "-wal", "-shm"] {
@@ -682,6 +687,21 @@ mod tests {
         let (_, refresh) = tokens(&db.refresh(&spent, &id).unwrap());
         db.refresh(&refresh, &id).unwrap();
         ended(db, &id, &spent);
+    }
+
+    #[test]
+    fn a_use_that_cant_be_recorded_is_refused() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (id, first) = signed_in(db, Access::Sync);
+        let spent = first["refresh_token"].as_str().unwrap().to_string();
+        let next = db.refresh(&spent, &id).unwrap();
+        let access = next["access_token"].as_str().unwrap();
+        db.conn.pragma_update(None, "query_only", true).unwrap();
+        assert!(db.caller(access).is_err());
+        db.conn.pragma_update(None, "query_only", false).unwrap();
+        db.caller(access).unwrap().unwrap();
+        assert!(refused(db.refresh(&spent, &id)).contains("signed out"));
     }
 
     #[test]
