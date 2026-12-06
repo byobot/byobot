@@ -697,30 +697,6 @@ impl Store {
         })
     }
 
-    /// Become a replica of another store and keep every event, as importing them into it would: source revisions
-    /// are signed again with its key and the deletions and erases that name them follow. All or none.
-    pub(crate) fn join(&mut self, store_id: &str, store_key: &str) -> Result<()> {
-        identity(store_id, store_key)?;
-        self.transaction(|s| {
-            let events = s.events(0)?;
-            // the one rewrite of the log: its guard is put back, with the rest of the DDL, before this commits
-            s.conn
-                .execute_batch("DROP TRIGGER events_append_only_delete; DELETE FROM events; DELETE FROM unprojected")?;
-            s.conn.execute_batch(DDL)?;
-            s.set("store_id", store_id)?;
-            s.set("store_key", store_key)?;
-            let mut renamed = BTreeMap::new();
-            for mut event in events {
-                s.signed_here(&mut event, &mut renamed);
-                if let (Outcome::Rejected, why) = s.admit(&event)? {
-                    return Err(invalid(format!("event {} can't join that store: {why}", event["id"])));
-                }
-            }
-            s.rebuild()
-        })?;
-        self.compact()
-    }
-
     // -- reads ---------------------------------------------------------------------
 
     /// The record's index row: current event, whether it's live, conflicted or erased, and its heads.

@@ -8,6 +8,7 @@ public enum SyncError: LocalizedError, Equatable {
     case notHTTPS
     case signedOut
     case resetAgain
+    case otherStore
     case server(status: Int)
 
     public var errorDescription: String? {
@@ -15,6 +16,7 @@ public enum SyncError: LocalizedError, Equatable {
         case .notHTTPS: "A server's address starts with https://."
         case .signedOut: "Sign in to your server again."
         case .resetAgain: "The server keeps starting the sync over."
+        case .otherStore: "Your server holds another logbook than this phone's. Export this phone's logbook and restore it on your server, or sign out."
         case .server(let status): "The server answered \(status)."
         }
     }

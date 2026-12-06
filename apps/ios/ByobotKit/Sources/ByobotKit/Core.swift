@@ -325,10 +325,21 @@ public actor Core {
             switch try refusing({ try store.syncApply(answer: answer) }) {
             case .synced(let more) where !more: return
             case .synced: continue
-            case .reset where startedOver, .joined where startedOver: throw SyncError.resetAgain
-            case .reset, .joined: startedOver = true
+            case .reset where startedOver: throw SyncError.resetAgain
+            case .reset: startedOver = true
+            case .otherStore: throw SyncError.otherStore
             }
         }
+    }
+
+    /// Whether this phone holds its server's logbook, from its first sync on.
+    public func synced() throws -> Bool {
+        try refusing { try store.synced() }
+    }
+
+    /// Events your server doesn't have yet, as far as this phone knows.
+    public func unsent() throws -> UInt64 {
+        try refusing { try store.unsent() }
     }
 
     // MARK: Export

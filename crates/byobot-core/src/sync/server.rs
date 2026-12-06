@@ -7,16 +7,19 @@ use crate::error::Result;
 use crate::ids::hex;
 use crate::store::{Outcome, Store};
 
-/// Take what a phone sends and answer with up to `limit` events it hasn't pulled. A phone of another store, with
-/// events or without, is told to join this one. Every event goes through the same checks as any other, so a
-/// well-formed erase from a replica of this store is always taken.
+/// Take what a phone sends and answer with up to `limit` events it hasn't pulled. A phone that names no store has
+/// never synced and is sent this store's key; a phone of another store is told so. Every event goes through the
+/// same checks as any other, so a well-formed erase from a replica of this store is always taken.
 pub fn serve(store: &mut Store, request: &Value, limit: usize) -> Result<Value> {
     checked("request", request)?;
     let mut answer = json!({"sync": VERSION, "store_id": store.store_id()});
-    if request["store_id"] != store.store_id() {
-        answer["status"] = "join".into();
-        answer["store_key"] = hex(&store.store_key()).into();
-        return Ok(answer);
+    match request.get("store_id") {
+        None => answer["store_key"] = hex(&store.store_key()).into(),
+        Some(id) if *id != answer["store_id"] => {
+            answer["status"] = "other_store".into();
+            return Ok(answer);
+        }
+        Some(_) => {}
     }
     if let Some(seen) = request.get("head")
         && store.chain_at(seen["seq"].as_i64().unwrap_or_default())?.as_deref() != seen["chain"].as_str()

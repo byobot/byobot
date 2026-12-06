@@ -28,7 +28,7 @@ Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc878
 - Its `retract` event (deleted at the source): `["<record id>", "<prev[0]>"]` in `source_deletion`, or `["<record id>", "<device_id>"]` with an empty `prev` when the deletion came before any revision, so each device writes its own. That one hides every revision whose own revision time is not later than its `hlc`.
 - `overlay` record: `["<effect>", "<target kind>", "<target id>"]` in `overlay`, so there is one overlay per effect and target.
 
-The store key is 32 random bytes created with the store. It never enters the logbook; a server sends it to a phone that joins its store, and export and restore carry it. It keeps an erased source payload from being recovered by hashing guesses against event ids.
+The store key is 32 random bytes created with the store. It never enters the logbook; a server sends it to a phone on its first sync, and export and restore carry it. It keeps an erased source payload from being recovered by hashing guesses against event ids.
 
 ## Order and time
 
@@ -69,7 +69,8 @@ A phone and its server are replicas of one store (`request` and `answer` in `syn
 - Each exchange sends up to 500 events each way, in arrival order, fewer once they pass 4 MiB. `pulled` is a position in the server's log, `pushed` one in the phone's own.
 - Each event's `chain` is the SHA-256 of the previous event's chain followed by its id (the first's is of its id alone). The phone sends the server's last `seq` and `chain` it saw as `head`; if the server's log no longer has that chain there, as after a restore from an older backup, it answers `reset` and the phone sends and takes everything again by id.
 - The server checks what it takes like any delivery and refuses nothing else: a well-formed erase from a phone of its store is always taken. Refused events come back with a reason, which the phone keeps in its `refused` table.
-- A phone of another store, empty or not, is answered `join` with the server's store id and key. It takes up that store, keeps every event it held, signing its source revisions again with the new key, and starts over, so the server ends with both logbooks.
+- A phone that has never synced names no store and sends nothing; the server answers with its store id and key, and the phone holds that store from then on. The app logs nothing before this.
+- A phone of another store, as after the server's store was replaced, is answered `other_store`. It keeps every event and counts them all unsent; `byobot restore` or `import logbook` of its export brings them to the server.
 
 ## Merged workouts
 

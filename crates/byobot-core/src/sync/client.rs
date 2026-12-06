@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{VERSION, checked, outgoing};
-use crate::error::{Result, invalid};
+use crate::error::{Error, Result, invalid};
 use crate::store::Store;
 
 /// A server's refusal reason is kept to this many characters.
@@ -16,44 +16,54 @@ pub enum Applied {
     Synced { more: bool },
     /// The server's log no longer starts as this phone last saw it, so both start over by event id.
     Reset,
-    /// The phone now holds the server's store, with every event it held, and starts over.
-    Joined,
+    /// The server holds another store, so it has none of this phone's events.
+    OtherStore,
 }
 
-/// The next exchange's request: up to `limit` events the server hasn't confirmed.
+/// The next exchange's request: up to `limit` events the server hasn't confirmed. A store that has never synced
+/// holds nothing and asks for the server's store.
 pub fn request(store: &Store, limit: usize) -> Result<Value> {
-    let state = state(store)?;
-    let at = |key: &str| state.as_ref().map_or(Value::from(0), |s| s[key].clone());
-    let (events, pushed) = outgoing(store, at("pushed").as_i64().unwrap_or_default(), limit)?;
-    let mut out = json!({"sync": VERSION, "store_id": store.store_id(), "pulled": at("pulled"), "pushed": pushed,
+    let Some(state) = state(store)? else {
+        if !store.is_empty()? {
+            return Err(Error::Conflict(
+                "this store wrote events before its first sync, so it can't take a server's store".into(),
+            ));
+        }
+        return Ok(json!({"sync": VERSION, "pulled": 0, "pushed": 0, "events": []}));
+    };
+    let (events, pushed) = outgoing(store, state["pushed"].as_i64().unwrap_or_default(), limit)?;
+    let mut out = json!({"sync": VERSION, "store_id": store.store_id(), "pulled": state["pulled"], "pushed": pushed,
         "events": events});
-    if let Some(head) = state.map(|s| s["head"].clone()).filter(|h| !h.is_null()) {
-        out["head"] = head;
+    if !state["head"].is_null() {
+        out["head"] = state["head"].clone();
     }
     Ok(out)
 }
 
-/// Apply a server's answer. A late or repeated one is safe to apply; one from another store is refused.
+/// Apply a server's answer. A store that has never synced takes the server's store from its first one. A late or
+/// repeated answer is safe to apply; one from another store is refused.
 pub fn apply(store: &mut Store, answer: &Value) -> Result<Applied> {
     checked("answer", answer)?;
-    let id = answer["store_id"].as_str().unwrap_or_default();
-    if answer["status"] == "join" {
-        if id != store.store_id() {
-            store.transaction(|s| {
-                s.join(id, answer["store_key"].as_str().unwrap_or_default())?;
-                s.set("sync", &json!({"head": null, "pulled": 0, "pushed": 0}).to_string())
-            })?;
+    let fresh = state(store)?.is_none();
+    if answer["status"] == "other_store" {
+        if !fresh {
+            restart(store)?;
         }
-        return Ok(Applied::Joined);
+        return Ok(Applied::OtherStore);
     }
-    if id != store.store_id() {
+    let id = answer["store_id"].as_str().unwrap_or_default();
+    if !fresh && id != store.store_id() {
         return Err(invalid("an answer from another store"));
     }
     if answer["status"] == "reset" {
-        store.set("sync", &json!({"head": null, "pulled": 0, "pushed": 0}).to_string())?;
+        restart(store)?;
         return Ok(Applied::Reset);
     }
     let applied = store.transaction(|s| {
+        if fresh {
+            let key = answer["store_key"].as_str().ok_or_else(|| invalid("the server sent no store key"))?;
+            s.adopt(id, key)?;
+        }
         let end = |s: &Store| -> Result<i64> { Ok(s.head()?.map_or(0, |(seq, _)| seq)) };
         let before = end(s)?;
         s.accept_many(answer["events"].as_array().map(Vec::as_slice).unwrap_or_default())?;
@@ -76,6 +86,22 @@ pub fn apply(store: &mut Store, answer: &Value) -> Result<Applied> {
     })?;
     store.compact()?;
     Ok(applied)
+}
+
+/// Whether the store has synced, and so holds its server's store.
+pub fn synced(store: &Store) -> Result<bool> {
+    Ok(state(store)?.is_some())
+}
+
+/// How many of the phone's events its server doesn't hold: those it hasn't confirmed and those it refused.
+pub fn unsent(store: &Store) -> Result<i64> {
+    let pushed = state(store)?.map_or(0, |s| s["pushed"].as_i64().unwrap_or_default());
+    let sql = "SELECT count(*) FROM events WHERE seq > ? OR id IN (SELECT event_id FROM refused)";
+    Ok(store.conn().query_row(sql, [pushed], |r| r.get(0))?)
+}
+
+fn restart(store: &Store) -> Result<()> {
+    store.set("sync", &json!({"head": null, "pulled": 0, "pushed": 0}).to_string())
 }
 
 /// The phone's place in the exchange: the server's head as last seen, how far it has pulled and how far the
