@@ -31,9 +31,9 @@ final class FirstWorkoutTests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 30), "the server's sign-in page")
         name.tap()
         name.typeText(account)
-        let secret = page.secureTextFields.firstMatch
-        secret.tap()
-        secret.typeText(password)
+        // The keyboard covers the password field, so move to it as a person would.
+        page.buttons["Next"].tap()
+        page.secureTextFields.firstMatch.typeText(password)
         screenshot("2 sign in")
         page.buttons["Allow"].tap()
 
