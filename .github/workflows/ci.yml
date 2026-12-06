@@ -239,6 +239,8 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Tools
         run: brew install xcodegen caddy
+      - name: The core for the app
+        run: cargo xtask ios
       - name: The server, with today's session planned
         run: |
           cargo build --locked -p byobot
