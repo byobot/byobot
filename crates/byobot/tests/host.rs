@@ -17,6 +17,8 @@ use support::Home;
 
 const PASSWORD: &str = "correct horse battery";
 const RETURN: &str = "http://127.0.0.1:9/callback";
+/// Where a phone app returns: its own scheme, which only such an app has, so only it may sync.
+const PHONE: &str = "com.example.phone:/signin";
 
 /// A running server, stopped when dropped.
 struct Server {
@@ -128,12 +130,12 @@ fn account(home: &Home, server: &Server, name: &str) {
 
 const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-long";
 
-/// A public app registered; its id.
-fn register(server: &Server) -> String {
+/// A public app registered to return to `back`; its id.
+fn register(server: &Server, back: &str) -> String {
     let (status, app) = server.post(
         "/oauth/register",
         None,
-        &json!({"client_name": "Example coach", "redirect_uris": [RETURN], "token_endpoint_auth_method": "none"}),
+        &json!({"client_name": "Example coach", "redirect_uris": [back], "token_endpoint_auth_method": "none"}),
     );
     assert_eq!(status, 201, "{app}");
     app["client_id"].as_str().unwrap().into()
@@ -161,13 +163,14 @@ fn approval(id: &str, account: &str, password: &str) -> String {
 
 /// An app registered, approved by `account` for `scope` and signed in; its token answer.
 fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
-    let id = register(server);
+    let returns = if scope.contains("sync") { PHONE } else { RETURN };
+    let id = register(server, returns);
     let id = id.as_str();
     let verifier = VERIFIER;
     let challenge = challenge();
     let mut fields = vec![
         ("client_id", id),
-        ("redirect_uri", RETURN),
+        ("redirect_uri", returns),
         ("response_type", "code"),
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
@@ -183,7 +186,7 @@ fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
     let back = server.form("/oauth/authorize", &fields);
     assert_eq!(back.status(), 303);
     let to = back.headers()["location"].to_str().unwrap();
-    assert!(to.starts_with(RETURN) && to.contains("state=example-state"), "{to}");
+    assert!(to.starts_with(returns) && to.contains("state=example-state"), "{to}");
     let code = to.split(['?', '&']).find_map(|p| p.strip_prefix("code=")).unwrap();
     let mut token = server.form(
         "/oauth/token",
@@ -192,7 +195,7 @@ fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
             ("code", code),
             ("code_verifier", verifier),
             ("client_id", id),
-            ("redirect_uri", RETURN),
+            ("redirect_uri", returns),
         ],
     );
     assert_eq!(token.status(), 200);
@@ -588,7 +591,7 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    let (id, other) = (register(&server), register(&server));
+    let (id, other) = (register(&server, RETURN), register(&server, RETURN));
     let plain = format!(
         "/oauth/authorize?client_id={id}&redirect_uri={RETURN}&response_type=code&code_challenge_method=plain\
          &code_challenge={}",
@@ -596,6 +599,14 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
     );
     let refused = server.agent.get(format!("{}{plain}", server.url)).call().unwrap();
     assert!(refused.headers()["location"].to_str().unwrap().contains("error=invalid_request"), "S256 only");
+    let sync = format!(
+        "/oauth/authorize?client_id={id}&redirect_uri={RETURN}&response_type=code&code_challenge_method=S256\
+         &code_challenge={}&scope=sync",
+        challenge()
+    );
+    let refused = server.agent.get(format!("{}{sync}", server.url)).call().unwrap();
+    let to = refused.headers()["location"].to_str().unwrap().to_string();
+    assert!(to.contains("error=invalid_scope"), "only an app on its own scheme syncs: {to}");
     let code = || {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
         let back = request.content_type("application/x-www-form-urlencoded").send(approval(&id, "guest", PASSWORD));
@@ -629,7 +640,7 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
-    let id = register(&server);
+    let id = register(&server, RETURN);
     let attempt = |account: &str, password: &str| {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
         let body = approval(&id, account, password);
@@ -671,7 +682,7 @@ fn password_checks_a_client_gives_up_on_dont_pile_up() {
         let status = std::fs::read_to_string(format!("/proc/{}/status", server.child.id())).unwrap();
         status.lines().find_map(|l| l.strip_prefix("Threads:")).unwrap().trim().parse::<usize>().unwrap()
     };
-    let id = register(&server);
+    let id = register(&server, RETURN);
     let before = threads();
     for n in 0..100 {
         let body = approval(&id, &format!("guest_{n}"), "not the password");

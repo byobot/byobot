@@ -183,6 +183,12 @@ fn asked(host: &Host, given: &HashMap<String, String>) -> Result<Asked, Response
         _ if scopes == ["read"] => Access::Read,
         _ => Access::Write,
     };
+    if access == Access::Sync && !app.native() {
+        return back(
+            "invalid_scope",
+            "only an app that returns to its own scheme, as byobot for iPhone does, may sync",
+        );
+    }
     let fields = PARAMS.iter().filter_map(|k| field(k).map(|v| (k.to_string(), v))).collect::<Vec<_>>();
     Ok(Asked { app_id, app, redirect, state, challenge, access, fields })
 }
@@ -615,8 +621,6 @@ mod tests {
         assert!(page.contains("an app on this computer (127.0.0.1:9)") && page.contains("checked"), "{page}");
         let (_, _, page) = read(ask(&[("scope", "read")]).await).await;
         assert!(!page.contains("checked") && !page.contains("whole copy"), "{page}");
-        let (_, _, page) = read(ask(&[("scope", "read sync")]).await).await;
-        assert!(page.contains("whole copy"), "{page}");
         let (_, _, page) = read(ask(&[("resource", &format!("{URL}/mcp/"))]).await).await;
         assert!(page.contains("Sign in to byobot"), "{page}");
 
@@ -629,6 +633,7 @@ mod tests {
             (&[("code_challenge", &"*".repeat(43))], "invalid_request"),
             (&[("resource", "https://elsewhere.example.com")], "invalid_target"),
             (&[("scope", "read admin")], "invalid_scope"),
+            (&[("scope", "read sync")], "invalid_scope"),
         ] {
             let (status, headers, _) = read(ask(changes).await).await;
             assert_eq!(status, StatusCode::SEE_OTHER, "{changes:?}");
@@ -648,6 +653,41 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST, "no default between two addresses");
         let twice = format!("{}&state=s2", query(id, &[]));
         assert_eq!(read(super::ask(State(host.clone()), RawQuery(Some(twice))).await).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn only_an_app_on_its_own_scheme_may_sync() {
+        let Test(host, _dir) = &host();
+        let phone = "com.example.phone:/signin";
+        for (uris, allowed) in
+            [(vec![phone], true), (vec![BACK], false), (vec![phone, "https://assistant.example.com/cb"], false)]
+        {
+            let metadata = json!({"redirect_uris": uris, "token_endpoint_auth_method": "none"});
+            let (_, app) = register_app(host, metadata).await;
+            let asked = query(app["client_id"].as_str().unwrap(), &[("redirect_uri", uris[0]), ("scope", "sync")]);
+            let (status, headers, page) = read(ask(State(host.clone()), RawQuery(Some(asked.clone()))).await).await;
+            if allowed {
+                assert!(status == StatusCode::OK && page.contains("whole copy"), "{page}");
+                let body = format!("{asked}&account=guest&password=correct+horse+battery&decision=allow");
+                host.accounts(|a| a.set_password("guest", &signin::hash("correct horse battery")?)).unwrap();
+                let (_, headers, _) = read(answer(State(host.clone()), Bytes::from(body)).await).await;
+                let to = headers[header::LOCATION].to_str().unwrap();
+                let code = parse(to.split_once('?').unwrap().1).into_iter().find(|(k, _)| k == "code").unwrap().1;
+                let id = app["client_id"].as_str().unwrap();
+                let trade = [
+                    ("grant_type", "authorization_code"),
+                    ("code", &code),
+                    ("code_verifier", VERIFIER),
+                    ("client_id", id),
+                ];
+                let (_, tokens) =
+                    json_of(token(State(host.clone()), HeaderMap::new(), Bytes::from(form(&trade))).await).await;
+                assert_eq!(tokens["scope"], "read write sync", "a whole copy needs no box ticked");
+            } else {
+                let to = headers[header::LOCATION].to_str().unwrap();
+                assert!(to.contains("error=invalid_scope"), "{uris:?}: {to}");
+            }
+        }
     }
 
     #[tokio::test]
@@ -710,14 +750,6 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{text}");
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["scope"], "read");
-
-        let sync =
-            format!("{}&account=guest&password=correct+horse+battery&decision=allow", query(id, &[("scope", "sync")]));
-        let (_, headers, _) = read(answer(State(host.clone()), Bytes::from(sync)).await).await;
-        let code = location(&headers)["code"].clone();
-        let grant = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", VERIFIER)];
-        let (_, tokens) = json_of(trade(basic.clone(), &grant).await).await;
-        assert_eq!(tokens["scope"], "read write sync", "a whole copy needs no box ticked");
 
         let (_, headers, _) = read(allow(&[("decision", "allow"), ("changes", "on")]).await).await;
         let code = location(&headers)["code"].clone();

@@ -50,6 +50,13 @@ pub struct App {
     pub confidential: bool,
 }
 
+impl App {
+    /// Whether it returns only to its own scheme, as an app on a phone does, never to a web address.
+    pub fn native(&self) -> bool {
+        self.redirect_uris.iter().all(|u| !u.starts_with("https:") && !u.starts_with("http:"))
+    }
+}
+
 /// How far an approval reaches: reading, making changes too, or keeping a whole copy of the logbook and adding
 /// to it as its person, as the byobot app does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
