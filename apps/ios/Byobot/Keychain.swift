@@ -22,14 +22,23 @@ enum Keychain {
         return try? JSONDecoder().decode(Account.self, from: data)
     }
 
-    static func save(_ account: Account?) {
-        guard let account, let data = try? JSONEncoder().encode(account) else {
-            SecItemDelete(item as CFDictionary)
+    static func save(_ account: Account?) throws {
+        guard let account else {
+            let status = SecItemDelete(item as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw Failed(status: status) }
             return
         }
+        let data = try JSONEncoder().encode(account)
         let fields: [CFString: Any] = [kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        if SecItemUpdate(item as CFDictionary, fields as CFDictionary) == errSecItemNotFound {
-            SecItemAdd(item.merging(fields) { a, _ in a } as CFDictionary, nil)
+        var status = SecItemUpdate(item as CFDictionary, fields as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(item.merging(fields) { a, _ in a } as CFDictionary, nil)
         }
+        guard status == errSecSuccess else { throw Failed(status: status) }
+    }
+
+    struct Failed: LocalizedError {
+        let status: OSStatus
+        var errorDescription: String? { "Couldn't keep your sign-in in this phone's Keychain (error \(status))." }
     }
 }

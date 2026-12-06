@@ -34,6 +34,7 @@ final class SignInTests: XCTestCase {
         let account = try await signIn.finish(back)
         XCTAssertEqual(account.server, URL(string: "https://example.com"))
         XCTAssertEqual(account.accessToken, "a2")
+        XCTAssertEqual(account.revocationEndpoint, URL(string: "https://example.com/oauth/revoke"))
         let traded = try XCTUnwrap(Host.forms.last)
         XCTAssertEqual(traded["code"], "c1")
         XCTAssertEqual(traded["client_id"], "app1")
@@ -74,6 +75,18 @@ final class SignInTests: XCTestCase {
         XCTAssertEqual(again, "a2")
     }
 
+    func testANewPairThatCantBeSavedIsntUsed() async throws {
+        let keychain = Shelf()
+        let signedIn = SignedIn(Self.account(expired: true), session: session) { try keychain.save($0) }
+        await XCTAssertThrows(Shelf.Full()) { _ = try await signedIn.token() }
+        let kept = await signedIn.account
+        XCTAssertEqual(kept?.refreshToken, "r1")
+        keychain.full = false
+        let token = try await signedIn.token()
+        XCTAssertEqual(token, "a3")
+        XCTAssertEqual(Host.forms.map { $0["refresh_token"] }, ["r1", "r1"], "the spent token again, within the server's minute")
+    }
+
     func testASpentRefreshTokenSignsOut() async throws {
         Host.grant = false
         let saved = Saved()
@@ -93,10 +106,33 @@ final class SignInTests: XCTestCase {
         XCTAssertNil(account)
     }
 
+    func testSigningOutEndsTheApprovalThenForgetsTheTokensEvenOffline() async throws {
+        let saved = Saved()
+        let signedIn = SignedIn(Self.account(expired: false), session: session) { saved.add($0) }
+        await signedIn.signOut()
+        XCTAssertEqual(Host.revoked, [["client_id": "app1", "token": "r1", "token_type_hint": "refresh_token"]])
+        let account = await signedIn.account
+        XCTAssertNil(account)
+        XCTAssertEqual(saved.all.count, 1)
+
+        Host.offline = true
+        let offline = SignedIn(Self.account(expired: false), session: session) { _ in }
+        await offline.signOut()
+        let gone = await offline.account
+        XCTAssertNil(gone)
+    }
+
     static func account(expired: Bool) -> Account {
         Account(server: URL(string: "https://example.com")!, tokenEndpoint: URL(string: "https://example.com/oauth/token")!,
-                clientId: "app1", accessToken: "a1", refreshToken: "r1",
-                expiresAt: expired ? .distantPast : .distantFuture)
+                revocationEndpoint: URL(string: "https://example.com/oauth/revoke")!, clientId: "app1",
+                accessToken: "a1", refreshToken: "r1", expiresAt: expired ? .distantPast : .distantFuture)
+    }
+
+    /// A Keychain that's full until told otherwise.
+    final class Shelf: @unchecked Sendable {
+        struct Full: Error, Equatable {}
+        var full = true
+        func save(_ account: Account?) throws { if full { throw Full() } }
     }
 
     final class Saved: @unchecked Sendable {
@@ -110,12 +146,15 @@ final class SignInTests: XCTestCase {
         static var issuer = "https://example.com"
         static var grant = true
         static var known = true
+        static var offline = false
         static var registered: [String: JSONValue]?
         static var forms: [[String: String]] = []
+        static var revoked: [[String: String]] = []
         static var issued = 1
 
         static func reset() {
-            (issuer, grant, known, registered, forms, issued) = ("https://example.com", true, true, nil, [], 1)
+            (issuer, grant, known, offline, registered, forms, revoked, issued) =
+                ("https://example.com", true, true, false, nil, [], [], 1)
         }
 
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -123,6 +162,10 @@ final class SignInTests: XCTestCase {
         override func stopLoading() {}
 
         override func startLoading() {
+            if Self.offline {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
             let (status, body) = answer()
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -138,16 +181,16 @@ final class SignInTests: XCTestCase {
                     "issuer": .string(Self.issuer), "authorization_endpoint": "https://example.com/oauth/authorize",
                     "token_endpoint": "https://example.com/oauth/token",
                     "registration_endpoint": "https://example.com/oauth/register",
+                    "revocation_endpoint": "https://example.com/oauth/revoke",
                 ]))
             case "/oauth/register":
                 if case .object(let fields)? = try? JSONValue.parse(sent) { Self.registered = fields }
                 return (201, .object(["client_id": "app1"]))
+            case "/oauth/revoke":
+                Self.revoked.append(form(sent))
+                return (200, .object([:]))
             case "/oauth/token":
-                let form = Dictionary(uniqueKeysWithValues: String(decoding: sent, as: UTF8.self).split(separator: "&").map {
-                    let pair = $0.split(separator: "=", maxSplits: 1).map { String($0).removingPercentEncoding ?? "" }
-                    return (pair[0], pair.count > 1 ? pair[1] : "")
-                })
-                Self.forms.append(form)
+                Self.forms.append(form(sent))
                 guard Self.known else {
                     return (401, .object(["error": "invalid_client", "error_description": "the app isn't known"]))
                 }
@@ -160,6 +203,13 @@ final class SignInTests: XCTestCase {
             default:
                 return (404, .object(["error": "not_found"]))
             }
+        }
+
+        func form(_ sent: Data) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: String(decoding: sent, as: UTF8.self).split(separator: "&").map {
+                let pair = $0.split(separator: "=", maxSplits: 1).map { String($0).removingPercentEncoding ?? "" }
+                return (pair[0], pair.count > 1 ? pair[1] : "")
+            })
         }
 
         /// A data task's body arrives as a stream.

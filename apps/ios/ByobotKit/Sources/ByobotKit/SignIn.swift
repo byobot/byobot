@@ -1,5 +1,5 @@
 // Signing in to a byobot server as any OAuth 2.1 app does: register, send the person to the server's page, trade
-// what comes back for tokens, and keep them fresh.
+// what comes back for tokens, keep them fresh, and end them on signing out.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -10,6 +10,7 @@ import Foundation
 public struct Account: Codable, Equatable, Sendable {
     public var server: URL
     var tokenEndpoint: URL
+    var revocationEndpoint: URL
     var clientId: String
     var accessToken: String
     var refreshToken: String
@@ -40,6 +41,7 @@ public struct SignIn: Sendable {
     public let page: URL
     let server: URL
     let tokenEndpoint: URL
+    let revocationEndpoint: URL
     let clientId: String
     let state: String
     let verifier: String
@@ -54,7 +56,7 @@ public struct SignIn: Sendable {
         } catch is DecodingError {
             throw SignInError.notAServer
         }
-        let endpoints = [found.authorizationEndpoint, found.tokenEndpoint, found.registrationEndpoint]
+        let endpoints = [found.authorizationEndpoint, found.tokenEndpoint, found.registrationEndpoint, found.revocationEndpoint]
         guard found.issuer == server.absoluteString, endpoints.allSatisfy({ $0.scheme == "https" }) else {
             throw SignInError.notAServer
         }
@@ -74,8 +76,9 @@ public struct SignIn: Sendable {
             URLQueryItem(name: "state", value: state), URLQueryItem(name: "code_challenge", value: challenge(verifier)),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
         ])
-        return SignIn(page: page, server: server, tokenEndpoint: found.tokenEndpoint, clientId: client.clientId,
-                      state: state, verifier: verifier, session: session)
+        return SignIn(page: page, server: server, tokenEndpoint: found.tokenEndpoint,
+                      revocationEndpoint: found.revocationEndpoint, clientId: client.clientId, state: state,
+                      verifier: verifier, session: session)
     }
 
     /// Trade the address the server sent you back to for an account.
@@ -88,7 +91,8 @@ public struct SignIn: Sendable {
         let tokens = try await Self.trade(session, tokenEndpoint, clientId, [
             "grant_type": "authorization_code", "code": code, "redirect_uri": Self.redirect, "code_verifier": verifier,
         ])
-        return Account(server: server, tokenEndpoint: tokenEndpoint, clientId: clientId, tokens)
+        return Account(server: server, tokenEndpoint: tokenEndpoint, revocationEndpoint: revocationEndpoint,
+                       clientId: clientId, tokens)
     }
 
     /// `address` as a server's base URL: https, with no trailing slash.
@@ -102,16 +106,29 @@ public struct SignIn: Sendable {
     }
 
     /// Tokens for a code, or for a refresh token.
-    static func trade(_ session: URLSession, _ endpoint: URL, _ clientId: String, _ form: [String: String]) async throws -> Tokens {
+    static func trade(_ session: URLSession, _ endpoint: URL, _ clientId: String, _ fields: [String: String]) async throws -> Tokens {
+        try await send(session, form(endpoint, clientId, fields))
+    }
+
+    /// Ask the server to end the account's approval (RFC 7009), waiting a few seconds at most.
+    static func revoke(_ session: URLSession, _ account: Account) async throws {
+        var request = form(account.revocationEndpoint, account.clientId,
+                           ["token": account.refreshToken, "token_type_hint": "refresh_token"])
+        request.timeoutInterval = 10
+        _ = try await session.data(for: request)
+    }
+
+    /// A form posted to an OAuth endpoint as the app.
+    static func form(_ endpoint: URL, _ clientId: String, _ fields: [String: String]) -> URLRequest {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.httpBody = Data(form.merging(["client_id": clientId]) { a, _ in a }.sorted { $0.key < $1.key }
+        request.httpBody = Data(fields.merging(["client_id": clientId]) { a, _ in a }.sorted { $0.key < $1.key }
             .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }
             .joined(separator: "&").utf8)
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        return try await send(session, request)
+        return request
     }
 
     /// One request; an OAuth error becomes a refusal, a spent grant or an app the server forgot a sign-out.
@@ -136,6 +153,7 @@ public struct SignIn: Sendable {
         var authorizationEndpoint: URL
         var tokenEndpoint: URL
         var registrationEndpoint: URL
+        var revocationEndpoint: URL
     }
 
     /// The app, as RFC 7591 registers a public client.
@@ -177,29 +195,34 @@ public struct SignIn: Sendable {
 }
 
 extension Account {
-    init(server: URL, tokenEndpoint: URL, clientId: String, _ tokens: SignIn.Tokens) {
-        self.init(server: server, tokenEndpoint: tokenEndpoint, clientId: clientId, accessToken: tokens.accessToken,
-                  refreshToken: tokens.refreshToken, expiresAt: Date().addingTimeInterval(tokens.expiresIn))
+    init(server: URL, tokenEndpoint: URL, revocationEndpoint: URL, clientId: String, _ tokens: SignIn.Tokens) {
+        self.init(server: server, tokenEndpoint: tokenEndpoint, revocationEndpoint: revocationEndpoint, clientId: clientId,
+                  accessToken: tokens.accessToken, refreshToken: tokens.refreshToken,
+                  expiresAt: Date().addingTimeInterval(tokens.expiresIn))
     }
 }
 
 /// Keeps the account's access token fresh, one refresh at a time, and hands each change to `save`: the server
-/// replaces the refresh token every time it's used.
+/// replaces the refresh token every time it's used, so a new one is used only once it's saved.
 public actor SignedIn {
     public private(set) var account: Account?
-    private let save: @Sendable (Account?) -> Void
+    private let save: @Sendable (Account?) throws -> Void
     private let session: URLSession
     private var refreshing: Task<Account, Error>?
 
-    public init(_ account: Account?, session: URLSession = .shared, save: @escaping @Sendable (Account?) -> Void) {
+    public init(_ account: Account?, session: URLSession = .shared, save: @escaping @Sendable (Account?) throws -> Void) {
         self.account = account
         self.session = session
         self.save = save
     }
 
-    public func signIn(_ account: Account) { set(account) }
+    public func signIn(_ account: Account) throws { try keep(account) }
 
-    public func signOut() { set(nil) }
+    /// Ask the server to end this app's approval, if it can be reached, then forget the tokens.
+    public func signOut() async {
+        if let account { try? await SignIn.revoke(session, account) }
+        forget()
+    }
 
     /// The server turned the access token down: refresh it before its next use.
     public func expire() { account?.expiresAt = .distantPast }
@@ -211,15 +234,16 @@ public actor SignedIn {
         let task = refreshing ?? Task { [session] in
             let tokens = try await SignIn.trade(session, account.tokenEndpoint, account.clientId,
                                                 ["grant_type": "refresh_token", "refresh_token": account.refreshToken])
-            return Account(server: account.server, tokenEndpoint: account.tokenEndpoint, clientId: account.clientId, tokens)
+            return Account(server: account.server, tokenEndpoint: account.tokenEndpoint,
+                           revocationEndpoint: account.revocationEndpoint, clientId: account.clientId, tokens)
         }
         refreshing = task
         do {
             let fresh = try await task.value
-            if self.account?.refreshToken == account.refreshToken { set(fresh) }
+            if self.account?.refreshToken == account.refreshToken { try keep(fresh) }
             return fresh.accessToken
         } catch SyncError.signedOut {
-            if self.account?.refreshToken == account.refreshToken { set(nil) }
+            if self.account?.refreshToken == account.refreshToken { forget() }
             throw SyncError.signedOut
         } catch {
             if refreshing == task { refreshing = nil }
@@ -227,9 +251,16 @@ public actor SignedIn {
         }
     }
 
-    private func set(_ account: Account?) {
+    /// Use `account` once it's saved.
+    private func keep(_ account: Account) throws {
         refreshing = nil
+        try save(account)
         self.account = account
-        save(account)
+    }
+
+    private func forget() {
+        refreshing = nil
+        account = nil
+        try? save(nil)
     }
 }
