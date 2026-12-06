@@ -316,6 +316,28 @@ fn a_refusal_outlives_another_store_and_a_restore() {
 }
 
 #[test]
+fn an_event_over_one_mib_is_refused_by_the_server_and_the_phone() {
+    let d = Scratch::new();
+    let mut server = open(&d, "server");
+    let mut phone = phone_of(&d, &mut server, "phone");
+    // a later kind version, so only its size is wrong
+    let mut big = effort(&mut open(&d, "author"), 5);
+    big["kind_version"] = json!(2);
+    big["payload"]["x_pad"] = json!("x".repeat(1 << 20));
+    let id = big["id"].clone();
+    let mut request = ask(&phone);
+    request["events"] = json!([big]);
+    let refused = answer(&mut server, &request)["refused"].clone();
+    assert_eq!(refused, json!([{"id": id, "reason": "the event is over 1048576 bytes"}]));
+    let mut sent = answer(&mut server, &ask(&phone));
+    sent["events"] = json!([big]);
+    sync::apply(&mut phone, &sent).unwrap();
+    for s in [&server, &phone] {
+        assert_eq!(s.event(id.as_str().unwrap()).unwrap(), None);
+    }
+}
+
+#[test]
 fn an_exchange_stops_adding_events_past_four_mib() {
     let d = Scratch::new();
     let mut server = open(&d, "server");

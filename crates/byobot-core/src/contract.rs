@@ -18,6 +18,8 @@ use crate::time::{self, Moment};
 
 pub(crate) const SCHEMA_VERSION: u64 = 1;
 pub const SLUG_KINDS: [&str; 3] = ["activity", "location", "setting"];
+/// The most bytes an event may take as canonical JSON.
+pub const MAX_EVENT_BYTES: usize = 1 << 20;
 const PLACEHOLDER_ID: &str = "00000000-0000-7000-8000-000000000000";
 
 /// The shipped schemas: common, records, event, registry, health and sync.
@@ -141,8 +143,12 @@ impl Contract {
             let value = shown(&error.instance().to_string());
             return Err(Rejected(format!("{}: {}", place(&error, "event"), error.masked_with(value))));
         }
-        if let Err(e) = jcs(event) {
-            return Err(Rejected(e.to_string()));
+        match jcs(event) {
+            Err(e) => return Err(Rejected(e.to_string())),
+            Ok(c) if c.len() > MAX_EVENT_BYTES => {
+                return Err(Rejected(format!("the event is over {MAX_EVENT_BYTES} bytes")));
+            }
+            Ok(_) => {}
         }
         if later {
             return Ok(());
@@ -667,6 +673,19 @@ mod tests {
         newer["payload"] = json!({"source": "whoop", "source_type": "workout", "source_id": "w1",
             "effect": "exclude", "target": {"kind": "session", "id": "s1"}, "code": "body_mass", "value": 0});
         assert_eq!(contract.check(&newer), Ok(()), "each kind's own rules are only its own");
+    }
+
+    #[test]
+    fn an_event_takes_at_most_one_mib_as_canonical_json() {
+        let mut event = json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": 2,
+            "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
+            "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000",
+            "actor": {"kind": "human", "id": "check"}, "prev": [], "payload": {"notes": ""}});
+        let room = MAX_EVENT_BYTES - jcs(&event).unwrap().len();
+        event["payload"]["notes"] = "x".repeat(room).into();
+        assert_eq!(Contract::shipped().check(&event), Ok(()));
+        event["payload"]["notes"] = "x".repeat(room + 1).into();
+        assert_eq!(Contract::shipped().check(&event), Err(Rejected("the event is over 1048576 bytes".into())));
     }
 
     #[test]

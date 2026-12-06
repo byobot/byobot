@@ -189,6 +189,15 @@ fn a_planned_session_must_name_records_that_exist() {
     batch_ok(&mut s, batch);
 }
 
+#[test]
+fn a_record_over_one_mib_is_refused() {
+    let mut s = bench();
+    let effort = json!({"activity_id": "barbell_back_squat", "notes": "💪".repeat(4000)});
+    let payload = json!({"scheduled_on": "2026-11-25", "name": "Legs", "blocks": [{"efforts": vec![effort; 100]}]});
+    let why = s.refused("log", json!({"kind": "planned_session", "payload": payload}));
+    assert_eq!(why, "the event is over 1048576 bytes");
+}
+
 fn batch_ok(s: &mut Bench, mut batch: Value) {
     batch[1]["payload"]["location_id"] = "example_gym".into();
     let out = s.log("batch", None, batch);
