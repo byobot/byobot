@@ -64,7 +64,7 @@ jobs:
               --max-turns 30 \
               --output-format json \
               --json-schema "$schema" < /dev/null \
-              | jq --arg q "$question" '{question: $q} + (.structured_output // {})
+              | jq --arg q "$question" '{question: $q} + (.structured_output // {error: (.subtype // "no answer")})
                 + {tokens: (.usage | [.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens, .output_tokens] | map(. // 0) | add)}'
           done | jq -s . > "$BYOBOT_EVALS_ANSWERS"
       - name: Tokens used
