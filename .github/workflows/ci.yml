@@ -216,3 +216,94 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath build
           CODE_SIGNING_ALLOWED=NO
+
+  # The app as a person uses it, against a real server: CI plans today's session on the server, the test signs in, does
+  # it and finishes it, and the server must then hold the set. Its screenshots are the run's artifact.
+  ios-ui:
+    name: iPhone app, used on the simulator
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      BYOBOT_HOME: ${{ github.workspace }}/target/server
+      BYOBOT_PROFILE: example
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust, with the toolchain and targets in rust-toolchain.toml
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          command -v rustup || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          rustup toolchain install
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Tools
+        run: brew install xcodegen caddy
+      - name: The core for the app
+        run: cargo xtask ios
+      - name: The server, with today's session planned
+        run: |
+          cargo build --locked -p byobot
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+          export PATH="$PWD/target/debug:$PATH"
+          byobot init
+          byobot log planned_session '{"scheduled_on": "'"$(date +%F)"'", "name": "Squat day", "blocks": [{"id": "b1",
+            "efforts": [{"id": "e1", "activity_id": "barbell_back_squat",
+            "metrics": {"reps": {"value": 5}, "load": {"value": 60, "unit": "kg"}}}]}]}'
+          nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
+          caddy start --config apps/ios/ByobotUITests/Caddyfile
+          until curl -fsS -o /dev/null http://127.0.0.1:8765/; do sleep 1; done
+          password=$(openssl rand -hex 16)
+          echo "::add-mask::$password"
+          echo "TEST_RUNNER_BYOBOT_PASSWORD=$password" >> "$GITHUB_ENV"
+          link=$(byobot account invite | jq -r .link)
+          curl -fsS -o /dev/null --data-urlencode "password=$password" --data-urlencode "again=$password" \
+            "http://127.0.0.1:8765/${link#https://localhost:8443/}"
+      - name: A simulator that trusts the server
+        run: |
+          udid=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$udid"
+          root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
+          until [ -f "$root" ]; do sleep 1; done
+          xcrun simctl keychain "$udid" add-root-cert "$root"
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+      - name: Generate the Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+      - name: Sign in, do today's session and send it
+        working-directory: apps/ios
+        env:
+          TEST_RUNNER_BYOBOT_SERVER: localhost:8443
+          TEST_RUNNER_BYOBOT_ACCOUNT: example
+        run: >
+          xcodebuild test
+          -project Byobot.xcodeproj
+          -scheme Byobot
+          -destination "id=$SIMULATOR"
+          -derivedDataPath build
+          -resultBundlePath "$RUNNER_TEMP/ui.xcresult"
+          CODE_SIGN_IDENTITY=-
+          CODE_SIGN_STYLE=Manual
+      - name: The server has the set and the finished session
+        run: |
+          byobot list effort | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 5)'
+          byobot list session | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
+      - name: Screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
+          cp target/host.log "$RUNNER_TEMP/screenshots/" || true
+      - name: What the app showed and the server logged
+        if: failure()
+        working-directory: ${{ runner.temp }}/screenshots
+        run: |
+          jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("App UI hierarchy")) | .exportedFileName' \
+            manifest.json | xargs cat || true
+          cat host.log || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: iphone-screenshots
+          path: ${{ runner.temp }}/screenshots

@@ -1,0 +1,9 @@
+{
+	skip_install_trust
+	local_certs
+	auto_https disable_redirects
+}
+
+localhost:8443 {
+	reverse_proxy 127.0.0.1:8765
+}
