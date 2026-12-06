@@ -21,3 +21,6 @@ module replay { import access(BUG = "replay", IDS = 9).* from "./access" }
 module store { import access(BUG = "store", IDS = 9).* from "./access" }
 module reach { import access(BUG = "reach", IDS = 9).* from "./access" }
 module revoked { import access(BUG = "revoked", IDS = 9).* from "./access" }
+module late { import access(BUG = "late", IDS = 9).* from "./access" }
+module used { import access(BUG = "used", IDS = 9).* from "./access" }
+module fork { import access(BUG = "fork", IDS = 9).* from "./access" }
