@@ -139,15 +139,15 @@ impl Where {
         }
     }
 
-    /// `since` and `until`: a date bounds the `day` column; a timestamp bounds the `instant` column if there is one,
-    /// else its own date.
+    /// `since` and `until`: a date bounds the `day` column, both ends taking the day they name; a timestamp bounds
+    /// the `instant` column if there is one, else its own date, with `until` before it.
     fn between(&mut self, filters: &Map<String, Value>, day: &str, instant: Option<&str>) -> Result<()> {
-        for (name, op) in [("since", ">="), ("until", "<")] {
+        for (name, op, on_day) in [("since", ">=", ">="), ("until", "<", "<=")] {
             let Some(at) = arg(filters, name) else { continue };
-            let (column, value) = match (bound(at)?, instant) {
-                (ms @ SqlValue::Integer(_), Some(column)) => (column, ms),
-                (SqlValue::Integer(_), None) => (day, text(&at[..10])),
-                (date, _) => (day, date),
+            let (column, value, op) = match (bound(at)?, instant) {
+                (ms @ SqlValue::Integer(_), Some(column)) => (column, ms, op),
+                (SqlValue::Integer(_), None) => (day, text(&at[..10]), op),
+                (date, _) => (day, date, on_day),
             };
             self.clauses.push(format!("{column} {op} ?"));
             self.args.push(value);
