@@ -10,6 +10,7 @@ cd apps/ios/ByobotKit && swift test      # macOS only
 cargo test                               # from the repo root
 cd spec && quint run sync.qnt --main=protocol --invariant=rules --backend=rust   # the sync model; bun add -g @informalsystems/quint@0.35.0
 cd spec && quint run access.qnt --main=server --invariant=rules --backend=rust   # the access model
+cd spec && quint verify sync.qnt --main=small --backend=tlc --invariant=rules   # every state of the sync model, about 17 min
 ```
 
 CI runs all of these. A change is done when they pass.
