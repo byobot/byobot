@@ -1,5 +1,5 @@
 //! OAuth 2.1 for every app that signs in: phones and assistants alike register (RFC 7591), send the person to the
-//! sign-in page with a PKCE challenge, and trade the code for tokens (RFC 6749, 7636, 8414, 9728).
+//! sign-in page with a PKCE challenge, trade the code for tokens (RFC 6749, 7636, 8414, 9728) and sign out (RFC 7009).
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -32,6 +32,9 @@ const PARAMS: [&str; 8] = [
     "resource",
 ];
 
+/// How an app proves who it is at the token and revocation endpoints.
+const AUTH_METHODS: [&str; 3] = ["none", "client_secret_post", "client_secret_basic"];
+
 /// Where an assistant finds how to sign in (RFC 9728).
 pub async fn resource(State(host): State<Arc<Host>>) -> Json<Value> {
     Json(json!({
@@ -50,10 +53,12 @@ pub async fn server(State(host): State<Arc<Host>>) -> Json<Value> {
         "authorization_endpoint": format!("{url}/oauth/authorize"),
         "token_endpoint": format!("{url}/oauth/token"),
         "registration_endpoint": format!("{url}/oauth/register"),
+        "revocation_endpoint": format!("{url}/oauth/revoke"),
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
-        "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
+        "token_endpoint_auth_methods_supported": AUTH_METHODS,
+        "revocation_endpoint_auth_methods_supported": AUTH_METHODS,
         "scopes_supported": ["read", "write", "sync"],
         "authorization_response_iss_parameter_supported": true,
     }))
@@ -359,24 +364,10 @@ pub async fn token(State(host): State<Arc<Host>>, headers: HeaderMap, body: Byte
         Err(why) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", &why),
     };
     let field = |k: &str| given.get(k).map(String::as_str).filter(|v| !v.is_empty());
-    let (id, secret) = match basic(&headers) {
-        Some(pair) => (pair.0, Some(pair.1)),
-        None => (field("client_id").unwrap_or_default().to_string(), field("client_secret").map(str::to_string)),
+    let id = match client(&host, &headers, &given) {
+        Ok(id) => id,
+        Err(response) => return response,
     };
-    let unknown =
-        || oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "the app isn't known or its secret is wrong");
-    let app = match host.accounts(|a| a.app(&id)) {
-        Ok(Some(app)) => app,
-        Ok(None) => return unknown(),
-        Err(e) => return refusal(&e),
-    };
-    if app.confidential {
-        match secret.map(|s| host.accounts(|a| a.app_secret_is(&id, &s))) {
-            Some(Ok(true)) => {}
-            Some(Err(e)) => return refusal(&e),
-            _ => return unknown(),
-        }
-    }
     if let Some(r) = field("resource")
         && !ours(&host, r)
     {
@@ -404,6 +395,49 @@ pub async fn token(State(host): State<Arc<Host>>, headers: HeaderMap, body: Byte
         }
         Err(e) => refusal(&e),
     }
+}
+
+/// An app signs out (RFC 7009): the approval behind a token it holds ends.
+pub async fn revoke(State(host): State<Arc<Host>>, headers: HeaderMap, body: Bytes) -> Response {
+    let given = match unique(&String::from_utf8_lossy(&body)) {
+        Ok(g) => g,
+        Err(why) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", &why),
+    };
+    let id = match client(&host, &headers, &given) {
+        Ok(id) => id,
+        Err(response) => return response,
+    };
+    let Some(token) = given.get("token").filter(|t| !t.is_empty()) else {
+        return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "send the token");
+    };
+    match host.accounts(|a| a.sign_out(token, &id)) {
+        Ok(()) => (no_store(), StatusCode::OK).into_response(),
+        Err(e) => refusal(&e),
+    }
+}
+
+/// The app a token or revocation request comes from, once a confidential one proved its secret.
+fn client(host: &Host, headers: &HeaderMap, given: &HashMap<String, String>) -> Result<String, Response> {
+    let field = |k: &str| given.get(k).filter(|v| !v.is_empty()).cloned();
+    let (id, secret) = match basic(headers) {
+        Some((id, secret)) => (id, Some(secret)),
+        None => (field("client_id").unwrap_or_default(), field("client_secret")),
+    };
+    let unknown =
+        || oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "the app isn't known or its secret is wrong");
+    let app = match host.accounts(|a| a.app(&id)) {
+        Ok(Some(app)) => app,
+        Ok(None) => return Err(unknown()),
+        Err(e) => return Err(refusal(&e)),
+    };
+    if app.confidential {
+        match secret.map(|s| host.accounts(|a| a.app_secret_is(&id, &s))) {
+            Some(Ok(true)) => {}
+            Some(Err(e)) => return Err(refusal(&e)),
+            _ => return Err(unknown()),
+        }
+    }
+    Ok(id)
 }
 
 /// The invite page: set the password an invite is for.

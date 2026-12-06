@@ -327,6 +327,38 @@ fn a_spent_refresh_token_used_again_ends_the_approval() {
 }
 
 #[test]
+fn an_app_signs_out_with_any_token_it_holds() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let metadata: Value = serde_json::from_str(&server.get("/.well-known/oauth-authorization-server").1).unwrap();
+    assert_eq!(metadata["revocation_endpoint"], format!("{}/oauth/revoke", server.url));
+    let (one, two) = (sign_in(&server, "guest", "read write"), sign_in(&server, "guest", "read"));
+    let (one_id, two_id) = (one["client_id"].as_str().unwrap(), two["client_id"].as_str().unwrap());
+    let revoke = |fields: &[(&str, &str)]| server.form("/oauth/revoke", fields).status().as_u16();
+    let works = |app: &Value| server.post("/api/status", Some(token(app)), &json!({})).0 == 200;
+
+    assert_eq!(revoke(&[("token", token(&one)), ("client_id", two_id)]), 200, "as if unknown");
+    assert!(works(&one), "another app's token ends nothing");
+    assert_eq!(revoke(&[("token", "not a token"), ("client_id", one_id)]), 200);
+    assert_eq!(revoke(&[("client_id", one_id)]), 400);
+    assert_eq!(revoke(&[("token", token(&one)), ("client_id", "unknown")]), 401);
+    assert_eq!(revoke(&[("token", &"a".repeat(70_000)), ("client_id", one_id)]), 413);
+    assert!(works(&one));
+
+    let refresh = one["refresh_token"].as_str().unwrap();
+    assert_eq!(revoke(&[("token", refresh), ("token_type_hint", "refresh_token"), ("client_id", one_id)]), 200);
+    assert!(!works(&one), "the whole approval ends");
+    let again = server
+        .form("/oauth/token", &[("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", one_id)]);
+    assert_eq!(again.status(), 400);
+    assert!(works(&two));
+    assert_eq!(revoke(&[("token", token(&two)), ("client_id", two_id)]), 200);
+    assert!(!works(&two));
+    assert_eq!(home.ok(&["--profile", "guest", "app", "list"])["apps"], json!([]));
+}
+
+#[test]
 fn strangers_are_refused_before_their_body_is_read() {
     let home = Home::new();
     let server = Server::start(&home);

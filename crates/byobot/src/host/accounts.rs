@@ -300,6 +300,13 @@ impl Accounts {
         result
     }
 
+    /// An app signs out with a token it holds: the approval behind it ends. Another app's token changes nothing.
+    pub fn sign_out(&self, token: &str, app: &str) -> Result<(), Error> {
+        let sql = "DELETE FROM grants WHERE app = ? AND id IN (SELECT grant_id FROM tokens WHERE hash = ?)";
+        self.conn.execute(sql, params![app, hash(token)])?;
+        Ok(())
+    }
+
     /// Who an unexpired access token speaks for.
     pub fn caller(&self, token: &str) -> Result<Option<Caller>, Error> {
         let sql = "SELECT g.id, g.account, a.name, g.access FROM tokens t JOIN grants g ON g.id = t.grant_id \
