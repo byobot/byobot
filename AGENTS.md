@@ -14,7 +14,7 @@ cd spec && quint run access.qnt --main=server --invariant=rules --backend=rust  
 cd spec && quint verify sync.qnt --main=small --backend=tlc --invariant=rules   # every state of the sync model, about 17 min
 ```
 
-CI runs all of these. A change is done when they pass.
+CI runs all of these. A change is done when they pass and its pull request shows the proof.
 
 ## Rules
 
@@ -30,7 +30,7 @@ CI runs all of these. A change is done when they pass.
 - `spec/sync.qnt` models sync, where the phone and the server are replicas of one store, and `spec/access.qnt` who reaches which store on a server. Code follows its model: change the model first, and its rules must hold and still catch every bug planted in `spec/bugs.qnt`.
 - Every version is 1 and no store has been kept yet, so a change edits version 1 in place, with no migration code. Ask first before raising `SCHEMA_VERSION`, `STORE_VERSION` or the sync protocol's version.
 - One logical change per commit, messages as Conventional Commits (see `CONTRIBUTING.md`). Minimal comments.
-- A pull request body stays short, in three parts. **Before:** what was wrong or missing. **After:** what changes. **How:** the approach, and how you tested.
+- A pull request body follows its template, short: **Before**, **After**, **How** and **Proof**. Proof shows the change doing what After says, as a person or agent would see it: a CLI or MCP transcript, or simulator screenshots for the app. Passing tests aren't proof.
 - Every correction becomes a check that fails on the mistake, not a line here: a rule in `xtask/src/rules.rs` or a test beside the code it's about, with a test that plants the mistake.
 - Merging, force-pushing and releases are for maintainers.
 
