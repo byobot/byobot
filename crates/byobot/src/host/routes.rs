@@ -148,23 +148,25 @@ async fn deadline(request: Request, next: Next) -> Response {
 /// logbook syncs, since what it pushes can say anyone wrote it.
 async fn sync_with(request: Request) -> Response {
     let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
-    if request.extensions().get::<Access>() != Some(&Access::Sync) {
-        return refusal(&Error::Forbidden("this app wasn't approved to keep a copy of the logbook".into()));
-    }
+    let syncs = request.extensions().get::<Access>() == Some(&Access::Sync);
     let sent = match body_json(request).await {
         Ok(v) => v,
         Err(e) => return refusal(&e),
     };
+    if !syncs {
+        return refusal(&Error::Forbidden("this app wasn't approved to keep a copy of the logbook".into()));
+    }
     answer(reach.owner.run(move |store| sync::serve(store, &sent, sync::BATCH)).await)
 }
 
 /// A command from the table, as over MCP: `POST /api/<tool name>` with its arguments as a JSON object.
 async fn api(Path(name): Path<String>, request: Request) -> Response {
     let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
+    let args = body_json(request).await;
     let Some(c) = commands::for_agents(true).find(|c| c.tool() == name) else {
         return refusal(&Error::NotFound(format!("no command {}", plain_text(&name, 60))));
     };
-    let args = match body_json(request).await {
+    let args = match args {
         Ok(Value::Object(args)) => args,
         Ok(Value::Null) => Map::new(),
         Ok(_) => return refusal(&Error::Invalid("send the arguments as a JSON object".into())),
@@ -216,6 +218,7 @@ async fn front(State(host): State<Arc<Host>>) -> Response {
     super::pages::message(StatusCode::OK, "byobot", &text)
 }
 
+/// A signed-in request's body. Read before any refusal, so the client can reuse the connection.
 async fn body_json(request: Request) -> Result<Value, Error> {
     let bytes: Bytes = axum::body::to_bytes(request.into_body(), usize::MAX)
         .await
