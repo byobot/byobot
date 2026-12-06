@@ -2,7 +2,6 @@
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
-import AuthenticationServices
 import ByobotKit
 import SwiftUI
 import UIKit
@@ -69,12 +68,9 @@ struct SettingsView: View {
     }
 }
 
-/// Your byobot server: sign in, and this phone keeps in step with it.
+/// Your byobot server: this phone keeps in step with it.
 private struct ServerSection: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.webAuthenticationSession) private var browser
-    @AppStorage("serverAddress") private var address = ""
-    @State private var signingIn = false
     @State private var export: URL?
 
     var body: some View {
@@ -87,23 +83,17 @@ private struct ServerSection: View {
                 Button("Sign out", role: .destructive) { Task { await model.signOut() } }
                     .tint(Style.danger)
                     .foregroundStyle(Style.danger)
+                if let problem = model.syncProblem {
+                    Text(problem).foregroundStyle(Style.danger)
+                }
             } else {
-                TextField("byobot.example.com", text: $address)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Sign in") { signIn() }
-                    .disabled(address.isEmpty || signingIn)
-            }
-            if let problem = model.syncProblem {
-                Text(problem).foregroundStyle(Style.danger)
+                SignInForm()
             }
             Button("Export logbook") { Task { export = await model.exportLogbook() } }
         } header: {
             Text("Server")
         } footer: {
-            Text("Your own byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the store's key, so keep it private.")
+            Text("Your byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the store's key, so keep it private.")
         }
         .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { done() } })) {
             if let export { ShareSheet(file: export, finished: done) }
@@ -114,17 +104,6 @@ private struct ServerSection: View {
     private func done() {
         if let folder = export?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
         export = nil
-    }
-
-    private func signIn() {
-        signingIn = true
-        Task {
-            await model.signIn(address) { page in
-                try await browser.authenticate(using: page, callbackURLScheme: SignIn.scheme,
-                                               preferredBrowserSession: .ephemeral)
-            }
-            signingIn = false
-        }
     }
 }
 

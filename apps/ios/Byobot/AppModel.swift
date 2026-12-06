@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
     var healthEnabled: Bool { book.health.enabled }
     /// The server you're signed in to.
     @Published private(set) var server: URL?
+    /// This phone holds your server's logbook, so you can log: true from the first sync after signing in.
+    @Published private(set) var hasLogbook = false
     @Published private(set) var syncedAt: String?
     @Published private(set) var syncProblem: String?
     var syncing: Bool { syncRun != nil }
@@ -63,6 +65,7 @@ final class AppModel: ObservableObject {
     private func open() async {
         do {
             store = try await Self.open(Self.directory, origin: origin)
+            hasLogbook = try await store?.synced() ?? false
             if Self.demoExists { demoStore = try await Self.open(Self.demoDirectory, origin: origin) }
             demo = demoStore != nil
             await refresh()
@@ -76,13 +79,13 @@ final class AppModel: ObservableObject {
         try await Task.detached { try Core(directory: Core.directory(name), origin: origin) }.value
     }
 
-    nonisolated private static var demoURL: URL? {
+    nonisolated private static func url(_ name: String) -> URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent(demoDirectory, isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
     }
 
     nonisolated private static var demoExists: Bool {
-        demoURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        url(demoDirectory).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 
     // MARK: Reading and writing
@@ -112,7 +115,7 @@ final class AppModel: ObservableObject {
         let previous = writing
         let task = Task {
             await previous?.value
-            guard let core else { return }
+            guard let core, demo || hasLogbook else { return }
             do {
                 try await work(core, book)
             } catch {
@@ -149,7 +152,7 @@ final class AppModel: ObservableObject {
         stopClock()
         demoStore = nil
         demo = false
-        if let dir = Self.demoURL { try? FileManager.default.removeItem(at: dir) }
+        if let dir = Self.url(Self.demoDirectory) { try? FileManager.default.removeItem(at: dir) }
         book = Book()
         Task { await refresh() }
     }
@@ -158,7 +161,7 @@ final class AppModel: ObservableObject {
 
     /// Take in what Apple Health has new since the last read.
     func readHealth() async {
-        guard !demo, healthEnabled, health.available, !readingHealth else { return }
+        guard !demo, hasLogbook, healthEnabled, health.available, !readingHealth else { return }
         readingHealth = true
         defer { readingHealth = false }
         healthNeedsAccess = await health.needsAccess()
@@ -201,7 +204,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Your server
 
-    /// Sign in at the server's page in a browser, then sync. What's already on this phone comes along.
+    /// Sign in at the server's page in a browser, then sync: this phone takes your server's logbook.
     func signIn(_ address: String, through browser: (URL) async throws -> URL) async {
         do {
             let signIn = try await SignIn.begin(address)
@@ -259,6 +262,7 @@ final class AppModel: ObservableObject {
         } catch {
             syncProblem = error.localizedDescription
         }
+        hasLogbook = (try? await store.synced()) ?? false
         server = await signedIn.account?.server
         await refresh()
     }
