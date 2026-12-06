@@ -35,8 +35,9 @@ const REFRESH_SECONDS: i64 = 90 * 24 * 3600;
 /// How long a spent refresh token may get a new pair again, for an app whose answer was lost.
 const LOST_SECONDS: i64 = 60;
 /// Apps that registered but were never approved are forgotten after this long.
-const UNAPPROVED_SECONDS: i64 = 24 * 3600;
-/// At most this many apps wait unapproved at once, so registering can't fill the disk.
+const UNAPPROVED_SECONDS: i64 = 3600;
+/// At most this many apps wait unapproved at once, so registering can't fill the disk; a new one pushes out the
+/// oldest.
 const UNAPPROVED: i64 = 500;
 
 pub struct Accounts {
@@ -170,14 +171,12 @@ impl Accounts {
     /// Register an app (RFC 7591); its id, and a secret if it asked to be confidential.
     pub fn register(&self, app: &App) -> Result<(String, Option<String>), Error> {
         self.prune()?;
-        let waiting: i64 = self.conn.query_row(
-            "SELECT count(*) FROM apps WHERE NOT EXISTS (SELECT 1 FROM grants WHERE app = apps.id)",
-            [],
-            |r| r.get(0),
+        self.conn.execute(
+            "DELETE FROM apps WHERE rowid IN (SELECT rowid FROM apps \
+             WHERE NOT EXISTS (SELECT 1 FROM grants WHERE app = apps.id) ORDER BY created_at DESC, rowid DESC \
+             LIMIT -1 OFFSET ?)",
+            [UNAPPROVED - 1],
         )?;
-        if waiting >= UNAPPROVED {
-            return Err(Error::Conflict("too many apps are waiting to be approved; try again later".into()));
-        }
         let id = secret()?;
         let secret = if app.confidential { Some(secret()?) } else { None };
         let uris = serde_json::to_string(&app.redirect_uris).expect("JSON");
@@ -679,20 +678,20 @@ mod tests {
         let mut kept = db();
         let db = &mut kept.0;
         let (approved, _) = signed_in(db, Access::Read);
-        for _ in 0..UNAPPROVED {
+        let (oldest, _) = app(db, false);
+        for _ in 1..UNAPPROVED {
             app(db, false);
         }
-        assert!(matches!(
-            db.register(&App { name: "One more".into(), redirect_uris: vec![], confidential: false }),
-            Err(Error::Conflict(_))
-        ));
+        let (newest, _) = app(db, false);
+        assert!(db.app(&oldest).unwrap().is_none(), "the oldest waiting app makes room");
+        assert!(db.app(&newest).unwrap().is_some());
         let left = |db: &Accounts, age: i64| {
             db.conn.execute("UPDATE apps SET created_at = ?", [now() - age]).unwrap();
             db.prune().unwrap();
             db.conn.query_row("SELECT count(*) FROM apps", [], |r| r.get::<_, i64>(0)).unwrap()
         };
-        assert_eq!(left(db, 86400 - 60), UNAPPROVED + 1, "kept for a day");
-        assert_eq!(left(db, 86400), 1);
+        assert_eq!(left(db, 3600 - 60), UNAPPROVED + 1, "kept for an hour");
+        assert_eq!(left(db, 3600), 1);
         assert!(db.app(&approved).unwrap().is_some());
     }
 
