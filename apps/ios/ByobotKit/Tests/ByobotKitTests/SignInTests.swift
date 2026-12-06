@@ -74,6 +74,18 @@ final class SignInTests: XCTestCase {
         XCTAssertEqual(again, "a2")
     }
 
+    func testANewPairThatCantBeSavedIsntUsed() async throws {
+        let keychain = Shelf()
+        let signedIn = SignedIn(Self.account(expired: true), session: session) { try keychain.save($0) }
+        await XCTAssertThrows(Shelf.Full()) { _ = try await signedIn.token() }
+        let kept = await signedIn.account
+        XCTAssertEqual(kept?.refreshToken, "r1")
+        keychain.full = false
+        let token = try await signedIn.token()
+        XCTAssertEqual(token, "a3")
+        XCTAssertEqual(Host.forms.map { $0["refresh_token"] }, ["r1", "r1"], "the spent token again, within the server's minute")
+    }
+
     func testASpentRefreshTokenSignsOut() async throws {
         Host.grant = false
         let saved = Saved()
@@ -97,6 +109,13 @@ final class SignInTests: XCTestCase {
         Account(server: URL(string: "https://example.com")!, tokenEndpoint: URL(string: "https://example.com/oauth/token")!,
                 clientId: "app1", accessToken: "a1", refreshToken: "r1",
                 expiresAt: expired ? .distantPast : .distantFuture)
+    }
+
+    /// A Keychain that's full until told otherwise.
+    final class Shelf: @unchecked Sendable {
+        struct Full: Error, Equatable {}
+        var full = true
+        func save(_ account: Account?) throws { if full { throw Full() } }
     }
 
     final class Saved: @unchecked Sendable {

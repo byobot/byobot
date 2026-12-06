@@ -184,22 +184,22 @@ extension Account {
 }
 
 /// Keeps the account's access token fresh, one refresh at a time, and hands each change to `save`: the server
-/// replaces the refresh token every time it's used.
+/// replaces the refresh token every time it's used, so a new one is used only once it's saved.
 public actor SignedIn {
     public private(set) var account: Account?
-    private let save: @Sendable (Account?) -> Void
+    private let save: @Sendable (Account?) throws -> Void
     private let session: URLSession
     private var refreshing: Task<Account, Error>?
 
-    public init(_ account: Account?, session: URLSession = .shared, save: @escaping @Sendable (Account?) -> Void) {
+    public init(_ account: Account?, session: URLSession = .shared, save: @escaping @Sendable (Account?) throws -> Void) {
         self.account = account
         self.session = session
         self.save = save
     }
 
-    public func signIn(_ account: Account) { set(account) }
+    public func signIn(_ account: Account) throws { try keep(account) }
 
-    public func signOut() { set(nil) }
+    public func signOut() { forget() }
 
     /// The server turned the access token down: refresh it before its next use.
     public func expire() { account?.expiresAt = .distantPast }
@@ -216,10 +216,10 @@ public actor SignedIn {
         refreshing = task
         do {
             let fresh = try await task.value
-            if self.account?.refreshToken == account.refreshToken { set(fresh) }
+            if self.account?.refreshToken == account.refreshToken { try keep(fresh) }
             return fresh.accessToken
         } catch SyncError.signedOut {
-            if self.account?.refreshToken == account.refreshToken { set(nil) }
+            if self.account?.refreshToken == account.refreshToken { forget() }
             throw SyncError.signedOut
         } catch {
             if refreshing == task { refreshing = nil }
@@ -227,9 +227,16 @@ public actor SignedIn {
         }
     }
 
-    private func set(_ account: Account?) {
+    /// Use `account` once it's saved.
+    private func keep(_ account: Account) throws {
         refreshing = nil
+        try save(account)
         self.account = account
-        save(account)
+    }
+
+    private func forget() {
+        refreshing = nil
+        account = nil
+        try? save(nil)
     }
 }

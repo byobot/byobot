@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
 
     init() {
         let account = Keychain.account()
-        signedIn = SignedIn(account) { Keychain.save($0) }
+        signedIn = SignedIn(account) { try Keychain.save($0) }
         server = account?.server
         opening = Task { await open() }
     }
@@ -209,7 +209,7 @@ final class AppModel: ObservableObject {
         do {
             let signIn = try await SignIn.begin(address)
             let account = try await signIn.finish(try await browser(signIn.page))
-            await signedIn.signIn(account)
+            try await signedIn.signIn(account)
             server = account.server
             syncProblem = nil
             await sync()
