@@ -1,8 +1,8 @@
 //! `cargo xtask rules [<base>]`: the repo's own rules, checked. A correction made once becomes a rule here, with a
 //! test that plants the mistake.
 //!
-//! It checks every tracked file; with a base, each commit since it; and the pull request's title, body and branch
-//! from `PR_TITLE`, `PR_BODY` and `PR_BRANCH`.
+//! It checks every tracked file; with a base, each commit since it; and the pull request's title, branch and, for a
+//! person's, body from `PR_TITLE`, `PR_BRANCH`, `PR_AUTHOR` and `PR_BODY`.
 
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -91,6 +91,19 @@ pub fn noreply(email: &str) -> bool {
 pub fn conventional(subject: &str) -> Option<String> {
     (!CONVENTIONAL.is_match(subject))
         .then(|| format!("{subject:?} isn't a Conventional Commit, such as `fix(core): refuse a missing location`"))
+}
+
+/// Why `body` lacks a `## Proof` section with something in it besides comments.
+pub fn proof(body: &str) -> Option<String> {
+    let Some((_, after)) = body.split_once("## Proof") else {
+        return Some("it has no ## Proof section; see .github/PULL_REQUEST_TEMPLATE.md".into());
+    };
+    let section = after.split("\n## ").next().unwrap().split("\n---").next().unwrap();
+    let mut text = section.to_string();
+    while let Some((before, rest)) = text.split_once("<!--") {
+        text = format!("{before}{}", rest.split_once("-->").map_or("", |(_, r)| r));
+    }
+    text.trim().is_empty().then(|| "its ## Proof section is empty".into())
 }
 
 /// Words the docs don't use, and why.
@@ -218,8 +231,10 @@ fn pull_request(found: &mut Vec<String>) {
     if let Some(title) = var("PR_TITLE") {
         conventional(&title).into_iter().chain(personal(&title)).for_each(|w| found.push(format!("the title: {w}")));
     }
-    if let Some(body) = var("PR_BODY") {
-        personal(&body).into_iter().for_each(|w| found.push(format!("the body: {w}")));
+    if let Some(author) = var("PR_AUTHOR") {
+        let body = var("PR_BODY").unwrap_or_default();
+        let proof = if author.ends_with("[bot]") { None } else { proof(&body) };
+        proof.into_iter().chain(personal(&body)).for_each(|w| found.push(format!("the body: {w}")));
     }
     if let Some(branch) = var("PR_BRANCH") {
         personal(&branch).into_iter().for_each(|w| found.push(format!("the branch: {w}")));
@@ -284,6 +299,16 @@ mod tests {
         for bad in ["Fix the store", "fix: ", "feature: add", "fix(Core): x", "fix:x", "Merge branch 'main'"] {
             assert!(conventional(bad).is_some(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_pull_request_shows_its_proof() {
+        let body = |proof: &str| format!("## Before\n\nx\n\n## Proof\n{proof}\n## Next\n\nz\n\n---\n_footer_");
+        assert_eq!(proof(&body("\n```\n$ byobot status\nok\n```\n")), None);
+        assert!(proof(&body("\n<!-- A transcript or screenshots. -->\n")).is_some());
+        assert!(proof(&body("")).is_some());
+        assert!(proof("## Before\n\nx\n\n## After\n\ny").is_some());
+        assert!(proof("## Proof\n\n---\n_footer_").is_some());
     }
 
     #[test]
