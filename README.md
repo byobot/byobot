@@ -36,6 +36,8 @@ byobot --profile guest account invite
 
 The invite is a link that lets that person set their password. An assistant connects to `https://byobot.example.com/mcp` and signs in to an account, which approves it to read, or to make changes too. `byobot --profile guest app list` shows the apps an account approved.
 
+The default profile isn't served. To bring its logbook into an account before anyone uses it, run `byobot export byobot-export.jsonl`, then `byobot --profile guest restore byobot-export.jsonl`.
+
 `cargo test` runs the tests. To build the app, see [`apps/ios`](apps/ios).
 
 ## More
