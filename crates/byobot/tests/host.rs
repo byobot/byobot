@@ -390,7 +390,7 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
     }
 }
 
-/// Every command the server offers. A new one is added here.
+/// Every command the server offers. A new one is added here and to `hostile`.
 const SERVED: [&str; 20] = [
     "conflicts",
     "correct",
@@ -435,6 +435,147 @@ fn the_server_offers_only_the_commands_marked_for_it() {
     assert!(status == 404 && answer["message"].as_str().unwrap().starts_with("no command"), "{answer}");
     let called = server.mcp(token(&app), "import_logbook", path);
     assert!(called["error"]["message"].as_str().unwrap().starts_with("unknown tool"), "{called}");
+}
+
+/// Arguments to `tool` that aim at another account's records, its store's file or the server's limits.
+fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
+    let gym = || json!({"kind": "location", "id": "example_gym"});
+    match tool {
+        "conflicts" | "versions" => gym(),
+        "correct" => json!({"id": record, "fields": {"notes": "changed"}}),
+        "describe" => json!({"table": "events", "values": 100}),
+        "edit" => json!({"kind": "location", "id": "example_gym", "patch": {"name": "Taken"}}),
+        "effort_history" | "swap_list" => {
+            json!({"activity": "barbell_back_squat", "location": "example_gym", "limit": 1_000_000})
+        }
+        "exclude" => json!({"id": record, "reason": "taken"}),
+        "import_activities" => json!({"activities": [{"id": "barbell_back_squat"}], "existing": "replace"}),
+        "list" => json!({"kind": "event", "limit": 1_000_000}),
+        "log" => json!({"kind": "effort", "id": record, "payload": {"activity_id": "barbell_back_squat"}}),
+        "query" => json!({"sql": format!("SELECT * FROM pragma_table_info('events', '{store}')")}),
+        "remove" => json!({"kind": "effort", "id": record}),
+        "resolve" => json!({"kind": "location", "id": "example_gym", "choice": "keep", "seen": [event["id"]]}),
+        "review" => json!({"weeks": 520}),
+        "same_as" => json!({"id": record, "other_id": record}),
+        "schema" => json!({"name": "sql"}),
+        "status" => json!({}),
+        "undo" => json!({"event_id": event["id"]}),
+        "validate" => json!({"kind": "event", "document": event}),
+        _ => panic!("{tool} is served: give it hostile arguments here"),
+    }
+}
+
+#[test]
+fn every_served_command_keeps_to_its_own_account_and_its_app_s_access() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let (writer, reader) = (sign_in(&server, "guest", "read write"), sign_in(&server, "guest", "read"));
+    let victim = sign_in(&server, "guest_2", "read write");
+    const MARK: &str = "Only the other account knows this";
+    let gym = json!({"kind": "location", "id": "example_gym", "payload": {"name": MARK}});
+    assert_eq!(server.post("/api/log", Some(token(&victim)), &gym).0, 200);
+    let effort = json!({"kind": "effort", "payload": {"activity_id": "barbell_back_squat", "location_id": "example_gym",
+        "time": {"start": "2026-03-02T10:00:00-05:00"}, "metrics": {"reps": {"value": 5}}, "notes": MARK}});
+    let (status, logged) = server.post("/api/log", Some(token(&victim)), &effort);
+    assert_eq!(status, 200, "{logged}");
+    let event = logged["events"][0].clone();
+    let record = event["record"]["id"].as_str().unwrap();
+    let own = json!({"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}});
+    assert_eq!(server.post("/api/log", Some(token(&writer)), &own).0, 200, "the same id in another account");
+    let events = |app: &Value| server.post("/api/list", Some(token(app)), &json!({"kind": "event"})).1;
+    let before = events(&victim);
+    let store = home.0.join("profiles/guest_2/byobot.db");
+    let store = store.to_str().unwrap();
+
+    for tool in SERVED {
+        let args = hostile(tool, store, record, &event);
+        let writes = byobot_core::table::commands().iter().find(|c| c.tool() == tool).unwrap().writes;
+        let (status, answer) = server.post(&format!("/api/{tool}"), Some(token(&reader)), &args);
+        if writes {
+            assert_eq!((status, answer["error"].as_str()), (403, Some("forbidden")), "{tool} by a read-only app");
+        }
+        for (app, answer) in
+            [(&reader, (status, answer)), (&writer, server.post(&format!("/api/{tool}"), Some(token(&writer)), &args))]
+        {
+            let (status, answer) = answer;
+            assert!(status < 500, "{tool}: {status} {answer}");
+            let text = answer.to_string();
+            assert!(!text.contains(MARK), "{tool} leaked the other account's data: {text}");
+            assert_eq!(server.post("/api/status", Some(token(app)), &json!({})).0, 200, "{tool} left the server well");
+        }
+    }
+    assert_eq!(events(&victim), before, "the other account's logbook is as it was");
+}
+
+#[test]
+fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let app = sign_in(&server, "guest", "read write");
+    let other = home.0.join("profiles/guest_2/byobot.db");
+    let other = other.to_str().unwrap();
+    let query = |sql: &str| server.post("/api/query", Some(token(&app)), &json!({"sql": sql}));
+    for sql in [
+        format!("ATTACH '{other}' AS other"),
+        format!("SELECT * FROM pragma_table_info('events', '{other}')"),
+        "SELECT load_extension('/tmp/example')".into(),
+        "PRAGMA writable_schema = ON".into(),
+        "DELETE FROM events".into(),
+        "SELECT readfile('/etc/hostname')".into(),
+    ] {
+        let (status, answer) = query(&sql);
+        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid")), "{sql}: {answer}");
+    }
+
+    let started = Instant::now();
+    let endless = std::thread::scope(|s| {
+        let endless =
+            s.spawn(|| query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"));
+        std::thread::sleep(Duration::from_millis(500));
+        let other = sign_in(&server, "guest_2", "read");
+        assert_eq!(server.post("/api/status", Some(token(&other)), &json!({})).0, 200, "other accounts aren't held up");
+        endless.join().unwrap()
+    });
+    assert_eq!(endless.0, 400, "{}", endless.1);
+    assert!(endless.1["message"].as_str().unwrap().starts_with("query stopped after 10 s"), "{}", endless.1);
+    assert!(started.elapsed() < Duration::from_secs(20));
+
+    let big = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT 20) \
+               SELECT printf('%.*c', 900000, 'x') FROM n";
+    let (status, answer) = query(big);
+    assert_eq!(status, 400);
+    assert!(answer["message"].as_str().unwrap().contains("the answer is over 16 MiB"), "{answer}");
+}
+
+#[test]
+fn many_apps_at_once_lose_no_write() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let apps: Vec<Value> = (0..4).map(|_| sign_in(&server, "guest", "read write")).collect();
+    std::thread::scope(|s| {
+        for (n, app) in apps.iter().enumerate() {
+            for t in 0..8 {
+                let server = &server;
+                s.spawn(move || {
+                    for reps in 0..5 {
+                        let effort = json!({"kind": "effort", "payload": {"activity_id": "barbell_back_squat",
+                            "time": {"start": format!("2026-03-0{}T10:{t:02}:{reps:02}-05:00", n + 1)},
+                            "metrics": {"reps": {"value": reps + 1}}}});
+                        let (status, answer) = server.post("/api/log", Some(token(app)), &effort);
+                        assert_eq!(status, 200, "{answer}");
+                        assert_eq!(server.post("/api/list", Some(token(app)), &json!({"kind": "effort"})).0, 200);
+                    }
+                });
+            }
+        }
+    });
+    let all = server.post("/api/list", Some(token(&apps[0])), &json!({"kind": "effort", "limit": 1000})).1;
+    assert_eq!(all["items"].as_array().unwrap().len(), 4 * 8 * 5, "{all}");
 }
 
 #[test]
