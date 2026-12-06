@@ -259,44 +259,57 @@ fn every_question_gets_its_answer() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Every value in `want`'s rows, each found among `got` or the words of one of its strings, as in "chest 6": a number,
-/// or a number written as text, to within 0.05 or half a percent, and a string ignoring case. The agent may round,
-/// order and shape its answer as it likes, and give up to ten facts beyond the ones asked for, but not list every
-/// number it saw.
-fn holds(got: &[Value], want: &Value) -> bool {
+/// Every value in `want`'s rows found in the agent's answer: a number to within 0.05 or half a percent, written with
+/// or without thousands separators and a unit, and a string as a whole word or phrase ignoring case, with `_` and a
+/// hyphen between letters read as spaces. The answer may give up to ten numbers beyond the ones asked for, but not
+/// list every number it saw.
+fn holds(answer: &str, want: &Value) -> bool {
     let want: Vec<&Value> = want.as_array().unwrap().iter().flat_map(|row| row.as_array().unwrap()).collect();
-    let words = |g: &Value| match g.as_str() {
-        Some(s) => s.split([' ', ':', ',', ';']).filter(|w| !w.is_empty()).map(Value::from).collect(),
-        None => vec![g.clone()],
+    let numbers: Vec<f64> = answer
+        .split(|c: char| !(c.is_alphanumeric() || ".,-%".contains(c)))
+        .filter_map(|t| {
+            t.trim_end_matches(['.', ','])
+                .trim_end_matches(|c: char| c.is_alphabetic() || c == '%')
+                .replace(',', "")
+                .parse()
+                .ok()
+        })
+        .collect();
+    let words = |s: &str| {
+        let c: Vec<char> = s.to_lowercase().chars().collect();
+        let spaced = |i: usize| i > 0 && i + 1 < c.len() && c[i - 1].is_alphabetic() && c[i + 1].is_alphabetic();
+        c.iter()
+            .enumerate()
+            .map(|(i, &ch)| if ch == '_' || (ch == '-' && spaced(i)) { ' ' } else { ch })
+            .collect::<String>()
     };
-    let matches = |g: &Value, w: &Value| match (g.as_f64().or_else(|| g.as_str()?.parse().ok()), w.as_f64()) {
-        (Some(g), Some(w)) => (g - w).abs() <= 0.05_f64.max(w.abs() * 0.005),
-        _ => g.as_str().zip(w.as_str()).is_some_and(|(g, w)| g.eq_ignore_ascii_case(w)),
+    let text = words(answer);
+    let edge = |c: Option<char>| !c.is_some_and(|c| c.is_alphanumeric() || c == '-');
+    let found = |w: &&Value| match w.as_f64() {
+        Some(w) => numbers.iter().any(|n| (n - w).abs() <= 0.05_f64.max(w.abs() * 0.005)),
+        None => {
+            let phrase = words(w.as_str().unwrap());
+            text.match_indices(&phrase)
+                .any(|(i, _)| edge(text[..i].chars().last()) && edge(text[i + phrase.len()..].chars().next()))
+        }
     };
-    let found = |w: &&Value| got.iter().any(|g| matches(g, w) || words(g).iter().any(|g| matches(g, w)));
-    got.iter().map(|g| words(g).len()).sum::<usize>() <= want.len() + 10 && want.iter().all(found)
+    numbers.len() <= want.iter().filter(|w| w.is_number()).count() + 10 && want.iter().all(found)
 }
 
 #[test]
 fn a_wrong_or_partial_answer_fails() {
     let want = json!([["2026-11-02", 4612.5], ["2026-11-09", 4200.0]]);
-    assert!(holds(&[json!(4200), json!("2026-11-09"), json!(4612.48), json!("2026-11-02")], &want));
-    assert!(!holds(&[json!("2026-11-02"), json!(4612.5), json!("2026-11-09")], &want), "a value missing");
-    assert!(!holds(&[json!("2026-11-02"), json!(4612.5), json!("2026-11-09"), json!(4250)], &want), "a wrong value");
-    let facts = |n: i32| (0..=n).map(|n| json!(4612.5 + n as f64)).collect::<Vec<_>>();
-    assert!(holds(&facts(10), &json!([[4612.5]])), "ten facts beyond the answer");
-    assert!(!holds(&facts(11), &json!([[4612.5]])), "a dump");
-    assert!(holds(&[json!("WHOOP"), json!(49)], &json!([[49.0, "whoop"]])));
-    assert!(holds(&[json!("2026-11-10"), json!("5.0")], &json!([["2026-11-10", 5.0]])), "a number as text");
-    assert!(holds(&[json!("chest 6"), json!("2026-11-02: 9")], &json!([["chest", 6], ["2026-11-02", 9]])), "in words");
-    assert!(
-        !holds(&[json!((0..12).map(|n| n.to_string()).collect::<Vec<_>>().join(" "))], &json!([[3]])),
-        "a dump in words"
-    );
-    assert!(
-        holds(&[json!(8), json!("2026-11-02"), json!("2026-11-18"), json!("Full body")], &json!([[8]])),
-        "with its facts"
-    );
+    assert!(holds("2026-11-09: 4,200 kg, and 2026-11-02: about 4612.48 kg.", &want));
+    assert!(!holds("2026-11-02: 4612.5 kg, and nothing on 2026-11-09.", &want), "a value missing");
+    assert!(!holds("2026-11-02: 4612.5 kg, and 2026-11-09: 4250 kg.", &want), "a wrong value");
+    let numbers = |n: i32| (0..=n).map(|n| (4612.5 + n as f64).to_string()).collect::<Vec<_>>().join(", ");
+    assert!(holds(&numbers(10), &json!([[4612.5]])), "ten numbers beyond the answer");
+    assert!(!holds(&numbers(11), &json!([[4612.5]])), "a dump");
+    assert!(holds("Your recovery was 35%.", &json!([[35.0]])), "a unit");
+    assert!(!holds("You did 9 sets on 2026-11-11.", &json!([[11]])), "a date's day is no number");
+    assert!(holds("49 per minute, from WHOOP.", &json!([[49.0, "whoop"]])));
+    assert!(holds("It was self-reported.", &json!([["self_reported"]])), "a hyphen for an underscore");
+    assert!(!holds("You trained in a homemade gym.", &json!([["home"]])), "part of a word");
 }
 
 /// The store the agent is asked about, written as the `example` profile of the byobot home `BYOBOT_EVALS_HOME`.
@@ -309,7 +322,7 @@ fn the_store_agents_are_asked_about() {
     build(&profile.join("byobot.db"));
 }
 
-/// The agent's answers in `BYOBOT_EVALS_ANSWERS`: a list of {question, values}, one per case.
+/// The agent's answers in `BYOBOT_EVALS_ANSWERS`: a list of {question, answer}, one per case.
 #[test]
 #[ignore]
 fn an_agent_answers_every_question() {
@@ -321,8 +334,8 @@ fn an_agent_answers_every_question() {
         .iter()
         .filter_map(|case| {
             let answer = answers.iter().find(|a| a["question"] == case["question"]);
-            let values = answer.and_then(|a| a["values"].as_array()).map(Vec::as_slice).unwrap_or_default();
-            (!holds(values, &case["answer"])).then(|| {
+            let text = answer.and_then(|a| a["answer"].as_str()).unwrap_or_default();
+            (!holds(text, &case["answer"])).then(|| {
                 format!("{}\n  got {}\n  want {}", case["question"], answer.unwrap_or(&Value::Null), case["answer"])
             })
         })
