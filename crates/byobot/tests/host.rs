@@ -233,8 +233,6 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     let mut phone = phone(&home, "phone");
     let ask = |phone: &Store| server.post("/sync", Some(self::token(&token)), &sync::request(phone, 2).unwrap()).1;
 
-    let joined = ask(&phone);
-    assert_eq!(sync::apply(&mut phone, &joined).unwrap(), Applied::Joined);
     let first = ask(&phone);
     assert_eq!(sync::apply(&mut phone, &first).unwrap(), Applied::Synced { more: false });
     for reps in 1..=5 {
@@ -243,6 +241,10 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     let assistant = sign_in(&server, "guest", "read write");
     let pushed = server.post("/sync", Some(self::token(&assistant)), &sync::request(&phone, 2).unwrap());
     assert_eq!(pushed.0, 403, "only an app approved to keep a copy syncs");
+    let mut nameless = sync::request(&phone, 2).unwrap();
+    nameless.as_object_mut().unwrap().remove("store_id");
+    let refused = server.post("/sync", Some(self::token(&token)), &nameless);
+    assert_eq!(refused.0, 400, "a phone that names no store sends nothing: {}", refused.1);
     let lost = ask(&phone);
     assert_eq!(lost["status"], "ok");
     let mut settled = false;
@@ -725,7 +727,7 @@ fn settle(server: &Server, token: &str, phone: &mut Store) {
         match sync::apply(phone, &answer).unwrap() {
             Applied::Synced { more: false } => return,
             Applied::Synced { more: true } => {}
-            Applied::Reset | Applied::Joined if !started_over => started_over = true,
+            Applied::Reset if !started_over => started_over = true,
             again => panic!("{again:?} twice"),
         }
     }
@@ -733,7 +735,7 @@ fn settle(server: &Server, token: &str, phone: &mut Store) {
 }
 
 #[test]
-fn two_phones_with_their_own_logbooks_and_an_imported_one_end_up_with_every_event() {
+fn two_phones_and_an_imported_logbook_end_up_with_every_event() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
@@ -747,13 +749,15 @@ fn two_phones_with_their_own_logbooks_and_an_imported_one_end_up_with_every_even
     assert_eq!(home.ok(&import)["events"], json!({"accepted": 1}));
 
     let (mut a, mut b) = (phone(&home, "a"), phone(&home, "b"));
+    let (ta, tb) = (sign_in(&server, "guest", "sync"), sign_in(&server, "guest", "sync"));
+    let (ta, tb) = (token(&ta), token(&tb));
+    settle(&server, ta, &mut a);
+    settle(&server, tb, &mut b);
     effort(&mut a, 1);
     sample(&mut a, "a1", 80.5);
     effort(&mut b, 2);
     sample(&mut b, "b1", 81.0);
     sample(&mut b, "a1", 81.5);
-    let (ta, tb) = (sign_in(&server, "guest", "sync"), sign_in(&server, "guest", "sync"));
-    let (ta, tb) = (token(&ta), token(&tb));
     settle(&server, ta, &mut a);
     settle(&server, tb, &mut b);
     settle(&server, ta, &mut a);
@@ -788,6 +792,7 @@ fn a_server_stopped_mid_sync_loses_and_doubles_nothing() {
     home.ok(&["--profile", "guest", "log", "location", "--id", "example_gym", r#"{"name": "Example gym"}"#]);
     let app = sign_in(&server, "guest", "sync");
     let mut phone = phone(&home, "phone");
+    settle(&server, token(&app), &mut phone);
     for reps in 0..1200 {
         effort(&mut phone, reps);
     }
@@ -821,6 +826,7 @@ fn big_events_sync_in_exchanges_the_server_takes() {
     account(&home, &server, "guest");
     let app = sign_in(&server, "guest", "sync");
     let mut mine = phone(&home, "phone");
+    settle(&server, token(&app), &mut mine);
     let text = "💪".repeat(3999);
     let plan = json!({"name": "Example plan", "goal": text, "notes": text, "starts_on": "2026-03-02"});
     for _ in 0..6 {

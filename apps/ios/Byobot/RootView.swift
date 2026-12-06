@@ -1,4 +1,4 @@
-// Four tabs: today's session first, then the week, history and settings, once the store is open.
+// Four tabs: today's session first, then the week, history and settings, once this phone holds your logbook.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -12,6 +12,8 @@ struct RootView: View {
         Group {
             if !model.ready {
                 LoadingView()
+            } else if !model.demo && !model.hasLogbook {
+                WelcomeView()
             } else {
                 TabView {
                     TodayView()

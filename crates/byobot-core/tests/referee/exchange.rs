@@ -63,7 +63,7 @@ fn same(a: &Store, b: &Store) {
 }
 
 #[test]
-fn a_new_phone_joins_and_both_sides_end_with_everything() {
+fn a_new_phone_takes_the_servers_store_and_both_sides_end_with_everything() {
     let d = Scratch::new();
     let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
     for reps in 1..8 {
@@ -84,7 +84,6 @@ fn events_a_phone_pulled_are_not_sent_back() {
     let d = Scratch::new();
     let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
     effort(&mut server, 5);
-    assert_eq!(exchange(&mut phone, &mut server), Applied::Joined);
     assert_eq!(exchange(&mut phone, &mut server), Applied::Synced { more: false });
     assert_eq!(ask(&phone)["events"], json!([]));
 }
@@ -102,78 +101,64 @@ fn logbook(s: &mut Store, workout: &str, reps: std::ops::Range<i64>) {
 }
 
 #[test]
-fn a_phone_with_a_logbook_joins_a_server_with_one_and_both_end_with_everything() {
+fn a_store_that_has_never_synced_names_no_store_and_holds_nothing() {
     let d = Scratch::new();
     let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
-    logbook(&mut server, "9a1b0000-0000-4000-8000-0000000000e1", 1..4);
-    logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e2", 4..8);
-    let (id, mine) = (server.store_id(), snapshot(&phone)["records"].clone());
-    assert_eq!(exchange(&mut phone, &mut server), Applied::Joined);
-    assert_eq!((phone.store_id(), phone.store_key()), (id.clone(), server.store_key()));
-    assert_eq!(snapshot(&phone)["records"], mine, "the phone keeps what it holds");
-    settle(&mut phone, &mut server);
-    assert_eq!(server.store_id(), id);
-    same(&phone, &server);
-    assert_eq!(server.records("effort").unwrap().len(), 7);
-    assert_eq!(server.records("source_record").unwrap().len(), 2);
-    let mut empty = open(&d, "empty");
-    settle(&mut empty, &mut server);
-    same(&empty, &server);
+    assert!(!sync::synced(&phone).unwrap());
+    let first = ask(&phone);
+    assert_eq!(first, json!({"sync": 1, "pulled": 0, "pushed": 0, "events": []}));
+    assert_eq!(answer(&mut server, &first)["store_key"].as_str().unwrap().len(), 64);
+    effort(&mut phone, 5);
+    assert!(matches!(sync::request(&phone, LIMIT), Err(Error::Conflict(_))));
+    let mut sneaky = first.clone();
+    sneaky["events"] = json!([effort(&mut server, 6)]);
+    assert!(matches!(sync::serve(&mut server, &sneaky, LIMIT), Err(Error::Invalid(_))));
+    let mut ahead = first;
+    ahead["pulled"] = json!(1);
+    assert!(matches!(sync::serve(&mut server, &ahead, LIMIT), Err(Error::Invalid(_))));
 }
 
 #[test]
-fn a_phone_brings_its_logbook_to_an_empty_server_and_others_share_it() {
+fn a_new_phone_takes_its_store_once_however_its_first_answers_arrive() {
     let d = Scratch::new();
-    let (mut server, mut early, mut phone) = (open(&d, "server"), open(&d, "early"), open(&d, "phone"));
-    settle(&mut early, &mut server);
-    logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e1", 1..8);
-    settle(&mut phone, &mut server);
-    assert_eq!(phone.store_id(), early.store_id());
-    same(&phone, &server);
-    settle(&mut early, &mut server);
-    same(&early, &server);
-}
-
-#[test]
-fn a_phone_that_moves_to_another_server_brings_everything_it_holds() {
-    let d = Scratch::new();
-    let (mut old, mut new) = (open(&d, "old"), open(&d, "new"));
-    effort(&mut old, 5);
-    effort(&mut new, 6);
-    let mut phone = phone_of(&d, &mut old, "phone");
-    effort(&mut phone, 7);
-    let stray = answer(&mut old, &ask(&phone));
-    settle(&mut phone, &mut new);
-    assert!(matches!(sync::apply(&mut phone, &stray), Err(Error::Invalid(_))), "an answer from the old server");
-    assert_eq!(ids(&new).len(), 3);
-    same(&phone, &new);
-}
-
-#[test]
-fn interrupting_a_join_at_any_exchange_loses_nothing() {
-    for cut in 0..8 {
-        let d = Scratch::new();
-        let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
-        logbook(&mut server, "9a1b0000-0000-4000-8000-0000000000e1", 1..4);
-        logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e2", 4..8);
-        let mut late = vec![];
-        for n in 0..8 {
-            let a = answer(&mut server, &ask(&phone));
-            if n == cut {
-                late.push(a);
-                effort(&mut phone, 50 + n);
-            } else {
-                sync::apply(&mut phone, &a).unwrap();
-            }
-        }
-        for a in late {
-            sync::apply(&mut phone, &a).unwrap();
-        }
-        settle(&mut phone, &mut server);
-        same(&phone, &server);
-        assert_eq!(server.records("effort").unwrap().len(), 8, "cut at exchange {cut}");
-        assert_eq!(server.records("source_record").unwrap().len(), 2, "cut at exchange {cut}");
+    let mut server = open(&d, "server");
+    for reps in 1..8 {
+        effort(&mut server, reps);
     }
+    let mut phone = open(&d, "phone");
+    let (first, second) = (answer(&mut server, &ask(&phone)), answer(&mut server, &ask(&phone)));
+    let mut moved = open(&d, "moved");
+    let other = answer(&mut moved, &ask(&phone));
+    assert_eq!(sync::apply(&mut phone, &second).unwrap(), Applied::Synced { more: true });
+    assert!(sync::synced(&phone).unwrap());
+    sync::apply(&mut phone, &first).unwrap();
+    assert!(matches!(sync::apply(&mut phone, &other), Err(Error::Invalid(_))), "a first answer from another store");
+    assert_eq!(phone.store_id(), server.store_id());
+    settle(&mut phone, &mut server);
+    same(&phone, &server);
+}
+
+#[test]
+fn a_phone_whose_server_holds_another_store_keeps_everything_and_counts_it_unsent() {
+    let d = Scratch::new();
+    let mut old = open(&d, "old");
+    effort(&mut old, 5);
+    let mut phone = phone_of(&d, &mut old, "phone");
+    logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e1", 1..3);
+    assert_eq!(sync::unsent(&phone).unwrap(), ids(&phone).len() as i64 - 1);
+    settle(&mut phone, &mut old);
+    assert_eq!(sync::unsent(&phone).unwrap(), 0);
+    let held = ids(&phone);
+    let mut new = open(&d, "new");
+    effort(&mut new, 7);
+    assert_eq!(exchange(&mut phone, &mut new), Applied::OtherStore);
+    assert_eq!((ids(&phone), ids(&new).len()), (held.clone(), 1));
+    assert_eq!(sync::unsent(&phone).unwrap(), held.len() as i64, "the new server holds none of it");
+    let mut restored = open(&d, "restored");
+    restored.restore(phone.export().unwrap().iter().map(String::as_str)).unwrap();
+    settle(&mut phone, &mut restored);
+    assert_eq!(sync::unsent(&phone).unwrap(), 0);
+    same(&phone, &restored);
 }
 
 #[test]
@@ -306,47 +291,35 @@ fn a_refused_event_is_kept_on_the_phone_with_a_short_reason() {
 }
 
 #[test]
-fn a_refusal_outlives_a_join_back_to_the_store_that_refused() {
+fn a_refusal_outlives_another_store_and_a_restore() {
     let d = Scratch::new();
     let mut server = open(&d, "server");
     effort(&mut server, 1);
-    let mut phone = open(&d, "phone");
-    assert_eq!(exchange(&mut phone, &mut server), Applied::Joined);
+    let mut phone = phone_of(&d, &mut server, "phone");
     let mine = effort(&mut phone, 5);
     let mut forged = mine.clone();
     forged["payload"]["notes"] = json!("other");
     server.accept(&forged).unwrap();
     let backup = server.export().unwrap();
     assert_eq!(exchange(&mut phone, &mut server), Applied::Synced { more: false });
+    assert_eq!(sync::unsent(&phone).unwrap(), 1, "the refused event");
     let late = answer(&mut server, &sync::request(&phone, 0).unwrap());
     let mut moved = open(&d, "moved");
-    assert_eq!(exchange(&mut phone, &mut moved), Applied::Joined);
+    assert_eq!(exchange(&mut phone, &mut moved), Applied::OtherStore);
     let mut restored = open(&d, "restored");
     restored.restore(backup.iter().map(String::as_str)).unwrap();
-    assert_eq!(exchange(&mut phone, &mut restored), Applied::Joined);
     sync::apply(&mut phone, &late).unwrap();
     settle(&mut phone, &mut restored);
     let refused = phone.rows("SELECT event_id FROM refused", &[]).unwrap();
     assert_eq!(refused.len(), 1, "the phone still shows its refused event");
-}
-
-#[test]
-fn a_phone_whose_logbook_was_imported_then_joins_and_adds_nothing_twice() {
-    let d = Scratch::new();
-    let (mut server, mut phone) = (open(&d, "server"), open(&d, "phone"));
-    logbook(&mut server, "9a1b0000-0000-4000-8000-0000000000e1", 1..3);
-    logbook(&mut phone, "9a1b0000-0000-4000-8000-0000000000e2", 3..6);
-    server.import(phone.export().unwrap().iter().map(String::as_str)).unwrap();
-    let imported = ids(&server);
-    settle(&mut phone, &mut server);
-    assert_eq!(ids(&server), imported, "every event the phone brings is one the import brought");
-    same(&phone, &server);
+    assert_eq!(sync::unsent(&phone).unwrap(), 1);
 }
 
 #[test]
 fn an_exchange_stops_adding_events_past_four_mib() {
     let d = Scratch::new();
-    let mut phone = open(&d, "phone");
+    let mut server = open(&d, "server");
+    let mut phone = phone_of(&d, &mut server, "phone");
     let text = "💪".repeat(3999);
     let plan = json!({"name": "Example plan", "goal": text, "notes": text, "starts_on": "2026-03-02"});
     let plans: Vec<New> = (0..200).map(|_| New { kind: "plan".into(), id: None, payload: plan.clone() }).collect();

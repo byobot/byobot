@@ -51,8 +51,8 @@ pub enum Applied {
     Synced { more: bool },
     /// The server's log changed under the phone; sync again from the start.
     Reset,
-    /// The phone now holds the server's store, with every event it held; sync again.
-    Joined,
+    /// The server holds another store; the phone keeps everything and counts it unsent.
+    OtherStore,
 }
 
 #[derive(uniffi::Object)]
@@ -116,11 +116,22 @@ impl Store {
         Ok(match applied {
             sync::Applied::Synced { more } => Applied::Synced { more },
             sync::Applied::Reset => Applied::Reset,
-            sync::Applied::Joined => Applied::Joined,
+            sync::Applied::OtherStore => Applied::OtherStore,
         })
     }
 
-    /// The whole logbook as `byobot export` writes it, for `byobot import logbook`. It holds the store's key.
+    /// Whether this store has synced with a server, and so holds that server's store.
+    pub fn synced(&self) -> Result<bool, Failure> {
+        Ok(sync::synced(&self.lock())?)
+    }
+
+    /// Events the server doesn't have yet, as far as the phone knows.
+    pub fn unsent(&self) -> Result<u64, Failure> {
+        Ok(sync::unsent(&self.lock())? as u64)
+    }
+
+    /// The whole logbook as `byobot export` writes it, for `byobot restore` or `byobot import logbook`. It holds the
+    /// store's key.
     pub fn export(&self) -> Result<String, Failure> {
         Ok(self.lock().export()?.concat())
     }
@@ -215,59 +226,35 @@ mod tests {
             let request: Value = serde_json::from_str(&phone.sync_request().unwrap()).unwrap();
             let answer = sync::serve(server, &request, sync::BATCH).unwrap();
             match phone.sync_apply(answer.to_string()).unwrap() {
-                Applied::Synced { more: true } | Applied::Reset | Applied::Joined => continue,
+                Applied::Synced { more: true } | Applied::Reset => continue,
                 done => return done,
             }
         }
     }
 
-    #[test]
-    fn a_phone_joins_a_server_and_both_end_with_every_event() {
-        let d = Dir::new();
-        let phone = d.phone();
-        let mut home = d.server("home");
-        let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
-        table::command_named("log")
-            .unwrap()
-            .run(&mut home, &json!({"kind": "human", "id": "me"}), gym.as_object().unwrap().clone())
-            .unwrap();
-
-        assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
-        assert_eq!(phone.generation(), 1, "what it pulled");
-        let home_spot = r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#;
-        phone.run("log".into(), home_spot.into()).unwrap();
-        assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
-        assert_eq!(phone.generation(), 2, "nothing new came back");
-
-        let listed = table::command_named("list")
-            .unwrap()
-            .run(
-                &mut home,
-                &json!({"kind": "human", "id": "me"}),
-                json!({"kind": "location"}).as_object().unwrap().clone(),
-            )
-            .unwrap();
-        let mut names: Vec<_> = listed["items"].as_array().unwrap().iter().map(|l| l["name"].clone()).collect();
-        names.sort_by_key(|n| n.to_string());
-        assert_eq!(names, [json!("Gym"), json!("Home")]);
-        let mut other = d.server("other");
-        assert_eq!(sync_with(&phone, &mut other), Applied::Synced { more: false });
-        assert_eq!(phone.lock().store_id(), other.store_id());
+    fn log_location(server: &mut store::Store, id: &str, name: &str) {
+        let args = json!({"kind": "location", "id": id, "payload": {"name": name}});
+        let log = table::command_named("log").unwrap();
+        log.run(server, &json!({"kind": "human", "id": "me"}), args.as_object().unwrap().clone()).unwrap();
     }
 
     #[test]
-    fn a_phone_with_its_own_events_brings_them_to_a_server_with_its_own() {
+    fn a_phone_takes_its_servers_store_and_both_end_with_every_event() {
         let d = Dir::new();
         let phone = d.phone();
-        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
         let mut home = d.server("home");
-        let me = json!({"kind": "human", "id": "me"});
-        let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
-        table::command_named("log").unwrap().run(&mut home, &me, gym.as_object().unwrap().clone()).unwrap();
+        log_location(&mut home, "gym", "Gym");
+        assert!(!phone.synced().unwrap());
+
         assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
+        assert!(phone.synced().unwrap());
         assert_eq!(phone.lock().store_id(), home.store_id());
+        assert_eq!(phone.generation(), 1, "what it pulled");
+        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+        assert_eq!(phone.unsent().unwrap(), 1);
+        assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
+        assert_eq!((phone.generation(), phone.unsent().unwrap()), (2, 0), "nothing new came back");
         assert_eq!(home.records("location").unwrap().len(), 2);
-        assert_eq!(phone.lock().records("location").unwrap().len(), 2);
         assert!(phone.sync_apply("{}".into()).is_err(), "not an answer");
 
         let generation = phone.generation();
@@ -279,29 +266,35 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_whose_export_was_imported_joins_without_doubling_anything() {
+    fn a_store_that_never_synced_sends_none_of_its_own_events() {
         let d = Dir::new();
         let phone = d.phone();
         phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
-        phone
-            .run("edit".into(), r#"{"kind": "location", "id": "home", "patch": {"name": "Home gym"}}"#.into())
-            .unwrap();
-        let weight = json!([{"source": "apple_health", "source_id": "a1", "type": "HKQuantityTypeIdentifierBodyMass",
-            "start": "2026-03-01T07:00:00Z", "end": "2026-03-01T07:00:00Z", "value": 80.5, "unit": "kg"}]);
-        phone.ingest(weight.to_string(), "[]".into()).unwrap();
-        let mut home = d.server("home");
-        let me = json!({"kind": "human", "id": "me"});
-        let gym = json!({"kind": "location", "id": "gym", "payload": {"name": "Gym"}});
-        table::command_named("log").unwrap().run(&mut home, &me, gym.as_object().unwrap().clone()).unwrap();
+        let Err(Failure::Refused { code, .. }) = phone.sync_request() else { panic!("asked with its own events") };
+        assert_eq!(code, "conflict");
+    }
 
+    #[test]
+    fn a_phone_whose_server_lost_its_store_brings_it_back_through_an_export() {
+        let d = Dir::new();
+        let phone = d.phone();
+        let mut home = d.server("home");
+        log_location(&mut home, "gym", "Gym");
+        sync_with(&phone, &mut home);
+        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+        let mut new = d.server("new");
+        log_location(&mut new, "park", "Park");
+
+        assert_eq!(sync_with(&phone, &mut new), Applied::OtherStore);
+        assert_eq!(phone.lock().records("location").unwrap().len(), 2, "the phone keeps everything");
+        let held = phone.lock().events(0).unwrap().len() as u64;
+        assert_eq!(phone.unsent().unwrap(), held);
         let export = phone.export().unwrap();
-        assert_eq!(home.import(export.lines()).unwrap()["events"], json!({"accepted": 3}));
-        let held = home.events(0).unwrap().len();
-        assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
-        assert_eq!(home.events(0).unwrap().len(), held, "the phone's events were the import's");
-        assert_eq!(phone.lock().events(0).unwrap().len(), held);
-        assert_eq!(home.records("source_record").unwrap().len(), 1);
-        assert_eq!(phone.lock().current("location", "home").unwrap().unwrap()["payload"]["name"], "Home gym");
+        assert_eq!(new.import(export.lines()).unwrap()["events"], json!({"accepted": held}));
+
+        let again = Store::open(d.0.join("again.db").to_string_lossy().into()).unwrap();
+        assert_eq!(sync_with(&again, &mut new), Applied::Synced { more: false });
+        assert_eq!(again.lock().records("location").unwrap().len(), 3);
     }
 
     #[test]

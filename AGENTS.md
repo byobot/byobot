@@ -22,7 +22,7 @@ CI runs all of these. A change is done when they pass.
 - A command reaches `byobot host` only when marked `on_server`, and only if it touches nothing outside its own account's store. Anything the host serves, a route or a served command, ships with an attacker-side test in `crates/byobot/tests/host.rs`: another account, a read-only app, hostile arguments, size and time limits, and many requests at once. `SERVED` and `hostile` there list every served command.
 - `schema/v1` is the source of truth. A schema change ships with fixtures in `schema/fixtures/v1`, regenerated Swift, and Rust and Swift tests.
 - Never edit generated files by hand: the paths `.gitattributes` marks `linguist-generated`.
-- The `events` table, the byobot logbook, is append-only; erase only blanks payloads. The one rewrite is `Store::join`, which signs a phone's source revisions again with its server's key.
+- The `events` table, the byobot logbook, is append-only; erase only blanks payloads.
 - Never bump `STORE_VERSION` for a derivation change; raise `RULES`.
 - Library activities follow `library/README.md`.
 - `spec/sync.qnt` models sync, where the phone and the server are replicas of one store, and `spec/access.qnt` who reaches which store on a server. Code follows its model: change the model first, and its rules must hold and still catch every bug planted in `spec/bugs.qnt`.

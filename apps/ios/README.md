@@ -1,6 +1,6 @@
 # byobot for iPhone
 
-The SwiftUI app. It logs workouts against your plan in the byobot core's store on the phone, and reads body measurements, heart, activity, mobility, vitals, sleep and workouts from Apple Health, but not nutrition or cycle tracking. The store is kept out of device backups. Sign in to your `byobot host` server in Settings and the phone syncs with it over HTTPS: when you open the app, a few seconds after you log, and now and then in the background. What the phone logged before signing in joins the server's logbook. The account stays in the phone's Keychain. Export logbook, under Server, shares the phone's whole logbook as a `byobot export` file.
+The SwiftUI app. It logs workouts against your plan in the byobot core's store on the phone, and reads body measurements, heart, activity, mobility, vitals, sleep and workouts from Apple Health, but not nutrition or cycle tracking. The store is kept out of device backups. The app logs nothing until you sign in to a `byobot host` server and the phone takes a copy of its logbook. From then on it logs offline too and syncs over HTTPS: when you open the app, a few seconds after you log, and now and then in the background. Signing out removes the phone's copy; it warns first when changes haven't reached the server. The account stays in the phone's Keychain. Export logbook, under Server, shares the phone's whole logbook as a `byobot export` file.
 
 `ByobotKit` is a thin Swift package over the core: one actor owns the store, off the main thread. `Byobot/` is the UI.
 
