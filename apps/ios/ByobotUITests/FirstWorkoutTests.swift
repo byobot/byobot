@@ -37,6 +37,9 @@ final class FirstWorkoutTests: XCTestCase {
         secret.typeText(password)
         screenshot("2 sign in")
         secret.typeText("\n")
+        // iOS may offer to save the password, and holds the sign-in until that's answered.
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 10) { notNow.tap() }
 
         let start = app.buttons["Start"]
         XCTAssertTrue(start.waitForExistence(timeout: 60), "today's planned session, from the server")
