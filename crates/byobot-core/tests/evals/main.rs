@@ -260,13 +260,13 @@ fn every_question_gets_its_answer() {
 }
 
 /// Every value in `want`'s rows found in the agent's answer: a number to within 0.05 or half a percent, written with
-/// or without thousands separators and a unit, and a string as a whole word or phrase ignoring case, with `_` and a
-/// hyphen between letters read as spaces. The answer may give up to ten numbers beyond the ones asked for, but not
-/// list every number it saw.
+/// or without thousands separators and a unit or in words up to ninety-nine, and a string as a whole word or phrase
+/// ignoring case, with `_` and a hyphen between letters read as spaces. The answer may give up to ten numbers in digits
+/// beyond the ones asked for, but not list every number it saw.
 fn holds(answer: &str, want: &Value) -> bool {
     let want: Vec<&Value> = want.as_array().unwrap().iter().flat_map(|row| row.as_array().unwrap()).collect();
-    let numbers: Vec<f64> = answer
-        .split(|c: char| !(c.is_alphanumeric() || ".,-%".contains(c)))
+    let tokens = || answer.split(|c: char| !(c.is_alphanumeric() || ".,-%".contains(c)));
+    let digits: Vec<f64> = tokens()
         .filter_map(|t| {
             t.trim_end_matches(['.', ','])
                 .trim_end_matches(|c: char| c.is_alphabetic() || c == '%')
@@ -275,6 +275,7 @@ fn holds(answer: &str, want: &Value) -> bool {
                 .ok()
         })
         .collect();
+    let numbers: Vec<f64> = digits.iter().copied().chain(tokens().filter_map(spelled)).collect();
     let words = |s: &str| {
         let c: Vec<char> = s.to_lowercase().chars().collect();
         let spaced = |i: usize| i > 0 && i + 1 < c.len() && c[i - 1].is_alphabetic() && c[i + 1].is_alphabetic();
@@ -293,7 +294,21 @@ fn holds(answer: &str, want: &Value) -> bool {
                 .any(|(i, _)| edge(text[..i].chars().last()) && edge(text[i + phrase.len()..].chars().next()))
         }
     };
-    numbers.len() <= want.iter().filter(|w| w.is_number()).count() + 10 && want.iter().all(found)
+    digits.len() <= want.iter().filter(|w| w.is_number()).count() + 10 && want.iter().all(found)
+}
+
+fn spelled(token: &str) -> Option<f64> {
+    const UNITS: &str = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen \
+        sixteen seventeen eighteen nineteen";
+    const TENS: &str = "twenty thirty forty fifty sixty seventy eighty ninety";
+    let token = token.trim_end_matches(['.', ',']).to_lowercase();
+    let unit = |w: &str| UNITS.split_whitespace().position(|u| u == w);
+    let ten = |w: &str| TENS.split_whitespace().position(|t| t == w).map(|i| 20 + 10 * i);
+    let n = match token.split_once('-') {
+        Some((t, u)) => ten(t)? + unit(u).filter(|u| (1..10).contains(u))?,
+        None => unit(&token).or_else(|| ten(&token))?,
+    };
+    Some(n as f64)
 }
 
 #[test]
@@ -310,6 +325,12 @@ fn a_wrong_or_partial_answer_fails() {
     assert!(holds("49 per minute, from WHOOP.", &json!([[49.0, "whoop"]])));
     assert!(holds("It was self-reported.", &json!([["self_reported"]])), "a hyphen for an underscore");
     assert!(!holds("You trained in a homemade gym.", &json!([["home"]])), "part of a word");
+    assert!(holds("Four days.", &json!([[4]])), "a number in words");
+    assert!(holds("On twenty-one days.", &json!([[21]])), "a compound number in words");
+    assert!(!holds("Five days.", &json!([[4]])), "a wrong number in words");
+    assert!(!holds("Someone walked.", &json!([[1]])), "a number word inside a word");
+    let words = ["one"; 12].join(", ");
+    assert!(holds(&format!("{words}: 4612.5 kg."), &json!([[4612.5]])), "number words are not a dump");
 }
 
 /// The store the agent is asked about, written as the `example` profile of the byobot home `BYOBOT_EVALS_HOME`.
