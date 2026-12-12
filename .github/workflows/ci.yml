@@ -1,6 +1,6 @@
 name: CI
 
-# nightly.yml soaks the referee and checks every state of the sync model.
+# deep.yml soaks the referee and checks every state of the sync model.
 on:
   push:
     branches: [main]
@@ -46,7 +46,7 @@ jobs:
       - name: cargo-mutants
         run: cargo install --locked cargo-mutants@27.1.0
       - name: The tests catch every mutant of a changed line
-        # scale's timings are noise beside other builds; it runs alone in the nightly.
+        # scale's timings are noise beside other builds; it runs alone in deep.yml.
         env:
           BASE: ${{ github.base_ref }}
         run: |
