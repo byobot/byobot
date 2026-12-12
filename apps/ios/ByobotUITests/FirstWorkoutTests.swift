@@ -28,6 +28,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("1 server")
         driver.tap("sign_in.button")
 
+        // The server's page opens in the sign-in browser, which runs outside the app and can take a while to start.
         let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
         let name = page.textFields.firstMatch
         let secret = page.secureTextFields.firstMatch
@@ -42,7 +43,6 @@ final class FirstWorkoutTests: XCTestCase {
         // An offer to save the password that holds the sign-in stays until answered. One that doesn't goes with the page.
         let notNow = app.buttons["Not Now"]
         if !driver.find("today.start").waitForExistence(timeout: 15), notNow.exists { notNow.tap() }
-
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server")
         driver.shot("3 today")
         driver.tap("today.start")
