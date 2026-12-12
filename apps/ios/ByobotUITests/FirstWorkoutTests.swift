@@ -28,15 +28,15 @@ final class FirstWorkoutTests: XCTestCase {
 
         let page = signInPage()
         let name = page.textFields.firstMatch
+        let secret = page.secureTextFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 30), "the server's sign-in page")
+        // The keyboard covers the password field once it's up, so fill that first, then the account above it.
+        secret.tap()
+        secret.typeText(password)
         name.tap()
         name.typeText(account)
-        // The keyboard covers the password field and Allow, so move and send with it as a person would.
-        page.buttons["Next"].tap()
-        let secret = page.secureTextFields.firstMatch
-        secret.typeText(password)
         screenshot("2 sign in")
-        secret.typeText("\n")
+        name.typeText("\n")
         // iOS may offer to save the password, and holds the sign-in until that's answered.
         let notNow = app.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 10) { notNow.tap() }
