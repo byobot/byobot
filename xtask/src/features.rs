@@ -31,8 +31,15 @@ fn assigned(swift: &str) -> HashSet<String> {
 fn map_identifiers(map: &Value) -> Vec<String> {
     let mut out = vec![];
     collect(map, "identifiers", &mut out);
-    collect(map, "prefix", &mut out);
+    out.extend(prefixes(map));
     out
+}
+
+/// The map's pattern prefixes: the only identifiers that take a suffix.
+fn prefixes(map: &Value) -> HashSet<String> {
+    let mut out = vec![];
+    collect(map, "prefix", &mut out);
+    out.into_iter().collect()
 }
 
 fn collect(value: &Value, key: &str, out: &mut Vec<String>) {
@@ -78,11 +85,11 @@ fn literal_identifiers(swift: &str) -> Vec<String> {
     LITERAL.captures_iter(swift).map(|c| c[1].to_string()).collect()
 }
 
-/// `ids` that aren't a known identifier or `known` plus a suffix.
-fn unknown(ids: &[String], known: &HashSet<String>) -> Vec<String> {
+/// `ids` that aren't a known identifier or one of `prefixes` plus a suffix.
+fn unknown(ids: &[String], known: &HashSet<String>, prefixes: &HashSet<String>) -> Vec<String> {
     let mut out: Vec<String> = ids
         .iter()
-        .filter(|id| !known.contains(*id) && !known.iter().any(|prefix| id.starts_with(&format!("{prefix}."))))
+        .filter(|id| !known.contains(*id) && !prefixes.iter().any(|prefix| id.starts_with(&format!("{prefix}."))))
         .cloned()
         .collect();
     out.sort();
@@ -131,7 +138,8 @@ mod tests {
         let root = root();
         let known = assigned(&read(&root.join(IDENTIFIERS)));
         let map: Value = serde_json::from_str(&read(&root.join(MAP))).unwrap();
-        let missing = unknown(&map_identifiers(&map), &known);
+        let prefixes = prefixes(&map);
+        let missing = unknown(&map_identifiers(&map), &known, &HashSet::new());
         assert!(missing.is_empty(), "in the feature map, not in AccessibilityId: {missing:?}");
 
         let launch = launch_source(&read(&root.join(LAUNCH_SWIFT)));
@@ -143,15 +151,17 @@ mod tests {
         assert!(literals.is_empty(), "views write their own identifiers: {literals:?}");
 
         let tests = swift_files(&root.join(UI_TESTS), "").join("\n");
-        let unknown_tests = unknown(&quoted_identifiers(&tests), &known);
+        let unknown_tests = unknown(&quoted_identifiers(&tests), &known, &prefixes);
         assert!(unknown_tests.is_empty(), "UI tests name identifiers the app doesn't define: {unknown_tests:?}");
     }
 
     #[test]
     fn a_map_identifier_the_enum_lacks_is_caught() {
-        let known = HashSet::from(["today.start".to_string()]);
-        assert_eq!(unknown(&["today.start".into(), "no.such".into()], &known), vec!["no.such".to_string()]);
-        assert!(unknown(&["today.start.extra".into()], &known).is_empty(), "a suffix of a known identifier is fine");
+        let known = HashSet::from(["today.start".to_string(), "week.session".to_string()]);
+        let prefixes = HashSet::from(["week.session".to_string()]);
+        assert_eq!(unknown(&["today.start".into(), "no.such".into()], &known, &prefixes), vec!["no.such".to_string()]);
+        assert!(unknown(&["week.session.lower_body".into()], &known, &prefixes).is_empty(), "a pattern takes a suffix");
+        assert_eq!(unknown(&["today.start.x".into()], &known, &prefixes), vec!["today.start.x".to_string()]);
     }
 
     #[test]
