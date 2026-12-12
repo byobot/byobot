@@ -224,6 +224,13 @@ public actor SignedIn {
         forget()
     }
 
+    /// Forget the account on this phone. The server is not told, so its approval of this app stays until it ends.
+    public func forget() {
+        refreshing = nil
+        account = nil
+        try? save(nil)
+    }
+
     /// The server turned the access token down: refresh it before its next use.
     public func expire() { account?.expiresAt = .distantPast }
 
@@ -258,9 +265,4 @@ public actor SignedIn {
         self.account = account
     }
 
-    private func forget() {
-        refreshing = nil
-        account = nil
-        try? save(nil)
-    }
 }

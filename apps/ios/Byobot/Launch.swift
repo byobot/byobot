@@ -1,0 +1,18 @@
+// Arguments a debug build accepts, so a UI test or an agent can open on a known screen. A release build ignores them.
+//
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import Foundation
+
+enum Launch: String {
+    /// Signed out, with nothing logged on this phone.
+    case fresh = "-byobot-fresh"
+    /// The sample plan and history, in a store of their own.
+    case sample = "-byobot-sample"
+    /// One record two writers changed, so Settings can settle it.
+    case conflict = "-byobot-sample-conflict"
+
+    static func requested() -> Set<Launch> {
+        Set(ProcessInfo.processInfo.arguments.compactMap(Launch.init(rawValue:)))
+    }
+}

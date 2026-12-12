@@ -1,0 +1,95 @@
+// The sample plan, history and a conflict, driven from feature_map.json. No one's real training data.
+//
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import XCTest
+
+final class SampleFlowTests: XCTestCase {
+    private var driver: AppDriver!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        driver = try AppDriver(self)
+    }
+
+    func testSampleDataOpensOnToday() {
+        driver.launch("fresh")
+        driver.tap("welcome.sample", timeout: 30)
+        let name = driver.find("today.session_name")
+        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        XCTAssertEqual(name.label, "Lower body")
+        XCTAssertTrue(driver.find("today.start").exists)
+        driver.shot("01 today")
+    }
+
+    func testLoggingASetAndFinishingTheSession() {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        XCTAssertTrue(driver.find("workout.focus_name").waitForExistence(timeout: 15))
+        XCTAssertEqual(driver.find("workout.focus_name").label, "Goblet Squat")
+        driver.shot("02 workout")
+        driver.tap("workout.log_set")
+        if driver.find("workout.rest_skip").waitForExistence(timeout: 10) {
+            driver.shot("03 rest")
+            driver.tap("workout.rest_skip")
+        }
+        let next = driver.find("workout.focus_name")
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Barbell Back Squat"),
+                                              object: next)
+        wait(for: [moved], timeout: 15)
+        driver.shot("04 set logged")
+        driver.tap("workout.finish")
+        driver.tap("workout.finish_confirm")
+        let sets = driver.find("summary.sets")
+        XCTAssertTrue(sets.waitForExistence(timeout: 15))
+        XCTAssertEqual(sets.label, "1/10")
+        driver.shot("05 summary")
+        driver.tap("summary.close")
+    }
+
+    func testTheWeekAndHistoryShowTheSample() {
+        driver.launch("sample")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("tab.week")
+        let lower = driver.find("week.session.lower_body")
+        let upper = driver.find("week.session.upper_body")
+        XCTAssertTrue(lower.waitForExistence(timeout: 10))
+        XCTAssertTrue(lower.label.contains("Lower body"))
+        XCTAssertTrue(upper.exists)
+        XCTAssertTrue(upper.label.contains("Upper body"))
+        driver.shot("06 week")
+        driver.openTab("tab.history")
+        let past = driver.find("history.session.lower_body")
+        XCTAssertTrue(past.waitForExistence(timeout: 10))
+        XCTAssertTrue(past.label.contains("Lower body"))
+        driver.shot("07 history")
+    }
+
+    func testSettingsLeavesTheSample() {
+        driver.launch("sample")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("tab.settings")
+        XCTAssertTrue(driver.find("settings.leave_demo").waitForExistence(timeout: 10))
+        driver.shot("08 settings")
+        driver.tap("settings.leave_demo")
+        XCTAssertTrue(driver.find("welcome.sample").waitForExistence(timeout: 10))
+        driver.shot("09 welcome")
+    }
+
+    func testAConflictCanBeSettled() {
+        driver.launch("conflict")
+        driver.openTab("tab.settings")
+        driver.tap("settings.conflict")
+        XCTAssertTrue(driver.find("conflict.keep").waitForExistence(timeout: 15))
+        let names = driver.app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == %@", "conflict.field.name"))
+        XCTAssertEqual(names.count, 2)
+        let labels = names.allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(labels.contains { $0.contains("Example Gym North") }, "\(labels)")
+        XCTAssertTrue(labels.contains { $0.contains("Example Gym South") }, "\(labels)")
+        driver.shot("10 conflict")
+        driver.tap("conflict.keep")
+        driver.gone("settings.conflict")
+        driver.shot("11 settled")
+    }
+}
