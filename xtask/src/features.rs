@@ -82,9 +82,7 @@ fn literal_identifiers(swift: &str) -> Vec<String> {
 fn unknown(ids: &[String], known: &HashSet<String>, patterns: &HashSet<String>) -> Vec<String> {
     let mut out: Vec<String> = ids
         .iter()
-        .filter(|id| {
-            !known.contains(*id) && !patterns.iter().any(|prefix| id.starts_with(&format!("{prefix}.")))
-        })
+        .filter(|id| !known.contains(*id) && !patterns.iter().any(|prefix| id.starts_with(&format!("{prefix}."))))
         .cloned()
         .collect();
     out.sort();
