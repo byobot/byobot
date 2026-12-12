@@ -7,9 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
-use byobot_core::store::{Options, Store};
-use byobot_core::sync::{self, Applied};
-use byobot_core::writes::{self, New};
+use byobot_core::table::{self, Applied, BATCH, Store, apply, ingest_samples, request};
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -210,14 +208,18 @@ fn token(answer: &Value) -> &str {
 
 fn phone(home: &Home, name: &str) -> Store {
     std::fs::create_dir_all(&home.0).unwrap();
-    Store::open(&home.0.join(format!("{name}.db")), Options::default()).unwrap()
+    table::open(&home.0.join(format!("{name}.db"))).unwrap()
 }
 
 fn effort(store: &mut Store, reps: i64) {
     let payload = json!({"activity_id": "barbell_back_squat", "time": {"start": "2026-03-02T10:00:00-05:00"},
         "metrics": {"reps": {"value": reps}}});
-    writes::log(store, &json!({"kind": "human", "id": "me"}), &[New { kind: "effort".into(), id: None, payload }])
-        .unwrap();
+    run(store, "log", json!({"kind": "effort", "payload": payload}));
+}
+
+fn run(store: &mut Store, name: &str, args: Value) {
+    let args = args.as_object().cloned().unwrap();
+    table::command_named(name).unwrap().run(store, &json!({"kind": "human", "id": "me"}), args).unwrap();
 }
 
 fn ids(store: &Store) -> Vec<String> {
@@ -234,17 +236,17 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     let token = sign_in(&server, "guest", "sync");
     assert_eq!(token["scope"], "read write sync");
     let mut phone = phone(&home, "phone");
-    let ask = |phone: &Store| server.post("/sync", Some(self::token(&token)), &sync::request(phone, 2).unwrap()).1;
+    let ask = |phone: &Store| server.post("/sync", Some(self::token(&token)), &request(phone, 2).unwrap()).1;
 
     let first = ask(&phone);
-    assert_eq!(sync::apply(&mut phone, &first).unwrap(), Applied::Synced { more: false });
+    assert_eq!(apply(&mut phone, &first).unwrap(), Applied::Synced { more: false });
     for reps in 1..=5 {
         effort(&mut phone, reps);
     }
     let assistant = sign_in(&server, "guest", "read write");
-    let pushed = server.post("/sync", Some(self::token(&assistant)), &sync::request(&phone, 2).unwrap());
+    let pushed = server.post("/sync", Some(self::token(&assistant)), &request(&phone, 2).unwrap());
     assert_eq!(pushed.0, 403, "only an app approved to keep a copy syncs");
-    let mut nameless = sync::request(&phone, 2).unwrap();
+    let mut nameless = request(&phone, 2).unwrap();
     nameless.as_object_mut().unwrap().remove("store_id");
     let refused = server.post("/sync", Some(self::token(&token)), &nameless);
     assert_eq!(refused.0, 400, "a phone that names no store sends nothing: {}", refused.1);
@@ -253,8 +255,8 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     let mut settled = false;
     for _ in 0..20 {
         let answer = ask(&phone);
-        let applied = sync::apply(&mut phone, &answer).unwrap();
-        assert_eq!(sync::apply(&mut phone, &answer).unwrap(), applied, "an answer taken twice changes nothing more");
+        let applied = apply(&mut phone, &answer).unwrap();
+        assert_eq!(apply(&mut phone, &answer).unwrap(), applied, "an answer taken twice changes nothing more");
         if applied == (Applied::Synced { more: false }) {
             settled = true;
             break;
@@ -531,7 +533,7 @@ fn every_served_command_keeps_to_its_own_account_and_its_app_s_access() {
 
     for tool in SERVED {
         let args = hostile(tool, store, record, &event);
-        let writes = byobot_core::table::commands().iter().find(|c| c.tool() == tool).unwrap().writes;
+        let writes = table::commands().iter().find(|c| c.tool() == tool).unwrap().writes;
         let (status, answer) = server.post(&format!("/api/{tool}"), Some(token(&reader)), &args);
         if writes {
             assert_eq!((status, answer["error"].as_str()), (403, Some("forbidden")), "{tool} by a read-only app");
@@ -754,12 +756,12 @@ fn sample(store: &mut Store, id: &str, kg: f64) {
     let sample = json!({"source": "apple_health", "source_id": id, "type": "HKQuantityTypeIdentifierBodyMass",
         "start": "2026-03-01T07:00:00Z", "end": "2026-03-01T07:00:00Z", "value": kg, "unit": "kg",
         "raw": {"modified_at": "2026-03-01T08:00:00Z"}});
-    byobot_core::sources::ingest_samples(store, &[sample], &[]).unwrap();
+    ingest_samples(store, &[sample], &[]).unwrap();
 }
 
 /// The account's store as the server kept it.
 fn kept(home: &Home) -> Store {
-    Store::open(&home.0.join("profiles/guest/byobot.db"), Options::default()).unwrap()
+    table::open(&home.0.join("profiles/guest/byobot.db")).unwrap()
 }
 
 /// Each live record's current version and whether it's in conflict, and the erased records.
@@ -772,8 +774,8 @@ fn records(store: &Store) -> Value {
 fn settle(server: &Server, token: &str, phone: &mut Store) {
     let mut started_over = false;
     for _ in 0..20 {
-        let answer = server.post("/sync", Some(token), &sync::request(phone, sync::BATCH).unwrap()).1;
-        match sync::apply(phone, &answer).unwrap() {
+        let answer = server.post("/sync", Some(token), &request(phone, BATCH).unwrap()).1;
+        match apply(phone, &answer).unwrap() {
             Applied::Synced { more: false } => return,
             Applied::Synced { more: true } => {}
             Applied::Reset if !started_over => started_over = true,
@@ -812,13 +814,13 @@ fn two_phones_and_an_imported_logbook_end_up_with_every_event() {
     settle(&server, ta, &mut a);
     assert_eq!(a.store_id(), b.store_id());
 
-    let late = server.post("/sync", Some(tb), &sync::request(&b, sync::BATCH).unwrap()).1;
+    let late = server.post("/sync", Some(tb), &request(&b, BATCH).unwrap()).1;
     effort(&mut b, 3);
     let gone = a.records("effort").unwrap()[0].0.id.clone();
-    writes::erase(&mut a, &json!({"kind": "human", "id": "me"}), "effort", &gone, false).unwrap();
+    run(&mut a, "erase", json!({"kind": "effort", "id": gone.clone()}));
     settle(&server, ta, &mut a);
     settle(&server, tb, &mut b);
-    sync::apply(&mut b, &late).unwrap();
+    apply(&mut b, &late).unwrap();
     settle(&server, tb, &mut b);
     settle(&server, ta, &mut a);
 
@@ -847,16 +849,16 @@ fn a_server_stopped_mid_sync_loses_and_doubles_nothing() {
     }
     sample(&mut phone, "a1", 80.5);
     for after in [0, 20, 100, 200, 400, 600, 900] {
-        let request = sync::request(&phone, sync::BATCH).unwrap();
+        let sent = request(&phone, BATCH).unwrap();
         let (agent, url, token) = (server.agent.clone(), format!("{}/sync", server.url), token(&app).to_string());
         let call = std::thread::spawn(move || {
-            let mut r = agent.post(url).header("Authorization", &format!("Bearer {token}")).send_json(&request).ok()?;
+            let mut r = agent.post(url).header("Authorization", &format!("Bearer {token}")).send_json(&sent).ok()?;
             serde_json::from_str::<Value>(&r.body_mut().read_to_string().ok()?).ok()
         });
         std::thread::sleep(Duration::from_millis(after));
         drop(server);
         if let Some(answer) = call.join().unwrap() {
-            sync::apply(&mut phone, &answer).unwrap();
+            apply(&mut phone, &answer).unwrap();
         }
         server = Server::at(&home, port);
     }
@@ -879,8 +881,8 @@ fn big_events_sync_in_exchanges_the_server_takes() {
     let text = "💪".repeat(3999);
     let plan = json!({"name": "Example plan", "goal": text, "notes": text, "starts_on": "2026-03-02"});
     for _ in 0..6 {
-        let plans: Vec<New> = (0..50).map(|_| New { kind: "plan".into(), id: None, payload: plan.clone() }).collect();
-        writes::log(&mut mine, &json!({"kind": "human", "id": "me"}), &plans).unwrap();
+        let payload: Vec<Value> = (0..50).map(|_| json!({"kind": "plan", "payload": plan})).collect();
+        run(&mut mine, "log", json!({"kind": "batch", "payload": payload}));
     }
     settle(&server, token(&app), &mut mine);
     let mut other = phone(&home, "other");

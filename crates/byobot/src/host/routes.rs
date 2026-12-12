@@ -13,8 +13,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use byobot_core::error::Error;
-use byobot_core::sources::plain_text;
-use byobot_core::sync;
+use byobot_core::table::{self, plain_text};
 use http_body_util::Limited;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -145,7 +144,7 @@ async fn deadline(request: Request, next: Next) -> Response {
     }
 }
 
-/// One sync exchange with a phone, as `byobot_core::sync` runs it. Only an app approved to keep a copy of the
+/// One sync exchange with a phone, as the table runs it. Only an app approved to keep a copy of the
 /// logbook syncs, since what it pushes can say anyone wrote it.
 async fn sync_with(request: Request) -> Response {
     let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
@@ -157,7 +156,7 @@ async fn sync_with(request: Request) -> Response {
     if !syncs {
         return refusal(&Error::Forbidden("this app wasn't approved to keep a copy of the logbook".into()));
     }
-    answer(reach.owner.run(move |store| sync::serve(store, &sent, sync::BATCH)).await)
+    answer(reach.owner.run(move |store| table::serve(store, &sent, table::BATCH)).await)
 }
 
 /// A command from the table, as over MCP: `POST /api/<tool name>` with its arguments as a JSON object.

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use byobot_core::error::Error;
-use byobot_core::{sources, store, sync, table};
+use byobot_core::table;
 use serde_json::{Map, Value, json};
 
 uniffi::setup_scaffolding!("ByobotCore");
@@ -57,7 +57,7 @@ pub enum Applied {
 
 #[derive(uniffi::Object)]
 pub struct Store {
-    store: Mutex<store::Store>,
+    store: Mutex<table::Store>,
     generation: AtomicU64,
 }
 
@@ -67,7 +67,7 @@ impl Store {
     /// main thread.
     #[uniffi::constructor]
     pub fn open(path: String) -> Result<Arc<Store>, Failure> {
-        let store = store::Store::open(path.as_ref(), store::Options::default())?;
+        let store = table::open(path.as_ref())?;
         Ok(Arc::new(Store { store: Mutex::new(store), generation: AtomicU64::new(0) }))
     }
 
@@ -91,8 +91,7 @@ impl Store {
             Value::Array(items) => Ok(items),
             _ => Err(refused(format!("{name} is a JSON list"))),
         };
-        let events =
-            sources::ingest_samples(&mut self.lock(), &list("samples", &samples)?, &list("deleted", &deleted)?)?;
+        let events = table::ingest_samples(&mut self.lock(), &list("samples", &samples)?, &list("deleted", &deleted)?)?;
         if !events.is_empty() {
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
@@ -101,7 +100,7 @@ impl Store {
 
     /// The next request to send the server.
     pub fn sync_request(&self) -> Result<String, Failure> {
-        Ok(sync::request(&self.lock(), sync::BATCH)?.to_string())
+        Ok(table::request(&self.lock(), table::BATCH)?.to_string())
     }
 
     /// Apply the server's answer to the last request.
@@ -109,25 +108,25 @@ impl Store {
         let answer = parsed("answer", &answer)?;
         let mut store = self.lock();
         let before = store.head()?;
-        let applied = sync::apply(&mut store, &answer)?;
+        let applied = table::apply(&mut store, &answer)?;
         if store.head()? != before {
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
         Ok(match applied {
-            sync::Applied::Synced { more } => Applied::Synced { more },
-            sync::Applied::Reset => Applied::Reset,
-            sync::Applied::OtherStore => Applied::OtherStore,
+            table::Applied::Synced { more } => Applied::Synced { more },
+            table::Applied::Reset => Applied::Reset,
+            table::Applied::OtherStore => Applied::OtherStore,
         })
     }
 
     /// Whether this store has synced with a server, and so holds that server's store.
     pub fn synced(&self) -> Result<bool, Failure> {
-        Ok(sync::synced(&self.lock())?)
+        Ok(table::synced(&self.lock())?)
     }
 
     /// Events the server doesn't have yet, as far as the phone knows.
     pub fn unsent(&self) -> Result<u64, Failure> {
-        Ok(sync::unsent(&self.lock())? as u64)
+        Ok(table::unsent(&self.lock())? as u64)
     }
 
     /// The whole logbook as `byobot export` writes it, for `byobot restore` or `byobot import logbook`. It holds the
@@ -143,7 +142,7 @@ impl Store {
 }
 
 impl Store {
-    fn lock(&self) -> MutexGuard<'_, store::Store> {
+    fn lock(&self) -> MutexGuard<'_, table::Store> {
         // a panic mid-write rolled its transaction back, so the store is still whole
         self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -169,8 +168,8 @@ mod tests {
             Store::open(self.0.join("phone.db").to_string_lossy().into()).unwrap()
         }
 
-        fn server(&self, name: &str) -> store::Store {
-            store::Store::open(&self.0.join(format!("{name}.db")), store::Options::default()).unwrap()
+        fn server(&self, name: &str) -> table::Store {
+            table::open(&self.0.join(format!("{name}.db"))).unwrap()
         }
     }
 
@@ -221,10 +220,10 @@ mod tests {
     }
 
     /// A server in the same process: exchanges until the phone has nothing more, returning the last outcome.
-    fn sync_with(phone: &Store, server: &mut store::Store) -> Applied {
+    fn sync_with(phone: &Store, server: &mut table::Store) -> Applied {
         loop {
             let request: Value = serde_json::from_str(&phone.sync_request().unwrap()).unwrap();
-            let answer = sync::serve(server, &request, sync::BATCH).unwrap();
+            let answer = table::serve(server, &request, table::BATCH).unwrap();
             match phone.sync_apply(answer.to_string()).unwrap() {
                 Applied::Synced { more: true } | Applied::Reset => continue,
                 done => return done,
@@ -232,7 +231,7 @@ mod tests {
         }
     }
 
-    fn log_location(server: &mut store::Store, id: &str, name: &str) {
+    fn log_location(server: &mut table::Store, id: &str, name: &str) {
         let args = json!({"kind": "location", "id": id, "payload": {"name": name}});
         let log = table::command_named("log").unwrap();
         log.run(server, &json!({"kind": "human", "id": "me"}), args.as_object().unwrap().clone()).unwrap();

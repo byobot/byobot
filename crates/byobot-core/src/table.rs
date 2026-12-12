@@ -1,6 +1,8 @@
 //! The command table: every data command once, with its help, its arguments and what it does. The program turns it
 //! into CLI commands, MCP tools and HTTP, and the app calls it through the FFI, so everyone gets the same commands.
+//! The program and the FFI import the core from here and from `error`.
 
+use std::path::Path;
 use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
@@ -11,9 +13,20 @@ use crate::query;
 use crate::reads::{self, Detail};
 use crate::review;
 use crate::sources;
-use crate::store::Store;
 use crate::sync;
 use crate::writes::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
+
+pub use crate::reads::guide;
+pub use crate::sources::{ingest, ingest_samples, last_start, plain_text};
+/// The store a command runs on. Open one with [`open`].
+pub use crate::store::Store;
+pub use crate::sync::{Applied, BATCH, apply, request, serve, synced, unsent};
+pub use crate::time::Moment;
+
+/// Open the store at `path`, making it if there is none.
+pub fn open(path: &Path) -> Result<Store> {
+    Store::open(path, crate::store::Options::default())
+}
 
 /// How long `query` and `describe` may run.
 const SECONDS: f64 = 10.0;
