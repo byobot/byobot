@@ -730,4 +730,19 @@ mod tests {
         let newer = Contract::with_schemas(shipped.registry().clone(), schemas).unwrap();
         assert_eq!(newer.check(&effort), Ok(()));
     }
+
+    #[test]
+    fn a_known_kind_whose_payload_its_rules_cant_read_is_refused() {
+        let effort = json!({
+            "id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": 1,
+            "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
+            "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000", "actor": {"kind": "human", "id": "check"}, "prev": [],
+            "payload": {"activity_id": "row", "time": {"start": "soon"}},
+        });
+        let shipped = Contract::shipped();
+        let mut schemas: Vec<Value> = SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
+        schemas[1]["$defs"]["header"]["properties"]["time"] = json!({});
+        let lax = Contract::with_schemas(shipped.registry().clone(), schemas).unwrap();
+        assert_eq!(lax.check(&effort), Err(Rejected("payload can't be read".into())));
+    }
 }
