@@ -1,6 +1,7 @@
 //! Developer commands: `cargo xtask gen [--check]`, `cargo xtask traces [--check]`, `cargo xtask ios`,
 //! `cargo xtask rules [<base>]` and `cargo xtask whoop-snapshot <openapi.json>`.
 
+mod comments;
 #[cfg(test)]
 mod contrast;
 mod ios;
