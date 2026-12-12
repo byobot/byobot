@@ -17,14 +17,10 @@ struct RootView: View {
                 WelcomeView()
             } else {
                 TabView {
-                    TodayView()
-                        .tabItem { Label("today", systemImage: "figure.strengthtraining.traditional") }
-                    NavigationStack { PlanView() }
-                        .tabItem { Label("week", systemImage: "calendar") }
-                    NavigationStack { HistoryView() }
-                        .tabItem { Label("history", systemImage: "clock.arrow.circlepath") }
-                    NavigationStack { SettingsView() }
-                        .tabItem { Label("settings", systemImage: "gearshape") }
+                    tab("today", "figure.strengthtraining.traditional", .tabToday) { TodayView() }
+                    tab("week", "calendar", .tabWeek) { NavigationStack { PlanView() } }
+                    tab("history", "clock.arrow.circlepath", .tabHistory) { NavigationStack { HistoryView() } }
+                    tab("settings", "gearshape", .tabSettings) { NavigationStack { SettingsView() } }
                 }
                 .background(TabBarNames())
             }
@@ -35,23 +31,31 @@ struct RootView: View {
             Text(model.message ?? "").identifier(.alertMessage)
         }
     }
+
+    /// The symbol is left out of accessibility, or the tab button takes the symbol's name instead of `id`.
+    private func tab<V: View>(_ title: String, _ symbol: String, _ id: AccessibilityId,
+                              @ViewBuilder _ content: () -> V) -> some View {
+        content().tabItem {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: symbol).accessibilityHidden(true)
+            }
+            .identifier(id)
+        }
+    }
 }
 
-/// The tab button's identifier. SwiftUI names the button after its symbol, so the item is named here by its title.
+/// Names the four tab items, in order, on the bar itself. The button otherwise keeps the symbol's name.
 private struct TabBarNames: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Marker { Marker() }
     func updateUIViewController(_ marker: Marker, context: Context) { marker.apply() }
 
     final class Marker: UIViewController {
-        private static let names = [
-            "today": AccessibilityId.tabToday.rawValue, "week": AccessibilityId.tabWeek.rawValue,
-            "history": AccessibilityId.tabHistory.rawValue, "settings": AccessibilityId.tabSettings.rawValue,
+        private static let ids = [
+            AccessibilityId.tabToday.rawValue, AccessibilityId.tabWeek.rawValue,
+            AccessibilityId.tabHistory.rawValue, AccessibilityId.tabSettings.rawValue,
         ]
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            apply()
-        }
 
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
@@ -59,31 +63,23 @@ private struct TabBarNames: UIViewControllerRepresentable {
         }
 
         func apply() {
-            for item in tabBar()?.items ?? [] {
-                if let title = item.title, let id = Self.names[title] { item.accessibilityIdentifier = id }
+            guard let bar = Self.bar(in: Self.keyWindow()?.rootViewController?.view) else { return }
+            for (item, id) in zip(bar.items ?? [], Self.ids) {
+                item.accessibilityIdentifier = id
             }
         }
 
-        private func tabBar() -> UITabBar? {
-            var current: UIViewController? = self
-            while let controller = current {
-                if let tab = controller as? UITabBarController { return tab.tabBar }
-                if let tab = controller.tabBarController { return tab.tabBar }
-                current = controller.parent
-            }
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            for root in scenes.flatMap(\.windows).compactMap(\.rootViewController) {
-                if let tab = Self.find(root) { return tab.tabBar }
+        private static func keyWindow() -> UIWindow? {
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows).first { $0.isKeyWindow }
+        }
+
+        private static func bar(in view: UIView?) -> UITabBar? {
+            if let bar = view as? UITabBar { return bar }
+            for subview in view?.subviews ?? [] {
+                if let bar = bar(in: subview) { return bar }
             }
             return nil
-        }
-
-        private static func find(_ controller: UIViewController) -> UITabBarController? {
-            if let tab = controller as? UITabBarController { return tab }
-            for child in controller.children {
-                if let tab = find(child) { return tab }
-            }
-            return controller.presentedViewController.flatMap(find)
         }
     }
 }
