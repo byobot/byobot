@@ -47,8 +47,12 @@ pub fn check(repo: &Path) -> Vec<String> {
         Ok(text) => parse_allowlist(&text),
         Err(why) => return vec![why],
     };
+    let paths = match tracked(repo) {
+        Ok(paths) => paths,
+        Err(why) => return vec![why],
+    };
     let mut have = BTreeMap::new();
-    for path in tracked(repo) {
+    for path in paths {
         if !is_source(&path) || allow.contains(&path) {
             continue;
         }
@@ -107,10 +111,17 @@ fn is_source(path: &str) -> bool {
     path.ends_with(".rs") || path.ends_with(".swift")
 }
 
-fn tracked(repo: &Path) -> Vec<String> {
-    let out = Command::new("git").args(["ls-files", "-z"]).current_dir(repo).output().unwrap();
-    assert!(out.status.success(), "git ls-files: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8(out.stdout).unwrap().split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect()
+fn tracked(repo: &Path) -> Result<Vec<String>, String> {
+    let out = Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(repo)
+        .output()
+        .map_err(|e| format!("git ls-files: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git ls-files: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let text = String::from_utf8(out.stdout).map_err(|e| format!("git ls-files isn't UTF-8: {e}"))?;
+    Ok(text.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())
 }
 
 fn scan(text: &str, mut i: usize, end: usize, swift: bool, close_paren: bool) -> (usize, usize) {
@@ -417,7 +428,7 @@ let t = "\(foo // inside
 
     #[test]
     fn the_repo_matches_its_baseline() {
-        let found = check(&crate::root());
+        let found = check(&crate::root().unwrap());
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
 
