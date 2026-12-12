@@ -179,6 +179,19 @@ mod tests {
     }
 
     #[test]
+    fn a_deletion_of_an_older_source_revision_leaves_the_current_one_shown() {
+        let put = |id: &str, at: &str| {
+            json!({"id": id, "op": "put", "hlc": "1", "prev": [],
+                "payload": {"source": "whoop", "source_type": "sleep", "source_id": "s", "raw": {"updated_at": at}}})
+        };
+        let older = put("a", "2026-03-01T11:00:00Z");
+        let current = put("b", "2026-03-02T11:00:00Z");
+        let deleted = json!({"id": "r", "op": "retract", "hlc": "1795100000000-000000", "prev": ["a"]});
+        let index = Index::of("source_record", &[older, current, deleted], |_| true).unwrap();
+        assert_eq!((index.current, index.live), (Some("b".into()), true));
+    }
+
+    #[test]
     fn a_source_revised_at_the_deletions_millisecond_is_not_revised_after_it() {
         let revision =
             |at: &str| json!({"payload": {"source": "whoop", "source_type": "sleep", "raw": {"updated_at": at}}});
