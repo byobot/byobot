@@ -2,7 +2,7 @@
 //! test that plants the mistake.
 //!
 //! It checks every tracked file; with a base, each commit since it; and the pull request's title, branch and, for a
-//! person's, body from `PR_TITLE`, `PR_BRANCH`, `PR_AUTHOR` and `PR_BODY`.
+//! person's, body from `PR_TITLE`, `PR_BRANCH`, `PR_AUTHOR` and `PR_BODY`. Plain comments are counted in `comments`.
 
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -241,12 +241,18 @@ fn pull_request(found: &mut Vec<String>) {
     }
 }
 
-pub fn check(base: Option<&str>) -> ExitCode {
+fn gather(repo: &Path, base: Option<&str>) -> Vec<String> {
     let mut found = vec![];
-    tree(&root(), &mut found);
+    tree(repo, &mut found);
+    found.extend(crate::comments::check(repo));
     if let Some(base) = base {
-        commits(&root(), base, &mut found);
+        commits(repo, base, &mut found);
     }
+    found
+}
+
+pub fn check(base: Option<&str>) -> ExitCode {
+    let mut found = gather(&root(), base);
     pull_request(&mut found);
     for f in &found {
         eprintln!("{f}");
@@ -369,5 +375,25 @@ mod tests {
         let bad = json!({"properties": {"loadType": {"enum": ["Barbell", "plate-loaded"]}},
             "$defs": {"Set": {}}, "settings": {"home zone": "x"}});
         assert_eq!(names(&bad).len(), 5, "{:?}", names(&bad));
+    }
+
+    #[test]
+    fn an_added_comment_fails_the_rules() {
+        let repo = std::env::temp_dir().join(format!("xtask-rules-comments-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::create_dir_all(repo.join("xtask")).unwrap();
+        std::fs::write(repo.join("src/lib.rs"), "fn f() {\n    // planted\n}\n").unwrap();
+        std::fs::write(repo.join(crate::comments::BASELINE), "").unwrap();
+        std::fs::write(repo.join(crate::comments::ALLOWLIST), "").unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["add", "."]);
+        assert_eq!(
+            gather(&repo, None),
+            vec![
+                "src/lib.rs: 1 comment, baseline 0; move the guidance into a name, a type, a test, or a check message"
+            ]
+        );
+        std::fs::remove_dir_all(&repo).unwrap();
     }
 }
