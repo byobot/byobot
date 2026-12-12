@@ -757,4 +757,13 @@ mod tests {
         assert_eq!(out["blocks"][0]["id"], "p.0");
         assert_eq!(ids, ["p.0.1", "p.0.0", "p.0.2"]);
     }
+
+    #[test]
+    fn a_new_part_id_skips_ones_already_taken() {
+        let old = json!([{"id": "p.0", "efforts": [{"id": "p.0.0", "activity_id": "row"}]}]);
+        let new = json!({"blocks": [{"efforts": [{"activity_id": "row"}, {"activity_id": "plank"}]}]});
+        let out = parts("p", new, old.as_array().unwrap());
+        let ids: Vec<&Value> = out["blocks"][0]["efforts"].as_array().unwrap().iter().map(|e| &e["id"]).collect();
+        assert_eq!(ids, ["p.0.0", "p.0.1"]);
+    }
 }
