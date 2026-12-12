@@ -24,7 +24,7 @@
     {
       "id": "workout",
       "entry": "Today's Start, or See it first, or a session on the week tab.",
-      "identifiers": ["workout.start", "workout.log_set", "workout.edit", "workout.finish", "workout.finish_confirm", "workout.focus_name", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.reorder", "workout.log_else", "workout.done"]
+      "identifiers": ["workout.start", "workout.log_set", "workout.edit", "workout.finish", "workout.finish_confirm", "workout.focus_name", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.reorder", "workout.log_else", "workout.done", "workout.done_finish"]
     },
     {
       "id": "exercise",

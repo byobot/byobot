@@ -76,6 +76,7 @@ enum AccessibilityId: String {
     case workoutClockRemaining = "workout.clock_remaining"
     case workoutClockStop = "workout.clock_stop"
     case workoutDone = "workout.done"
+    case workoutDoneFinish = "workout.done_finish"
     case workoutElsewhere = "workout.elsewhere"
     case workoutMissing = "workout.missing"
 

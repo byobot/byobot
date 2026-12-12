@@ -35,7 +35,6 @@ final class AppDriver: NSObject {
         app.launch()
     }
 
-    /// The first match, so two controls with one identifier (both Finish buttons) still resolve.
     func find(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id)).firstMatch
     }

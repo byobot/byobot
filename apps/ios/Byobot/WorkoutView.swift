@@ -202,7 +202,7 @@ struct WorkoutView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Style.accentFill)
                 .controlSize(.large)
-                .identifier(.workoutFinish)
+                .identifier(.workoutDoneFinish)
             }
             .padding(.vertical, 8)
         }
