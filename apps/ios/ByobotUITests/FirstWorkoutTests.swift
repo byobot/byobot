@@ -37,11 +37,11 @@ final class FirstWorkoutTests: XCTestCase {
         name.typeText(account)
         screenshot("2 sign in")
         name.typeText("\n")
-        // iOS may offer to save the password, and holds the sign-in until that's answered.
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 10) { notNow.tap() }
-
+        // iOS may offer to save the password. An offer that holds the sign-in stays until answered; one that doesn't
+        // goes away with the sign-in page, so only a held one is answered.
         let start = app.buttons["Start"]
+        let notNow = app.buttons["Not Now"]
+        if !start.waitForExistence(timeout: 15) && notNow.exists { notNow.tap() }
         XCTAssertTrue(start.waitForExistence(timeout: 60), "today's planned session, from the server")
         screenshot("3 today")
         start.tap()
