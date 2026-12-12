@@ -894,6 +894,24 @@ fn a_list_marks_a_record_a_newer_byobot_also_wrote() {
 }
 
 #[test]
+fn a_record_a_newer_byobot_wrote_can_be_erased_but_not_changed() {
+    let d = Scratch::new();
+    let mut a = open(&d, "a");
+    let id = rid(&log(&mut a, "effort", None, effort(5)));
+    let b = peer(&d, &a, "b");
+    drop(b);
+    let mut b = reopen_with_effort_v2(&d, "b");
+    sync(&mut a, &mut b);
+    writes::edit(&mut b, &me(), "effort", &id, &json!({"notes": "easy"})).unwrap();
+    sync(&mut a, &mut b);
+    let refused = |r: Result<Value, Error>| matches!(r, Err(Error::Conflict(m)) if m.contains("newer byobot"));
+    assert!(refused(writes::edit(&mut a, &me(), "effort", &id, &json!({"notes": "hard"}))));
+    assert!(refused(writes::remove(&mut a, &me(), "effort", &id, None)));
+    writes::erase(&mut a, &me(), "effort", &id, false).unwrap();
+    assert!(a.record("effort", &id).unwrap().is_some_and(|r| r.erased));
+}
+
+#[test]
 fn a_device_whose_clock_runs_days_ahead_is_named() {
     let d = Scratch::new();
     let mut a = open(&d, "a");
