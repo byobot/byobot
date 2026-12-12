@@ -35,19 +35,23 @@ final class AppDriver: NSObject {
         app.launch()
     }
 
+    /// The first match, so two controls with one identifier (both Finish buttons) still resolve.
     func find(_ id: String) -> XCUIElement {
-        app.descendants(matching: .any)[id]
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id)).firstMatch
     }
 
-    /// The tab bar button. The identifier is set on the tab, so this is where it shows up.
+    /// The tab bar button. Its identifier is the tab's name, not the symbol's.
     func tab(_ id: String) -> XCUIElement {
         app.tabBars.buttons[id]
     }
 
     func tap(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         let element = find(id)
+        if !element.waitForExistence(timeout: 2) {
+            for _ in 0..<6 where !element.exists { app.swipeUp() }
+        }
         XCTAssertTrue(element.waitForExistence(timeout: timeout), id, file: file, line: line)
-        reveal(element)
+        for _ in 0..<6 where !element.isHittable { app.swipeUp() }
         element.tap()
     }
 
@@ -69,10 +73,4 @@ final class AppDriver: NSObject {
         test.wait(for: [exp], timeout: timeout)
     }
 
-    /// Scroll until `element` can be tapped. Lists run past the bottom of the screen.
-    private func reveal(_ element: XCUIElement) {
-        for _ in 0..<8 where !element.isHittable {
-            app.swipeUp()
-        }
-    }
 }

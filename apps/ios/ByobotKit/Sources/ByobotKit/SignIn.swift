@@ -221,15 +221,13 @@ public actor SignedIn {
     /// Ask the server to end this app's approval, if it can be reached, then forget the tokens.
     public func signOut() async {
         if let account { try? await SignIn.revoke(session, account) }
-        forget()
+        clear()
     }
 
+    #if DEBUG
     /// Forget the account on this phone. The server is not told, so its approval of this app stays until it ends.
-    public func forget() {
-        refreshing = nil
-        account = nil
-        try? save(nil)
-    }
+    public func forget() { clear() }
+    #endif
 
     /// The server turned the access token down: refresh it before its next use.
     public func expire() { account?.expiresAt = .distantPast }
@@ -250,7 +248,7 @@ public actor SignedIn {
             if self.account?.refreshToken == account.refreshToken { try keep(fresh) }
             return fresh.accessToken
         } catch SyncError.signedOut {
-            if self.account?.refreshToken == account.refreshToken { forget() }
+            if self.account?.refreshToken == account.refreshToken { clear() }
             throw SyncError.signedOut
         } catch {
             if refreshing == task { refreshing = nil }
@@ -265,4 +263,9 @@ public actor SignedIn {
         self.account = account
     }
 
+    private func clear() {
+        refreshing = nil
+        account = nil
+        try? save(nil)
+    }
 }

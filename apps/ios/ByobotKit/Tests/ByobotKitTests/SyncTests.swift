@@ -125,7 +125,8 @@ final class SyncTests: XCTestCase {
     func testASampleConflictKeepsBothNamesOfExampleGym() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.sampleConflict()
-        let conflict = try XCTUnwrap(try await core.book().conflicts.first)
+        let book = try await core.book()
+        let conflict = try XCTUnwrap(book.conflicts.first)
         XCTAssertEqual(conflict.kind, "location")
         XCTAssertEqual(conflict.recordId, "example_gym")
         let names = Set(conflict.versions.compactMap { $0.payload?["name"]?.string })

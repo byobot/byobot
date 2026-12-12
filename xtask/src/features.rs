@@ -12,7 +12,8 @@ use crate::root;
 
 static ASSIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"= "([^"]+)""#).unwrap());
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)""#).unwrap());
-static LITERAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"accessibilityIdentifier\(\s*"([^"]*)""#).unwrap());
+static LITERAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:accessibilityIdentifier|\.identifier)\(\s*"([^"]*)""#).unwrap());
 static LAUNCH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-byobot-[a-z0-9-]+").unwrap());
 
 const IDENTIFIERS: &str = "apps/ios/Byobot/AccessibilityId.swift";
@@ -155,8 +156,8 @@ mod tests {
 
     #[test]
     fn a_view_that_writes_its_own_identifier_is_caught() {
-        let swift = "Button(\"Start\").accessibilityIdentifier(\"today.start\")\n";
-        assert_eq!(literal_identifiers(swift), vec!["today.start".to_string()]);
+        let swift = "Button(\"Start\").accessibilityIdentifier(\"today.start\")\n.identifier(\"today.start\")\n";
+        assert_eq!(literal_identifiers(swift), vec!["today.start".to_string(), "today.start".to_string()]);
         assert!(literal_identifiers("Text(\"Start\").identifier(.todayStart)\n").is_empty());
     }
 
