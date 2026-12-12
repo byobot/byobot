@@ -1,7 +1,13 @@
 //! The command line, run as a program.
 
-// This crate lives under crates/, and Clippy only treats a path starting with tests/ as an integration test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::dbg_macro, clippy::todo, clippy::unimplemented)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::dbg_macro,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "clippy.toml's test allowances only reach paths starting with tests/, and this crate lives under crates/"
+)]
 
 mod support;
 
