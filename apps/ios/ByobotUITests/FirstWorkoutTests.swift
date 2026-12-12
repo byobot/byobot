@@ -6,10 +6,11 @@
 import XCTest
 
 final class FirstWorkoutTests: XCTestCase {
-    private let app = XCUIApplication()
+    private var driver: AppDriver!
 
-    override func setUp() {
+    override func setUpWithError() throws {
         continueAfterFailure = false
+        driver = try AppDriver(self)
     }
 
     func testSignInDoTodaysSessionAndSendIt() throws {
@@ -17,14 +18,15 @@ final class FirstWorkoutTests: XCTestCase {
         let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
         let account = try XCTUnwrap(env["BYOBOT_ACCOUNT"], "the account to sign in to")
         let password = try XCTUnwrap(env["BYOBOT_PASSWORD"], "its password")
-        app.launch()
+        let app = driver.app
+        driver.launch("fresh")
 
-        let address = app.textFields["byobot.example.com"]
+        let address = driver.find("sign_in.address")
         XCTAssertTrue(address.waitForExistence(timeout: 30))
         address.tap()
         address.typeText(server)
-        screenshot("1 server")
-        app.buttons["Sign in"].tap()
+        driver.shot("1 server")
+        driver.tap("sign_in.button")
 
         let page = signInPage()
         let name = page.textFields.firstMatch
@@ -35,52 +37,39 @@ final class FirstWorkoutTests: XCTestCase {
         page.buttons["Next"].tap()
         let secret = page.secureTextFields.firstMatch
         secret.typeText(password)
-        screenshot("2 sign in")
+        driver.shot("2 sign in")
         secret.typeText("\n")
         // iOS may offer to save the password, and holds the sign-in until that's answered.
         let notNow = app.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 10) { notNow.tap() }
 
-        let start = app.buttons["Start"]
-        XCTAssertTrue(start.waitForExistence(timeout: 60), "today's planned session, from the server")
-        screenshot("3 today")
-        start.tap()
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server")
+        driver.shot("3 today")
+        driver.tap("today.start")
 
-        let done = app.buttons["Done as planned"]
-        XCTAssertTrue(done.waitForExistence(timeout: 10))
-        screenshot("4 workout")
-        done.tap()
+        XCTAssertTrue(driver.find("workout.log_set").waitForExistence(timeout: 10))
+        driver.shot("4 workout")
+        driver.tap("workout.log_set")
 
-        let finish = app.buttons["Finish session"].firstMatch
-        XCTAssertTrue(finish.waitForExistence(timeout: 10))
-        screenshot("5 set logged")
-        finish.tap()
-        app.buttons["Finish"].firstMatch.tap()
-        let close = app.buttons["Close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10), "the session's summary")
-        screenshot("6 finished")
-        close.tap()
+        XCTAssertTrue(driver.find("workout.finish").waitForExistence(timeout: 10))
+        driver.shot("5 set logged")
+        driver.tap("workout.finish")
+        driver.tap("workout.finish_confirm")
+        XCTAssertTrue(driver.find("summary.close").waitForExistence(timeout: 10), "the session's summary")
+        driver.shot("6 finished")
+        driver.tap("summary.close")
 
-        app.tabBars.buttons["settings"].tap()
-        let sync = app.buttons["Sync now"]
-        for _ in 0..<10 where !sync.isHittable { app.swipeUp() }
-        XCTAssertTrue(sync.isHittable, "your server, at the end of settings")
-        sync.tap()
+        driver.openTab("tab.settings")
+        let sync = driver.find("settings.sync")
+        driver.tap("settings.sync")
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
-        screenshot("7 sent")
+        driver.shot("7 sent")
     }
 
     /// The server's page in the sign-in browser, which runs outside the app.
     private func signInPage() -> XCUIApplication {
         let browser = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        return browser.wait(for: .runningForeground, timeout: 15) ? browser : app
-    }
-
-    private func screenshot(_ name: String) {
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
+        return browser.wait(for: .runningForeground, timeout: 15) ? browser : driver.app
     }
 }

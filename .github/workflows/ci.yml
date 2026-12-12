@@ -217,8 +217,9 @@ jobs:
           -derivedDataPath build
           CODE_SIGNING_ALLOWED=NO
 
-  # The app as a person uses it, against a real server: CI plans today's session on the server, the test signs in, does
-  # it and finishes it, and the server must then hold the set. Its screenshots are the run's artifact.
+  # The app as a person uses it on the simulator. One test signs in to a real server, does today's session and sends
+  # it; the server must then hold the set. The others follow apps/ios/feature_map.json on the sample data. Screenshots
+  # from every test are the run's artifact.
   ios-ui:
     name: iPhone app, used on the simulator
     runs-on: xcode-27
@@ -271,7 +272,7 @@ jobs:
       - name: Generate the Xcode project
         working-directory: apps/ios
         run: xcodegen generate
-      - name: Sign in, do today's session and send it
+      - name: Use the app on the simulator
         working-directory: apps/ios
         env:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443

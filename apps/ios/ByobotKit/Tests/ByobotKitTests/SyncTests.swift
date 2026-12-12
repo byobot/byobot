@@ -122,6 +122,16 @@ final class SyncTests: XCTestCase {
         } catch {}
     }
 
+    func testASampleConflictKeepsBothNamesOfExampleGym() async throws {
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        try await core.sampleConflict()
+        let conflict = try XCTUnwrap(try await core.book().conflicts.first)
+        XCTAssertEqual(conflict.kind, "location")
+        XCTAssertEqual(conflict.recordId, "example_gym")
+        let names = Set(conflict.versions.compactMap { $0.payload?["name"]?.string })
+        XCTAssertEqual(names, ["Example Gym North", "Example Gym South"])
+    }
+
     func testTheExchangeIsAnAuthorizedPostToSync() async throws {
         XCTAssertThrowsError(try Server(url: URL(string: "http://example.com")!) { "t" })
         let config = URLSessionConfiguration.ephemeral

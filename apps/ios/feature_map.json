@@ -1,0 +1,182 @@
+{
+  "launch": {
+    "fresh": "-byobot-fresh",
+    "sample": "-byobot-sample",
+    "conflict": "-byobot-sample-conflict"
+  },
+  "screens": [
+    {
+      "id": "loading",
+      "entry": "Shown while the store opens, before any other screen.",
+      "identifiers": ["loading.label"]
+    },
+    {
+      "id": "welcome",
+      "entry": "The app opens here until this phone holds a logbook. Debug launch fresh starts signed out.",
+      "identifiers": ["welcome.sample", "welcome.signed_in", "welcome.try_again", "welcome.sign_out", "welcome.problem", "sign_in.address", "sign_in.button", "sign_in.problem"]
+    },
+    {
+      "id": "today",
+      "entry": "The today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan.",
+      "identifiers": ["tab.today", "today.session_name", "today.progress", "today.next", "today.start", "today.see_first", "today.continue", "today.continue_unplanned", "today.unplanned", "today.sample", "today.empty"]
+    },
+    {
+      "id": "workout",
+      "entry": "Today's Start, or See it first, or a session on the week tab.",
+      "identifiers": ["workout.start", "workout.log_set", "workout.edit", "workout.finish", "workout.finish_confirm", "workout.focus_name", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.reorder", "workout.log_else", "workout.done"]
+    },
+    {
+      "id": "exercise",
+      "entry": "Tap an exercise on the workout screen.",
+      "identifiers": ["exercise.done", "exercise.plan", "exercise.reason", "exercise.back"]
+    },
+    {
+      "id": "log",
+      "entry": "Edit on the set card, or Log something else.",
+      "identifiers": ["log.cancel", "log.save", "log.activity_field", "log.notes", "log.add_measure"]
+    },
+    {
+      "id": "summary",
+      "entry": "Finish, then confirm, at the end of a planned session.",
+      "identifiers": ["summary.sets", "summary.time", "summary.close"]
+    },
+    {
+      "id": "session",
+      "entry": "Something unplanned, from Today or the week tab.",
+      "identifiers": ["session.start", "session.log_else", "session.finish", "session.finish_confirm"]
+    },
+    {
+      "id": "week",
+      "entry": "The week tab.",
+      "identifiers": ["tab.week", "week.session", "week.continue", "week.unplanned", "week.empty"]
+    },
+    {
+      "id": "history",
+      "entry": "The history tab.",
+      "identifiers": ["tab.history", "history.session", "history.empty"]
+    },
+    {
+      "id": "settings",
+      "entry": "The settings tab. The sample's Leave the demo is at the top. The server's Sync now is at the end.",
+      "identifiers": ["tab.settings", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "gym.menu"]
+    },
+    {
+      "id": "conflict",
+      "entry": "A row under Conflicts in Settings. Debug launch conflict opens Settings with one to settle.",
+      "identifiers": ["settings.conflict", "conflict.keep", "conflict.field"]
+    }
+  ],
+  "patterns": [
+    {"prefix": "today.plan_line", "suffix": "the activity id"},
+    {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
+    {"prefix": "history.session", "suffix": "the session name, lowercase, other characters as underscores"},
+    {"prefix": "history.effort", "suffix": "the effort id"},
+    {"prefix": "workout.exercise", "suffix": "the planned effort id"},
+    {"prefix": "workout.metric", "suffix": "the metric name"},
+    {"prefix": "workout.nudge.minus", "suffix": "the metric name"},
+    {"prefix": "workout.nudge.plus", "suffix": "the metric name"},
+    {"prefix": "exercise.reason_chip", "suffix": "the reason, lowercase, other characters as underscores"},
+    {"prefix": "exercise.alternative", "suffix": "the activity id"},
+    {"prefix": "log.field", "suffix": "the metric name"},
+    {"prefix": "summary.exercise", "suffix": "the activity id"},
+    {"prefix": "settings.equipment", "suffix": "the equipment id"},
+    {"prefix": "conflict.field", "suffix": "the field name"}
+  ],
+  "flows": [
+    {
+      "id": "today",
+      "summary": "Look around with the sample and see today's session.",
+      "steps": [
+        "Launch fresh.",
+        "Tap welcome.sample.",
+        "Today shows today.session_name Lower body and today.start."
+      ],
+      "identifiers": ["welcome.sample", "today.session_name", "today.start"]
+    },
+    {
+      "id": "start_workout",
+      "summary": "Start today's sample session.",
+      "steps": [
+        "Launch sample.",
+        "Tap today.start.",
+        "The workout shows workout.focus_name and workout.log_set."
+      ],
+      "identifiers": ["today.start", "workout.focus_name", "workout.log_set"]
+    },
+    {
+      "id": "log_a_set",
+      "summary": "Log the set on the card, and skip the rest that follows it.",
+      "steps": [
+        "From the workout, tap workout.log_set.",
+        "If workout.rest_skip is showing, tap it.",
+        "The set is logged and workout.finish is on the screen."
+      ],
+      "identifiers": ["workout.log_set", "workout.rest_skip", "workout.finish"]
+    },
+    {
+      "id": "finish_session",
+      "summary": "Finish the session and read the summary.",
+      "steps": [
+        "Tap workout.finish, then workout.finish_confirm.",
+        "The summary shows summary.sets.",
+        "Tap summary.close."
+      ],
+      "identifiers": ["workout.finish", "workout.finish_confirm", "summary.sets", "summary.close"]
+    },
+    {
+      "id": "week",
+      "summary": "The sample week lists both sessions.",
+      "steps": [
+        "Launch sample.",
+        "Open tab.week.",
+        "week.session.lower_body and week.session.upper_body are listed."
+      ],
+      "identifiers": ["tab.week", "week.session"]
+    },
+    {
+      "id": "history",
+      "summary": "History lists the sample session from a few days ago.",
+      "steps": [
+        "Launch sample.",
+        "Open tab.history.",
+        "history.session.lower_body is listed."
+      ],
+      "identifiers": ["tab.history", "history.session"]
+    },
+    {
+      "id": "settings",
+      "summary": "Leave the sample and return to the signed-out screen.",
+      "steps": [
+        "Launch sample.",
+        "Open tab.settings.",
+        "Tap settings.leave_demo.",
+        "welcome.sample is back."
+      ],
+      "identifiers": ["tab.settings", "settings.leave_demo", "welcome.sample"]
+    },
+    {
+      "id": "sync_conflict",
+      "summary": "Settle a record two writers changed.",
+      "steps": [
+        "Launch conflict.",
+        "Open tab.settings and tap settings.conflict.",
+        "Both names of example_gym are on the screen.",
+        "Tap conflict.keep.",
+        "settings.conflict is gone."
+      ],
+      "identifiers": ["tab.settings", "settings.conflict", "conflict.keep", "conflict.field"]
+    },
+    {
+      "id": "sign_in",
+      "summary": "Sign in to a server, do today's planned session and send it.",
+      "steps": [
+        "Launch fresh, with the server's address, account and password in the environment.",
+        "Type the address into sign_in.address and tap sign_in.button.",
+        "Sign in on the server's page.",
+        "Tap today.start, workout.log_set, workout.finish and workout.finish_confirm.",
+        "Open tab.settings and tap settings.sync."
+      ],
+      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.log_set", "workout.finish", "workout.finish_confirm", "summary.close", "tab.settings", "settings.sync"]
+    }
+  ]
+}

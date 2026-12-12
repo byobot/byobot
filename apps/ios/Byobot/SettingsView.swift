@@ -16,8 +16,10 @@ struct SettingsView: View {
                     Button("Leave the demo", role: .destructive) { model.leaveDemo() }
                         .tint(Style.danger)
                         .foregroundStyle(Style.danger)
+                        .identifier(.settingsLeaveDemo)
                 } else {
                     Button("Look around with sample data") { model.startDemo() }
+                        .identifier(.settingsSample)
                 }
             } header: {
                 Text("Demo")
@@ -30,6 +32,7 @@ struct SettingsView: View {
                 Section {
                     ForEach(model.book.conflicts) { conflict in
                         NavigationLink(ConflictView.title(conflict)) { ConflictView(conflict: conflict) }
+                            .identifier(.settingsConflict)
                     }
                 } header: {
                     Text("Conflicts")
@@ -49,12 +52,15 @@ struct SettingsView: View {
                 Section {
                     if model.healthEnabled {
                         LabeledContent("Last read", value: Format.ago(model.book.health.readAt))
+                            .identifier(.settingsHealthRead)
                         if model.healthNeedsAccess {
                             Button("Allow the new Apple Health data") { Task { await model.enableHealth() } }
+                                .identifier(.settingsHealth)
                         }
                     } else {
                         Button("Read from Apple Health") { Task { await model.enableHealth() } }
                             .disabled(!model.health.available)
+                            .identifier(.settingsHealth)
                     }
                 } header: {
                     Text("Apple Health")
@@ -78,19 +84,24 @@ private struct ServerSection: View {
         Section {
             if let server = model.server {
                 LabeledContent("Signed in to", value: server.host() ?? server.absoluteString)
+                    .identifier(.settingsSignedIn)
                 LabeledContent("Last synced", value: Format.ago(model.syncedAt))
+                    .identifier(.settingsLastSynced)
                 Button("Sync now") { Task { await model.sync() } }
                     .disabled(model.syncing)
+                    .identifier(.settingsSync)
                 if let problem = model.syncProblem {
-                    Text(problem).foregroundStyle(Style.danger)
+                    Text(problem).foregroundStyle(Style.danger).identifier(.settingsProblem)
                 }
             } else {
                 SignInForm()
             }
             Button("Export logbook") { Task { export = await model.exportLogbook() } }
+                .identifier(.settingsExport)
             Button("Sign out", role: .destructive) { Task { leaving = await model.unsent() } }
                 .tint(Style.danger)
                 .foregroundStyle(Style.danger)
+                .identifier(.settingsSignOut)
         } header: {
             Text("Server")
         } footer: {
@@ -100,8 +111,10 @@ private struct ServerSection: View {
                             titleVisibility: .visible) {
             if leaving ?? 0 > 0 {
                 Button("Export logbook") { Task { export = await model.exportLogbook() } }
+                    .identifier(.settingsExportUnsent)
             }
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+                .identifier(.settingsSignOutConfirm)
         } message: {
             Text(leaving ?? 0 > 0
                  ? "\(leaving ?? 0) changes haven't reached your server, and signing out removes them from this phone. Export the logbook first to keep them."
@@ -141,6 +154,7 @@ private struct EquipmentSection: View {
         Section {
             if all.isEmpty {
                 Text("Your activities don't list any equipment yet.").foregroundStyle(.secondary)
+                    .identifier(.settingsEquipmentEmpty)
             }
             ForEach(all, id: \.self) { item in
                 Toggle(Format.words(item), isOn: Binding(
@@ -150,6 +164,7 @@ private struct EquipmentSection: View {
                         if on { have.insert(item) } else { have.remove(item) }
                         model.setEquipment(have == Set(all) && model.book.location(model.book.currentLocationId) == nil ? nil : have)
                     }))
+                    .identifier(AccessibilityId.child(.settingsEquipment, item))
             }
         } header: {
             Text(model.book.location(model.book.currentLocationId).map { "Equipment at \($0.name)" } ?? "Your equipment")

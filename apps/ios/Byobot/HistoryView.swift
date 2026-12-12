@@ -11,7 +11,7 @@ struct HistoryView: View {
     var body: some View {
         List {
             if model.book.finishedSessions.isEmpty {
-                DozeNote(text: "Sessions you finish show up here.")
+                DozeNote(text: "Sessions you finish show up here.", identifier: .historyEmpty)
             }
             ForEach(model.book.finishedSessions) { session in
                 NavigationLink {
@@ -22,6 +22,7 @@ struct HistoryView: View {
                         Text(line(session)).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                .identifier(AccessibilityId.child(.historySession, session.name ?? "session"))
             }
         }
         .navigationTitle("history")
@@ -46,7 +47,7 @@ private struct HistoryDetail: View {
 
     var body: some View {
         List {
-            if let notes = session.notes { Section { Text(notes) } }
+            if let notes = session.notes { Section { Text(notes).identifier(.historyNotes) } }
             Section {
                 ForEach(efforts) { effort in
                     VStack(alignment: .leading, spacing: 2) {
@@ -56,6 +57,7 @@ private struct HistoryDetail: View {
                             Text(notes).font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    .identifier(AccessibilityId.child(.historyEffort, effort.id))
                 }
             }
         }

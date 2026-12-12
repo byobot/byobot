@@ -88,11 +88,12 @@ struct Loop: View {
 /// An empty state: the turtle dozing above a line of text.
 struct DozeNote: View {
     let text: String
+    var identifier: AccessibilityId
 
     var body: some View {
         VStack(spacing: 12) {
             Loop(frames: Mascot.doze, cell: 3)
-            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center).identifier(identifier)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
@@ -105,6 +106,7 @@ struct LoadingView: View {
         VStack(spacing: 16) {
             Walk()
             Text("Opening your logbook.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .identifier(.loadingLabel)
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)

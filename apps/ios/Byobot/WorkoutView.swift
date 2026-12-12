@@ -33,6 +33,7 @@ struct WorkoutView: View {
                 content(planned, model.book.workout(planned))
             } else {
                 ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark")
+                    .identifier(.workoutMissing)
             }
         }
         .navigationTitle(planned?.name ?? "session")
@@ -70,7 +71,7 @@ struct WorkoutView: View {
             .byobotStyle()
         }
         .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
-            Button("Finish") { finish() }
+            Button("Finish") { finish() }.identifier(.workoutFinishConfirm)
         }
     }
 
@@ -85,9 +86,10 @@ struct WorkoutView: View {
                 }
             } else {
                 Section {
-                    if let notes = planned.notes { Text(notes) }
+                    if let notes = planned.notes { Text(notes).identifier(.workoutNotes) }
                     Text("\(workout.exercises.count) exercises · \(workout.total) sets")
                         .foregroundStyle(.secondary)
+                        .identifier(.workoutCounts)
                     if active == nil {
                         Button {
                             model.start(planned)
@@ -97,16 +99,21 @@ struct WorkoutView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(Style.accentFill)
                         .controlSize(.large)
+                        .identifier(.workoutStart)
                     } else {
                         Text("Finish the session you're in before starting another.").foregroundStyle(.secondary)
+                            .identifier(.workoutBlocked)
                     }
                 }
             }
             Section {
                 ForEach(workout.exercises) { item in
                     Button { exercise = item } label: { ExerciseRow(exercise: item, workout: workout) }
+                        .identifier(AccessibilityId.child(.workoutExercise, item.id))
                         .swipeActions {
-                            Button("Swap") { exercise = item }.tint(Style.accentFill)
+                            Button("Swap") { exercise = item }
+                                .tint(Style.accentFill)
+                                .identifier(.workoutSwap)
                         }
                 }
                 .onMove { from, to in
@@ -121,6 +128,7 @@ struct WorkoutView: View {
                     Button(reordering ? "Done" : "Reorder") { withAnimation { reordering.toggle() } }
                         .font(.subheadline)
                         .textCase(nil)
+                        .identifier(.workoutReorder)
                 }
             } footer: {
                 Text("Tap an exercise to see its sets or swap it.")
@@ -134,13 +142,18 @@ struct WorkoutView: View {
                                 Text(model.book.name(of: effort.activityId))
                                 Text(Format.metrics(effort.metrics)).font(.subheadline).foregroundStyle(.secondary)
                             }
-                            .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) }.tint(Style.dangerFill) }
+                            .identifier(AccessibilityId.child(.workoutExtra, effort.id))
+                            .swipeActions {
+                                Button("Undo", role: .destructive) { model.undo(effort) }
+                                    .tint(Style.dangerFill)
+                                    .identifier(.workoutUndo)
+                            }
                         }
                     }
                 }
                 Section {
-                    Button("Log something else") { unplanned = true }
-                    Button("Finish session") { confirmFinish = true }
+                    Button("Log something else") { unplanned = true }.identifier(.workoutLogElse)
+                    Button("Finish session") { confirmFinish = true }.identifier(.workoutFinish)
                 }
             }
         }
@@ -180,6 +193,7 @@ struct WorkoutView: View {
                 Label("Every planned set is done", systemImage: "checkmark.seal.fill")
                     .font(.title3.bold())
                     .foregroundStyle(Style.success)
+                    .identifier(.workoutDone)
                 Button {
                     confirmFinish = true
                 } label: {
@@ -188,6 +202,7 @@ struct WorkoutView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Style.accentFill)
                 .controlSize(.large)
+                .identifier(.workoutFinish)
             }
             .padding(.vertical, 8)
         }
@@ -201,6 +216,7 @@ struct WorkoutView: View {
                 Text("Loads were planned for \(GymMenu.name(model.book.location(id), id: id)).")
                     .font(.caption)
                     .textCase(nil)
+                    .identifier(.workoutElsewhere)
             }
         }
     }
@@ -248,11 +264,12 @@ private struct FocusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(caption).font(.subheadline).foregroundStyle(.secondary)
-                Text(workout.name(slot.activityId)).font(.largeTitle.bold())
+                Text(caption).font(.subheadline).foregroundStyle(.secondary).identifier(.workoutSetCaption)
+                Text(workout.name(slot.activityId)).font(.largeTitle.bold()).identifier(.workoutFocusName)
                 if slot.swap != nil {
                     Text("In place of \(workout.name(slot.effort.activityId))")
                         .font(.subheadline).foregroundStyle(.tint)
+                        .identifier(.workoutSwapNote)
                 }
             }
             ForEach(MetricRegistry.sorted(values.keys), id: \.self) { name in
@@ -262,6 +279,7 @@ private struct FocusCard: View {
             }
             if let hr = slot.effort.metrics?["heart_rate"] {
                 Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(Style.danger)
+                    .identifier(.workoutHeartRate)
             }
             if let first = lastTime.sets.first {
                 let sets = lastTime.sets.count
@@ -270,6 +288,7 @@ private struct FocusCard: View {
                      + Format.metrics(first) + (sets > 1 ? " (\(sets) sets)" : ""))
                     .font(.footnote)
                     .foregroundStyle(lastTime.elsewhere ? Style.warning : Color.secondary)
+                    .identifier(.workoutLastTime)
             }
             if let clockSlots {
                 Button {
@@ -281,12 +300,14 @@ private struct FocusCard: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Style.accentFill)
                 .controlSize(.large)
+                .identifier(.workoutClock)
             }
             HStack {
                 let log = Button(action: onLog) {
                     Text(asPlanned ? "Done as planned" : "Log set").frame(maxWidth: .infinity)
                 }
                 .controlSize(.large)
+                .identifier(.workoutLogSet)
                 if clockSlots == nil {
                     log.buttonStyle(.borderedProminent).tint(Style.accentFill)
                 } else {
@@ -295,6 +316,7 @@ private struct FocusCard: View {
                 Button("Edit", action: onEdit)
                     .buttonStyle(.bordered)
                     .controlSize(.large)
+                    .identifier(.workoutEdit)
             }
         }
         .padding(.vertical, 8)
@@ -321,6 +343,7 @@ private struct MetricNudger: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(MetricSpec.label(for: name)).font(.caption).foregroundStyle(.secondary)
                 Text(value.display).font(.title.weight(.semibold)).monospacedDigit()
+                    .identifier(AccessibilityId.child(.workoutMetric, name))
                 if let target, target != value {
                     Text("Plan \(target.display)").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -329,8 +352,10 @@ private struct MetricNudger: View {
             if Nudge.step(name, unit: value.unit) != nil, value.value?.number != nil {
                 Button { onNudge(-1) } label: { Image(systemName: "minus").frame(width: 28, height: 28) }
                     .buttonStyle(.bordered)
+                    .identifier(AccessibilityId.child(.nudgeMinus, name))
                 Button { onNudge(1) } label: { Image(systemName: "plus").frame(width: 28, height: 28) }
                     .buttonStyle(.bordered)
+                    .identifier(AccessibilityId.child(.nudgePlus, name))
             }
         }
     }
@@ -350,15 +375,19 @@ private struct RestCard: View {
             Text(Format.clock(rest.remaining(at: now)))
                 .font(.system(size: 72, weight: .bold, design: .monospaced))
                 .monospacedDigit()
+                .identifier(.workoutRest)
             ProgressView(value: rest.seconds - rest.remaining(at: now), total: max(rest.seconds, 1))
             if let next {
                 Text("Next: \(workout.name(next.activityId)), set \(next.round) of \(next.rounds)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .identifier(.workoutRestNext)
             }
             HStack {
                 Button("+30 s", action: onAdd).buttonStyle(.borderedProminent).tint(Style.accentFill)
+                    .identifier(.workoutRestAdd)
                 Button("Skip", action: onSkip).buttonStyle(.borderedProminent).tint(Style.accentFill)
+                    .identifier(.workoutRestSkip)
             }
             .controlSize(.large)
         }
@@ -382,13 +411,16 @@ private struct ClockCard: View {
                 Text(label(phase))
                     .font(.headline)
                     .foregroundStyle(phase.kind == .work ? Style.success : Style.warning)
+                    .identifier(.workoutClockPhase)
                 Text(Format.clock(position.remaining))
                     .font(.system(size: 80, weight: .bold, design: .monospaced))
                     .monospacedDigit()
+                    .identifier(.workoutClockRemaining)
                 Text("\(workout.name(phase.slot.activityId)) · round \(phase.slot.round) of \(phase.slot.rounds)")
                     .font(.subheadline)
                 if let hr = phase.slot.effort.metrics?["heart_rate"], phase.kind == .work {
                     Label("Heart rate \(hr.display)", systemImage: "heart.fill").foregroundStyle(Style.danger)
+                        .identifier(.workoutHeartRate)
                 }
                 if position.index + 1 < clock.phases.count {
                     Text("Then: " + label(clock.phases[position.index + 1]))
@@ -402,6 +434,7 @@ private struct ClockCard: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Style.dangerFill)
                 .controlSize(.large)
+                .identifier(.workoutClockStop)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
