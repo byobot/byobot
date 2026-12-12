@@ -782,7 +782,7 @@ mod tests {
             "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000", "actor": {"kind": "human", "id": "check"}, "prev": [],
             "payload": {"activity_id": "row", "time": {"start": "soon"}},
         });
-        let shipped = Contract::shipped();
+        let shipped = Contract::shipped().unwrap();
         let mut schemas: Vec<Value> = SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
         schemas[1]["$defs"]["header"]["properties"]["time"] = json!({});
         let lax = Contract::with_schemas(shipped.registry().clone(), schemas).unwrap();
