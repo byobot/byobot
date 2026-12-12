@@ -14,6 +14,8 @@ pub mod query;
 pub mod reads;
 mod reducers;
 pub mod review;
+#[cfg(test)]
+mod scratch;
 pub mod sources;
 pub mod store;
 pub mod sync;
