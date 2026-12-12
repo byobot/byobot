@@ -1,6 +1,8 @@
 //! The core for Swift: open a store, run a command from the core's table, take in Apple Health samples and step
 //! sync, in JSON.
 
+#![warn(clippy::panic, clippy::print_stdout, clippy::print_stderr)]
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -67,7 +69,7 @@ impl Store {
     /// main thread.
     #[uniffi::constructor]
     pub fn open(path: String) -> Result<Arc<Store>, Failure> {
-        let store = store::Store::open(path.as_ref(), store::Options::default())?;
+        let store = store::Store::open(path.as_ref(), store::Options::new()?)?;
         Ok(Arc::new(Store { store: Mutex::new(store), generation: AtomicU64::new(0) }))
     }
 
@@ -170,7 +172,7 @@ mod tests {
         }
 
         fn server(&self, name: &str) -> store::Store {
-            store::Store::open(&self.0.join(format!("{name}.db")), store::Options::default()).unwrap()
+            store::Store::open(&self.0.join(format!("{name}.db")), store::Options::new().unwrap()).unwrap()
         }
     }
 

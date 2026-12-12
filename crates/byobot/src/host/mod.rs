@@ -49,14 +49,15 @@ impl Host {
     }
 
     fn accounts<T>(&self, f: impl FnOnce(&mut Accounts) -> Result<T, Error>) -> Result<T, Error> {
-        f(&mut self.accounts.lock().expect("not poisoned"))
+        let mut accounts = self.accounts.lock().map_err(|_| Error::Store("the accounts lock was poisoned".into()))?;
+        f(&mut accounts)
     }
 
     /// The owner of `account`'s store, started on first use.
-    fn store(&self, account: &str) -> Owner {
-        let mut stores = self.stores.lock().expect("not poisoned");
+    fn store(&self, account: &str) -> Result<Owner, Error> {
+        let mut stores = self.stores.lock().map_err(|_| Error::Store("the stores lock was poisoned".into()))?;
         let home = Home::named(&self.root, account);
-        stores.entry(account.to_string()).or_insert_with(|| Owner::start(move || home.open(false))).clone()
+        Ok(stores.entry(account.to_string()).or_insert_with(|| Owner::start(move || home.open(false))).clone())
     }
 }
 

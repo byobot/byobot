@@ -280,7 +280,9 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     let right = signin::hashing(move || match kept {
         Some(hash) => signin::matches(&hash, &password),
         None => {
-            let _ = signin::matches(stand_in(), &password);
+            if let Ok(hash) = stand_in() {
+                let _ = signin::matches(hash, &password);
+            }
             false
         }
     })
@@ -298,9 +300,15 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
 
 /// A hash of a random password to check against when the account has none, so a wrong account takes as long as a
 /// wrong password.
-fn stand_in() -> &'static str {
-    static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| signin::hash(&secret().expect("randomness")).expect("long enough"))
+fn stand_in() -> Result<&'static str, Error> {
+    static HASH: OnceLock<Result<String, String>> = OnceLock::new();
+    match HASH.get_or_init(|| {
+        let bits = secret().map_err(|e| e.to_string())?;
+        signin::hash(&bits).map_err(|e| e.to_string())
+    }) {
+        Ok(hash) => Ok(hash.as_str()),
+        Err(e) => Err(Error::Store(e.clone())),
+    }
 }
 
 fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Response {
@@ -850,8 +858,8 @@ mod tests {
 
     #[test]
     fn an_unknown_account_is_checked_against_a_real_hash() {
-        assert!(stand_in().starts_with("$argon2id$"));
-        assert_eq!(stand_in(), stand_in(), "made once");
+        assert!(stand_in().unwrap().starts_with("$argon2id$"));
+        assert_eq!(stand_in().unwrap(), stand_in().unwrap(), "made once");
     }
 
     #[test]

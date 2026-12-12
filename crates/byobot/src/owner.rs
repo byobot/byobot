@@ -31,7 +31,10 @@ impl Owner {
                         }
                     }
                 }
-                let opened = store.as_mut().expect("opened above");
+                let Some(opened) = store.as_mut() else {
+                    job(Err(Error::Store("the store didn't open".into())));
+                    continue;
+                };
                 // A job that panics loses only its own answer; the store is opened again for the next.
                 if panic::catch_unwind(AssertUnwindSafe(|| job(Ok(opened)))).is_err() {
                     store = None;
@@ -67,7 +70,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("byobot-owner-{}", crate::host::accounts::secret().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("byobot.db");
-        let owner = Owner::start(move || Store::open(&path, Options::default()));
+        let owner = Owner::start(move || Store::open(&path, Options::new().unwrap()));
         assert!(owner.run(|_| -> Result<(), Error> { panic!("a bug") }).await.is_err());
         assert!(owner.run(|store| store.is_empty()).await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();

@@ -60,9 +60,12 @@ const VIEW_KEYS: [(&str, &[&str]); 5] = [
 ];
 
 /// Each documented table and view, less what is kept out.
-pub fn objects() -> &'static BTreeMap<String, Object> {
-    static FOUND: OnceLock<BTreeMap<String, Object>> = OnceLock::new();
-    FOUND.get_or_init(|| documented().expect("the store's tables are made in memory"))
+pub fn objects() -> Result<&'static BTreeMap<String, Object>> {
+    static FOUND: OnceLock<std::result::Result<BTreeMap<String, Object>, String>> = OnceLock::new();
+    match FOUND.get_or_init(|| documented().map_err(|e| e.to_string())) {
+        Ok(found) => Ok(found),
+        Err(e) => Err(Error::Store(format!("the store's tables can't be read: {e}"))),
+    }
 }
 
 fn documented() -> rusqlite::Result<BTreeMap<String, Object>> {
@@ -98,20 +101,21 @@ fn documented() -> rusqlite::Result<BTreeMap<String, Object>> {
 
 /// Whether a query may read `column` of `table`: only what `ddl()` documents, less what is kept out.
 fn readable(table: &str, column: &str) -> bool {
-    static FOUND: OnceLock<HashMap<&'static str, HashSet<String>>> = OnceLock::new();
+    static FOUND: OnceLock<HashMap<String, HashSet<String>>> = OnceLock::new();
+    let Ok(catalog) = objects() else { return false };
     let found = FOUND.get_or_init(|| {
         let names = |cols: &[&str]| cols.iter().map(|c| c.to_string()).collect::<HashSet<_>>();
         let schema = names(&["type", "name", "tbl_name", "rootpage", "sql"]);
         let json = names(&["key", "value", "type", "atom", "id", "parent", "fullkey", "path", "json", "root"]);
-        let mut found: HashMap<&str, HashSet<String>> = objects()
+        let mut found: HashMap<String, HashSet<String>> = catalog
             .iter()
             .map(|(t, o)| {
                 let cols = o.columns.iter().map(|(c, _)| c.to_lowercase()).chain(["rowid".to_string()]);
-                (t.as_str(), cols.collect())
+                (t.clone(), cols.collect())
             })
             .collect();
-        found.extend([("sqlite_master", schema.clone()), ("sqlite_schema", schema)]);
-        found.extend([("json_each", json.clone()), ("json_tree", json)]);
+        found.extend([("sqlite_master".into(), schema.clone()), ("sqlite_schema".into(), schema)]);
+        found.extend([("json_each".into(), json.clone()), ("json_tree".into(), json)]);
         found
     });
     found.get(table).is_some_and(|cols| cols.contains(&column.to_lowercase()))
@@ -132,10 +136,12 @@ fn authorize(ctx: AuthContext<'_>) -> Authorization {
 
 /// The kind (table or column) and name in SQLite's message about one that doesn't exist.
 fn missing(error: &str) -> Option<(&str, &str)> {
-    static MISSING: OnceLock<Regex> = OnceLock::new();
-    let missing = MISSING.get_or_init(|| {
-        Regex::new(r"no such (table|column): (?:[\p{L}\p{N}_]+\.)?([\p{L}\p{N}_]+)").expect("a valid pattern")
-    });
+    static MISSING: OnceLock<std::result::Result<Regex, regex::Error>> = OnceLock::new();
+    let Ok(missing) =
+        MISSING.get_or_init(|| Regex::new(r"no such (table|column): (?:[\p{L}\p{N}_]+\.)?([\p{L}\p{N}_]+)"))
+    else {
+        return None;
+    };
     let found = missing.captures(error)?;
     Some((found.get(1)?.as_str(), found.get(2)?.as_str()))
 }
@@ -143,11 +149,12 @@ fn missing(error: &str) -> Option<(&str, &str)> {
 /// For a table or column that doesn't exist, the closest real names.
 fn hint(error: &str) -> Option<Value> {
     let (kind, name) = missing(error)?;
-    let tables: Vec<&str> = objects().keys().map(String::as_str).collect();
+    let catalog = objects().ok()?;
+    let tables: Vec<&str> = catalog.keys().map(String::as_str).collect();
     let known: Vec<&str> = if kind == "table" {
         tables.clone()
     } else {
-        let columns = objects().values().flat_map(|o| o.columns.iter().map(|(c, _)| c.as_str()));
+        let columns = catalog.values().flat_map(|o| o.columns.iter().map(|(c, _)| c.as_str()));
         columns.collect::<BTreeSet<_>>().into_iter().collect()
     };
     let close = closest(name, &known);
@@ -359,7 +366,8 @@ fn held(row: &Row<'_>, i: usize, column: &str) -> std::result::Result<Value, Sto
 /// What the tables and views hold: each one's key and row count, or for one of them each column's nulls, distinct values,
 /// range and commonest values. Long text shows no values.
 pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> Result<Value> {
-    if let Some(t) = table.filter(|t| !objects().contains_key(*t)) {
+    let catalog = objects()?;
+    if let Some(t) = table.filter(|t| !catalog.contains_key(*t)) {
         return Err(refused(
             format!("no table or view named {}", Value::from(shown(t))),
             hint(&format!("no such table: {t}")),
@@ -376,13 +384,14 @@ pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> 
 }
 
 fn tables(conn: &Connection, table: Option<&str>, values: i64) -> std::result::Result<Value, Stop> {
+    let catalog = objects().map_err(|e| Stop::Refused(e.to_string()))?;
     let count = |t: &str| conn.query_row(&format!("SELECT count(*) FROM \"{t}\""), [], |r| r.get::<_, i64>(0));
     let Some(table) = table else {
         let found =
-            objects().iter().map(|(t, o)| Ok(json!({"name": t, "kind": o.kind, "key": o.key, "count": count(t)?})));
+            catalog.iter().map(|(t, o)| Ok(json!({"name": t, "kind": o.kind, "key": o.key, "count": count(t)?})));
         return Ok(json!({"objects": found.collect::<rusqlite::Result<Vec<_>>>()?}));
     };
-    let object = &objects()[table];
+    let object = &catalog[table];
     let mut columns = Vec::new();
     for (name, decl) in &object.columns {
         let c = format!("\"{name}\"");
@@ -391,7 +400,9 @@ fn tables(conn: &Connection, table: Option<&str>, values: i64) -> std::result::R
         );
         let mut stmt = conn.prepare(&sql)?;
         let mut found = stmt.query([])?;
-        let row = found.next()?.expect("an aggregate gives a row");
+        let Some(row) = found.next()? else {
+            return Err(Stop::Refused("a summary returned no row".into()));
+        };
         let distinct: i64 = row.get(1)?;
         let mut info = json!({"name": name, "type": (!decl.is_empty()).then_some(decl), "nulls": row.get::<_, i64>(0)?,
                               "distinct": distinct});

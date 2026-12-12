@@ -27,9 +27,9 @@ impl Moment {
         self.micros.div_euclid(1000)
     }
 
-    /// The day the moment falls on in its own offset.
-    pub fn date(self) -> Date {
-        day(self.wall().div_euclid(DAY)).expect("a moment falls within years -9999 to 9999")
+    /// The day the moment falls on in its own offset, if that day is one the calendar has.
+    pub fn date(self) -> Option<Date> {
+        day(self.wall().div_euclid(DAY))
     }
 
     fn wall(self) -> i64 {
@@ -37,16 +37,17 @@ impl Moment {
     }
 
     /// RFC 3339 to the millisecond in the moment's own offset, `Z` for UTC.
-    pub fn stamp(self) -> String {
+    pub fn stamp(self) -> Result<String, OutOfRange> {
         self.written(3)
     }
 
     /// As `stamp`, but to the microsecond when the moment falls between milliseconds.
-    fn exact(self) -> String {
+    fn exact(self) -> Result<String, OutOfRange> {
         self.written(if self.micros % 1000 == 0 { 3 } else { 6 })
     }
 
-    fn written(self, digits: u32) -> String {
+    fn written(self, digits: u32) -> Result<String, OutOfRange> {
+        let date = self.date().ok_or(OutOfRange)?;
         let t = self.wall().rem_euclid(DAY);
         let (s, fraction) = (t / SECOND, t % SECOND / 10_i64.pow(6 - digits));
         let offset = match self.offset_minutes {
@@ -54,7 +55,7 @@ impl Moment {
             o => format!("{}{:02}:{:02}", if o < 0 { '-' } else { '+' }, o.abs() / 60, o.abs() % 60),
         };
         let width = digits as usize;
-        format!("{}T{:02}:{:02}:{:02}.{fraction:0width$}{offset}", self.date(), s / 3600, s / 60 % 60, s % 60)
+        Ok(format!("{date}T{:02}:{:02}:{:02}.{fraction:0width$}{offset}", s / 3600, s / 60 % 60, s % 60))
     }
 }
 
@@ -132,7 +133,7 @@ fn number(b: &[u8], max: i64) -> Option<i64> {
 
 /// The time falls outside years 0000 to 9999.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct OutOfRange;
+pub struct OutOfRange;
 
 /// A time zone by its exact IANA name.
 pub(crate) fn zone(name: &str) -> Option<TimeZone> {
@@ -157,7 +158,7 @@ pub(crate) fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>,
         }
     };
     let year = day(moment.wall().div_euclid(DAY)).map(Date::year);
-    if year.is_some_and(|y| (0..=9999).contains(&y)) { Ok(Some(moment.exact())) } else { Err(OutOfRange) }
+    if year.is_some_and(|y| (0..=9999).contains(&y)) { Ok(Some(moment.exact()?)) } else { Err(OutOfRange) }
 }
 
 /// An offset in whole minutes, as RFC 3339 writes one.
@@ -182,7 +183,8 @@ mod tests {
 
     #[test]
     fn reads_rfc_3339() {
-        let at = |s: &str| parse(s).map(|w| w.moment().map_or_else(|| format!("{} local", w.wall), Moment::stamp));
+        let at =
+            |s: &str| parse(s).map(|w| w.moment().map_or_else(|| format!("{} local", w.wall), |m| m.stamp().unwrap()));
         let cases = [
             ("2026-03-02T10:00:00Z", Some("2026-03-02T10:00:00.000Z")),
             ("2026-03-02T10:00:00.5Z", Some("2026-03-02T10:00:00.500Z")),
@@ -238,10 +240,10 @@ mod tests {
     #[test]
     fn stamps_to_the_millisecond() {
         let t0 = Moment { micros: 1_772_463_600_123_456, offset_minutes: -300 };
-        assert_eq!(t0.stamp(), "2026-03-02T10:00:00.123-05:00");
-        assert_eq!(Moment { offset_minutes: 0, ..t0 }.stamp(), "2026-03-02T15:00:00.123Z");
-        assert_eq!(Moment { micros: 0, offset_minutes: 330 }.stamp(), "1970-01-01T05:30:00.000+05:30");
-        assert_eq!(Moment { micros: -1, offset_minutes: 0 }.stamp(), "1969-12-31T23:59:59.999Z");
+        assert_eq!(t0.stamp().unwrap(), "2026-03-02T10:00:00.123-05:00");
+        assert_eq!(Moment { offset_minutes: 0, ..t0 }.stamp().unwrap(), "2026-03-02T15:00:00.123Z");
+        assert_eq!(Moment { micros: 0, offset_minutes: 330 }.stamp().unwrap(), "1970-01-01T05:30:00.000+05:30");
+        assert_eq!(Moment { micros: -1, offset_minutes: 0 }.stamp().unwrap(), "1969-12-31T23:59:59.999Z");
         assert_eq!(Moment { micros: -1, offset_minutes: 0 }.millis(), -1);
     }
 

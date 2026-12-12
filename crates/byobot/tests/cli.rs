@@ -1,5 +1,8 @@
 //! The command line, run as a program.
 
+// This crate lives under crates/, and Clippy only treats a path starting with tests/ as an integration test.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::dbg_macro, clippy::todo, clippy::unimplemented)]
+
 mod support;
 
 use std::io::Read;

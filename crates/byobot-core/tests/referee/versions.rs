@@ -56,7 +56,7 @@ fn an_older_install_sees_no_conflict_through_a_newer_edit() {
 }
 
 fn open(scratch: &Scratch) -> byobot_core::error::Result<Store> {
-    Store::open(&scratch.0.join("byobot.db"), Options::default())
+    Store::open(&scratch.0.join("byobot.db"), Options::new().unwrap())
 }
 
 #[test]
@@ -82,6 +82,7 @@ fn derived_tables_rebuild_when_the_rules_change() {
     conn.execute("DELETE FROM efforts", []).unwrap();
     drop(conn);
     let store =
-        Store::open(&path, Options { device_id: Some(crate::world::device("laptop")), ..Options::default() }).unwrap();
+        Store::open(&path, Options { device_id: Some(crate::world::device("laptop")), ..Options::new().unwrap() })
+            .unwrap();
     assert_eq!(tables(&store), want);
 }

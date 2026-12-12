@@ -2,7 +2,7 @@
 //! as ECMAScript writes a double.
 
 use std::cmp::Ordering;
-use std::fmt::{self, Write};
+use std::fmt;
 
 use serde_json::{Number, Value};
 
@@ -83,21 +83,21 @@ fn number(n: &Number) -> Result<String, BadNumber> {
     let text = n.to_string();
     let x: f64 = text.parse().map_err(|_| BadNumber)?;
     let whole = !text.contains(['.', 'e', 'E']);
-    if !x.is_finite() || whole && format!("{x:.0}") != text && es(x) != text {
+    if !x.is_finite() || whole && format!("{x:.0}") != text && es(x)? != text {
         return Err(BadNumber);
     }
-    Ok(es(x))
+    es(x)
 }
 
 /// A double as ECMAScript's `Number.prototype.toString` writes it.
-fn es(x: f64) -> String {
+fn es(x: f64) -> Result<String, BadNumber> {
     if x == 0.0 {
-        return "0".into();
+        return Ok("0".into());
     }
-    let (digits, n) = shortest(x.abs());
+    let (digits, n) = shortest(x.abs())?;
     let k = digits.len() as i32;
     let sign = if x < 0.0 { "-" } else { "" };
-    if k <= n && n <= 21 {
+    Ok(if k <= n && n <= 21 {
         format!("{sign}{digits}{}", "0".repeat((n - k) as usize))
     } else if 0 < n && n <= 21 {
         format!("{sign}{}.{}", &digits[..n as usize], &digits[n as usize..])
@@ -106,18 +106,20 @@ fn es(x: f64) -> String {
     } else {
         let rest = if k > 1 { format!(".{}", &digits[1..]) } else { String::new() };
         format!("{sign}{}{rest}e{}{}", &digits[..1], if n > 0 { "+" } else { "-" }, (n - 1).abs())
-    }
+    })
 }
 
 /// The fewest digits that read back as `x`, the nearest such when several do, and where the
 /// decimal point goes: `x` is `0.digits × 10^point`.
-fn shortest(x: f64) -> (String, i32) {
+fn shortest(x: f64) -> Result<(String, i32), BadNumber> {
     let short = format!("{x:e}");
-    let precision = short.split_once('e').unwrap().0.len().saturating_sub(2);
+    let (coeff, _) = short.split_once('e').ok_or(BadNumber)?;
+    let precision = coeff.len().saturating_sub(2);
     let nearest = format!("{x:.precision$e}");
     let sci = if nearest.parse::<f64>() == Ok(x) { nearest } else { short };
-    let (mantissa, exponent) = sci.split_once('e').unwrap();
-    (mantissa.replace('.', ""), exponent.parse::<i32>().unwrap() + 1)
+    let (mantissa, exponent) = sci.split_once('e').ok_or(BadNumber)?;
+    let exp = exponent.parse::<i32>().map_err(|_| BadNumber)?;
+    Ok((mantissa.replace('.', ""), exp + 1))
 }
 
 fn write_string(out: &mut String, s: &str) {
@@ -131,7 +133,7 @@ fn write_string(out: &mut String, s: &str) {
             '\t' => out.push_str("\\t"),
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => write!(out, "\\u{:04x}", c as u32).unwrap(),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
             c => out.push(c),
         }
     }

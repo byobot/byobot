@@ -82,22 +82,33 @@ pub struct Contract {
 }
 
 impl Contract {
-    pub fn shipped() -> Arc<Contract> {
-        static SHIPPED: OnceLock<Arc<Contract>> = OnceLock::new();
-        SHIPPED.get_or_init(|| Arc::new(Contract::new(serde_json::from_str(REGISTRY).unwrap()).unwrap())).clone()
+    pub fn shipped() -> Result<Arc<Contract>, String> {
+        static SHIPPED: OnceLock<Result<Arc<Contract>, String>> = OnceLock::new();
+        SHIPPED
+            .get_or_init(|| {
+                let registry = serde_json::from_str(REGISTRY).map_err(|e| e.to_string())?;
+                Ok(Arc::new(Contract::new(registry)?))
+            })
+            .clone()
     }
 
     /// A contract for `registry`, which must be a valid registry.json.
     pub fn new(registry: Value) -> Result<Contract, String> {
-        if let Some(error) = validator("registry.schema.json").iter_errors(&registry).next() {
+        if let Some(error) = validator("registry.schema.json")?.iter_errors(&registry).next() {
             return Err(format!("{}: {error}", place(&error, "registry")));
         }
-        let kinds = registry["kinds"].as_object().unwrap().iter();
-        let kinds = kinds.map(|(k, v)| (k.clone(), v["version"].as_u64().unwrap())).collect();
-        let namespaces = registry["namespaces"].as_object().unwrap().iter();
-        let namespaces = namespaces.map(|(k, v)| (k.clone(), Uuid::parse_str(v.as_str().unwrap()).unwrap())).collect();
+        let mut kinds = BTreeMap::new();
+        for (k, v) in registry["kinds"].as_object().ok_or("registry kinds is an object")? {
+            let version = v["version"].as_u64().ok_or_else(|| format!("kind {k} has no version"))?;
+            kinds.insert(k.clone(), version);
+        }
+        let mut namespaces = BTreeMap::new();
+        for (k, v) in registry["namespaces"].as_object().ok_or("registry namespaces is an object")? {
+            let text = v.as_str().ok_or_else(|| format!("namespace {k} is a string"))?;
+            namespaces.insert(k.clone(), Uuid::parse_str(text).map_err(|e| format!("namespace {k}: {e}"))?);
+        }
         let mut codes = BTreeMap::new();
-        for (name, spec) in registry["codes"].as_object().unwrap() {
+        for (name, spec) in registry["codes"].as_object().ok_or("registry codes is an object")? {
             codes.insert(name.clone(), Code::new(spec)?);
         }
         Ok(Contract { registry, kinds, namespaces, codes, events: None })
@@ -137,7 +148,7 @@ impl Contract {
         let target = if later { "event.schema.json#/$defs/later" } else { "event.schema.json" };
         let validator = match &self.events {
             Some(own) => &own[usize::from(later)],
-            None => validator(target),
+            None => validator(target).map_err(Rejected)?,
         };
         if let Some(error) = validator.iter_errors(event).next() {
             let value = shown(&error.instance().to_string());
@@ -379,8 +390,8 @@ impl Contract {
     }
 
     /// What decides which events this contract projects, and how: the whole registry.
-    pub(crate) fn fingerprint(&self) -> String {
-        sha256_hex(&jcs(&self.registry).expect("a registry is finite"))
+    pub(crate) fn fingerprint(&self) -> Result<String, crate::canonical::BadNumber> {
+        Ok(sha256_hex(&jcs(&self.registry)?))
     }
 }
 
@@ -425,13 +436,25 @@ pub(crate) fn later(event: &Value) -> bool {
 }
 
 /// Whether `value` is written as common.schema.json's `def` (zone, timestamp or date) writes it.
+fn patterns() -> Result<&'static BTreeMap<&'static str, Regex>, String> {
+    static PATTERNS: OnceLock<Result<BTreeMap<&'static str, Regex>, String>> = OnceLock::new();
+    PATTERNS
+        .get_or_init(|| {
+            let defs = &shipped_schema("common.schema.json")?["$defs"];
+            ["zone", "timestamp", "date"]
+                .into_iter()
+                .map(|d| {
+                    let pattern = defs[d]["pattern"].as_str().ok_or_else(|| format!("{d} has no pattern"))?;
+                    Ok((d, Regex::new(pattern).map_err(|e| format!("{d} pattern: {e}"))?))
+                })
+                .collect()
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 fn shaped(def: &str, value: &str) -> bool {
-    static PATTERNS: OnceLock<BTreeMap<&str, Regex>> = OnceLock::new();
-    let patterns = PATTERNS.get_or_init(|| {
-        let defs = &shipped_schema("common.schema.json")["$defs"];
-        ["zone", "timestamp", "date"].map(|d| (d, Regex::new(defs[d]["pattern"].as_str().unwrap()).unwrap())).into()
-    });
-    patterns[def].is_match(value)
+    patterns().ok().is_some_and(|patterns| patterns.get(def).is_some_and(|pattern| pattern.is_match(value)))
 }
 
 /// Whether a timestamp or date names a day the calendar has; unreadable if it isn't written as one.
@@ -441,25 +464,45 @@ fn real_day(def: &str, v: &Value) -> Read<bool> {
 }
 
 /// A shipped schema document by its file name, such as `sync.schema.json`.
-pub(crate) fn shipped_schema(name: &str) -> Value {
-    let found = SCHEMAS.iter().map(|s| serde_json::from_str::<Value>(s).unwrap());
-    found.into_iter().find(|s| s["$id"].as_str().is_some_and(|id| id.ends_with(name))).unwrap()
+pub(crate) fn shipped_schema(name: &str) -> Result<Value, String> {
+    let found = SCHEMAS.iter().map(|s| serde_json::from_str::<Value>(s).map_err(|e| e.to_string()));
+    found
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .find(|s| s["$id"].as_str().is_some_and(|id| id.ends_with(name)))
+        .ok_or_else(|| format!("no schema {name}"))
 }
 
 /// Why a sync message (a `$defs` entry of sync.schema.json, such as request) is malformed.
 pub fn sync_errors(definition: &str, document: &Value) -> Vec<String> {
-    let errors = validator(&format!("sync.schema.json#/$defs/{definition}")).iter_errors(document);
-    errors.map(|e| format!("{}: {e}", place(&e, "message"))).collect()
+    let found = match validator(&format!("sync.schema.json#/$defs/{definition}")) {
+        Ok(found) => found,
+        Err(e) => return vec![e],
+    };
+    found.iter_errors(document).map(|e| format!("{}: {e}", place(&e, "message"))).collect()
 }
 
 /// A validator for a shipped schema, or a definition in one, such as `event.schema.json#/$defs/later`.
-fn validator(target: &str) -> &'static Validator {
-    static PREPARED: OnceLock<Registry<'static>> = OnceLock::new();
+fn validator(target: &str) -> Result<&'static Validator, String> {
+    static PREPARED: OnceLock<Result<Registry<'static>, String>> = OnceLock::new();
     static BUILT: Mutex<BTreeMap<String, &'static Validator>> = Mutex::new(BTreeMap::new());
-    let registry =
-        PREPARED.get_or_init(|| prepare(SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect()).unwrap());
-    let mut built = BUILT.lock().unwrap();
-    built.entry(target.to_string()).or_insert_with(|| Box::leak(Box::new(build(registry, target).unwrap())))
+    let registry = PREPARED
+        .get_or_init(|| {
+            let schemas = SCHEMAS
+                .iter()
+                .map(|s| serde_json::from_str(s).map_err(|e| e.to_string()))
+                .collect::<Result<Vec<_>, _>>()?;
+            prepare(schemas)
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let mut built = BUILT.lock().map_err(|_| "the schema cache was poisoned".to_string())?;
+    if let Some(found) = built.get(target) {
+        return Ok(*found);
+    }
+    let made = Box::leak(Box::new(build(registry, target)?));
+    built.insert(target.to_string(), made);
+    Ok(made)
 }
 
 fn prepare(schemas: Vec<Value>) -> Result<Registry<'static>, String> {
@@ -564,7 +607,7 @@ mod tests {
 
     #[test]
     fn payload_errors_name_what_the_schema_and_the_registry_refuse() {
-        let contract = Contract::shipped();
+        let contract = Contract::shipped().unwrap();
         let effort = |metrics: Value| json!({"activity_id": "ab_wheel", "time": {"start": "2026-03-02T10:00:00-05:00"}, "metrics": metrics});
         assert_eq!(
             contract.payload_errors("effort", &effort(json!({"reps": {"value": 5}})), None),
@@ -605,7 +648,7 @@ mod tests {
 
     #[test]
     fn only_text_in_a_zone_or_time_shape_is_read_as_one() {
-        let contract = Contract::shipped();
+        let contract = Contract::shipped().unwrap();
         let event = |ts: &str| json!({"id": "e", "op": "remove", "ts": ts});
         assert!(contract.broken_rules(&event("2026-03-02T10:00:00Z")).unwrap().is_empty());
         assert!(contract.broken_rules(&event("2026-03-02T10:00:00")).is_err(), "a timestamp has an offset");
@@ -614,7 +657,7 @@ mod tests {
 
     #[test]
     fn a_time_may_end_as_it_starts_and_a_plan_the_day_it_starts() {
-        let contract = Contract::shipped();
+        let contract = Contract::shipped().unwrap();
         let at = "2026-03-02T10:00:00-05:00";
         let effort = json!({"activity_id": "ab_wheel", "time": {"start": at, "end": at}});
         assert!(contract.payload_errors("effort", &effort, None).is_empty());
@@ -624,7 +667,7 @@ mod tests {
 
     #[test]
     fn a_range_runs_low_to_high_with_either_bound() {
-        let contract = Contract::shipped();
+        let contract = Contract::shipped().unwrap();
         let errors = |reps: Value| {
             let effort = json!({"activity_id": "ab_wheel", "time": {"start": "2026-03-02T10:00:00-05:00"},
                 "metrics": {"reps": reps}});
@@ -638,7 +681,7 @@ mod tests {
 
     #[test]
     fn a_quantity_is_bounded_in_its_codes_own_unit() {
-        let contract = Contract::shipped();
+        let contract = Contract::shipped().unwrap();
         let ok = |code: &str, value: f64, unit: &str| {
             let m = json!({"value": value, "unit": unit});
             contract.code_ok(&json!(code), m.as_object().unwrap()).unwrap()
@@ -666,7 +709,7 @@ mod tests {
                 "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000", "actor": {"kind": "human", "id": "check"},
                 "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": 5}}})
         };
-        let contract = Contract::shipped();
+        let contract = Contract::shipped().unwrap();
         assert_eq!(contract.check(&event(2)), Ok(()));
         assert!(contract.check(&event(1)).is_err());
         let mut newer = event(2);
@@ -683,9 +726,9 @@ mod tests {
             "actor": {"kind": "human", "id": "check"}, "prev": [], "payload": {"notes": ""}});
         let room = MAX_EVENT_BYTES - jcs(&event).unwrap().len();
         event["payload"]["notes"] = "x".repeat(room).into();
-        assert_eq!(Contract::shipped().check(&event), Ok(()));
+        assert_eq!(Contract::shipped().unwrap().check(&event), Ok(()));
         event["payload"]["notes"] = "x".repeat(room + 1).into();
-        assert_eq!(Contract::shipped().check(&event), Err(Rejected("the event is over 1048576 bytes".into())));
+        assert_eq!(Contract::shipped().unwrap().check(&event), Err(Rejected("the event is over 1048576 bytes".into())));
     }
 
     #[test]
@@ -709,10 +752,10 @@ mod tests {
             "metrics": {"reps": {"value": 9007199254740993}}}}"#,
         )
         .unwrap();
-        let rejected = Contract::shipped().check(&event).unwrap_err();
+        let rejected = Contract::shipped().unwrap().check(&event).unwrap_err();
         assert!(rejected.0.starts_with("numbers must be finite"), "{rejected:?}");
         event["payload"]["metrics"]["reps"]["value"] = json!(5.0);
-        assert_eq!(Contract::shipped().check(&event), Ok(()));
+        assert_eq!(Contract::shipped().unwrap().check(&event), Ok(()));
     }
 
     #[test]
@@ -723,7 +766,7 @@ mod tests {
             "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000", "actor": {"kind": "human", "id": "check"}, "prev": [],
             "payload": {"activity_id": "row", "time": {"start": "2026-01-01T00:00:00Z"}, "x_new_field": 1},
         });
-        let shipped = Contract::shipped();
+        let shipped = Contract::shipped().unwrap();
         assert!(shipped.check(&effort).is_err());
         let mut schemas: Vec<Value> = SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
         schemas[1]["$defs"]["effort"]["properties"]["x_new_field"] = json!({"type": "integer"});

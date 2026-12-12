@@ -134,9 +134,9 @@ impl Whoop {
         if listeners.is_empty() {
             return Err(Error::Conflict(format!("port {PORT} is in use; close what's using it and connect again")));
         }
-        let verifier = random(48);
+        let verifier = random(48)?;
         let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
-        let state = random(32);
+        let state = random(32)?;
         let port = listeners[0].local_addr().map_err(|e| Error::Store(e.to_string()))?.port();
         let redirect = format!("http://localhost:{port}{CALLBACK}");
         let query = [
@@ -193,7 +193,9 @@ impl Whoop {
             (None, Some(last)) => last.micros - 7 * DAY,
             (days, _) => Moment::now().micros - days.unwrap_or(90) * DAY,
         };
-        let since = Moment { micros: since, offset_minutes: 0 }.stamp();
+        let since = Moment { micros: since, offset_minutes: 0 }
+            .stamp()
+            .map_err(|_| Error::Store("the clock is out of range".into()))?;
         let mut found = vec![];
         for (source_type, path, schema) in COLLECTIONS {
             for record in self.pages(path, schema, &since)? {
@@ -294,11 +296,11 @@ impl Whoop {
         if self.signed_in.is_none() {
             self.signed_in = Some(self.saved.load()?.as_ref().and_then(Tokens::read).ok_or_else(not_connected)?);
         }
-        let tokens = self.signed_in.clone().expect("set above");
+        let Some(tokens) = self.signed_in.clone() else { return Err(not_connected()) };
         if !tokens.fresh() {
             self.refresh(&tokens)?;
         }
-        Ok(self.signed_in.clone().expect("set above"))
+        self.signed_in.clone().ok_or_else(not_connected)
     }
 
     /// New tokens, one process at a time. A newer refresh another process saved meanwhile is used instead of
@@ -426,9 +428,13 @@ fn answered(mut stream: TcpStream, state: &str) -> Option<Result<String, Error>>
 
 /// Refuse a page that doesn't match the pinned WHOOP API.
 fn check(page: &Value, schema: &str) -> Result<(), Error> {
-    let mut wanted: Value = serde_json::from_str(SNAPSHOT).expect("the WHOOP snapshot is JSON");
+    let mut wanted: Value =
+        serde_json::from_str(SNAPSHOT).map_err(|e| Error::Store(format!("the WHOOP snapshot isn't JSON: {e}")))?;
     wanted["$ref"] = format!("#/components/schemas/{schema}").into();
-    let validator = jsonschema::options().should_validate_formats(false).build(&wanted).expect("the snapshot builds");
+    let validator = jsonschema::options()
+        .should_validate_formats(false)
+        .build(&wanted)
+        .map_err(|e| Error::Store(format!("the WHOOP snapshot doesn't build: {e}")))?;
     let Some(e) = validator.iter_errors(page).next() else { return Ok(()) };
     let at = e.instance_path().to_string();
     let at = if at.is_empty() { "the top".to_string() } else { at };
@@ -443,8 +449,10 @@ fn check(page: &Value, schema: &str) -> Result<(), Error> {
 pub fn version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
-        let snapshot: Value = serde_json::from_str(SNAPSHOT).expect("the WHOOP snapshot is JSON");
-        snapshot["x-whoop-api-version"].as_str().unwrap_or_default().to_string()
+        serde_json::from_str::<Value>(SNAPSHOT)
+            .ok()
+            .and_then(|snapshot| snapshot["x-whoop-api-version"].as_str().map(str::to_string))
+            .unwrap_or_default()
     })
 }
 
@@ -493,10 +501,10 @@ fn now() -> i64 {
 }
 
 /// `bytes` random bytes, URL-safe.
-fn random(bytes: usize) -> String {
+fn random(bytes: usize) -> Result<String, Error> {
     let mut b = vec![0u8; bytes];
-    getrandom::fill(&mut b).expect("the system has randomness");
-    BASE64URL_NOPAD.encode(&b)
+    getrandom::fill(&mut b).map_err(|e| Error::Store(format!("no randomness: {e}")))?;
+    Ok(BASE64URL_NOPAD.encode(&b))
 }
 
 #[cfg(test)]
@@ -570,7 +578,7 @@ mod tests {
 
     impl Temp {
         fn new() -> Temp {
-            let dir = std::env::temp_dir().join(format!("byobot-whoop-{}", random(9)));
+            let dir = std::env::temp_dir().join(format!("byobot-whoop-{}", random(9).unwrap()));
             std::fs::create_dir_all(&dir).unwrap();
             Temp(dir)
         }
@@ -668,7 +676,7 @@ mod tests {
     }
 
     fn open(dir: &Path) -> Store {
-        Store::open(&dir.join("byobot.db"), Options::default()).unwrap()
+        Store::open(&dir.join("byobot.db"), Options::new().unwrap()).unwrap()
     }
 
     fn held(store: &mut Store) -> Value {
@@ -695,7 +703,8 @@ mod tests {
         assert_eq!(again["written"], 0);
         assert_eq!(again["since"], "2026-02-23T01:00:00.000Z");
         let days = whoop(&dir, &w).import(&mut store, Some(3)).unwrap();
-        let back = |d: i64| Moment { micros: Moment::now().micros - d * 86_400_000_000, offset_minutes: 0 }.stamp();
+        let back =
+            |d: i64| Moment { micros: Moment::now().micros - d * 86_400_000_000, offset_minutes: 0 }.stamp().unwrap();
         let since = days["since"].as_str().unwrap();
         assert!(back(4).as_str() < since && since <= back(3).as_str(), "{since}");
     }
@@ -1018,11 +1027,14 @@ mod tests {
     fn disconnect_waits_for_a_refresh_under_way() {
         let dir = Temp::new();
         signed_in(&dir, now() + 3600);
+        assert_eq!(saved(&dir)["refresh_token"], "r1", "the sign-in is kept before the refresh starts");
         let w = StandIn::new(|_, _, _| (500, "", String::new()));
         let refreshing = Credentials::in_file(&dir, NAME).lock().unwrap();
         let mut leaving = whoop(&dir, &w);
         let out = std::thread::spawn(move || leaving.disconnect().unwrap());
+        let started = Instant::now();
         while w.seen().len() < TRIES as usize {
+            assert!(started.elapsed() < Duration::from_secs(5), "the refresh never called WHOOP");
             std::thread::sleep(Duration::from_millis(10));
         }
         std::thread::sleep(Duration::from_millis(300));

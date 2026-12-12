@@ -11,9 +11,12 @@ use crate::store::{Store, text};
 use crate::time;
 
 /// What each table, view and column means, for agents writing SQL.
-pub fn guide() -> &'static Value {
-    static GUIDE: OnceLock<Value> = OnceLock::new();
-    GUIDE.get_or_init(|| serde_json::from_str(include_str!("guide.json")).expect("the guide is JSON"))
+pub fn guide() -> Result<&'static Value> {
+    static GUIDE: OnceLock<std::result::Result<Value, String>> = OnceLock::new();
+    match GUIDE.get_or_init(|| serde_json::from_str(include_str!("guide.json")).map_err(|e| e.to_string())) {
+        Ok(guide) => Ok(guide),
+        Err(e) => Err(Error::Store(format!("the guide isn't JSON: {e}"))),
+    }
 }
 
 /// What `list` lists: (kind, table, the time column `since` and `until` bound, order). `workout` is each workout

@@ -174,11 +174,13 @@ struct Generator {
 }
 
 impl Generator {
-    fn new() -> Self {
-        let mut schemas: BTreeMap<String, Value> =
-            FILES.iter().map(|(name, file)| (name.to_string(), read_json(&format!("schema/v1/{file}")))).collect();
-        schemas.insert("registry".into(), read_json("schema/v1/registry.json"));
-        Generator { schemas, enums: BTreeMap::new(), inline: BTreeMap::new(), named: BTreeSet::new() }
+    fn new() -> Result<Self, String> {
+        let mut schemas = BTreeMap::new();
+        for (name, file) in FILES {
+            schemas.insert(name.to_string(), read_json(&format!("schema/v1/{file}"))?);
+        }
+        schemas.insert("registry".into(), read_json("schema/v1/registry.json")?);
+        Ok(Generator { schemas, enums: BTreeMap::new(), inline: BTreeMap::new(), named: BTreeSet::new() })
     }
 
     fn resolve(&self, reference: &str, here: &str) -> Owner {
@@ -202,7 +204,7 @@ impl Generator {
 
     /// Each property with the definition declaring it and whether it is required. A kind built on the header gets
     /// the header's fields, typed as the header types them, minus those it rules out.
-    fn properties(&self, owner: &Owner, node: &Value) -> Vec<(String, Value, Owner, bool)> {
+    fn properties(&self, owner: &Owner, node: &Value) -> Result<Vec<(String, Value, Owner, bool)>, String> {
         let refs: Vec<Owner> = node["allOf"]
             .as_array()
             .into_iter()
@@ -216,7 +218,8 @@ impl Generator {
         let mut out: Vec<(String, Value, Owner)> = vec![];
         if header {
             let owner: Owner = ("records".into(), "header".into());
-            for (name, prop) in self.node(&owner)["properties"].as_object().unwrap() {
+            let header = self.node(&owner);
+            for (name, prop) in header["properties"].as_object().ok_or("a header has no properties")? {
                 out.push((name.clone(), prop.clone(), owner.clone()));
             }
         }
@@ -227,12 +230,13 @@ impl Generator {
                 out.push((name.clone(), prop.clone(), owner.clone()));
             }
         }
-        out.into_iter()
+        Ok(out
+            .into_iter()
             .map(|(n, p, o)| {
                 let req = required.contains(&n.as_str());
                 (n, p, o, req)
             })
-            .collect()
+            .collect())
     }
 
     fn inline_name(&mut self, owner: &Owner, name: &str, what: &str) -> String {
@@ -244,9 +248,9 @@ impl Generator {
     }
 
     /// The Swift type for one property schema, and whether it may be null.
-    fn swift_type(&mut self, prop: &Value, owner: &Owner, name: &str) -> (String, bool) {
+    fn swift_type(&mut self, prop: &Value, owner: &Owner, name: &str) -> Result<(String, bool), String> {
         if *prop == Value::Bool(true) {
-            return ("JSONValue".into(), false);
+            return Ok(("JSONValue".into(), false));
         }
         if let Some(reference) = prop["$ref"].as_str() {
             let (file, definition) = self.resolve(reference, &owner.0);
@@ -256,7 +260,7 @@ impl Generator {
                 .map(|t| t.2)
                 .or_else(|| TYPES.iter().find(|(f, d, _)| (*f, *d) == (&file[..], &definition[..])).map(|t| t.2))
                 .unwrap_or_else(|| panic!("no Swift type for {file}#{definition}"));
-            return (swift.into(), false);
+            return Ok((swift.into(), false));
         }
         if let Some(c) = prop.get("const") {
             let ty = if c.is_boolean() {
@@ -266,13 +270,13 @@ impl Generator {
             } else {
                 "String"
             };
-            return (ty.into(), false);
+            return Ok((ty.into(), false));
         }
         if let Some(values) = prop.get("enum") {
             let swift = self.inline_name(owner, name, "enum");
             let values = strs(values).into_iter().map(String::from).collect();
             self.enums.insert(swift.clone(), (values, prop["description"].as_str().map(String::from)));
-            return (swift, false);
+            return Ok((swift, false));
         }
         match &prop["type"] {
             Value::Array(types) => {
@@ -282,48 +286,48 @@ impl Generator {
                 if rest.len() == 1 {
                     let mut one = prop.clone();
                     one["type"] = json!(rest[0]);
-                    return (self.swift_type(&one, owner, name).0, nullable);
+                    return Ok((self.swift_type(&one, owner, name)?.0, nullable));
                 }
                 if rest.iter().all(|t| ["number", "string", "boolean"].contains(t)) {
-                    return ("Scalar".into(), nullable);
+                    return Ok(("Scalar".into(), nullable));
                 }
                 panic!("unsupported type list {types:?} for {owner:?} {name}");
             }
             Value::String(t) => match t.as_str() {
-                "string" => return ("String".into(), false),
-                "integer" => return ("Int".into(), false),
-                "number" => return ("Double".into(), false),
-                "boolean" => return ("Bool".into(), false),
-                "array" => return (format!("[{}]", self.swift_type(&prop["items"], owner, name).0), false),
+                "string" => return Ok(("String".into(), false)),
+                "integer" => return Ok(("Int".into(), false)),
+                "number" => return Ok(("Double".into(), false)),
+                "boolean" => return Ok(("Bool".into(), false)),
+                "array" => return Ok((format!("[{}]", self.swift_type(&prop["items"], owner, name)?.0), false)),
                 "object" => {
                     if let Some(extra) = prop.get("additionalProperties").filter(|e| e.is_object()) {
-                        return (format!("[String: {}]", self.swift_type(extra, owner, name).0), false);
+                        return Ok((format!("[String: {}]", self.swift_type(extra, owner, name)?.0), false));
                     }
                     if prop.get("properties").is_some() {
-                        return (self.inline_struct(prop, owner, name), false);
+                        return Ok((self.inline_struct(prop, owner, name)?, false));
                     }
                 }
                 _ => {}
             },
             _ => {}
         }
-        ("JSONValue".into(), false)
+        Ok(("JSONValue".into(), false))
     }
 
-    fn inline_struct(&mut self, prop: &Value, owner: &Owner, name: &str) -> String {
+    fn inline_struct(&mut self, prop: &Value, owner: &Owner, name: &str) -> Result<String, String> {
         let swift = self.inline_name(owner, name, "object");
         if !self.inline.contains_key(&swift) {
             self.inline.insert(swift.clone(), vec![]); // reserve before recursing
-            let lines = self.structure(owner, &swift, prop);
+            let lines = self.structure(owner, &swift, prop)?;
             self.inline.insert(swift.clone(), lines);
         }
-        swift
+        Ok(swift)
     }
 
-    fn structure(&mut self, owner: &Owner, name: &str, node: &Value) -> Vec<String> {
+    fn structure(&mut self, owner: &Owner, name: &str, node: &Value) -> Result<Vec<String>, String> {
         let mut fields = vec![];
-        for (json, prop, at, required) in self.properties(owner, node) {
-            let (ty, nullable) = self.swift_type(&prop, &at, &json);
+        for (json, prop, at, required) in self.properties(owner, node)? {
+            let (ty, nullable) = self.swift_type(&prop, &at, &json)?;
             let optional = nullable || !required;
             let doc = prop.get("description").and_then(Value::as_str).map(String::from);
             let swift = ident(camel(&json, false));
@@ -351,7 +355,7 @@ impl Generator {
             lines.push(format!("        case {}{raw}", f.swift));
         }
         lines.extend(["    }".into(), "}".into()]);
-        lines
+        Ok(lines)
     }
 
     fn enumeration(name: &str, values: &[String], description: Option<&str>) -> Vec<String> {
@@ -401,9 +405,9 @@ impl Generator {
     }
 
     /// Settings and the code registry from registry.json.
-    fn registry(&self) -> Vec<String> {
+    fn registry(&self) -> Result<Vec<String>, String> {
         let reg = &self.schemas["registry"];
-        let code = self.schemas["common"]["$defs"]["code"]["pattern"].as_str().unwrap();
+        let code = self.schemas["common"]["$defs"]["code"]["pattern"].as_str().ok_or("code has no pattern")?;
         let obj = |v: &Value| v.as_object().cloned().unwrap_or_default();
         let quoted = |s: &str| Value::from(s).to_string();
         let mut lines: Vec<String> = [
@@ -428,7 +432,7 @@ impl Generator {
         ]);
         let codes = obj(&reg["codes"]);
         for (name, spec) in &codes {
-            let value = spec["value"].as_str().unwrap();
+            let value = spec["value"].as_str().ok_or_else(|| format!("{name} has no value"))?;
             let kind = match value {
                 "quantity" => "number",
                 "category" => "text",
@@ -473,10 +477,10 @@ impl Generator {
             }
         }
         lines.extend(["    ]".into(), "}".into()]);
-        lines
+        Ok(lines)
     }
 
-    fn generate(mut self) -> String {
+    fn generate(mut self) -> Result<String, String> {
         let mut blocks: Vec<Vec<String>> = vec![];
         for (file, definition, name) in TYPES {
             let owner: Owner = (file.into(), definition.into());
@@ -485,7 +489,7 @@ impl Generator {
                 let values = strs(values).into_iter().map(String::from).collect();
                 self.enums.insert(name.into(), (values, node["description"].as_str().map(String::from)));
             } else {
-                blocks.push(self.structure(&owner, name, &node));
+                blocks.push(self.structure(&owner, name, &node)?);
             }
         }
         let unused: Vec<_> = INLINE
@@ -494,7 +498,7 @@ impl Generator {
             .collect();
         assert!(unused.is_empty(), "INLINE names nothing in the schema: {unused:?}");
         blocks.extend(std::mem::take(&mut self.inline).into_values());
-        blocks.push(self.registry());
+        blocks.push(self.registry()?);
         let mut header = banner("schema/v1", "the schema");
         header.extend([
             "import Foundation".into(),
@@ -504,10 +508,10 @@ impl Generator {
         ]);
         let enums = self.enums.iter().map(|(n, (v, d))| Self::enumeration(n, v, d.as_deref()));
         let all: Vec<String> = std::iter::once(header).chain(enums).chain(blocks).map(|b| b.join("\n")).collect();
-        all.join("\n\n") + "\n"
+        Ok(all.join("\n\n") + "\n")
     }
 }
 
-pub fn outputs() -> Vec<Output> {
-    vec![Output::text(CONTRACT, Generator::new().generate())]
+pub fn outputs() -> Result<Vec<Output>, String> {
+    Ok(vec![Output::text(CONTRACT, Generator::new()?.generate()?)])
 }

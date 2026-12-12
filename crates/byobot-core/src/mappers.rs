@@ -252,18 +252,24 @@ fn words(sport: &str) -> String {
 // -- samples: Apple Health -------------------------------------------------------
 
 /// Each HealthKit sample type's registry code.
-fn codes() -> &'static HashMap<String, String> {
-    static CODES: OnceLock<HashMap<String, String>> = OnceLock::new();
-    CODES.get_or_init(|| {
-        let contract = Contract::shipped();
+fn codes() -> Read<&'static HashMap<String, String>> {
+    static CODES: OnceLock<std::result::Result<HashMap<String, String>, String>> = OnceLock::new();
+    match CODES.get_or_init(|| {
+        let contract = Contract::shipped()?;
         let codes = contract.registry()["codes"].as_object().into_iter().flatten();
-        codes.filter_map(|(code, spec)| Some((spec.get("healthkit")?.as_str()?.to_string(), code.clone()))).collect()
-    })
+        Ok(codes
+            .filter_map(|(code, spec)| Some((spec.get("healthkit")?.as_str()?.to_string(), code.clone())))
+            .collect())
+    }) {
+        Ok(codes) => Ok(codes),
+        Err(_) => Err(Unreadable),
+    }
 }
 
 /// A sample's observation payload, or None for a type that isn't one.
 fn observation(sample: &Value) -> Read<Option<Value>> {
-    let Some(code) = hashable(need(sample, "type")?)?.and_then(|t| codes().get(t)) else { return Ok(None) };
+    let codes = codes()?;
+    let Some(code) = hashable(need(sample, "type")?)?.and_then(|t| codes.get(t)) else { return Ok(None) };
     let start = need(sample, "start")?;
     let end = sample.as_object().and_then(|o| o.get("end")).unwrap_or(start);
     let mut out = json!({"code": code, "value": need(sample, "value")?, "time": {"start": start, "end": end}});
@@ -324,7 +330,7 @@ fn at(ts: &Value, offset: &Value) -> Read<String> {
         }
         m.offset_minutes = minutes;
     }
-    Ok(m.stamp())
+    m.stamp().map_err(|_| Unreadable)
 }
 
 /// `[+-]HH:MM`, in minutes; the minutes may run past 59.

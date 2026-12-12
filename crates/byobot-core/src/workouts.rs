@@ -279,7 +279,10 @@ fn write(conn: &Connection, ranked: &[&Item], codes: &BTreeMap<String, Vec<Strin
         if let Some(order) = codes.get(code).filter(|o| !o.is_empty()) {
             by.sort_by_key(|x| (rank(x.source.as_deref(), order), x.start, x.id.clone()));
         }
-        let it = by.iter().find(|x| x.metrics.contains_key(code)).expect("some item has each code");
+        let Some(it) = by.iter().find(|x| x.metrics.contains_key(code)) else {
+            let missing = std::io::Error::new(std::io::ErrorKind::InvalidData, format!("no workout item has {code}"));
+            return Err(rusqlite::Error::ToSqlConversionFailure(missing.into()));
+        };
         let m = &it.metrics[code];
         conn.execute(
             "INSERT INTO workout_metrics VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
