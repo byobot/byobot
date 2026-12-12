@@ -46,8 +46,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: cargo-mutants
-        run: cargo install --locked cargo-mutants@27.1.0
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-mutants@27.1.0
+          fallback: none
       - name: The tests catch every mutant of a changed line
         # scale's timings are noise beside other builds; it runs alone in the nightly.
         env:
@@ -154,8 +156,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: cargo-deny
-        run: cargo install --locked cargo-deny@0.22.3
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-deny@0.22.3
+          fallback: none
       - name: Advisories, licences, bans and sources
         run: cargo deny --locked check
 
