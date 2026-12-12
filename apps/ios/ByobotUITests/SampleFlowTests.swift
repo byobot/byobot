@@ -50,7 +50,7 @@ final class SampleFlowTests: XCTestCase {
     func testTheWeekAndHistoryShowTheSample() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
-        driver.openTab("tab.week")
+        driver.openTab("week")
         let lower = driver.find("week.session.lower_body")
         let upper = driver.find("week.session.upper_body")
         XCTAssertTrue(lower.waitForExistence(timeout: 10))
@@ -58,7 +58,7 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(upper.exists)
         XCTAssertTrue(upper.label.contains("Upper body"))
         driver.shot("06 week")
-        driver.openTab("tab.history")
+        driver.openTab("history")
         let past = driver.find("history.session.lower_body")
         XCTAssertTrue(past.waitForExistence(timeout: 10))
         XCTAssertTrue(past.label.contains("Lower body"))
@@ -68,7 +68,7 @@ final class SampleFlowTests: XCTestCase {
     func testSettingsLeavesTheSample() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
-        driver.openTab("tab.settings")
+        driver.openTab("settings")
         XCTAssertTrue(driver.find("settings.leave_demo").waitForExistence(timeout: 10))
         driver.shot("08 settings")
         driver.tap("settings.leave_demo")
@@ -78,7 +78,7 @@ final class SampleFlowTests: XCTestCase {
 
     func testAConflictCanBeSettled() {
         driver.launch("conflict")
-        driver.openTab("tab.settings")
+        driver.openTab("settings")
         driver.tap("settings.conflict")
         XCTAssertTrue(driver.find("conflict.keep").waitForExistence(timeout: 15))
         let names = driver.app.descendants(matching: .any)

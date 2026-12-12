@@ -18,7 +18,8 @@
     {
       "id": "today",
       "entry": "The today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan.",
-      "identifiers": ["tab.today", "today.session_name", "today.progress", "today.next", "today.start", "today.see_first", "today.continue", "today.continue_unplanned", "today.unplanned", "today.sample", "today.empty"]
+      "tab": "today",
+      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "today.see_first", "today.continue", "today.continue_unplanned", "today.unplanned", "today.sample", "today.empty"]
     },
     {
       "id": "workout",
@@ -48,17 +49,20 @@
     {
       "id": "week",
       "entry": "The week tab.",
-      "identifiers": ["tab.week", "week.session", "week.continue", "week.unplanned", "week.empty"]
+      "tab": "week",
+      "identifiers": ["week.session", "week.continue", "week.unplanned", "week.empty"]
     },
     {
       "id": "history",
       "entry": "The history tab.",
-      "identifiers": ["tab.history", "history.session", "history.empty"]
+      "tab": "history",
+      "identifiers": ["history.session", "history.empty"]
     },
     {
       "id": "settings",
       "entry": "The settings tab. The sample's Leave the demo is at the top. The server's Sync now is at the end.",
-      "identifiers": ["tab.settings", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "gym.menu"]
+      "tab": "settings",
+      "identifiers": ["settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "gym.menu"]
     },
     {
       "id": "conflict",
@@ -128,43 +132,47 @@
       "summary": "The sample week lists both sessions.",
       "steps": [
         "Launch sample.",
-        "Open tab.week.",
+        "Open the week tab.",
         "week.session.lower_body and week.session.upper_body are listed."
       ],
-      "identifiers": ["tab.week", "week.session"]
+      "tab": "week",
+      "identifiers": ["week.session"]
     },
     {
       "id": "history",
       "summary": "History lists the sample session from a few days ago.",
       "steps": [
         "Launch sample.",
-        "Open tab.history.",
+        "Open the history tab.",
         "history.session.lower_body is listed."
       ],
-      "identifiers": ["tab.history", "history.session"]
+      "tab": "history",
+      "identifiers": ["history.session"]
     },
     {
       "id": "settings",
       "summary": "Leave the sample and return to the signed-out screen.",
       "steps": [
         "Launch sample.",
-        "Open tab.settings.",
+        "Open the settings tab.",
         "Tap settings.leave_demo.",
         "welcome.sample is back."
       ],
-      "identifiers": ["tab.settings", "settings.leave_demo", "welcome.sample"]
+      "tab": "settings",
+      "identifiers": ["settings.leave_demo", "welcome.sample"]
     },
     {
       "id": "sync_conflict",
       "summary": "Settle a record two writers changed.",
       "steps": [
         "Launch conflict.",
-        "Open tab.settings and tap settings.conflict.",
+        "Open the settings tab and tap settings.conflict.",
         "Both names of example_gym are on the screen.",
         "Tap conflict.keep.",
         "settings.conflict is gone."
       ],
-      "identifiers": ["tab.settings", "settings.conflict", "conflict.keep", "conflict.field"]
+      "tab": "settings",
+      "identifiers": ["settings.conflict", "conflict.keep", "conflict.field"]
     },
     {
       "id": "sign_in",
@@ -174,9 +182,10 @@
         "Type the address into sign_in.address and tap sign_in.button.",
         "Sign in on the server's page.",
         "Tap today.start, workout.log_set, workout.finish and workout.finish_confirm.",
-        "Open tab.settings and tap settings.sync."
+        "Open the settings tab and tap settings.sync."
       ],
-      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.log_set", "workout.finish", "workout.finish_confirm", "summary.close", "tab.settings", "settings.sync"]
+      "tab": "settings",
+      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.log_set", "workout.finish", "workout.finish_confirm", "summary.close", "settings.sync"]
     }
   ]
 }

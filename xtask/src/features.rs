@@ -15,10 +15,13 @@ static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""([a-z][a-z0-9_]
 static LITERAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?:accessibilityIdentifier|\.identifier)\(\s*"([^"]*)""#).unwrap());
 static LAUNCH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-byobot-[a-z0-9-]+").unwrap());
+static TABS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"enum AppTab: String \{\s*case ([a-z_, ]+)").unwrap());
+static OPEN_TAB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"openTab\("([^"]*)""#).unwrap());
 
 const IDENTIFIERS: &str = "apps/ios/Byobot/AccessibilityId.swift";
 const LAUNCH_SWIFT: &str = "apps/ios/Byobot/Launch.swift";
 const MAP: &str = "apps/ios/feature_map.json";
+const ROOT_VIEW: &str = "apps/ios/Byobot/RootView.swift";
 const VIEWS: &str = "apps/ios/Byobot";
 const UI_TESTS: &str = "apps/ios/ByobotUITests";
 
@@ -35,7 +38,6 @@ fn map_identifiers(map: &Value) -> Vec<String> {
     out
 }
 
-/// The map's pattern prefixes: the only identifiers that take a suffix.
 fn prefixes(map: &Value) -> HashSet<String> {
     let mut out = vec![];
     collect(map, "prefix", &mut out);
@@ -73,6 +75,20 @@ fn launch_arguments(map: &Value) -> Vec<String> {
 /// Arguments written in `swift`.
 fn launch_source(swift: &str) -> HashSet<String> {
     LAUNCH.find_iter(swift).map(|m| m.as_str().to_string()).collect()
+}
+
+fn app_tabs(swift: &str) -> HashSet<String> {
+    TABS.captures(swift).map(|c| c[1].split(',').map(|tab| tab.trim().to_string()).collect()).unwrap_or_default()
+}
+
+fn unknown_tabs(map: &Value, tests: &str, tabs: &HashSet<String>) -> Vec<String> {
+    let mut named = vec![];
+    collect(map, "tab", &mut named);
+    named.extend(OPEN_TAB.captures_iter(tests).map(|c| c[1].to_string()));
+    let mut out: Vec<String> = named.into_iter().filter(|tab| !tabs.contains(tab)).collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// Identifier-shaped quoted strings.
@@ -153,6 +169,11 @@ mod tests {
         let tests = swift_files(&root.join(UI_TESTS), "").join("\n");
         let unknown_tests = unknown(&quoted_identifiers(&tests), &known, &prefixes);
         assert!(unknown_tests.is_empty(), "UI tests name identifiers the app doesn't define: {unknown_tests:?}");
+
+        let tabs = app_tabs(&read(&root.join(ROOT_VIEW)));
+        assert!(!tabs.is_empty(), "no AppTab in {ROOT_VIEW}");
+        let missing_tabs = unknown_tabs(&map, &tests, &tabs);
+        assert!(missing_tabs.is_empty(), "tabs the app doesn't have: {missing_tabs:?}");
     }
 
     #[test]
@@ -169,6 +190,15 @@ mod tests {
         let swift = "Button(\"Start\").accessibilityIdentifier(\"today.start\")\n.identifier(\"today.start\")\n";
         assert_eq!(literal_identifiers(swift), vec!["today.start".to_string(), "today.start".to_string()]);
         assert!(literal_identifiers("Text(\"Start\").identifier(.todayStart)\n").is_empty());
+    }
+
+    #[test]
+    fn a_tab_the_app_lacks_is_caught() {
+        let tabs = app_tabs("private enum AppTab: String {\n    case today, week\n");
+        assert_eq!(tabs, HashSet::from(["today".to_string(), "week".to_string()]));
+        let map = serde_json::json!({"screens": [{"tab": "today"}, {"tab": "tab.week"}]});
+        let tests = "driver.openTab(\"week\")\ndriver.openTab(\"settings\")\n";
+        assert_eq!(unknown_tabs(&map, tests, &tabs), vec!["settings".to_string(), "tab.week".to_string()]);
     }
 
     #[test]

@@ -40,10 +40,6 @@ final class AppDriver: NSObject {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id)).firstMatch
     }
 
-    /// The tab bar button. Its identifier is the tab's name, not the symbol's.
-    func tab(_ id: String) -> XCUIElement {
-        app.tabBars.buttons[id]
-    }
 
     func tap(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         let element = find(id)
@@ -55,9 +51,9 @@ final class AppDriver: NSObject {
         element.tap()
     }
 
-    func openTab(_ id: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
-        let element = tab(id)
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), id, file: file, line: line)
+    func openTab(_ title: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
+        let element = app.tabBars.buttons[title]
+        XCTAssertTrue(element.waitForExistence(timeout: timeout), title, file: file, line: line)
         element.tap()
     }
 

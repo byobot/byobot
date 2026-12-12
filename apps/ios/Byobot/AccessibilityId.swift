@@ -14,11 +14,6 @@ enum AccessibilityId: String {
     case signInButton = "sign_in.button"
     case signInProblem = "sign_in.problem"
 
-    case tabToday = "tab.today"
-    case tabWeek = "tab.week"
-    case tabHistory = "tab.history"
-    case tabSettings = "tab.settings"
-
     case todaySessionName = "today.session_name"
     case todayProgress = "today.progress"
     case todayNext = "today.next"
