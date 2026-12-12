@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn the_feature_map_names_identifiers_the_app_defines() {
-        let root = root();
+        let root = root().unwrap();
         let known = assigned(&read(&root.join(IDENTIFIERS)));
         let map: Value = serde_json::from_str(&read(&root.join(MAP))).unwrap();
         let prefixes = prefixes(&map);
