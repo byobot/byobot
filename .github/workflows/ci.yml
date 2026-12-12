@@ -104,7 +104,7 @@ jobs:
         id: changed
         env:
           BASE: ${{ github.base_ref }}
-        run: git diff --quiet "origin/$BASE..." -- sync.qnt ../.github/workflows/ci.yml || echo "model=true" >> "$GITHUB_OUTPUT"
+        run: git diff --quiet "origin/$BASE..." -- sync.qnt ../.github/workflows/ci.yml ../.github/actions/quint || echo "model=true" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/quint
         if: steps.changed.outputs.model
       - name: The rules hold in every state of the small model
