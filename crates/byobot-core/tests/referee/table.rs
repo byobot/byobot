@@ -436,10 +436,10 @@ fn effort_history_without_loads_ignores_the_location() {
 #[test]
 fn the_guide_describes_every_table_view_and_column_and_its_examples_run() {
     let mut s = bench();
-    let guide = reads::guide();
+    let guide = reads::guide().unwrap();
     let mut described: Vec<&String> = guide["objects"].as_object().unwrap().keys().collect();
     described.sort();
-    let objects = query::objects();
+    let objects = query::objects().unwrap();
     assert_eq!(described, objects.keys().collect::<Vec<_>>());
     for (name, object) in objects {
         let about = &guide["objects"][name];
@@ -742,7 +742,7 @@ fn a_query_is_held_to_its_size_and_time() {
         refused(&big, 10.0),
         "query refused: the answer is over 16 MiB; select fewer rows, columns or characters"
     );
-    let slow = format!("{}SELECT count(*) FROM n WHERE length(printf('%.*c', 900000, 'x')) > 0", n(1_000_000));
+    let slow = format!("{}SELECT count(*) FROM n WHERE length(printf('%.*c', 900000 + i % 2, 'x')) > 0", n(10_000));
     let started = std::time::Instant::now();
     assert_eq!(refused(&slow, 0.2), "query stopped after 0.2 s; narrow it or add a LIMIT");
     assert!(started.elapsed().as_secs_f64() < 2.0, "{:?}", started.elapsed());

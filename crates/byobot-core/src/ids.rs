@@ -12,7 +12,7 @@ pub fn derived(namespace: &Uuid, parts: &Value) -> Result<String, BadNumber> {
 }
 
 pub fn mac(key: &[u8], payload: &Value) -> Result<String, BadNumber> {
-    let mut m = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
+    let mut m = Hmac::<Sha256>::new_from_slice(key).map_err(|_| BadNumber)?;
     m.update(jcs(payload)?.as_bytes());
     Ok(hex(&m.finalize().into_bytes()))
 }

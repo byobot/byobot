@@ -1,3 +1,5 @@
+#![warn(clippy::panic, clippy::print_stdout, clippy::print_stderr)]
+
 //! The reference logbook: schema 1's decided semantics (`schema/v1/README.md`) written plainly over a set of
 //! writes, without SQLite and sharing no code with the core, so a bug can't hide in both. Only the core's tests use
 //! it.
@@ -234,9 +236,9 @@ impl Replica {
         w.version <= self.version && (w.kind != NEW_KIND.0 || NEW_KIND.1 <= self.version)
     }
 
-    fn clock(&self, at: &str) -> (i64, u32) {
-        let wall = time::millis(at).expect("the world writes valid times");
-        if wall > self.floor.0 { (wall, 0) } else { (self.floor.0, self.floor.1 + 1) }
+    fn clock(&self, at: &str) -> Result<(i64, u32)> {
+        let wall = time::millis(at).ok_or_else(|| Refused(format!("{at} isn't a time")))?;
+        Ok(if wall > self.floor.0 { (wall, 0) } else { (self.floor.0, self.floor.1 + 1) })
     }
 
     pub fn held(&self, record: &str) -> impl Iterator<Item = &Write> {
@@ -248,18 +250,21 @@ impl Replica {
     }
 
     fn commit_all(&mut self, at: &str, actor: &str, drafts: Vec<Draft>) -> Result<Vec<Write>> {
-        if self.clock(at).0 >= CEILING_MS {
+        if self.clock(at)?.0 >= CEILING_MS {
             return refused("clock reading past 2200");
         }
-        Ok(drafts.into_iter().map(|d| self.write_draft(at, actor, d)).collect())
+        drafts.into_iter().map(|d| self.write_draft(at, actor, d)).collect()
     }
 
-    fn write_draft(&mut self, at: &str, actor: &str, d: Draft) -> Write {
+    fn write_draft(&mut self, at: &str, actor: &str, d: Draft) -> Result<Write> {
         let record = key(&d.kind, &d.rid);
         let prior = match d.prior {
             Prior::These(ids) => ids,
-            Prior::Read if self.current(&record).is_some() => [self.current(&record).unwrap().id.clone()].into(),
-            Prior::Read | Prior::All => self.held(&record).map(|w| w.id.clone()).collect(),
+            Prior::Read => match self.current(&record) {
+                Some(current) => [current.id.clone()].into(),
+                None => self.held(&record).map(|w| w.id.clone()).collect(),
+            },
+            Prior::All => self.held(&record).map(|w| w.id.clone()).collect(),
         };
         let id = d.id.unwrap_or_else(|| {
             self.authored += 1;
@@ -275,12 +280,12 @@ impl Replica {
             op: d.op,
             content: d.content,
             prior,
-            hlc: self.clock(at),
+            hlc: self.clock(at)?,
             reverts: d.reverts,
             version: d.version.unwrap_or(if raised { self.version } else { 1 }),
         };
         self.deliver(std::slice::from_ref(&w));
-        w
+        Ok(w)
     }
 
     // -- records ----------------------------------------------------------------------------------------------
@@ -683,9 +688,14 @@ fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
         let kept =
             before.iter().filter(|(_, o)| same(o, e)).filter_map(|(_, o)| part_id(o)).find(|o| !taken.contains(o));
         let id = kept.unwrap_or_else(|| {
-            let mut new =
-                (1..).map(|n| if n == 1 { format!("{rid}.{bi}.{ei}") } else { format!("{rid}.{bi}.{ei}.{n}") });
-            new.find(unused).expect("ids never run out")
+            let mut n = 1;
+            loop {
+                let new = if n == 1 { format!("{rid}.{bi}.{ei}") } else { format!("{rid}.{bi}.{ei}.{n}") };
+                if unused(&new) {
+                    break new;
+                }
+                n += 1;
+            }
         });
         taken.insert(id.clone());
         ids.insert((*bi, *ei), id);
