@@ -26,4 +26,6 @@ exclude_re = [
     # Loops forever, so only a timeout can end it.
     'workouts\.rs:\d+:18: replace == with != in resolve$',
     'replace != with == in root$',
+    # Once any other id is taken, != stays true and the search never ends.
+    'replace == with != in unused$',
 ]
