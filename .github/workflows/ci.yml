@@ -24,6 +24,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         run: cargo fmt --check
       - name: Lint
@@ -43,8 +46,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: cargo-mutants
-        run: cargo install --locked cargo-mutants@27.1.0
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-mutants@27.1.0
+          fallback: none
       - name: The tests catch every mutant of a changed line
         # scale's timings are noise beside other builds; it runs alone in the nightly.
         env:
@@ -64,19 +69,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          bun-version: 1.4.4
-      - name: Quint
-        run: bun add -g @informalsystems/quint@0.35.0
-      # Quint fetches its evaluator anonymously, which GitHub's rate limit can refuse.
-      - name: Quint's Rust evaluator
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          dir=~/.quint/rust-evaluator-v0.8.0
-          mkdir -p $dir
-          gh release download evaluator/v0.8.0 --repo quint-co/quint --pattern quint_evaluator-x86_64-unknown-linux-gnu.tar.gz --output - | tar -xz -C $dir
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/quint
       - name: The rules hold
         run: quint run sync.qnt --main=protocol --invariant=rules --max-steps=16 --max-samples=50000 --seed=1 --backend=rust
       - name: Each planted bug breaks a rule
@@ -108,14 +104,9 @@ jobs:
         id: changed
         env:
           BASE: ${{ github.base_ref }}
-        run: git diff --quiet "origin/$BASE..." -- sync.qnt ../.github/workflows/ci.yml || echo "model=true" >> "$GITHUB_OUTPUT"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        run: git diff --quiet "origin/$BASE..." -- sync.qnt ../.github/workflows/ci.yml ../.github/actions/quint || echo "model=true" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/quint
         if: steps.changed.outputs.model
-        with:
-          bun-version: 1.4.4
-      - name: Quint
-        if: steps.changed.outputs.model
-        run: bun add -g @informalsystems/quint@0.35.0
       - name: The rules hold in every state of the small model
         if: steps.changed.outputs.model
         run: quint verify sync.qnt --main=small --backend=tlc --invariant=rules
@@ -131,18 +122,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-      - name: Quint
-        run: bun add -g @informalsystems/quint@0.35.0
-      - name: Quint's Rust evaluator
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          dir=~/.quint/rust-evaluator-v0.8.0
-          mkdir -p $dir
-          gh release download evaluator/v0.8.0 --repo quint-co/quint --pattern quint_evaluator-x86_64-unknown-linux-gnu.tar.gz --output - | tar -xz -C $dir
+      - uses: ./.github/actions/quint
       - name: The rules hold
         run: quint run access.qnt --main=server --invariant=rules --max-steps=12 --max-samples=50000 --seed=1 --backend=rust
       - name: Each planted bug breaks a rule
@@ -162,6 +142,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check the Swift types and the mascot's images
         run: cargo xtask gen --check
 
@@ -173,8 +156,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: cargo-deny
-        run: cargo install --locked cargo-deny@0.22.3
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-deny@0.22.3
+          fallback: none
       - name: Advisories, licences, bans and sources
         run: cargo deny --locked check
 
