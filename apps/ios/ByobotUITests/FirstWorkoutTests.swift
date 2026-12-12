@@ -26,10 +26,11 @@ final class FirstWorkoutTests: XCTestCase {
         screenshot("1 server")
         app.buttons["Sign in"].tap()
 
-        let page = signInPage()
+        // The server's page opens in the sign-in browser, which runs outside the app and can take a while to start.
+        let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
         let name = page.textFields.firstMatch
         let secret = page.secureTextFields.firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 30), "the server's sign-in page")
+        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page")
         // The keyboard covers the password field once it's up, so fill that first, then the account above it.
         secret.tap()
         secret.typeText(password)
@@ -69,12 +70,6 @@ final class FirstWorkoutTests: XCTestCase {
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
         screenshot("7 sent")
-    }
-
-    /// The server's page in the sign-in browser, which runs outside the app.
-    private func signInPage() -> XCUIApplication {
-        let browser = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        return browser.wait(for: .runningForeground, timeout: 15) ? browser : app
     }
 
     private func screenshot(_ name: String) {
