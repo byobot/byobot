@@ -1142,7 +1142,8 @@ mod tests {
 
     #[test]
     fn a_transaction_sqlite_rolled_back_reports_the_first_error() {
-        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let scratch = crate::scratch::Scratch::new();
+        let path = scratch.db();
         let mut store = open(&path);
         let full = || Error::Store("database or disk is full".into());
         let rolled_back = |s: &mut Store| -> Result<()> {
@@ -1153,12 +1154,12 @@ mod tests {
         let nested = store.transaction(|s| s.transaction(rolled_back));
         assert_eq!(nested.unwrap_err().to_string(), full().to_string());
         assert!(store.conn.is_autocommit());
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn a_panic_leaves_no_transaction_open() {
-        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let scratch = crate::scratch::Scratch::new();
+        let path = scratch.db();
         let mut store = open(&path);
         let mut caught = |f: &mut dyn FnMut(&mut Store)| {
             assert!(panic::catch_unwind(AssertUnwindSafe(|| f(&mut store))).is_err());
@@ -1180,12 +1181,12 @@ mod tests {
                 })
             }))
         });
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn every_commit_is_flushed_and_deleted_content_zeroed() {
-        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let scratch = crate::scratch::Scratch::new();
+        let path = scratch.db();
         let store = open(&path);
         let pragma = |name: &str| store.conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, SqlValue>(0));
         let expected = [
@@ -1198,12 +1199,12 @@ mod tests {
             assert_eq!(pragma(name).unwrap(), value, "{name}");
         }
         drop(store);
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn a_reshape_makes_the_record_index_again() {
-        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let scratch = crate::scratch::Scratch::new();
+        let path = scratch.db();
         let mut store = open(&path);
         let change = Change {
             kind: "setting".into(),
@@ -1228,13 +1229,12 @@ mod tests {
         }
         assert!(store.current("setting", "home_zone").unwrap().is_some());
         drop(store);
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn a_file_it_cant_use_is_refused_unchanged() {
-        let dir = std::env::temp_dir().join(uuid7());
-        std::fs::create_dir(&dir).unwrap();
+        let scratch = crate::scratch::Scratch::new();
+        let dir = &scratch.0;
         for (name, version) in [("other.db", 0), ("newer.db", STORE_VERSION + 1)] {
             let path = dir.join(name);
             let other = Connection::open(&path).unwrap();
@@ -1248,12 +1248,12 @@ mod tests {
             let tables: i64 = other.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0)).unwrap();
             assert_eq!((mode.as_str(), tables), ("delete", 1), "{name}");
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_write_is_kept_and_taken_once() {
-        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let scratch = crate::scratch::Scratch::new();
+        let path = scratch.db();
         let mut store = open(&path);
         let change = Change {
             kind: "setting".into(),
@@ -1270,23 +1270,23 @@ mod tests {
         assert_eq!(store.store_id(), store_id);
         assert_eq!(current.as_deref(), written[0]["id"].as_str());
         assert_eq!(store.events(0).unwrap(), written);
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn a_store_in_shape_opens_while_another_connection_writes() {
-        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let scratch = crate::scratch::Scratch::new();
+        let path = scratch.db();
         drop(open(&path));
         let writer = Connection::open(&path).unwrap();
         writer.execute_batch("BEGIN IMMEDIATE").unwrap();
         drop(open(&path));
         drop(writer);
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn a_clock_reading_from_2200_on_is_refused() {
-        let path = std::env::temp_dir().join(uuid7()).join("byobot.db");
+        let scratch = crate::scratch::Scratch::new();
+        let path = scratch.db();
         let mut store = open(&path);
         let change = Change {
             kind: "setting".into(),
@@ -1304,6 +1304,5 @@ mod tests {
         };
         assert_eq!(store.accept(&at("7258118400000-000000")).unwrap().1, "clock reading past 2200");
         assert_eq!(store.accept(&at("7258118399999-000000")).unwrap().0, Outcome::Accepted);
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }
