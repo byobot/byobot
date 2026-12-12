@@ -443,8 +443,9 @@ fn with_id(id: Value, fields: &Map<String, Value>) -> Value {
 /// `base`, else `base.2`, `base.3` and on: the first that no id in `taken` or `kept` holds.
 fn unused(base: String, taken: &[Value], kept: &[Value]) -> String {
     let held = |rid: &str| taken.iter().chain(kept).any(|t| t.as_str() == Some(rid));
-    let names = std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}.{n}")));
-    names.take(taken.len() + kept.len() + 1).find(|rid| !held(rid)).expect("one name of len + 1 is free")
+    let name = |n: usize| if n == 1 { base.clone() } else { format!("{base}.{n}") };
+    let ids = taken.len() + kept.len();
+    (1..=ids).map(name).find(|rid| !held(rid)).unwrap_or_else(|| name(ids + 1))
 }
 
 pub fn remove(store: &mut Store, actor: &Value, kind: &str, rid: &str, reason: Option<&str>) -> Result<Value> {
@@ -722,6 +723,13 @@ mod tests {
         edit(&mut host, &me, "setting", "home_zone", &json!({"value": "Europe/Rome"})).unwrap();
         cli.write(&me, &[put("setting", "home_zone", json!({"value": "Europe/Oslo"}), read.as_ref())]).unwrap();
         assert_eq!(cli.conflicts("setting", "home_zone").unwrap()[0].1.len(), 2);
+    }
+
+    #[test]
+    fn a_part_id_already_held_takes_the_next_free_suffix() {
+        assert_eq!(unused("p".into(), &[], &[]), "p");
+        assert_eq!(unused("p".into(), &[json!("p")], &[]), "p.2");
+        assert_eq!(unused("p".into(), &[json!("p"), json!("p.2")], &[json!("q")]), "p.3");
     }
 
     #[test]
