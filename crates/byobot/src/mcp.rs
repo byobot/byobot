@@ -3,10 +3,7 @@
 use std::sync::Arc;
 
 use byobot_core::error::Error;
-use byobot_core::reads;
-use byobot_core::sources::plain_text;
-use byobot_core::table::Command;
-use byobot_core::time::Moment;
+use byobot_core::table::{Command, Moment, guide, plain_text};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, GetPromptRequestParams, GetPromptResponse,
     GetPromptResult, Implementation, InitializeResult, JsonObject, ListPromptsResult, ListResourcesResult,
@@ -219,7 +216,7 @@ impl ServerHandler for Server {
         if request.uri != GUIDE {
             return Err(ErrorData::resource_not_found(format!("unknown resource: {}", request.uri), None));
         }
-        let guide = serde_json::to_string_pretty(reads::guide()).expect("JSON");
+        let guide = serde_json::to_string_pretty(guide()).expect("JSON");
         let contents = ResourceContents::text(guide, GUIDE).with_mime_type("application/json");
         Ok(ReadResourceResult::new(vec![contents]).into())
     }

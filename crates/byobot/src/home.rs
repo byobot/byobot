@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use byobot_core::error::Error;
-use byobot_core::store::{Options, Store};
+use byobot_core::table::{self, Store};
 
 pub struct Home {
     /// The byobot home: the default profile, `profiles/` and the server's `host.db`.
@@ -50,7 +50,7 @@ impl Home {
         {
             return Err(Error::NotFound(format!("no profile {name}; run `byobot --profile {name} init` to make it")));
         }
-        Store::open(&self.store_path(), Options::default())
+        table::open(&self.store_path())
     }
 }
 

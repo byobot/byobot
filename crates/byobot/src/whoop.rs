@@ -9,9 +9,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use byobot_core::error::Error;
-use byobot_core::sources::{self, plain_text};
-use byobot_core::store::Store;
-use byobot_core::time::Moment;
+use byobot_core::table::{Moment, Store, ingest, last_start, plain_text};
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -189,7 +187,7 @@ impl Whoop {
     /// Import since a week before the latest record held, so rescores are picked up; or `days` back; else 90 days.
     pub fn import(&mut self, store: &mut Store, days: Option<i64>) -> Result<Value, Error> {
         const DAY: i64 = 86_400_000_000;
-        let since = match (days, sources::last_start(store, NAME)?) {
+        let since = match (days, last_start(store, NAME)?) {
             (None, Some(last)) => last.micros - 7 * DAY,
             (days, _) => Moment::now().micros - days.unwrap_or(90) * DAY,
         };
@@ -205,7 +203,7 @@ impl Whoop {
                 found.push((source_type.to_string(), id, record));
             }
         }
-        let written = sources::ingest(store, NAME, &found, &[])?;
+        let written = ingest(store, NAME, &found, &[])?;
         Ok(json!({"since": since, "fetched": found.len(), "written": written.len(), "whoop_api": version()}))
     }
 
@@ -504,7 +502,6 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
-    use byobot_core::store::Options;
     use byobot_core::table;
 
     use super::*;
@@ -668,7 +665,7 @@ mod tests {
     }
 
     fn open(dir: &Path) -> Store {
-        Store::open(&dir.join("byobot.db"), Options::default()).unwrap()
+        table::open(&dir.join("byobot.db")).unwrap()
     }
 
     fn held(store: &mut Store) -> Value {

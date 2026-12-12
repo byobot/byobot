@@ -4,6 +4,7 @@
 //! It checks every tracked file; with a base, each commit since it; and the pull request's title, branch and, for a
 //! person's, body from `PR_TITLE`, `PR_BRANCH`, `PR_AUTHOR` and `PR_BODY`.
 
+use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -166,6 +167,166 @@ fn walk(v: &Value, bad: &mut Vec<String>) {
     }
 }
 
+/// Modules of `byobot_core` a consumer crate may import. The program (`crates/byobot`) and the FFI call the table;
+/// `error` is how a refusal is reported. The store stays a public module because the core's own tests are another
+/// crate and a command handler names `Store`, so this check is what keeps the program and the FFI on the table.
+const CONSUMERS: &[(&str, &[&str])] =
+    &[("crates/byobot/", &["error", "table"]), ("crates/byobot-ffi/", &["error", "table"])];
+
+static CORE_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"byobot_core\s*::\s*([a-z_][a-z0-9_]*)").unwrap());
+static CORE_GROUP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"byobot_core\s*::\s*\{([^}]*)\}").unwrap());
+
+/// Why `text` at `path` imports a module of `byobot_core` it may not, each saying to call the table instead.
+pub fn layer(path: &str, text: &str) -> Vec<String> {
+    if path == PLANTED || !path.ends_with(".rs") {
+        return vec![];
+    }
+    let modules = core_modules(text);
+    if modules.is_empty() {
+        return vec![];
+    }
+    let Some(allowed) = CONSUMERS.iter().find(|(prefix, _)| path.starts_with(prefix)).map(|(_, a)| *a) else {
+        if path.starts_with("crates/byobot-core/") {
+            return vec![];
+        }
+        return vec![
+            "imports byobot_core, and this crate isn't a listed consumer; the program and the FFI call \
+             byobot_core::table"
+                .into(),
+        ];
+    };
+    modules
+        .into_iter()
+        .filter(|module| !allowed.contains(&module.as_str()))
+        .map(|module| format!("imports byobot_core::{module}; call byobot_core::table instead"))
+        .collect()
+}
+
+fn core_modules(text: &str) -> Vec<String> {
+    let text = code_only(text);
+    let mut modules = BTreeSet::new();
+    for group in CORE_GROUP.captures_iter(&text) {
+        for part in group[1].split(',') {
+            if let Some(name) = module_name(part) {
+                modules.insert(name.to_string());
+            }
+        }
+    }
+    for path in CORE_PATH.captures_iter(&text) {
+        modules.insert(path[1].to_string());
+    }
+    modules.into_iter().collect()
+}
+
+fn module_name(part: &str) -> Option<&str> {
+    let name = part.split("::").next()?.split(" as ").next()?.trim();
+    let ok = name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        && name != "self";
+    ok.then_some(name)
+}
+
+/// `text` with comments and string literals removed, so a mention there isn't an import.
+fn code_only(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '/' && chars.get(i + 1) == Some(&'/') {
+            i += 2;
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '/' && chars.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(chars.len());
+            out.push(' ');
+        } else if let Some(end) = raw_string(&chars, i) {
+            i = end;
+            out.push(' ');
+        } else if c == '"' {
+            i = end_string(&chars, i + 1);
+            out.push(' ');
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The index just after a raw string starting at `i`, when `chars[i]` begins one (`r"..."`, `r#"..."#`).
+fn raw_string(chars: &[char], i: usize) -> Option<usize> {
+    if chars.get(i) != Some(&'r') || i > 0 && ident_char(chars[i - 1]) {
+        return None;
+    }
+    let mut j = i + 1;
+    let mut hashes = 0;
+    while chars.get(j) == Some(&'#') {
+        hashes += 1;
+        j += 1;
+    }
+    if chars.get(j) != Some(&'"') {
+        return None;
+    }
+    j += 1;
+    while j < chars.len() {
+        if chars[j] == '"' {
+            let tail = j + 1;
+            if (0..hashes).all(|k| chars.get(tail + k) == Some(&'#')) {
+                return Some(tail + hashes);
+            }
+        }
+        j += 1;
+    }
+    Some(chars.len())
+}
+
+fn end_string(chars: &[char], mut i: usize) -> usize {
+    while i < chars.len() {
+        if chars[i] == '\\' {
+            i = (i + 2).min(chars.len());
+            continue;
+        }
+        if chars[i] == '"' {
+            return i + 1;
+        }
+        i += 1;
+    }
+    chars.len()
+}
+
+fn ident_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// Why `path` is markdown outside the places the repo already keeps it.
+pub fn markdown(path: &str) -> Option<String> {
+    if !path.ends_with(".md") || markdown_ok(path) {
+        return None;
+    }
+    Some(
+        "markdown lives in a README, AGENTS.md, CHANGELOG.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md, PRIVACY.md, \
+         SECURITY.md, docs/ or .github/"
+            .into(),
+    )
+}
+
+fn markdown_ok(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name == "README.md"
+        || path.starts_with("docs/")
+        || path.starts_with(".github/")
+        || matches!(
+            path,
+            "AGENTS.md" | "CHANGELOG.md" | "CODE_OF_CONDUCT.md" | "CONTRIBUTING.md" | "PRIVACY.md" | "SECURITY.md"
+        )
+}
+
 fn git(repo: &Path, args: &[&str]) -> String {
     let out = Command::new("git").args(args).current_dir(repo).output().unwrap();
     assert!(out.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
@@ -191,6 +352,7 @@ fn tree(repo: &Path, found: &mut Vec<String>) {
         if path.starts_with("schema/") && path.ends_with(".json") {
             names(&serde_json::from_str(&text).unwrap()).into_iter().for_each(&mut say);
         }
+        layer(path, &text).into_iter().chain(markdown(path)).for_each(&mut say);
     }
 }
 
@@ -369,5 +531,71 @@ mod tests {
         let bad = json!({"properties": {"loadType": {"enum": ["Barbell", "plate-loaded"]}},
             "$defs": {"Set": {}}, "settings": {"home zone": "x"}});
         assert_eq!(names(&bad).len(), 5, "{:?}", names(&bad));
+    }
+
+    #[test]
+    fn a_consumer_imports_only_the_table_and_errors() {
+        let ok = "use byobot_core::table::{Store, open};\nuse byobot_core::error::Error;\n\
+                  use byobot_core::{error, table};\nlet u = \"http://example.com\";\n";
+        assert!(layer("crates/byobot/src/home.rs", ok).is_empty(), "{ok}");
+        assert!(layer("crates/byobot-ffi/src/lib.rs", ok).is_empty());
+        let planted = "use byobot_core::store::Store;\nbyobot_core::writes::log();\n";
+        let found = layer("crates/byobot/src/home.rs", planted);
+        assert_eq!(
+            found,
+            vec![
+                "imports byobot_core::store; call byobot_core::table instead",
+                "imports byobot_core::writes; call byobot_core::table instead",
+            ]
+        );
+        let grouped = layer("crates/byobot/src/lib.rs", "use byobot_core::{sources, store::Store, sync as s, table};");
+        assert_eq!(grouped.len(), 3, "{grouped:?}");
+        assert!(grouped.iter().all(|f| f.contains("call byobot_core::table")), "{grouped:?}");
+        let noted = "/// see `byobot_core::store`\n// use byobot_core::writes::log\n\
+                     let s = \"byobot_core::query::query\";\nlet raw = r#\"byobot_core::sync::serve\"#;\n\
+                     use byobot_core::table::Store;\n";
+        assert!(layer("crates/byobot/src/lib.rs", noted).is_empty(), "{noted}");
+        assert!(layer("crates/byobot-core/tests/referee/writes.rs", planted).is_empty());
+        let other = layer("crates/byobot-model/src/lib.rs", "use byobot_core::table::Store;\n");
+        assert_eq!(other.len(), 1, "{other:?}");
+        assert!(other[0].contains("isn't a listed consumer"), "{other:?}");
+        assert!(layer(PLANTED, planted).is_empty(), "the planted text in this file is not a violation");
+    }
+
+    #[test]
+    fn markdown_stays_with_the_docs() {
+        for ok in [
+            "README.md",
+            "AGENTS.md",
+            "CHANGELOG.md",
+            "CODE_OF_CONDUCT.md",
+            "CONTRIBUTING.md",
+            "PRIVACY.md",
+            "SECURITY.md",
+            "docs/guide.md",
+            ".github/review.md",
+            "library/README.md",
+            "schema/v1/README.md",
+            "apps/ios/README.md",
+            "crates/byobot/src/lib.rs",
+        ] {
+            assert_eq!(markdown(ok), None, "{ok}");
+        }
+        let planted = markdown("crates/byobot/NOTES.md").unwrap();
+        assert!(planted.contains("docs/") && planted.contains("AGENTS.md"), "{planted}");
+        assert!(markdown("notes.md").is_some());
+    }
+
+    #[test]
+    fn the_working_tree_keeps_the_layers_and_its_docs() {
+        let repo = root();
+        let mut found = vec![];
+        for path in git(&repo, &["ls-files", "-z"]).split('\0').filter(|p| !p.is_empty()) {
+            let Ok(text) = std::fs::read_to_string(repo.join(path)) else { continue };
+            for what in layer(path, &text).into_iter().chain(markdown(path)) {
+                found.push(format!("{path}: {what}"));
+            }
+        }
+        assert!(found.is_empty(), "{found:?}");
     }
 }
