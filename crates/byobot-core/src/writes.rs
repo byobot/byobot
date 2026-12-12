@@ -434,14 +434,11 @@ fn with_id(id: Value, fields: &Map<String, Value>) -> Value {
     Value::Object(out)
 }
 
+/// `base`, else `base.2`, `base.3` and on: the first that no id in `taken` or `kept` holds.
 fn unused(base: String, taken: &[Value], kept: &[Value]) -> String {
-    let mut n = 1;
-    let mut rid = base.clone();
-    while taken.iter().chain(kept).any(|t| t.as_str() == Some(&rid)) {
-        n += 1;
-        rid = format!("{base}.{n}");
-    }
-    rid
+    let held = |rid: &str| taken.iter().chain(kept).any(|t| t.as_str() == Some(rid));
+    let names = std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}.{n}")));
+    names.take(taken.len() + kept.len() + 1).find(|rid| !held(rid)).expect("one name of len + 1 is free")
 }
 
 pub fn remove(store: &mut Store, actor: &Value, kind: &str, rid: &str, reason: Option<&str>) -> Result<Value> {
