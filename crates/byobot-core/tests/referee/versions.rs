@@ -55,6 +55,19 @@ fn an_older_install_sees_no_conflict_through_a_newer_edit() {
     assert_eq!(w.snapshot("old")["conflicts"], json!({}));
 }
 
+#[test]
+fn an_older_install_refuses_to_edit_a_record_a_newer_one_changed() {
+    let mut w = World::new();
+    w.replica("new");
+    w.replica("old");
+    let first = w.author("new", effort("e1", 5, &at(0)));
+    let edited = w.author("new", edit("e1", 6));
+    let newer = w.newer(edited, "newer_version");
+    w.deliver("old", &[first, newer]);
+    assert!(w.refuses("old", edit("e1", 7)), "an edit over a version it can't read");
+    w.check("old");
+}
+
 fn open(scratch: &Scratch) -> byobot_core::error::Result<Store> {
     Store::open(&scratch.0.join("byobot.db"), Options::default())
 }
