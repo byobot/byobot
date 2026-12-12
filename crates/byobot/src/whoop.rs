@@ -1027,11 +1027,14 @@ mod tests {
     fn disconnect_waits_for_a_refresh_under_way() {
         let dir = Temp::new();
         signed_in(&dir, now() + 3600);
+        assert_eq!(saved(&dir)["refresh_token"], "r1", "the sign-in is kept before the refresh starts");
         let w = StandIn::new(|_, _, _| (500, "", String::new()));
         let refreshing = Credentials::in_file(&dir, NAME).lock().unwrap();
         let mut leaving = whoop(&dir, &w);
         let out = std::thread::spawn(move || leaving.disconnect().unwrap());
+        let started = Instant::now();
         while w.seen().len() < TRIES as usize {
+            assert!(started.elapsed() < Duration::from_secs(5), "the refresh never called WHOOP");
             std::thread::sleep(Duration::from_millis(10));
         }
         std::thread::sleep(Duration::from_millis(300));
