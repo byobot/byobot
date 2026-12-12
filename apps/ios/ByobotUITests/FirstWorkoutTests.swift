@@ -28,21 +28,21 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("1 server")
         driver.tap("sign_in.button")
 
-        let page = signInPage()
+        // The server's page opens in the sign-in browser, which runs outside the app and can take a while to start.
+        let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
         let name = page.textFields.firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 30), "the server's sign-in page")
+        let secret = page.secureTextFields.firstMatch
+        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page")
+        // The keyboard covers the password field once it's up, so fill that first, then the account above it.
+        secret.tap()
+        secret.typeText(password)
         name.tap()
         name.typeText(account)
-        // The keyboard covers the password field and Allow, so move and send with it as a person would.
-        page.buttons["Next"].tap()
-        let secret = page.secureTextFields.firstMatch
-        secret.typeText(password)
         driver.shot("2 sign in")
-        secret.typeText("\n")
-        // iOS may offer to save the password, and holds the sign-in until that's answered.
+        name.typeText("\n")
+        // An offer to save the password that holds the sign-in stays until answered. One that doesn't goes with the page.
         let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 10) { notNow.tap() }
-
+        if !driver.find("today.start").waitForExistence(timeout: 15), notNow.exists { notNow.tap() }
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server")
         driver.shot("3 today")
         driver.tap("today.start")
@@ -65,11 +65,5 @@ final class FirstWorkoutTests: XCTestCase {
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
         driver.shot("7 sent")
-    }
-
-    /// The server's page in the sign-in browser, which runs outside the app.
-    private func signInPage() -> XCUIApplication {
-        let browser = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        return browser.wait(for: .runningForeground, timeout: 15) ? browser : driver.app
     }
 }
