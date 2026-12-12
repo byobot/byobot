@@ -18,11 +18,14 @@ use std::io::IsTerminal;
 
 fn main() -> std::process::ExitCode {
     // stderr only, never what a command was given or answered: rmcp's debug lines hold whole messages
-    let filter = tracing_subscriber::EnvFilter::try_from_env("BYOBOT_LOG").unwrap_or_else(|_| "warn".into());
+    let mut filter = tracing_subscriber::EnvFilter::try_from_env("BYOBOT_LOG").unwrap_or_else(|_| "warn".into());
+    if let Ok(directive) = "rmcp=warn".parse() {
+        filter = filter.add_directive(directive);
+    }
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())
-        .with_env_filter(filter.add_directive("rmcp=warn".parse().expect("a directive")))
+        .with_env_filter(filter)
         .init();
     cli::main()
 }

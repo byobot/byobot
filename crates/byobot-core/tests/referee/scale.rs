@@ -33,7 +33,7 @@ impl Install {
         let now = Shared::new(ms("2026-03-01T00:00:00Z"));
         let clock = now.clone();
         let wall = Box::new(move || Moment { micros: (clock.get() + skew_ms) * 1000, offset_minutes: 0 });
-        let mut store = dir.open(name, Options { wall, ..Options::default() });
+        let mut store = dir.open(name, Options { wall, ..Options::new().unwrap() });
         if let Some(of) = of {
             let key: String = of.store_key().iter().map(|b| format!("{b:02x}")).collect();
             store.adopt(&of.store_id(), &key).unwrap();

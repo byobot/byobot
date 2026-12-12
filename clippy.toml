@@ -1,0 +1,22 @@
+# Tests may stop on a failed assertion. These apply to `#[test]` functions and `#[cfg(test)]` modules.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+
+disallowed-methods = [
+    { path = "std::option::Option::unwrap_unchecked", reason = "match the Option and return the crate's error; an unchecked unwrap is undefined behavior when the value is missing" },
+    { path = "std::result::Result::unwrap_unchecked", reason = "use `?` with the crate's error; an unchecked unwrap is undefined behavior when the value is an error" },
+    { path = "std::str::from_utf8_unchecked", reason = "use `std::str::from_utf8` and return the error; unchecked UTF-8 is undefined behavior" },
+    { path = "std::string::String::from_utf8_unchecked", reason = "use `String::from_utf8` and return the error; unchecked UTF-8 is undefined behavior" },
+    { path = "std::mem::transmute", reason = "name the conversion; transmute is undefined behavior when the types differ in size or layout" },
+    { path = "std::process::exit", reason = "return `std::process::ExitCode` from main so destructors run and the caller sees the status" },
+    { path = "uuid::Uuid::new_v4", reason = "use a UUIDv7 (`uuid::Uuid::now_v7`) so ids sort in the order they were made" },
+]
+
+disallowed-macros = [
+    { path = "std::dbg", reason = "remove the debug print; a test asserts the value and a command returns it" },
+    { path = "std::todo", reason = "implement the branch or return the crate's error; todo stops the caller without an error they can handle" },
+    { path = "std::unimplemented", reason = "implement the branch or return the crate's error; unimplemented stops the caller without an error they can handle" },
+]

@@ -436,10 +436,10 @@ fn effort_history_without_loads_ignores_the_location() {
 #[test]
 fn the_guide_describes_every_table_view_and_column_and_its_examples_run() {
     let mut s = bench();
-    let guide = reads::guide();
+    let guide = reads::guide().unwrap();
     let mut described: Vec<&String> = guide["objects"].as_object().unwrap().keys().collect();
     described.sort();
-    let objects = query::objects();
+    let objects = query::objects().unwrap();
     assert_eq!(described, objects.keys().collect::<Vec<_>>());
     for (name, object) in objects {
         let about = &guide["objects"][name];

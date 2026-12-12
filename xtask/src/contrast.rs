@@ -29,7 +29,7 @@ fn contrast(a: Rgb, b: Rgb) -> f64 {
 }
 
 fn app() -> Vec<(String, String)> {
-    let dir = root().join("apps/ios/Byobot");
+    let dir = root().unwrap().join("apps/ios/Byobot");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
     files.retain(|p| p.extension().is_some_and(|e| e == "swift"));
     files.sort();
@@ -41,8 +41,9 @@ fn app() -> Vec<(String, String)> {
 
 #[test]
 fn the_accent_clears_aa() {
-    let accent = &read_json("brand/mascot.json")["accent"];
-    let (light, dark) = (rgb(accent["light"].as_str().unwrap()), rgb(accent["dark"].as_str().unwrap()));
+    let accent = &read_json("brand/mascot.json").unwrap()["accent"];
+    let (light, dark) =
+        (rgb(accent["light"].as_str().unwrap()).unwrap(), rgb(accent["dark"].as_str().unwrap()).unwrap());
     assert!(contrast(light, WHITE) >= TEXT);
     for background in DARK {
         assert!(contrast(light, background) >= UI);
@@ -52,10 +53,12 @@ fn the_accent_clears_aa() {
 
 #[test]
 fn the_semantic_colors_clear_aa() {
-    let style = std::fs::read_to_string(root().join("apps/ios/Byobot/Style.swift")).unwrap();
+    let style = std::fs::read_to_string(root().unwrap().join("apps/ios/Byobot/Style.swift")).unwrap();
     let adaptive = Regex::new(r"static let (\w+) = adaptive\(0x([0-9A-Fa-f]{6}), 0x([0-9A-Fa-f]{6})\)").unwrap();
-    let colors: std::collections::BTreeMap<_, _> =
-        adaptive.captures_iter(&style).map(|c| (c[1].to_string(), (rgb(&c[2]), rgb(&c[3])))).collect();
+    let colors: std::collections::BTreeMap<_, _> = adaptive
+        .captures_iter(&style)
+        .map(|c| (c[1].to_string(), (rgb(&c[2]).unwrap(), rgb(&c[3]).unwrap())))
+        .collect();
     for name in ["success", "warning", "danger"] {
         let (light, dark) = colors[name];
         assert!(contrast(light, WHITE) >= TEXT, "{name}");

@@ -86,7 +86,8 @@ fn timed(store: &mut Store, kind: &str, payload: Value) -> Result<Value> {
         p.insert("modality".into(), "self_reported".into());
     }
     if p.get("time").is_none_or(Value::is_null) {
-        p.insert("time".into(), json!({"start": store.now().stamp()}));
+        let start = store.now().stamp().map_err(|_| invalid("the clock is out of range"))?;
+        p.insert("time".into(), json!({"start": start}));
         return Ok(Value::Object(p));
     }
     Ok(Value::Object(times(store, p)?))
@@ -278,7 +279,9 @@ pub fn correct(store: &mut Store, actor: &Value, target: &str, fields: &Map<Stri
     source_record(store, target)?;
     let found = store.current("overlay", &overlay_id(store, "correct", target)?)?;
     let before = found.as_ref().map_or(json!({}), |e| e["payload"]["fields"].clone());
-    let Value::Object(merged) = merge_patch(&before, &Value::Object(fields.clone())) else { unreachable!() };
+    let Value::Object(merged) = merge_patch(&before, &Value::Object(fields.clone())) else {
+        return Err(invalid("a correction isn't an object"));
+    };
     let fields: Map<String, Value> = merged.into_iter().filter(|(_, v)| v != &json!({})).collect();
     if fields.is_empty() {
         return Err(invalid("nothing left to correct; remove the correction instead"));
@@ -417,8 +420,11 @@ fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
             _ => e.clone(),
         });
         let own = old.get(bi).and_then(|b| b.get("id")).cloned().unwrap_or_else(|| format!("{rid}.{bi}").into());
-        let mut block = with_id(own, block.as_object().expect("checked above"));
-        block.as_object_mut().expect("made above").insert("efforts".into(), Value::Array(efforts.collect()));
+        let Some(fields) = block.as_object() else { return block.clone() };
+        let mut block = with_id(own, fields);
+        if let Some(map) = block.as_object_mut() {
+            map.insert("efforts".into(), Value::Array(efforts.collect()));
+        }
         block
     });
     let out = Value::Array(out.collect());
@@ -701,7 +707,11 @@ mod tests {
             let wall = Box::new(|| Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 });
             Store::open(
                 &path,
-                Options { device_id: Some("0193a0b0-0000-7000-8000-00000000aa01".into()), wall, ..Options::default() },
+                Options {
+                    device_id: Some("0193a0b0-0000-7000-8000-00000000aa01".into()),
+                    wall,
+                    ..Options::new().unwrap()
+                },
             )
             .unwrap()
         };
@@ -720,7 +730,7 @@ mod tests {
     #[test]
     fn a_record_logged_elsewhere_since_the_check_is_not_logged_again() {
         let path = std::env::temp_dir().join(crate::ids::uuid7()).join("byobot.db");
-        let open = || Store::open(&path, Options::default()).unwrap();
+        let open = || Store::open(&path, Options::new().unwrap()).unwrap();
         let (mut cli, mut host) = (open(), open());
         let me = json!({"kind": "human", "id": "me"});
         let gym = || New { kind: "location".into(), id: Some("gym".into()), payload: json!({"name": "Gym"}) };

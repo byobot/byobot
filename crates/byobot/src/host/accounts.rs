@@ -178,7 +178,8 @@ impl Accounts {
         )?;
         let id = secret()?;
         let secret = if app.confidential { Some(secret()?) } else { None };
-        let uris = serde_json::to_string(&app.redirect_uris).expect("JSON");
+        let uris = serde_json::to_string(&app.redirect_uris)
+            .map_err(|e| Error::Store(format!("can't write the redirect URIs: {e}")))?;
         self.conn.execute(
             "INSERT INTO apps VALUES (?, ?, ?, ?, ?)",
             params![id, app.name, uris, secret.as_deref().map(hash), now()],
@@ -450,7 +451,9 @@ pub fn now() -> i64 {
 }
 
 pub fn when(seconds: i64) -> String {
-    byobot_core::time::Moment { micros: seconds * 1_000_000, offset_minutes: 0 }.stamp()
+    byobot_core::time::Moment { micros: seconds * 1_000_000, offset_minutes: 0 }
+        .stamp()
+        .unwrap_or_else(|_| "out of range".into())
 }
 
 #[cfg(test)]

@@ -15,5 +15,13 @@ publish = false
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks", "limits", "trace"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"

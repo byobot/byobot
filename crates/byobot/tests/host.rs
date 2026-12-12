@@ -1,5 +1,8 @@
 //! `byobot host`, spoken to over HTTP as a phone, an assistant and a stranger would.
 
+// This crate lives under crates/, and Clippy only treats a path starting with tests/ as an integration test.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::dbg_macro, clippy::todo, clippy::unimplemented)]
+
 mod support;
 
 use std::io::{Read, Write};
@@ -210,7 +213,7 @@ fn token(answer: &Value) -> &str {
 
 fn phone(home: &Home, name: &str) -> Store {
     std::fs::create_dir_all(&home.0).unwrap();
-    Store::open(&home.0.join(format!("{name}.db")), Options::default()).unwrap()
+    Store::open(&home.0.join(format!("{name}.db")), Options::new().unwrap()).unwrap()
 }
 
 fn effort(store: &mut Store, reps: i64) {
@@ -759,7 +762,7 @@ fn sample(store: &mut Store, id: &str, kg: f64) {
 
 /// The account's store as the server kept it.
 fn kept(home: &Home) -> Store {
-    Store::open(&home.0.join("profiles/guest/byobot.db"), Options::default()).unwrap()
+    Store::open(&home.0.join("profiles/guest/byobot.db"), Options::new().unwrap()).unwrap()
 }
 
 /// Each live record's current version and whether it's in conflict, and the erased records.

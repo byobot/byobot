@@ -73,7 +73,7 @@ fn derived_ids_and_macs_match_the_shared_fixture() {
 
 #[test]
 fn every_contract_case_has_its_outcome_and_rule() {
-    let contract = Contract::shipped();
+    let contract = Contract::shipped().unwrap();
     for case in read("schema/fixtures/v1/cases.json")["cases"].as_array().unwrap() {
         let event = &case["data"];
         let outcome = match contract.check(event) {

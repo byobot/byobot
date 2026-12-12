@@ -12,8 +12,6 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::root;
-
 /// Services' public addresses, such as in a commit's trailers.
 const PUBLIC: [&str; 2] = ["support@github.com", "noreply@anthropic.com"];
 
@@ -23,33 +21,59 @@ const PLANTED: &str = "xtask/src/rules.rs";
 /// Example data, as `AGENTS.md` lists it, starts with this.
 const EXAMPLE: &str = "example";
 
-static EMAIL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+\[\]-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}").unwrap());
-static NUMBERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9][0-9.]*").unwrap());
-static HOST: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)(^|[^\w.])([a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)*\.(local|lan|home\.arpa|ts\.net|internal))([^\w(\[.]|$)",
-    )
-    .unwrap()
-});
-static DEVICE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"\b([A-Z][a-z]+)['’]s (iPhone|iPad|iMac|MacBook( Air| Pro)?|Mac( mini| Studio)?|Apple Watch|Watch|Pixel)\b",
-    )
-    .unwrap()
-});
-static HOME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/(Users|home)/([A-Za-z0-9._-]+)").unwrap());
-static CONVENTIONAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9_-]+\))?!?: \S").unwrap()
-});
+fn pattern(source: &'static std::result::Result<Regex, regex::Error>, what: &str) -> Result<&'static Regex, String> {
+    source.as_ref().map_err(|e| format!("the {what} pattern: {e}"))
+}
+
+fn email_re() -> Result<&'static Regex, String> {
+    static EMAIL: LazyLock<std::result::Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+\[\]-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}"));
+    pattern(&EMAIL, "email")
+}
+
+fn numbers_re() -> Result<&'static Regex, String> {
+    static NUMBERS: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| Regex::new(r"[0-9][0-9.]*"));
+    pattern(&NUMBERS, "address")
+}
+
+fn host_re() -> Result<&'static Regex, String> {
+    static HOST: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)(^|[^\w.])([a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)*\.(local|lan|home\.arpa|ts\.net|internal))([^\w(\[.]|$)",
+        )
+    });
+    pattern(&HOST, "hostname")
+}
+
+fn device_re() -> Result<&'static Regex, String> {
+    static DEVICE: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
+        Regex::new(
+            r"\b([A-Z][a-z]+)['’]s (iPhone|iPad|iMac|MacBook( Air| Pro)?|Mac( mini| Studio)?|Apple Watch|Watch|Pixel)\b",
+        )
+    });
+    pattern(&DEVICE, "device")
+}
+
+fn home_re() -> Result<&'static Regex, String> {
+    static HOME: LazyLock<std::result::Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"/(Users|home)/([A-Za-z0-9._-]+)"));
+    pattern(&HOME, "home folder")
+}
+
+fn conventional_re() -> Result<&'static Regex, String> {
+    static CONVENTIONAL: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
+        Regex::new(r"^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9_-]+\))?!?: \S")
+    });
+    pattern(&CONVENTIONAL, "commit")
+}
 
 /// Personal information in `text`: emails, addresses, hostnames, device names and home folders that aren't example
 /// data.
-pub fn personal(text: &str) -> Vec<String> {
+pub fn personal(text: &str) -> Result<Vec<String>, String> {
     let mut found = vec![];
-    for m in EMAIL.find_iter(text) {
+    for m in email_re()?.find_iter(text) {
         let email = m.as_str().to_lowercase();
-        let domain = email.rsplit('@').next().unwrap();
+        let Some(domain) = email.rsplit('@').next() else { continue };
         let example = domain.ends_with(".example")
             || ["example.com", "example.org", "example.net"]
                 .iter()
@@ -58,27 +82,27 @@ pub fn personal(text: &str) -> Vec<String> {
             found.push(format!("the email {}", m.as_str()));
         }
     }
-    for m in NUMBERS.find_iter(text) {
+    for m in numbers_re()?.find_iter(text) {
         let Ok(ip) = m.as_str().trim_end_matches('.').parse::<Ipv4Addr>() else { continue };
         let doc = matches!(ip.octets(), [192, 0, 2, _] | [198, 51, 100, _] | [203, 0, 113, _]);
         if !(doc || ip.is_loopback() || ip.is_unspecified()) {
             found.push(format!("the address {ip}; use 192.0.2.0/24"));
         }
     }
-    for c in HOST.captures_iter(text) {
+    for c in host_re()?.captures_iter(text) {
         if !c[2].to_lowercase().starts_with(EXAMPLE) {
             found.push(format!("the hostname {}; use {EXAMPLE}-laptop", &c[2]));
         }
     }
-    for c in DEVICE.captures_iter(text) {
+    for c in device_re()?.captures_iter(text) {
         found.push(format!("the device name {}; use Example iPhone", &c[0]));
     }
-    for c in HOME.captures_iter(text) {
+    for c in home_re()?.captures_iter(text) {
         if !["example", "runner", "user", "Shared"].contains(&&c[2]) {
             found.push(format!("the home folder {}", &c[0]));
         }
     }
-    found
+    Ok(found)
 }
 
 /// GitHub's private addresses, which keep a commit's real email out of the public history.
@@ -88,9 +112,9 @@ pub fn noreply(email: &str) -> bool {
 }
 
 /// Why `subject` isn't a Conventional Commit, such as `fix(core): refuse a missing location`.
-pub fn conventional(subject: &str) -> Option<String> {
-    (!CONVENTIONAL.is_match(subject))
-        .then(|| format!("{subject:?} isn't a Conventional Commit, such as `fix(core): refuse a missing location`"))
+pub fn conventional(subject: &str) -> Result<Option<String>, String> {
+    Ok((!conventional_re()?.is_match(subject))
+        .then(|| format!("{subject:?} isn't a Conventional Commit, such as `fix(core): refuse a missing location`")))
 }
 
 /// Why `body` lacks a `## Proof` section with something in it besides comments.
@@ -98,7 +122,8 @@ pub fn proof(body: &str) -> Option<String> {
     let Some((_, after)) = body.split_once("## Proof") else {
         return Some("it has no ## Proof section; see .github/PULL_REQUEST_TEMPLATE.md".into());
     };
-    let section = after.split("\n## ").next().unwrap().split("\n---").next().unwrap();
+    let section = after.split("\n## ").next().unwrap_or("");
+    let section = section.split("\n---").next().unwrap_or("");
     let mut text = section.to_string();
     while let Some((before, rest)) = text.split_once("<!--") {
         text = format!("{before}{}", rest.split_once("-->").map_or("", |(_, r)| r));
@@ -116,12 +141,18 @@ const BANNED: [(&str, &str); 6] = [
     (r"ready for any (ai|agent)", "agents use your data only when you bring them"),
 ];
 
-static BANNED_RE: LazyLock<Vec<(Regex, &str)>> =
-    LazyLock::new(|| BANNED.iter().map(|(p, why)| (Regex::new(&format!(r"(?i)\b{p}\b")).unwrap(), *why)).collect());
+fn banned_re() -> Result<&'static Vec<(Regex, &'static str)>, String> {
+    static BANNED_RE: LazyLock<std::result::Result<Vec<(Regex, &'static str)>, regex::Error>> =
+        LazyLock::new(|| BANNED.iter().map(|(p, why)| Ok((Regex::new(&format!(r"(?i)\b{p}\b"))?, *why))).collect());
+    BANNED_RE.as_ref().map_err(|e| format!("a banned-word pattern: {e}"))
+}
 
 /// Banned words in a doc.
-pub fn wording(text: &str) -> Vec<String> {
-    BANNED_RE.iter().flat_map(|(re, why)| re.find_iter(text).map(move |m| format!("{:?}: {why}", m.as_str()))).collect()
+pub fn wording(text: &str) -> Result<Vec<String>, String> {
+    Ok(banned_re()?
+        .iter()
+        .flat_map(|(re, why)| re.find_iter(text).map(move |m| format!("{:?}: {why}", m.as_str())))
+        .collect())
 }
 
 fn is_name(s: &str) -> bool {
@@ -142,7 +173,7 @@ fn walk(v: &Value, bad: &mut Vec<String>) {
             for (key, child) in o {
                 match key.as_str() {
                     "properties" | "$defs" | "kinds" | "settings" | "namespaces" if child.is_object() => {
-                        for (name, schema) in child.as_object().unwrap() {
+                        for (name, schema) in child.as_object().into_iter().flatten() {
                             if !is_name(name) {
                                 bad.push(format!("{key} name {name:?}"));
                             }
@@ -166,10 +197,12 @@ fn walk(v: &Value, bad: &mut Vec<String>) {
     }
 }
 
-fn git(repo: &Path, args: &[&str]) -> String {
-    let out = Command::new("git").args(args).current_dir(repo).output().unwrap();
-    assert!(out.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
-    String::from_utf8(out.stdout).unwrap()
+fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git").args(args).current_dir(repo).output().map_err(|e| format!("git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr)));
+    }
+    String::from_utf8(out.stdout).map_err(|e| format!("git output isn't UTF-8: {e}"))
 }
 
 /// Whether `path` is a doc a person reads: Markdown, or the app's screens.
@@ -177,28 +210,32 @@ fn is_doc(path: &str) -> bool {
     path.ends_with(".md") || (path.starts_with("apps/ios/Byobot/") && path.ends_with(".swift"))
 }
 
-fn tree(repo: &Path, found: &mut Vec<String>) {
-    for path in git(repo, &["ls-files", "-z"]).split('\0').filter(|p| !p.is_empty()) {
+fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
+    for path in git(repo, &["ls-files", "-z"])?.split('\0').filter(|p| !p.is_empty()) {
         let Ok(text) = std::fs::read_to_string(repo.join(path)) else { continue };
         if path == PLANTED {
             continue;
         }
         let mut say = |what: String| found.push(format!("{path}: {what}"));
-        personal(&text).into_iter().for_each(&mut say);
+        personal(&text)?.into_iter().for_each(&mut say);
         if is_doc(path) {
-            wording(&text).into_iter().for_each(&mut say);
+            wording(&text)?.into_iter().for_each(&mut say);
         }
         if path.starts_with("schema/") && path.ends_with(".json") {
-            names(&serde_json::from_str(&text).unwrap()).into_iter().for_each(&mut say);
+            let schema = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+            names(&schema).into_iter().for_each(&mut say);
         }
     }
+    Ok(())
 }
 
-fn commits(repo: &Path, base: &str, found: &mut Vec<String>) {
-    for sha in git(repo, &["rev-list", &format!("{base}..HEAD")]).lines() {
-        let meta = git(repo, &["show", "-s", "--format=%ae%n%ce%n%P%n%B", sha]);
+fn commits(repo: &Path, base: &str, found: &mut Vec<String>) -> Result<(), String> {
+    for sha in git(repo, &["rev-list", &format!("{base}..HEAD")])?.lines() {
+        let meta = git(repo, &["show", "-s", "--format=%ae%n%ce%n%P%n%B", sha])?;
         let mut lines = meta.lines();
-        let (author, committer, parents) = (lines.next().unwrap(), lines.next().unwrap(), lines.next().unwrap());
+        let author = lines.next().ok_or("a commit has no author email")?;
+        let committer = lines.next().ok_or("a commit has no committer email")?;
+        let parents = lines.next().ok_or("a commit has no parents")?;
         let message: Vec<&str> = lines.collect();
         let mut say = |what: String| found.push(format!("commit {}: {what}", &sha[..12]));
         for email in if author == committer { vec![author] } else { vec![author, committer] } {
@@ -207,10 +244,10 @@ fn commits(repo: &Path, base: &str, found: &mut Vec<String>) {
             }
         }
         if parents.split(' ').count() == 1 {
-            conventional(message.first().unwrap_or(&"")).into_iter().for_each(&mut say);
+            conventional(message.first().unwrap_or(&""))?.into_iter().for_each(&mut say);
         }
-        personal(&message.join("\n")).into_iter().for_each(&mut say);
-        let diff = git(repo, &["show", "--format=", "--unified=0", "--no-renames", sha]);
+        personal(&message.join("\n"))?.into_iter().for_each(&mut say);
+        let diff = git(repo, &["show", "--format=", "--unified=0", "--no-renames", sha])?;
         let mut path = "";
         let mut added = vec![];
         for line in diff.lines() {
@@ -222,36 +259,51 @@ fn commits(repo: &Path, base: &str, found: &mut Vec<String>) {
                 added.push(l);
             }
         }
-        personal(&added.join("\n")).into_iter().for_each(&mut say);
+        personal(&added.join("\n"))?.into_iter().for_each(&mut say);
     }
+    Ok(())
 }
 
-fn pull_request(found: &mut Vec<String>) {
+fn pull_request(found: &mut Vec<String>) -> Result<(), String> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     if let Some(title) = var("PR_TITLE") {
-        conventional(&title).into_iter().chain(personal(&title)).for_each(|w| found.push(format!("the title: {w}")));
+        conventional(&title)?.into_iter().chain(personal(&title)?).for_each(|w| found.push(format!("the title: {w}")));
     }
     if let Some(author) = var("PR_AUTHOR") {
         let body = var("PR_BODY").unwrap_or_default();
         let proof = if author.ends_with("[bot]") { None } else { proof(&body) };
-        proof.into_iter().chain(personal(&body)).for_each(|w| found.push(format!("the body: {w}")));
+        proof.into_iter().chain(personal(&body)?).for_each(|w| found.push(format!("the body: {w}")));
     }
     if let Some(branch) = var("PR_BRANCH") {
-        personal(&branch).into_iter().for_each(|w| found.push(format!("the branch: {w}")));
+        personal(&branch)?.into_iter().for_each(|w| found.push(format!("the branch: {w}")));
     }
+    Ok(())
 }
 
 pub fn check(base: Option<&str>) -> ExitCode {
+    match gather(base) {
+        Ok(found) => {
+            for f in &found {
+                eprintln!("{f}");
+            }
+            if found.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn gather(base: Option<&str>) -> Result<Vec<String>, String> {
     let mut found = vec![];
-    tree(&root(), &mut found);
+    let root = crate::root()?;
+    tree(&root, &mut found)?;
     if let Some(base) = base {
-        commits(&root(), base, &mut found);
+        commits(&root, base, &mut found)?;
     }
-    pull_request(&mut found);
-    for f in &found {
-        eprintln!("{f}");
-    }
-    if found.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    pull_request(&mut found)?;
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -265,7 +317,7 @@ mod tests {
         let text = "Example iPhone at 192.0.2.10, example-laptop.local, you@example.com, ops@mail.example.org, \
             127.0.0.1:8080, 0.0.0.0, 1+octo@users.noreply.github.com, noreply@github.com, /home/runner/work, \
             /Users/example/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb";
-        assert_eq!(personal(text), Vec::<String>::new());
+        assert_eq!(personal(text).unwrap(), Vec::<String>::new());
     }
 
     #[test]
@@ -280,7 +332,7 @@ mod tests {
             ("synced with Sam’s Apple Watch", "the device name Sam’s Apple Watch"),
             ("cd /Users/sam/code/byobot", "the home folder /Users/sam"),
         ] {
-            let found = personal(planted);
+            let found = personal(planted).unwrap();
             assert!(found.len() == 1 && found[0].starts_with(want), "{planted}: {found:?}");
         }
     }
@@ -294,10 +346,10 @@ mod tests {
     #[test]
     fn subjects_are_conventional_commits() {
         for ok in ["fix(core): refuse a missing location", "feat(sync)!: require sign-in", "ci: run the rules"] {
-            assert_eq!(conventional(ok), None, "{ok}");
+            assert_eq!(conventional(ok).unwrap(), None, "{ok}");
         }
         for bad in ["Fix the store", "fix: ", "feature: add", "fix(Core): x", "fix:x", "Merge branch 'main'"] {
-            assert!(conventional(bad).is_some(), "{bad}");
+            assert!(conventional(bad).unwrap().is_some(), "{bad}");
         }
     }
 
@@ -313,7 +365,7 @@ mod tests {
 
     #[test]
     fn docs_avoid_the_banned_words() {
-        assert!(wording("Your data, wherever you take it. Export, move or delete it any time.").is_empty());
+        assert!(wording("Your data, wherever you take it. Export, move or delete it any time.").unwrap().is_empty());
         for planted in [
             "byobot is local-only",
             "A local first health app",
@@ -324,7 +376,7 @@ mod tests {
             "data you control",
             "Ready for any AI",
         ] {
-            assert_eq!(wording(planted).len(), 1, "{planted}");
+            assert_eq!(wording(planted).unwrap().len(), 1, "{planted}");
         }
     }
 
@@ -333,7 +385,7 @@ mod tests {
         let repo = std::env::temp_dir().join(format!("xtask-rules-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&repo);
         std::fs::create_dir_all(&repo).unwrap();
-        let run = |args: &[&str]| git(&repo, args);
+        let run = |args: &[&str]| git(&repo, args).unwrap();
         run(&["init", "-q", "-b", "main"]);
         let commit = |email: &str, subject: &str| {
             let who = format!("user.email={email}");
@@ -348,9 +400,9 @@ mod tests {
         commit("1+octo@users.noreply.github.com", "fix: drop it");
 
         let mut found = vec![];
-        tree(&repo, &mut found);
+        tree(&repo, &mut found).unwrap();
         assert!(found.is_empty(), "{found:?}");
-        commits(&repo, "main~2", &mut found);
+        commits(&repo, "main~2", &mut found).unwrap();
         let what: Vec<&str> = found.iter().map(|f| f.split_once(": ").unwrap().1).collect();
         assert_eq!(what.len(), 3, "{found:?}");
         assert!(what[0].starts_with("sam@gmail.com isn't a noreply email"), "{found:?}");

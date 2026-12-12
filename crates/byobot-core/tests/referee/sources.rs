@@ -55,7 +55,7 @@ fn the_last_start_compares_instants_not_text() {
     let late = whoop_workout("w2", "2026-03-02T13:00:00.000+02:00", &t("12:00"), &t("12:05"), 12.0, None);
     w.ingest("laptop", "whoop", &[("workout", WID, early), ("workout", "w2", late)], &[]);
     let last = byobot_core::sources::last_start(w.store("laptop"), "whoop").unwrap().unwrap();
-    assert_eq!(last.stamp(), t("14:00"));
+    assert_eq!(last.stamp().unwrap(), t("14:00"));
     assert_eq!(byobot_core::sources::last_start(w.store("laptop"), "apple_health").unwrap(), None);
 }
 

@@ -73,6 +73,18 @@ impl From<Fault> for Error {
     }
 }
 
+impl From<crate::canonical::BadNumber> for Error {
+    fn from(e: crate::canonical::BadNumber) -> Error {
+        Error::Invalid(e.to_string())
+    }
+}
+
+impl From<crate::hlc::HlcError> for Error {
+    fn from(e: crate::hlc::HlcError) -> Error {
+        Error::Invalid(e.to_string())
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) fn invalid(m: impl Into<String>) -> Error {
