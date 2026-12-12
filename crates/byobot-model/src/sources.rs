@@ -83,7 +83,7 @@ impl Replica {
                     .last()
                     .map(|w| w.content["revised_at"].as_str().unwrap_or_default().to_string());
                 let last = instant(&last.unwrap_or_default());
-                let now = time::parse(at).expect("the world writes valid times");
+                let Some(now) = time::parse(at) else { return crate::refused(format!("{at} isn't a time")) };
                 revised_at =
                     if !last.0 || now.micros > last.1 { at.to_string() } else { time::format(last.1 + 1000, 0) };
             }
