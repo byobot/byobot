@@ -343,59 +343,6 @@ public actor Core {
         try refusing { try store.unsent() }
     }
 
-    /// `example_gym` named two ways, so neither write saw the other. The store must be empty: it takes the first
-    /// version the way a phone takes a server's, then both sides rename it.
-    public func sampleConflict() async throws {
-        let peerDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("byobot-sample-conflict-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: peerDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: peerDir) }
-        let peer = try Core(directory: peerDir, origin: origin)
-        let gym: [String: JSONValue] = ["kind": "location", "id": "example_gym",
-                                         "payload": .object(["name": "Example Gym"])]
-        try await peer.run("log", gym)
-        try await pull(from: peer)
-        let patch = { (name: String) in
-            ["kind": "location", "id": "example_gym", "patch": .object(["name": .string(name)])]
-        }
-        try await run("edit", patch("Example Gym North"))
-        try await peer.run("edit", patch("Example Gym South"))
-        try await pull(from: peer)
-    }
-
-    /// One exchange of whatever `peer` holds now. A phone that has never synced adopts the peer's store.
-    private func pull(from peer: Core) async throws {
-        let rounds = Rounds()
-        try await sync { request in
-            if rounds.next() > 3 {
-                throw Refusal(code: "invalid", message: "sample conflict sync didn't finish")
-            }
-            let asking = try JSONValue.parse(request)
-            return try await peer.sampleAnswer(adopting: asking["store_id"] == nil)
-        }
-    }
-
-    /// A sync answer carrying this store's events. `adopting` includes the store key, for a phone's first exchange.
-    private func sampleAnswer(adopting: Bool) throws -> Data {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("byobot-sample-\(UUID().uuidString).jsonl")
-        defer { try? FileManager.default.removeItem(at: file) }
-        try export(to: file)
-        let lines = try String(contentsOf: file, encoding: .utf8).split(whereSeparator: \.isNewline).map(String.init)
-        guard let headerLine = lines.first else {
-            throw Refusal(code: "invalid", message: "sample export was empty")
-        }
-        let header = try JSONValue.parse(Data(headerLine.utf8))
-        guard let storeId = header["store_id"]?.string, let storeKey = header["store_key"]?.string else {
-            throw Refusal(code: "invalid", message: "sample export has no store")
-        }
-        let events = lines.dropFirst().joined(separator: ",")
-        let key = adopting ? ",\"store_key\":\"\(storeKey)\"" : ""
-        let pulled = lines.count - 1
-        let body = "{\"sync\":1,\"status\":\"ok\",\"store_id\":\"\(storeId)\"\(key),\"pulled\":\(pulled),"
-            + "\"pushed\":1000000000,\"events\":[\(events)],\"refused\":[]}"
-        return Data(body.utf8)
-    }
-
     // MARK: Export
 
     /// The whole logbook and the store's key in `file`, as `byobot export` writes it.
@@ -406,15 +353,6 @@ public actor Core {
 
     private func now() -> RecordTime {
         RecordTime(start: Timestamp.now(), zone: Timestamp.zone())
-    }
-}
-
-/// How many exchanges one pull has made. Sync awaits each one, so the count moves one at a time.
-private final class Rounds: @unchecked Sendable {
-    private var n = 0
-    func next() -> Int {
-        n += 1
-        return n
     }
 }
 
