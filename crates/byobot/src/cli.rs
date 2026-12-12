@@ -333,7 +333,10 @@ pub fn main() -> ExitCode {
     let (name, sub) = match sub.subcommand() {
         Some((leaf, m)) => (format!("{name} {leaf}"), m),
         None if GROUPS.iter().any(|(g, _)| *g == name) => {
-            return help(root.find_subcommand_mut(name).expect("a group"));
+            let Some(group) = root.find_subcommand_mut(name) else {
+                return fail(&Error::Store(format!("no command group {name}")).to_json());
+            };
+            return help(group);
         }
         None => (name.to_string(), sub),
     };
@@ -382,7 +385,9 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             json!({"counts": counts})
         }
         name => {
-            let c = commands::named(name).expect("the parser knows only these");
+            let Some(c) = commands::named(name) else {
+                return Err(Error::Invalid(format!("no command {name}")));
+            };
             let args = values(c, m)?;
             let actor = actor.unwrap_or_else(|| json!({"kind": "human", "id": "me"}));
             c.run(&mut home.open(false)?, &actor, args)?
@@ -470,7 +475,10 @@ fn help(cmd: &mut clap::Command) -> ExitCode {
 }
 
 fn print(out: &Value) -> ExitCode {
-    print_text(&serde_json::to_string_pretty(out).expect("JSON"))
+    match serde_json::to_string_pretty(out) {
+        Ok(text) => print_text(&text),
+        Err(e) => fail(&Error::Store(format!("can't write JSON: {e}")).to_json()),
+    }
 }
 
 /// A reader that went away, as with `byobot list effort | head`, ends it quietly.
@@ -484,7 +492,9 @@ fn print_text(text: &str) -> ExitCode {
 }
 
 fn fail(error: &Value) -> ExitCode {
-    let _ = writeln!(std::io::stderr(), "{}", serde_json::to_string_pretty(error).expect("JSON"));
+    let text = serde_json::to_string_pretty(error)
+        .unwrap_or_else(|e| json!({"error": "store", "message": e.to_string()}).to_string());
+    let _ = writeln!(std::io::stderr(), "{text}");
     ExitCode::FAILURE
 }
 

@@ -49,7 +49,7 @@ fn open(db: &Path, kill_at: u64) -> Store {
         wall,
         new_id,
         trace: Some(trace),
-        ..Options::default()
+        ..Options::new().unwrap()
     };
     Store::open(db, options).unwrap()
 }

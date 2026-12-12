@@ -260,7 +260,7 @@ fn when(t: &Value) -> Read<[Sql; 7]> {
         Sql::Integer(at.millis()),
         end_ms,
         Sql::Integer(at.offset_minutes.into()),
-        Sql::Text(at.date().to_string()),
+        Sql::Text(at.date().ok_or(Unreadable)?.to_string()),
         sql(get(t, "zone")?)?,
     ])
 }
@@ -618,7 +618,15 @@ mod tests {
         conn.execute_batch(ddl()).unwrap();
         let project = |rid: &str, source: &str, source_type: &str, raw: Value| {
             let p = json!({"source": source, "source_type": source_type, "source_id": rid, "raw": raw});
-            super::project(&conn, &Contract::shipped(), &Library::shipped(), "source_record", rid, Some(&p)).unwrap();
+            super::project(
+                &conn,
+                &Contract::shipped().unwrap(),
+                &Library::shipped().unwrap(),
+                "source_record",
+                rid,
+                Some(&p),
+            )
+            .unwrap();
         };
         let score = json!({"average_heart_rate": 140, "strain": 30});
         project(

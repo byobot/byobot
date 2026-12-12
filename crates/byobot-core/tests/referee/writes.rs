@@ -619,6 +619,7 @@ fn a_new_library_rebuilds_its_activities() {
     let d = Scratch::new();
     drop(open(&d, "a"));
     let activities: Vec<Map<String, Value>> = Library::shipped()
+        .unwrap()
         .by_id()
         .iter()
         .filter(|(id, _)| *id != "ab_wheel")
@@ -628,7 +629,7 @@ fn a_new_library_rebuilds_its_activities() {
             a
         })
         .collect();
-    let s = d.open("a", Options { library: Arc::new(Library::new(activities)), ..at(NOW, -300) });
+    let s = d.open("a", Options { library: Arc::new(Library::new(activities).unwrap()), ..at(NOW, -300) });
     assert!(reads::swap_list(&s, "ab_wheel", None, 5).is_err());
     drop(s);
     assert!(reads::swap_list(&open(&d, "a"), "ab_wheel", None, 5).is_ok());
@@ -959,21 +960,21 @@ fn a_store_is_readable_by_its_owner_alone() {
     let d = Scratch::new();
     let folder = d.0.join("nested");
     let path = folder.join("a.db");
-    let mut first = Store::open(&path, Options::default()).unwrap();
+    let mut first = Store::open(&path, Options::new().unwrap()).unwrap();
     assert_eq!((mode(&folder), mode(&path)), (0o700, 0o600));
     log(&mut first, "effort", None, effort(5));
     let wal = folder.join("a.db-wal");
     for f in [&path, &wal] {
         std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o644)).unwrap();
     }
-    let _second = Store::open(&path, Options::default()).unwrap();
+    let _second = Store::open(&path, Options::new().unwrap()).unwrap();
     assert_eq!((mode(&path), mode(&wal)), (0o600, 0o600));
 }
 
 #[test]
 fn each_new_store_gets_its_own_key_and_device_id() {
     let d = Scratch::new();
-    let open = |name: &str| Store::open(&d.0.join(name), Options::default()).unwrap();
+    let open = |name: &str| Store::open(&d.0.join(name), Options::new().unwrap()).unwrap();
     let (a, b) = (open("a.db"), open("b.db"));
     assert_ne!(a.store_key(), b.store_key());
     assert_eq!(a.store_key().len(), 32);

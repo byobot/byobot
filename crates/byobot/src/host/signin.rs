@@ -20,7 +20,7 @@ static HASHING: Semaphore = Semaphore::const_new(4);
 
 /// `f`, a password hash or check, on a blocking thread once there is room; None if the thread failed.
 pub async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let room = HASHING.acquire().await.expect("never closed");
+    let Ok(room) = HASHING.acquire().await else { return None };
     tokio::task::spawn_blocking(move || {
         let _room = room;
         f()
@@ -56,7 +56,8 @@ impl Tries {
     /// Count a try at `account`'s password before it's checked, so tries at once can't pass the cap; false if the
     /// account is closed until its window ends.
     pub fn start(&self, account: &str) -> bool {
-        let (mut tries, t) = (self.0.lock().expect("not poisoned"), now());
+        let Ok(mut tries) = self.0.lock() else { return false };
+        let t = now();
         tries.retain(|_, &mut (_, since)| t - since < WINDOW_SECONDS);
         let (n, _) = tries.entry(account.to_string()).or_insert((0, t));
         if *n >= TRIES {
@@ -67,7 +68,9 @@ impl Tries {
     }
 
     pub fn right(&self, account: &str) {
-        self.0.lock().expect("not poisoned").remove(account);
+        if let Ok(mut tries) = self.0.lock() {
+            tries.remove(account);
+        }
     }
 }
 

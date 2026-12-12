@@ -1,5 +1,8 @@
 //! `byobot mcp`, spoken to over stdio as a client would.
 
+// This crate lives under crates/, and Clippy only treats a path starting with tests/ as an integration test.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::dbg_macro, clippy::todo, clippy::unimplemented)]
+
 mod support;
 
 use std::io::{BufRead, BufReader, Write};
@@ -185,7 +188,7 @@ fn the_guide_is_a_resource_and_the_weekly_plan_a_prompt() {
     assert_eq!(listed["result"]["resources"][0]["uri"], "byobot://guide");
     let guide = c.ask("resources/read", json!({"uri": "byobot://guide"}));
     let text = guide["result"]["contents"][0]["text"].as_str().unwrap();
-    assert_eq!(serde_json::from_str::<Value>(text).unwrap(), *byobot_core::reads::guide());
+    assert_eq!(serde_json::from_str::<Value>(text).unwrap(), *byobot_core::reads::guide().unwrap());
 
     let prompts = c.ask("prompts/list", json!({}));
     assert_eq!(prompts["result"]["prompts"][0]["name"], "weekly_plan");

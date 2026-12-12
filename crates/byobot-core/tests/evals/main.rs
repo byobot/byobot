@@ -7,6 +7,9 @@
 //! Health gives resting heart rate, steps, sleep and weekly weight; WHOOP gives Nov 18's sleep and recovery and a
 //! workout that is the same as that day's session.
 
+// This crate lives under crates/, and Clippy only treats a path starting with tests/ as an integration test.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::dbg_macro, clippy::todo, clippy::unimplemented)]
+
 use std::path::Path;
 
 use byobot_core::store::{Options, Store};
@@ -65,7 +68,7 @@ fn sample(
 fn build(path: &Path) {
     let me = json!({"kind": "human", "id": "me"});
     let wall = Box::new(|| Moment { micros: 1_795_500_000_000_000, offset_minutes: 0 });
-    let mut s = Store::open(path, Options { wall, ..Options::default() }).unwrap();
+    let mut s = Store::open(path, Options { wall, ..Options::new().unwrap() }).unwrap();
     let plan = uid(1);
     let mut records = vec![
         new("activity", Some("x.squat".into()), json!({"name": "Squat", "targets": {"main": ["quads", "glutes"]}})),

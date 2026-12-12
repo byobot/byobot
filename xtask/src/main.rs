@@ -29,8 +29,11 @@ impl Output {
     }
 }
 
-pub fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+pub fn root() -> Result<PathBuf, String> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "xtask has no parent directory".into())
 }
 
 /// The header of a generated Swift file.
@@ -44,10 +47,10 @@ pub fn banner(source: &str, what: &str) -> Vec<String> {
     ]
 }
 
-pub fn read_json(path: &str) -> Value {
-    let full = root().join(path);
-    let text = std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("{}: {e}", full.display()));
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", full.display()))
+pub fn read_json(path: &str) -> Result<Value, String> {
+    let full = root()?.join(path);
+    let text = std::fs::read_to_string(&full).map_err(|e| format!("{}: {e}", full.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", full.display()))
 }
 
 /// The directories `gen` owns: a file there that it doesn't write is stale.
@@ -55,19 +58,26 @@ const OWNED: [&str; 3] =
     ["apps/ios/ByobotKit/Sources/ByobotKit/Generated", "apps/ios/Byobot/Generated", "apps/ios/Byobot/Assets.xcassets"];
 
 /// The files under `dir`, leaving out hidden ones such as `.DS_Store`.
-fn files(dir: &Path, found: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).into_iter().flatten() {
-        let path = entry.unwrap().path();
-        if path.file_name().unwrap().to_string_lossy().starts_with('.') {
+fn files(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    for entry in entries {
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+        let name = path.file_name().ok_or_else(|| format!("{} has no name", path.display()))?;
+        if name.to_string_lossy().starts_with('.') {
             continue;
         }
-        if path.is_dir() { files(&path, found) } else { found.push(path) }
+        if path.is_dir() { files(&path, found)? } else { found.push(path) }
     }
+    Ok(())
 }
 
 /// Writes the outputs of `cargo xtask {command}` under `root` and removes stale files from the directories it owns;
 /// with `check`, reports them instead and is false if any.
-fn update(root: &Path, command: &str, owned: &[&str], outputs: &[Output], check: bool) -> bool {
+fn update(root: &Path, command: &str, owned: &[&str], outputs: &[Output], check: bool) -> Result<bool, String> {
     let mut fresh = true;
     for out in outputs {
         let path = root.join(&out.path);
@@ -78,17 +88,22 @@ fn update(root: &Path, command: &str, owned: &[&str], outputs: &[Output], check:
             eprintln!("{} is out of date; run `cargo xtask {command}`", out.path);
             fresh = false;
         } else {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, &out.bytes).unwrap();
+            let parent = path.parent().ok_or_else(|| format!("{} has no parent directory", out.path))?;
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            std::fs::write(&path, &out.bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             println!("wrote {}", out.path);
         }
     }
     for dir in owned.iter().map(|d| root.join(d)) {
         let mut found = vec![];
-        files(&dir, &mut found);
+        files(&dir, &mut found)?;
         found.sort();
         for path in found {
-            let name = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            let name = path
+                .strip_prefix(root)
+                .map_err(|_| format!("{} is outside the repository", path.display()))?
+                .to_string_lossy()
+                .into_owned();
             if outputs.iter().any(|out| out.path == name) {
                 continue;
             }
@@ -96,7 +111,7 @@ fn update(root: &Path, command: &str, owned: &[&str], outputs: &[Output], check:
                 eprintln!("{name} is not generated; run `cargo xtask {command}` to remove it");
                 fresh = false;
             } else {
-                std::fs::remove_file(&path).unwrap();
+                std::fs::remove_file(&path).map_err(|e| format!("{name}: {e}"))?;
                 for empty in path.ancestors().skip(1).take_while(|a| *a != dir) {
                     if std::fs::remove_dir(empty).is_err() {
                         break;
@@ -106,46 +121,58 @@ fn update(root: &Path, command: &str, owned: &[&str], outputs: &[Output], check:
             }
         }
     }
-    fresh
+    Ok(fresh)
 }
 
-fn generate(check: bool) -> ExitCode {
-    let outputs: Vec<Output> = swift::outputs().into_iter().chain(mascot::outputs()).collect();
-    if update(&root(), "gen", &OWNED, &outputs, check) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+fn generate(check: bool) -> Result<ExitCode, String> {
+    let mut outputs = swift::outputs()?;
+    outputs.extend(mascot::outputs()?);
+    Ok(if update(&root()?, "gen", &OWNED, &outputs, check)? { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-fn trace(check: bool) -> ExitCode {
-    if update(&root(), "traces", &[traces::DIR], &traces::outputs(), check) {
+fn trace(check: bool) -> Result<ExitCode, String> {
+    Ok(if update(&root()?, "traces", &[traces::DIR], &traces::outputs()?, check)? {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
-    }
+    })
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+    let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["gen"] => generate(false),
         ["gen", "--check"] => generate(true),
         ["traces"] => trace(false),
         ["traces", "--check"] => trace(true),
         ["ios"] => ios::build(),
-        ["rules"] => rules::check(None),
-        ["rules", base] => rules::check(Some(base)),
-        ["whoop-snapshot", openapi] => {
-            let doc: Value = serde_json::from_str(&std::fs::read_to_string(openapi).unwrap()).unwrap();
-            let out = whoop::snapshot(&doc);
-            std::fs::write(root().join(&out.path), &out.bytes).unwrap();
-            println!("wrote {}", out.path);
-            ExitCode::SUCCESS
-        }
+        ["rules"] => Ok(rules::check(None)),
+        ["rules", base] => Ok(rules::check(Some(base))),
+        ["whoop-snapshot", openapi] => whoop_snapshot(openapi),
         _ => {
             eprintln!(
                 "usage: cargo xtask gen [--check] | cargo xtask traces [--check] | cargo xtask ios | cargo xtask rules [<base>] | cargo xtask whoop-snapshot <openapi.json>"
             );
+            Ok(ExitCode::FAILURE)
+        }
+    };
+    match result {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("{e}");
             ExitCode::FAILURE
         }
     }
+}
+
+fn whoop_snapshot(openapi: &str) -> Result<ExitCode, String> {
+    let text = std::fs::read_to_string(openapi).map_err(|e| format!("{openapi}: {e}"))?;
+    let doc: Value = serde_json::from_str(&text).map_err(|e| format!("{openapi}: {e}"))?;
+    let out = whoop::snapshot(&doc)?;
+    let path = root()?.join(&out.path);
+    std::fs::write(&path, &out.bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("wrote {}", out.path);
+    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]
@@ -163,12 +190,12 @@ mod tests {
             std::fs::write(root.join(path), "x").unwrap();
         }
         let outputs = [Output::text(&kept, "x".into())];
-        assert!(!update(&root, "gen", &OWNED, &outputs, true));
+        assert!(!update(&root, "gen", &OWNED, &outputs, true).unwrap());
         assert!(root.join(&old).exists(), "--check changes nothing");
-        assert!(update(&root, "gen", &OWNED, &outputs, false));
+        assert!(update(&root, "gen", &OWNED, &outputs, false).unwrap());
         assert!(!root.join(&old).parent().unwrap().exists());
         assert!(root.join(&kept).exists() && root.join(&hidden).exists());
-        assert!(update(&root, "gen", &OWNED, &outputs, true));
+        assert!(update(&root, "gen", &OWNED, &outputs, true).unwrap());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
