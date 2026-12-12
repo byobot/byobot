@@ -1,5 +1,3 @@
-// Finds screens by the identifiers in AccessibilityId and the feature map, and keeps a screenshot of each step.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import XCTest
@@ -16,7 +14,8 @@ struct FeatureMap: Decodable {
     }
 }
 
-/// Drives the app the way the feature map describes it.
+/// Drives the app the way the feature map describes it: finds screens by the identifiers in AccessibilityId and
+/// keeps a screenshot of each step.
 final class AppDriver: NSObject {
     let app = XCUIApplication()
     let test: XCTestCase

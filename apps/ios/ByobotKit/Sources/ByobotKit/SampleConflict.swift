@@ -1,12 +1,10 @@
-// A sample conflict for a debug build: `example_gym` named two ways, so Settings has one to settle. Release builds
-// leave this out.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 #if DEBUG
 import Foundation
 
 extension Core {
+    /// A sample conflict for a debug build: `example_gym` named two ways, so Settings has one to settle.
     /// The store must be empty. It takes the first version the way a phone takes a server's, then both sides rename it.
     public func sampleConflict() async throws {
         let peerDir = FileManager.default.temporaryDirectory

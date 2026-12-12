@@ -1,9 +1,8 @@
-// The sample plan, history and a conflict, driven from feature_map.json. No one's real training data.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import XCTest
 
+/// The sample plan, history and a conflict, driven from feature_map.json. No one's real training data.
 final class SampleFlowTests: XCTestCase {
     private var driver: AppDriver!
 

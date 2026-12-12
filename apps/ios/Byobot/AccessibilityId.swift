@@ -1,9 +1,8 @@
-// Names for the controls and the lines a UI test or an agent looks up. Views use these; they don't write the strings.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import SwiftUI
 
+/// Names for the controls and the lines a UI test or an agent looks up. Views use these; they don't write the strings.
 enum AccessibilityId: String {
     case welcomeSample = "welcome.sample"
     case welcomeSignedIn = "welcome.signed_in"

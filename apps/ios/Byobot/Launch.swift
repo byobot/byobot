@@ -1,9 +1,8 @@
-// Arguments a debug build accepts, so a UI test or an agent can open on a known screen. A release build ignores them.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import Foundation
 
+/// Arguments a debug build accepts, so a UI test or an agent can open on a known screen. A release build ignores them.
 enum Launch: String {
     /// Signed out, with nothing logged on this phone.
     case fresh = "-byobot-fresh"
