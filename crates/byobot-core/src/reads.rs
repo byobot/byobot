@@ -441,7 +441,7 @@ pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit:
     w.between(filters, "e.local_date", Some("e.start_ms"))?;
     let sql = format!(
         "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
-         e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
+         e.local_date, e.start_ms, e.side, e.warmup, e.planned_session_id, e.planned_effort_id FROM efforts e \
          LEFT JOIN sessions s ON s.id = e.session_id WHERE {} ORDER BY e.start_ms, e.id",
         w.clauses.join(" AND ")
     );
@@ -452,10 +452,13 @@ pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit:
     for set in &mut sets {
         let id = set["id"].as_str().unwrap_or_default().to_string();
         set.insert("metrics".into(), metrics(store, "effort", &id, "")?.into());
+        if set.remove("warmup").is_some_and(|w| !w.is_null()) {
+            set.insert("warmup".into(), true.into());
+        }
     }
     let mut elsewhere = false;
     if let Some(location) = location
-        && sets.iter().any(|s| s["metrics"].get("load").is_some())
+        && sets.iter().any(|s| s["metrics"].get("load").or(s["metrics"].get("assistance")).is_some())
     {
         let here: Vec<_> = sets.iter().filter(|s| s["location_id"] == location).cloned().collect();
         if here.is_empty() {

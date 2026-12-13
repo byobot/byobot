@@ -417,6 +417,28 @@ fn effort_history_compares_loads_only_at_one_location() {
 }
 
 #[test]
+fn an_assisted_set_keeps_to_its_gym_and_a_warm_up_says_so() {
+    let mut s = bench();
+    let set = |at: &str, gym: &str, kg: i64, warmup: bool| {
+        let mut p = json!({"activity_id": "assisted_pull_up", "location_id": gym, "time": {"start": at},
+            "metrics": {"assistance": {"value": kg, "unit": "kg"}, "reps": {"value": 8}}});
+        if warmup {
+            p["warmup"] = true.into();
+        }
+        p
+    };
+    s.log("effort", None, set("2026-11-18T18:00:00Z", "example_gym", 40, true));
+    s.log("effort", None, set("2026-11-18T18:05:00Z", "example_gym", 20, false));
+    s.log("effort", None, set("2026-11-20T18:00:00Z", "home", 30, false));
+    let out = s.run("effort history", json!({"activity": "assisted_pull_up", "location": "example_gym"}));
+    let warmups: Vec<Option<&Value>> =
+        out["times"].as_array().unwrap().iter().map(|t| t["sets"][0].get("warmup")).collect();
+    assert_eq!((&out["elsewhere"], warmups), (&json!(false), vec![None, Some(&json!(true))]));
+    let activity = s.run("list", json!({"kind": "activity", "id": "assisted_pull_up", "detail": "payload"}));
+    assert_eq!(activity["items"][0]["payload"]["default_metrics"], json!(["assistance", "reps"]), "{activity}");
+}
+
+#[test]
 fn effort_history_without_loads_ignores_the_location() {
     let mut s = bench();
     squat(&mut s, "2026-11-20T18:00:00Z", Some("home"), None, None);
