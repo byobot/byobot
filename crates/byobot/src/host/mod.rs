@@ -9,8 +9,9 @@ mod routes;
 pub mod signin;
 
 use std::collections::HashMap;
+use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -37,15 +38,24 @@ pub struct Host {
     accounts: Mutex<Accounts>,
     stores: Mutex<HashMap<String, Owner>>,
     tries: Tries,
+    _serving: File,
 }
 
 impl Host {
     pub fn new(root: PathBuf, url: &str) -> Result<Host, Error> {
         let url = public_url(url)?;
         let accounts = Accounts::open(&root.join("host.db"))?;
+        let serving = hold(&root)?.ok_or_else(|| Error::Conflict("another byobot host is serving this home".into()))?;
         accounts.set_setting("url", &url)?;
         accounts.prune()?;
-        Ok(Host { url, root, accounts: Mutex::new(accounts), stores: Mutex::default(), tries: Tries::default() })
+        Ok(Host {
+            url,
+            root,
+            accounts: Mutex::new(accounts),
+            stores: Mutex::default(),
+            tries: Tries::default(),
+            _serving: serving,
+        })
     }
 
     fn accounts<T>(&self, f: impl FnOnce(&mut Accounts) -> Result<T, Error>) -> Result<T, Error> {
@@ -100,6 +110,17 @@ pub fn run(host: Host, listen: &str) -> Result<Value, Error> {
             });
         }
     })
+}
+
+/// The lock a running server holds on its home for as long as it runs; None if one already holds it.
+fn hold(root: &Path) -> Result<Option<File>, Error> {
+    let path = root.join("host.lock");
+    let file = accounts::private(&path).map_err(|e| Error::Store(format!("{}: {e}", path.display())))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(Error::Store(format!("{}: {e}", path.display()))),
+    }
 }
 
 /// A warning when other machines can reach `at`, since the server speaks plain HTTP.

@@ -388,7 +388,7 @@ impl Accounts {
 }
 
 /// `path` made, if it isn't, where only this user can read it. SQLite gives its other files the same mode.
-fn private(path: &Path) -> std::io::Result<()> {
+pub fn private(path: &Path) -> std::io::Result<std::fs::File> {
     let mut dir = std::fs::DirBuilder::new();
     dir.recursive(true);
     #[cfg(unix)]
@@ -398,7 +398,7 @@ fn private(path: &Path) -> std::io::Result<()> {
     file.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
-    file.open(path).map(drop)
+    file.open(path)
 }
 
 /// A new password shuts out whoever knew the old one, so it ends the account's approvals.

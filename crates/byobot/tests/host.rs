@@ -714,6 +714,34 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
 }
 
 #[test]
+fn one_server_serves_a_home_at_a_time() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let mut second = home
+        .command()
+        .args(["host", "--url", &server.url, "--listen", "127.0.0.1:0"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = second.try_wait().unwrap() {
+            break status;
+        }
+        if started.elapsed() > Duration::from_secs(10) {
+            second.kill().unwrap();
+            panic!("a second server started on the same home");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut said = String::new();
+    second.stderr.take().unwrap().read_to_string(&mut said).unwrap();
+    assert!(!status.success() && said.contains("another byobot host"), "{said}");
+    assert_eq!(server.get("/").0, 200, "the first keeps serving");
+}
+
+#[test]
 fn the_server_describes_itself_to_apps() {
     let home = Home::new();
     let server = Server::start(&home);
