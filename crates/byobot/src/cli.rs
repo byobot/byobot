@@ -1,7 +1,7 @@
 //! The command line, built from the core's command table and the program's own commands. Answers are JSON on
 //! stdout; a mistake is a JSON error on stderr with exit status 1.
 
-use std::io::{IsTerminal, Read, Write};
+use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -446,12 +446,18 @@ fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error>
 
 /// Whether the person typed `account` to confirm removing it.
 fn typed_name(account: &str) -> Result<bool, Error> {
-    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+    let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    confirm(account, terminal, &mut std::io::stdin().lock(), &mut std::io::stderr())
+}
+
+fn confirm(account: &str, terminal: bool, typed: &mut impl BufRead, asked: &mut impl Write) -> Result<bool, Error> {
+    if !terminal {
         return Err(Error::Invalid("run `byobot account remove` in a terminal, so it can ask you to confirm".into()));
     }
-    eprint!("This removes the account and its whole logbook for good. Type the account's name to go on: ");
+    let _ =
+        write!(asked, "This removes the account and its whole logbook for good. Type the account's name to go on: ");
     let mut line = String::new();
-    std::io::stdin().read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
+    typed.read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
     Ok(line.trim() == account)
 }
 
@@ -578,5 +584,15 @@ mod tests {
         for bad in ["me", "human:", "robot:x", "human:me:model", ""] {
             assert!(parse_actor(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn removing_an_account_needs_its_name_typed_in_a_terminal() {
+        let mut asked = vec![];
+        assert!(confirm("alex", true, &mut "alex\n".as_bytes(), &mut asked).unwrap());
+        assert!(String::from_utf8(asked).unwrap().contains("Type the account's name"));
+        assert!(!confirm("alex", true, &mut "yes\n".as_bytes(), &mut vec![]).unwrap());
+        let e = confirm("alex", false, &mut "alex\n".as_bytes(), &mut vec![]).unwrap_err();
+        assert!(e.to_string().contains("terminal"), "{e}");
     }
 }

@@ -338,6 +338,16 @@ fn an_unknown_flag_gets_the_cores_answer_for_every_command() {
 }
 
 #[test]
+fn removing_an_account_asks_in_a_terminal_and_keeps_it_otherwise() {
+    let home = Home::new();
+    home.ok(&["--profile", "guest", "init"]);
+    let e = home.err(&["--profile", "guest", "account", "remove"]);
+    assert!(e["message"].as_str().unwrap().contains("in a terminal"), "{e}");
+    assert!(home.0.join("profiles/guest/byobot.db").is_file());
+    assert_eq!(home.ok(&["account", "list"])["accounts"][0]["account"], "guest");
+}
+
+#[test]
 fn connect_needs_a_terminal_and_disconnect_without_a_sign_in_changes_nothing() {
     let home = Home::new();
     home.ok(&["init"]);
