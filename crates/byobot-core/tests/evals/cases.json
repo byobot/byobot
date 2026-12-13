@@ -21,7 +21,7 @@
    "sql": "SELECT muscle, main_sets FROM weekly_volume_by_muscle WHERE week_start = '2026-11-16' AND main_sets > 0 ORDER BY muscle",
    "answer": [["chest", 6], ["glutes", 6], ["lats", 6], ["quads", 6]]},
   {"question": "Did I miss any planned sessions?",
-   "sql": "SELECT scheduled_on FROM planned_sessions p WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.planned_session_id = p.id) ORDER BY scheduled_on",
+   "sql": "SELECT local_date FROM planned_sessions p WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.planned_session_id = p.id) ORDER BY local_date",
    "answer": [["2026-11-20"]]},
   {"question": "How many of my planned sessions did I do?",
    "sql": "SELECT count(DISTINCT planned_session_id), (SELECT count(*) FROM planned_sessions) FROM sessions",

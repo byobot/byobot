@@ -222,8 +222,10 @@ jobs:
           export PATH="$PWD/target/debug:$PATH"
           byobot init
           # Tomorrow too, so a run that crosses midnight still has a session on its today.
-          for day in "$(date +%F)" "$(date -v+1d +%F)"; do
-            byobot log planned_session '{"scheduled_on": "'"$day"'", "name": "Squat day", "blocks": [{"id": "b1",
+          for n in 0 1; do
+            day=$(date -v+${n}d +%F) next=$(date -v+$((n + 1))d +%F)
+            byobot log planned_session '{"time": {"start": "'"$day"'T00:00:00", "end": "'"$next"'T00:00:00"},
+              "name": "Squat day", "blocks": [{"id": "b1",
               "efforts": [{"id": "e1", "activity_id": "barbell_back_squat",
               "metrics": {"reps": {"value": 5}, "load": {"value": 60, "unit": "kg"}}}]}]}'
           done

@@ -18,6 +18,7 @@ use crate::time;
 pub(crate) const AUTHORED: [&str; 8] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
+const SCHEDULED: &str = "planned_session";
 
 /// What remove, undo and resolve work on: every kind written by hand.
 pub(crate) const TAKEN_BACK: [&str; 9] =
@@ -76,9 +77,13 @@ fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {
     }
 }
 
-/// Times keep the offset they were written in: now, if none was given, and the local one if it was left off.
+/// Times keep the offset they were written in: now, if none was given and the kind happens rather than is planned,
+/// and the local one if it was left off.
 fn timed(store: &mut Store, kind: &str, payload: Value) -> Result<Value> {
     let Value::Object(mut p) = payload else { return Ok(payload) };
+    if kind == SCHEDULED {
+        return Ok(Value::Object(times(store, p)?));
+    }
     if !TIMED.contains(&kind) {
         return Ok(Value::Object(p));
     }

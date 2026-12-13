@@ -328,7 +328,7 @@ fn two_devices_importing_the_same_data_write_it_once() {
 // S10: replanning keeps logged sets linked.
 
 fn plan(blocks: Value) -> Value {
-    json!({"scheduled_on": "2026-03-02", "name": "Legs", "blocks": blocks})
+    json!({"time": {"start": "2026-03-02T00:00:00.000Z", "end": "2026-03-03T00:00:00.000Z"}, "name": "Legs", "blocks": blocks})
 }
 
 fn planned(w: &mut World, extra: &[&str]) -> String {

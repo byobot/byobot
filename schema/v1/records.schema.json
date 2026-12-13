@@ -163,13 +163,11 @@
       }
     },
     "planned_session": {
-      "description": "A session to do on a day. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.",
+      "description": "A session to do. `time` is when: a whole day runs from local midnight to the next, a booked class from its start. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.",
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/header" }],
-      "required": ["scheduled_on", "name", "blocks"],
+      "required": ["time", "name", "blocks"],
       "properties": {
-        "time": false,
-        "scheduled_on": { "$ref": "common.schema.json#/$defs/date" },
         "name": { "$ref": "common.schema.json#/$defs/name" },
         "location_id": { "$ref": "common.schema.json#/$defs/slug" },
         "metrics": { "$ref": "common.schema.json#/$defs/metrics", "description": "Targets for the whole session." },

@@ -202,7 +202,7 @@ fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
     let mut s = open(&f);
     let plan = "01a2147e-0000-7000-8000-000000000001";
     let target = json!({"reps": {"min": 8, "max": 12}, "load": {"min": 100, "max": 110, "unit": "[lb_av]"}});
-    let payload = json!({"scheduled_on": "2026-03-11", "name": "Pull",
+    let payload = json!({"time": {"start": "2026-03-11T00:00:00", "end": "2026-03-12T00:00:00"}, "name": "Pull",
         "blocks": [{"id": "b", "efforts": [{"id": "row", "activity_id": "x.row", "metrics": target}]}]});
     let mut set = lift("x.row", "2026-03-11T10:00:00-05:00", 7, Some(45.0), None, "example_gym");
     set.payload["metrics"]["rir"] = json!({"value": 1});

@@ -14,6 +14,12 @@ public enum Demo {
             let date = calendar.date(byAdding: .day, value: offset, to: noon) ?? noon
             return .string(Timestamp.string(date.addingTimeInterval(Double(minutes * 60)), zone: calendar.timeZone))
         }
+        func wholeDay(_ offset: Int) -> JSONValue {
+            let start = calendar.startOfDay(for: calendar.date(byAdding: .day, value: offset, to: noon) ?? noon)
+            let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+            return .object(["start": .string(Timestamp.string(start, zone: calendar.timeZone)),
+                            "end": .string(Timestamp.string(end, zone: calendar.timeZone))])
+        }
         func record(_ kind: String, _ id: String?, _ payload: [String: JSONValue]) -> JSONValue {
             var record: [String: JSONValue] = ["kind": .string(kind), "payload": .object(payload)]
             if let id { record["id"] = .string(id) }
@@ -55,9 +61,9 @@ public enum Demo {
             record("location", "example_gym", ["name": "Example Gym"]),
             record("plan", plan, ["name": "Example strength block", "starts_on": .string(day(-7)),
                                          "ends_on": .string(day(49))]),
-            record("planned_session", lowerId, ["scheduled_on": .string(day(0)), "name": "Lower body",
+            record("planned_session", lowerId, ["time": wholeDay(0), "name": "Lower body",
                                                      "links": link("plan", plan), "blocks": .array(lower)]),
-            record("planned_session", upperId, ["scheduled_on": .string(day(2)), "name": "Upper body",
+            record("planned_session", upperId, ["time": wholeDay(2), "name": "Upper body",
                                                      "links": link("plan", plan), "blocks": .array(upper)]),
             record("session", done, ["name": "Lower body", "location_id": "example_gym",
                                                   "status": "completed",

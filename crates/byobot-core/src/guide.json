@@ -123,13 +123,19 @@
    }
   },
   "planned_sessions": {
-   "about": "Sessions planned for a date.",
+   "about": "Sessions planned: for a whole day, from local midnight to the next, or from a set start, such as a class.",
    "columns": {
     "id": "Its id.",
     "plan_id": "plans.id, or NULL.",
-    "scheduled_on": "The date it is planned for.",
     "name": "Its name.",
     "location_id": "Where it is planned.",
+    "started_at": "When it starts.",
+    "ended_at": "When it ends, if set.",
+    "start_ms": "started_at in Unix milliseconds.",
+    "end_ms": "ended_at in Unix milliseconds.",
+    "offset_min": "The UTC offset it was written in, in minutes.",
+    "local_date": "The date it is planned for, in that offset.",
+    "zone": "The IANA time zone, if known.",
     "status": "planned, skipped or cancelled; NULL if none was written."
    }
   },

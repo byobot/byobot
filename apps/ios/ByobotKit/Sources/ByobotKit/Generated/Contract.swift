@@ -283,15 +283,15 @@ public struct Block: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// A session to do on a day. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.
+/// A session to do. `time` is when: a whole day runs from local midnight to the next, a booked class from its start. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.
 public struct PlannedSessionPayload: Codable, Equatable, Hashable, Sendable {
+    public var time: RecordTime
     /// The app and device that captured it, which may differ from the actor that wrote it.
     public var origin: Origin?
     public var status: RecordStatus?
     public var links: Links?
     /// Files the record refers to, such as a photo of a meal. The logbook holds only these references; the files are kept beside it.
     public var attachments: [Attachment]?
-    public var scheduledOn: String
     public var name: String
     public var locationId: String?
     /// Targets for the whole session.
@@ -299,12 +299,12 @@ public struct PlannedSessionPayload: Codable, Equatable, Hashable, Sendable {
     public var blocks: [Block]
     public var notes: String?
 
-    public init(origin: Origin? = nil, status: RecordStatus? = nil, links: Links? = nil, attachments: [Attachment]? = nil, scheduledOn: String, name: String, locationId: String? = nil, metrics: Metrics? = nil, blocks: [Block], notes: String? = nil) {
+    public init(time: RecordTime, origin: Origin? = nil, status: RecordStatus? = nil, links: Links? = nil, attachments: [Attachment]? = nil, name: String, locationId: String? = nil, metrics: Metrics? = nil, blocks: [Block], notes: String? = nil) {
+        self.time = time
         self.origin = origin
         self.status = status
         self.links = links
         self.attachments = attachments
-        self.scheduledOn = scheduledOn
         self.name = name
         self.locationId = locationId
         self.metrics = metrics
@@ -313,11 +313,11 @@ public struct PlannedSessionPayload: Codable, Equatable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case time
         case origin
         case status
         case links
         case attachments
-        case scheduledOn = "scheduled_on"
         case name
         case locationId = "location_id"
         case metrics

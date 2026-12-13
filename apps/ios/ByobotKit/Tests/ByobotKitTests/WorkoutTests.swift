@@ -249,6 +249,6 @@ final class WorkoutTests: XCTestCase {
 
 extension Record where Payload == PlannedSessionPayload {
     static func planned(_ blocks: [Block]) -> PlannedSession {
-        PlannedSession(id: "s", payload: PlannedSessionPayload(scheduledOn: "2026-11-28", name: "Example", blocks: blocks))
+        PlannedSession(id: "s", payload: PlannedSessionPayload(time: RecordTime(start: "2026-11-28T00:00:00-05:00"), name: "Example", blocks: blocks))
     }
 }

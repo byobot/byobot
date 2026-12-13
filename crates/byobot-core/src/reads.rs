@@ -26,7 +26,7 @@ const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
     ("location", "locations", None, "name, id"),
     ("setting", "settings", None, "id"),
     ("plan", "plans", Some("starts_on"), "starts_on DESC, id"),
-    ("planned_session", "planned_sessions", Some("scheduled_on"), "scheduled_on DESC, id"),
+    ("planned_session", "planned_sessions", Some("start_ms"), "start_ms DESC, id"),
     ("session", "sessions", Some("start_ms"), "start_ms DESC, id"),
     ("effort", "efforts", Some("start_ms"), "start_ms DESC, id"),
     ("observation", "observations", Some("start_ms"), "start_ms DESC, id"),

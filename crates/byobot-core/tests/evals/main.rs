@@ -96,7 +96,7 @@ fn build(path: &Path) {
         records.push(new(
             "planned_session",
             Some(uid(100 + day)),
-            json!({"scheduled_on": format!("2026-11-{day:02}"),
+            json!({"time": {"start": format!("2026-11-{day:02}T00:00:00"), "end": format!("2026-11-{:02}T00:00:00", day + 1)},
             "name": "Full body", "location_id": "example_gym", "links": {"part_of": {"kind": "plan", "id": plan}},
             "blocks": [{"id": "b", "efforts": [
                 {"id": "squat", "activity_id": "x.squat", "metrics": {"reps": {"value": 5}}},

@@ -23,9 +23,10 @@ CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS plans (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, goal TEXT, starts_on TEXT NOT NULL, ends_on TEXT);
 CREATE TABLE IF NOT EXISTS planned_sessions (
-  id TEXT PRIMARY KEY, plan_id TEXT, scheduled_on TEXT NOT NULL, name TEXT NOT NULL, location_id TEXT,
+  id TEXT PRIMARY KEY, plan_id TEXT, name TEXT NOT NULL, location_id TEXT, started_at TEXT NOT NULL, ended_at TEXT,
+  start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, zone TEXT,
   status TEXT);
-CREATE INDEX IF NOT EXISTS planned_sessions_day ON planned_sessions (scheduled_on);
+CREATE INDEX IF NOT EXISTS planned_sessions_day ON planned_sessions (local_date);
 CREATE TABLE IF NOT EXISTS planned_blocks (
   planned_session_id TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, name TEXT, rounds INTEGER,
   PRIMARY KEY (planned_session_id, id));
@@ -357,15 +358,22 @@ fn plan(conn: &Connection, rid: &str, p: &Value) -> Out {
 }
 
 fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
+    let [start, end, start_ms, end_ms, offset, day, zone] = when(need(p, "time")?)?;
     insert(
         conn,
         "planned_sessions",
         [
             text(rid),
             sql(parent(p, "plan")?)?,
-            sql(need(p, "scheduled_on")?)?,
             sql(need(p, "name")?)?,
             sql(get(p, "location_id")?)?,
+            start,
+            end,
+            start_ms,
+            end_ms,
+            offset,
+            day,
+            zone,
             sql(get(p, "status")?)?,
         ],
     )?;

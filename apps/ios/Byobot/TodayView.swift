@@ -15,7 +15,7 @@ struct TodayView: View {
                 if let active = model.book.activeSession {
                     Section("In progress") { current(active) }
                 } else if let next = model.book.upNext(today: LocalDate.today()) {
-                    Section(Format.day(next.scheduledOn)) { upNext(next) }
+                    Section(Format.day(next.day)) { upNext(next) }
                 } else {
                     Section {
                         DozeNote(text: "Nothing planned this week.", identifier: .todayEmpty)

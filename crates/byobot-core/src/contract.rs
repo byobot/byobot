@@ -238,7 +238,7 @@ impl Contract {
                 broken.insert("time_order");
             }
         }
-        for k in ["starts_on", "ends_on", "scheduled_on"] {
+        for k in ["starts_on", "ends_on"] {
             if let Some(day) = get(p, k)?
                 && !real_day("date", day)?
             {

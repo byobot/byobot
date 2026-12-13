@@ -219,9 +219,9 @@ impl Gen {
                     "activity_id": LIFTS[l].0, "metrics": {"reps": {"min": 5, "max": 8}}}]})
             })
             .collect();
-        let date = self.date(d);
+        let day = json!({"start": stamp(self.at(d, 0.0), self.offset(d)), "end": stamp(self.at(d + 1, 0.0), self.offset(d + 1))});
         let plan = |blocks: &[Value]| {
-            json!({"scheduled_on": date, "name": "Strength", "location_id": "example_gym", "blocks": blocks,
+            json!({"time": day, "name": "Strength", "location_id": "example_gym", "blocks": blocks,
                 "links": {"part_of": {"kind": "plan", "id": rid("plan", "plan1")}}})
         };
         let first = plan(&blocks);

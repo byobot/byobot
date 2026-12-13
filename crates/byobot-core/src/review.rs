@@ -241,20 +241,20 @@ fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<S
                UNION SELECT planned_session_id FROM efforts WHERE planned_session_id IS NOT NULL";
     let done: BTreeSet<String> =
         objects(store, sql, &[])?.into_iter().filter_map(|r| r["p"].as_str().map(String::from)).collect();
-    let sql = "SELECT id, scheduled_on, name, plan_id, location_id, status FROM planned_sessions \
-               WHERE scheduled_on >= ? ORDER BY scheduled_on, id";
+    let sql = "SELECT id, local_date, started_at, ended_at, name, plan_id, location_id, status FROM planned_sessions \
+               WHERE local_date >= ? ORDER BY start_ms, id";
     let planned = objects(store, sql, &[text(first)])?;
     let past: Vec<&Map<String, Value>> = planned
         .iter()
         .filter(|p| {
-            p["scheduled_on"].as_str() < Some(last)
+            p["local_date"].as_str() < Some(last)
                 && !["skipped", "cancelled"].contains(&p["status"].as_str().unwrap_or_default())
         })
         .collect();
     let missed: Vec<Value> = past
         .iter()
         .filter(|p| !p["id"].as_str().is_some_and(|id| done.contains(id)))
-        .map(|p| json!({"id": p["id"], "scheduled_on": p["scheduled_on"], "name": p["name"]}))
+        .map(|p| json!({"id": p["id"], "local_date": p["local_date"], "name": p["name"]}))
         .collect();
     let adherence = json!({"planned": past.len(), "done": past.len() - missed.len(), "missed": missed});
     Ok((adherence, planned))
@@ -295,7 +295,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
         "activity": by_day(&days, &ACTIVITY),
         "mobility": by_day(&days, &MOBILITY),
         "vitals": by_day(&days, &VITALS),
-        "upcoming": planned.into_iter().filter(|p| p["scheduled_on"].as_str() >= Some(last.as_str())).collect::<Vec<_>>(),
+        "upcoming": planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(last.as_str())).collect::<Vec<_>>(),
     }))
 }
 

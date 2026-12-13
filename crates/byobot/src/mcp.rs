@@ -136,7 +136,8 @@ don't carry over between gyms. For a swap, take one from `swap_list`. With no hi
 and leave out load.
 4. Show me the week in a short table and wait for my yes before you write anything.
 5. Write it with one `log` of kind `batch`: a plan for the week with name and starts_on, then a planned_session per \
-training day with name, scheduled_on, location_id, blocks and links {{\"part_of\": {{\"kind\": \"plan\", \"id\": <the plan's id>}}}}. Give the \
+training day with name, time (a whole day runs from midnight to the next, as {{\"start\": \"2026-11-23T00:00:00\", \
+\"end\": \"2026-11-24T00:00:00\"}}), location_id, blocks and links {{\"part_of\": {{\"kind\": \"plan\", \"id\": <the plan's id>}}}}. Give the \
 plan an id you make up as a UUID so the sessions can name it. A block repeats its efforts for `rounds`, with rest in \
 its metrics, for example {{\"rounds\": 3, \"metrics\": {{\"rest\": {{\"value\": 120, \"unit\": \"s\"}}}}, \"efforts\": \
 [{{\"activity_id\": \"barbell_back_squat\", \"metrics\": {{\"reps\": {{\"min\": 6, \"max\": 8}}, \"load\": \

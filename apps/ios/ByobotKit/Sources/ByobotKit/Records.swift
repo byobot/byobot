@@ -59,6 +59,8 @@ extension Record where Payload == SessionPayload {
 
 extension Record where Payload == PlannedSessionPayload {
     public var planId: String? { payload.links?.parent(of: "plan") }
+    /// The date it is planned for, in the offset it was written in.
+    public var day: String { String(payload.time.start.prefix(10)) }
 
     /// How many planned efforts there are, counting each round.
     public var plannedCount: Int {
