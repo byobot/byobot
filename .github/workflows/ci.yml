@@ -191,8 +191,9 @@ jobs:
         run: xcodebuild -version && swift --version && cargo --version
       - name: Tools
         run: brew install xcodegen caddy
+      # As the scheme's pre-action builds it, so Xcode finds it built.
       - name: The core for the app
-        run: cargo xtask ios
+        run: env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" cargo xtask ios
       - name: ByobotKit tests (against the shared fixtures)
         working-directory: apps/ios/ByobotKit
         run: swift test
