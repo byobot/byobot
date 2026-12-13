@@ -2,6 +2,24 @@
 
 This sets up `byobot host` on a Linux server with systemd, behind Caddy for HTTPS, with each person's account, WHOOP imports and hourly encrypted backups. It takes a server you can reach over SSH, a domain name whose A (and AAAA) record points at it, and ports 80 and 443 open. The commands are for Ubuntu; `byobot.example.com` stands for your domain.
 
+## Secure the server
+
+Sign in with an SSH key, then turn off password sign-in, so only your key gets in:
+
+```bash
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' | sudo tee /etc/ssh/sshd_config.d/10-byobot.conf
+sudo sshd -t && sudo systemctl restart ssh
+```
+
+Sign in again from a second window before you close the first. Then allow only SSH, HTTP and HTTPS through the firewall (or the same three ports in your provider's firewall), and bring the server up to date:
+
+```bash
+sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw enable
+sudo apt update && sudo apt full-upgrade -y && sudo reboot
+```
+
+Ubuntu installs security updates every day after that.
+
 ## Install
 
 Install what the build and the server need, then Rust:
