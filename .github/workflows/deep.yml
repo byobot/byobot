@@ -1,6 +1,7 @@
 name: Deep checks
 
 # The referee's soak, scale alone, every mutant of the core and every state of the sync model.
+# Maintainers start it from the Actions tab before each release and after a change to the core or the sync model.
 on:
   workflow_dispatch:
 
