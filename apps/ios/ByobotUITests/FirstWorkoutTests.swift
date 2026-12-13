@@ -18,7 +18,6 @@ final class FirstWorkoutTests: XCTestCase {
         let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
         let account = try XCTUnwrap(env["BYOBOT_ACCOUNT"], "the account to sign in to")
         let password = try XCTUnwrap(env["BYOBOT_PASSWORD"], "its password")
-        let app = driver.app
         driver.launch("fresh")
 
         let address = driver.find("sign_in.address")
