@@ -1,7 +1,7 @@
 //! The command line, built from the core's command table and the program's own commands. Answers are JSON on
 //! stdout; a mistake is a JSON error on stderr with exit status 1.
 
-use std::io::{IsTerminal, Read, Write};
+use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -26,7 +26,7 @@ const SECTIONS: [(&str, &[&str]); 5] = [
         "fixing",
         &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],
     ),
-    ("setup", &["export", "restore", "rebuild", "schema", "validate", "disconnect"]),
+    ("setup", &["export", "restore", "backup", "rebuild", "schema", "validate", "disconnect"]),
     ("server", &["host", "account", "app", "sync"]),
 ];
 
@@ -61,6 +61,14 @@ fn own() -> Vec<clap::Command> {
         clap::Command::new("restore")
             .about("Restore the logbook from an export into a store with nothing in it.")
             .arg(path("The export file.")),
+        clap::Command::new("backup")
+            .about("Copy every profile's store, and the server's accounts, into a new folder. Safe while the server runs.")
+            .long_about(
+                "Copy every profile's store in this home, and the server's accounts, into a new folder that is a byobot \
+                 home of its own, safe while the server runs. Restore by stopping the server and using the folder as \
+                 the home. Sign-ins to services such as WHOOP aren't copied.",
+            )
+            .arg(path("A folder that doesn't exist yet.")),
         clap::Command::new("rebuild").about("Rebuild every derived table from the logbook."),
         clap::Command::new("connect").about(group_about("connect")).subcommand(
             clap::Command::new("whoop")
@@ -111,7 +119,12 @@ fn own() -> Vec<clap::Command> {
             .subcommand(
                 clap::Command::new("password")
                     .about("Set --profile's password here, which signs out its apps. Asked for, never shown."),
-            ),
+            )
+            .subcommand(clap::Command::new("list").about("Every account on this machine's server."))
+            .subcommand(clap::Command::new("remove").about(
+                "Remove --profile's account and its logbook for good, with the server stopped. Asks you to type the \
+                 account's name.",
+            )),
         clap::Command::new("app")
             .about(group_about("app"))
             .subcommand(clap::Command::new("list").about("The apps --profile approved."))
@@ -366,6 +379,7 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             return Ok(None);
         }
         "export" => backup::export(&mut home.open(false)?, Path::new(&text("path").unwrap_or_default()))?,
+        "backup" => backup::backup(&home.root, Path::new(&text("path").unwrap_or_default()))?,
         "restore" => backup::restore(&mut home.open(true)?, Path::new(&text("path").unwrap_or_default()))?,
         "connect whoop" => connect_whoop(&home, text("client_id"))?,
         "disconnect whoop" => Whoop::new(&home.dir).disconnect()?,
@@ -376,6 +390,8 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
         }
         "account invite" => host::invite(&home)?,
         "account password" => host::set_password(&home, &new_password()?)?,
+        "account list" => host::list(&home)?,
+        "account remove" => host::remove(&home, typed_name)?,
         "app list" => host::apps(&home)?,
         "app remove" => host::remove_app(&home, &text("id").unwrap_or_default())?,
         "rebuild" => {
@@ -426,6 +442,23 @@ fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error>
             .stderr(std::process::Stdio::null())
             .spawn();
     })
+}
+
+/// Whether the person typed `account` to confirm removing it.
+fn typed_name(account: &str) -> Result<bool, Error> {
+    let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    confirm(account, terminal, &mut std::io::stdin().lock(), &mut std::io::stderr())
+}
+
+fn confirm(account: &str, terminal: bool, typed: &mut impl BufRead, asked: &mut impl Write) -> Result<bool, Error> {
+    if !terminal {
+        return Err(Error::Invalid("run `byobot account remove` in a terminal, so it can ask you to confirm".into()));
+    }
+    let _ =
+        write!(asked, "This removes the account and its whole logbook for good. Type the account's name to go on: ");
+    let mut line = String::new();
+    typed.read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
+    Ok(line.trim() == account)
 }
 
 fn new_password() -> Result<String, Error> {
@@ -551,5 +584,15 @@ mod tests {
         for bad in ["me", "human:", "robot:x", "human:me:model", ""] {
             assert!(parse_actor(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn removing_an_account_needs_its_name_typed_in_a_terminal() {
+        let mut asked = vec![];
+        assert!(confirm("alex", true, &mut "alex\n".as_bytes(), &mut asked).unwrap());
+        assert!(String::from_utf8(asked).unwrap().contains("Type the account's name"));
+        assert!(!confirm("alex", true, &mut "yes\n".as_bytes(), &mut vec![]).unwrap());
+        let e = confirm("alex", false, &mut "alex\n".as_bytes(), &mut vec![]).unwrap_err();
+        assert!(e.to_string().contains("terminal"), "{e}");
     }
 }

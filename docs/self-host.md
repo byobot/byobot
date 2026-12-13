@@ -1,0 +1,115 @@
+# Run byobot on your own server
+
+This sets up `byobot host` on a Linux server with systemd, behind Caddy for HTTPS, with each person's account, WHOOP imports and hourly encrypted backups. It takes a server you can reach over SSH, a domain name whose A (and AAAA) record points at it, and ports 80 and 443 open. The commands are for Ubuntu; `byobot.example.com` stands for your domain.
+
+## Install
+
+Install what the build and the server need, then Rust:
+
+```bash
+sudo apt update && sudo apt install -y build-essential git caddy restic curl
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+. "$HOME/.cargo/env"
+```
+
+Build byobot and put it where the services find it:
+
+```bash
+git clone https://github.com/byobot/byobot.git && cd byobot
+cargo build --release --locked -p byobot
+sudo install -m 0755 target/release/byobot /usr/local/bin/byobot
+```
+
+## Serve
+
+Make the user byobot runs as, and copy in the service files from `deploy/`:
+
+```bash
+sudo useradd --system --home-dir /var/lib/byobot --shell /usr/sbin/nologin byobot
+sudo install -d -m 0755 /etc/byobot
+sudo install -m 0644 deploy/host.env /etc/byobot/host.env
+sudo install -m 0644 deploy/*.service deploy/*.timer /etc/systemd/system/
+sudo install -m 0644 deploy/Caddyfile /etc/caddy/Caddyfile
+```
+
+Put your domain in `/etc/byobot/host.env` and `/etc/caddy/Caddyfile` in place of `byobot.example.com`, then start both:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now byobot
+sudo systemctl restart caddy
+```
+
+Caddy gets a certificate the first time someone opens `https://byobot.example.com`. The server keeps everything in `/var/lib/byobot` and logs to the journal: `journalctl -u byobot`.
+
+Every command below runs as the byobot user on that home, so give it a short name for this shell:
+
+```bash
+alias byobot-server='sudo -u byobot BYOBOT_HOME=/var/lib/byobot byobot'
+```
+
+## Accounts
+
+Each person gets an account, named like a profile:
+
+```bash
+byobot-server --profile alex account invite
+```
+
+The answer is a link for that person to set their password. Then they sign in from the iPhone app with `https://byobot.example.com`, and add `https://byobot.example.com/mcp` to their assistant as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook, with the server stopped.
+
+## WHOOP
+
+WHOOP sends its sign-in back to `localhost:8766`, so the first time, connect from your own computer with that port carried over SSH:
+
+```bash
+ssh -L 8766:localhost:8766 you@byobot.example.com
+byobot-server --profile alex connect whoop
+```
+
+Open the link it prints on your computer and approve. Then import every hour:
+
+```bash
+sudo systemctl enable --now byobot-import@alex.timer
+```
+
+## Backups
+
+`byobot backup DIR` copies every account's logbook and the server's accounts into a new folder, safely while the server runs. The backup service does that every hour and sends the copy to [restic](https://restic.net), encrypted, keeping hourly copies for two days and daily copies for a month. Sign-ins to services such as WHOOP aren't copied.
+
+Make a bucket at a storage provider restic supports (the example is Backblaze B2's S3 address) and a key for that bucket alone, then fill in the secrets, readable by root only:
+
+```bash
+sudo install -m 0600 deploy/backup.env /etc/byobot/backup.env
+sudoedit /etc/byobot/backup.env
+```
+
+`RESTIC_PASSWORD` encrypts every backup: keep it somewhere other than the server, as nothing can be restored without it. `BYOBOT_CHECK_URL` is optional, a check such as [Healthchecks.io](https://healthchecks.io) that emails you when backups stop. Give restic a short name that runs it with those secrets, make the repository, and start the timer:
+
+```bash
+alias byobot-restic='sudo systemd-run --pipe --wait --quiet -p User=byobot -p EnvironmentFile=/etc/byobot/backup.env -p StateDirectory=byobot-restore -p CacheDirectory=byobot-backup -E RESTIC_CACHE_DIR=/var/cache/byobot-backup/restic restic'
+byobot-restic init
+sudo systemctl enable --now byobot-backup.timer
+sudo systemctl start byobot-backup && byobot-restic snapshots
+```
+
+To restore, stop the server, put the newest copy in place of the home, and start it again:
+
+```bash
+sudo systemctl stop byobot
+byobot-restic restore latest --target /var/lib/byobot-restore
+sudo mv /var/lib/byobot /var/lib/byobot-before-restore
+sudo mv /var/lib/byobot-restore/var/cache/byobot-backup/copy /var/lib/byobot
+sudo systemctl start byobot
+```
+
+Then connect WHOOP again, and remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once all is well. Try a restore once before you rely on the backups.
+
+## Update
+
+```bash
+cd byobot && git pull
+cargo build --release --locked -p byobot
+sudo install -m 0755 target/release/byobot /usr/local/bin/byobot
+sudo systemctl restart byobot
+```

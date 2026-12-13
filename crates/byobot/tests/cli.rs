@@ -39,7 +39,7 @@ fn help_lists_every_command_once() {
     let mut wanted: Vec<String> =
         table::commands().iter().map(|c| c.name.split(' ').next().unwrap().to_string()).collect();
     wanted.extend(
-        ["init", "mcp", "export", "restore", "rebuild", "connect", "disconnect", "host", "account", "app"]
+        ["init", "mcp", "export", "restore", "backup", "rebuild", "connect", "disconnect", "host", "account", "app"]
             .map(String::from),
     );
     wanted.sort();
@@ -335,6 +335,16 @@ fn an_unknown_flag_gets_the_cores_answer_for_every_command() {
     let e = home.err(&["query", sql]);
     assert!(e["message"].as_str().unwrap().contains("tip: to pass"), "{e}");
     assert_eq!(home.ok(&["query", "--", sql])["rows"][0]["one"], 1);
+}
+
+#[test]
+fn removing_an_account_asks_in_a_terminal_and_keeps_it_otherwise() {
+    let home = Home::new();
+    home.ok(&["--profile", "guest", "init"]);
+    let e = home.err(&["--profile", "guest", "account", "remove"]);
+    assert!(e["message"].as_str().unwrap().contains("in a terminal"), "{e}");
+    assert!(home.0.join("profiles/guest/byobot.db").is_file());
+    assert_eq!(home.ok(&["account", "list"])["accounts"][0]["account"], "guest");
 }
 
 #[test]

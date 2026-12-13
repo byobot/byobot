@@ -1,0 +1,28 @@
+[Unit]
+Description=byobot server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=byobot
+Group=byobot
+Environment=BYOBOT_HOME=/var/lib/byobot
+EnvironmentFile=/etc/byobot/host.env
+ExecStart=byobot host --url ${BYOBOT_URL}
+Restart=always
+StateDirectory=byobot
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

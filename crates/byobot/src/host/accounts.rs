@@ -142,6 +142,21 @@ impl Accounts {
         Ok(())
     }
 
+    /// Every account with a password.
+    pub fn names(&self) -> Result<Vec<String>, Error> {
+        let mut stmt = self.conn.prepare("SELECT name FROM accounts ORDER BY name")?;
+        Ok(stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+    }
+
+    /// Forget `account`: its password, invites and approvals.
+    pub fn remove(&mut self, account: &str) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM invites WHERE account = ?", [account])?;
+        tx.execute("DELETE FROM accounts WHERE name = ?", [account])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// A code that sets `account`'s password once, within a week.
     pub fn invite(&self, account: &str) -> Result<String, Error> {
         let code = secret()?;
@@ -276,29 +291,31 @@ impl Accounts {
     pub fn refresh(&mut self, token: &str, app: &str) -> Result<Value, Error> {
         let tx = self.conn.transaction()?;
         let presented = hash(token);
-        let sql = "SELECT t.grant_id, t.used_at, t.expires_at, g.app FROM tokens t JOIN grants g ON g.id = t.grant_id \
-                   WHERE t.hash = ? AND t.refresh";
-        let row: Option<(String, Option<i64>, i64, String)> =
-            tx.query_row(sql, [&presented], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
+        let sql = "SELECT t.grant_id, t.used_at, t.expires_at, g.app, g.account, a.name FROM tokens t \
+                   JOIN grants g ON g.id = t.grant_id JOIN apps a ON a.id = g.app WHERE t.hash = ? AND t.refresh";
+        let row: Option<(String, Option<i64>, i64, String, String, String)> = tx
+            .query_row(sql, [&presented], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .optional()?;
         let refused = |why: &str| Error::Forbidden(format!("invalid_grant: {why}"));
         let lost = "SELECT EXISTS (SELECT 1 FROM tokens WHERE parent = ?1) \
                     AND NOT EXISTS (SELECT 1 FROM tokens WHERE parent = ?1 AND used_at IS NOT NULL)";
         let result = match row {
             None => Err(refused("the refresh token isn't known")),
-            Some((_, _, _, owner)) if owner != app => Err(refused("the refresh token was given to another app")),
-            Some((grant, Some(at), _, _))
+            Some((_, _, _, owner, ..)) if owner != app => Err(refused("the refresh token was given to another app")),
+            Some((grant, Some(at), ..))
                 if at > now() - LOST_SECONDS && tx.query_row(lost, [&presented], |r| r.get(0))? =>
             {
                 tx.execute("DELETE FROM tokens WHERE parent = ? AND NOT refresh", [&presented])?;
                 tx.execute("UPDATE tokens SET used_at = ? WHERE parent = ?", params![now(), presented])?;
                 issue(&tx, &grant, Some(&presented))
             }
-            Some((grant, Some(_), _, _)) => {
+            Some((grant, Some(_), _, _, account, name)) => {
+                tracing::warn!(%account, app = %name, "a spent refresh token came back, so the app was signed out");
                 tx.execute("DELETE FROM grants WHERE id = ?", [&grant])?;
                 Err(refused("the refresh token was already used, so this app was signed out"))
             }
-            Some((_, _, expires, _)) if expires <= now() => Err(refused("the refresh token has expired")),
-            Some((grant, None, _, _)) => {
+            Some((_, _, expires, ..)) if expires <= now() => Err(refused("the refresh token has expired")),
+            Some((grant, None, ..)) => {
                 tx.execute("UPDATE tokens SET used_at = ? WHERE hash = ?", params![now(), presented])?;
                 issue(&tx, &grant, Some(&presented))
             }
@@ -386,7 +403,7 @@ impl Accounts {
 }
 
 /// `path` made, if it isn't, where only this user can read it. SQLite gives its other files the same mode.
-fn private(path: &Path) -> std::io::Result<()> {
+pub fn private(path: &Path) -> std::io::Result<std::fs::File> {
     let mut dir = std::fs::DirBuilder::new();
     dir.recursive(true);
     #[cfg(unix)]
@@ -396,7 +413,7 @@ fn private(path: &Path) -> std::io::Result<()> {
     file.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
-    file.open(path).map(drop)
+    file.open(path)
 }
 
 /// A new password shuts out whoever knew the old one, so it ends the account's approvals.

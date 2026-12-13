@@ -1,0 +1,10 @@
+[Unit]
+Description=Import WHOOP into byobot for %i every hour
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

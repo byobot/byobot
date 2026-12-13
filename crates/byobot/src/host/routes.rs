@@ -59,16 +59,18 @@ pub fn router(host: Arc<Host>) -> Router {
 }
 
 fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
-    let authority = host.url.split_once("://").map_or("", |(_, a)| a).to_string();
-    let name = authority
-        .rsplit_once(':')
-        .filter(|(_, p)| p.parse::<u16>().is_ok())
-        .map_or(authority.clone(), |(h, _)| h.into());
+    let (scheme, authority) = host.url.split_once("://").unwrap_or_default();
+    let name = authority.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).map_or(authority, |(h, _)| h);
+    let origin = match (name == authority, scheme) {
+        (false, _) => host.url.clone(),
+        (true, "http") => format!("{}:80", host.url),
+        (true, _) => format!("{}:443", host.url),
+    };
     let mut config = StreamableHttpServerConfig::default();
     config.legacy_session_mode = false;
     config.json_response = true;
-    config.allowed_hosts = vec![name, authority];
-    config.allowed_origins = vec![host.url.clone()];
+    config.allowed_hosts = vec![name.into(), authority.into()];
+    config.allowed_origins = vec![origin];
     config.enforce_origin_validation()
 }
 
@@ -305,6 +307,14 @@ mod tests {
             r.headers_mut().insert(name, HeaderValue::from_str(value).unwrap());
         }
         r
+    }
+
+    #[test]
+    fn assistants_are_let_in_from_the_servers_own_address_and_port() {
+        let (test, _) = signed_in(Access::Read);
+        let config = mcp_config(&test.0);
+        assert_eq!(config.allowed_hosts, ["byobot.example.com", "byobot.example.com"]);
+        assert_eq!(config.allowed_origins, ["https://byobot.example.com:443"]);
     }
 
     #[test]

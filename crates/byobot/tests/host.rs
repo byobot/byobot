@@ -335,6 +335,10 @@ fn a_spent_refresh_token_used_again_ends_the_approval() {
     assert_eq!((status, replay["error"].as_str()), (400, Some("invalid_grant")));
     assert_eq!(server.post("/api/status", Some(token(&second)), &json!({})).0, 401, "the whole approval is gone");
     assert_eq!(refresh(second["refresh_token"].as_str().unwrap()).0, 400);
+    let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
+    let line = log.lines().find(|l| l.contains("spent refresh token")).expect("the replay is logged");
+    assert!(line.contains("account=guest") && line.contains("app="), "{line}");
+    assert!(!log.contains(first["refresh_token"].as_str().unwrap()), "{log}");
 }
 
 #[test]
@@ -702,6 +706,70 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
         assert_eq!(attempt("nobody", "not the password"), 401);
     }
     assert_eq!(attempt("nobody", "not the password"), 429, "an account that isn't there closes the same way");
+    let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
+    let closed: Vec<&str> = log.lines().filter(|l| l.contains("wrong passwords")).collect();
+    assert_eq!(closed.len(), 2, "once for each account as it closes: {log}");
+    assert!(closed[0].contains("account=guest") && closed[1].contains("account=nobody"), "{log}");
+    assert!(!log.contains("not the password"), "{log}");
+}
+
+#[test]
+fn one_server_serves_a_home_at_a_time() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let mut second = home
+        .command()
+        .args(["host", "--url", &server.url, "--listen", "127.0.0.1:0"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = second.try_wait().unwrap() {
+            break status;
+        }
+        if started.elapsed() > Duration::from_secs(10) {
+            second.kill().unwrap();
+            panic!("a second server started on the same home");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut said = String::new();
+    second.stderr.take().unwrap().read_to_string(&mut said).unwrap();
+    assert!(!status.success() && said.contains("another byobot host"), "{said}");
+    assert_eq!(server.get("/").0, 200, "the first keeps serving");
+}
+
+#[test]
+fn a_backup_taken_while_serving_is_a_home_that_serves_again() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let token = sign_in(&server, "guest", "read write");
+    let logged = json!({"kind": "location", "id": "home", "payload": {"name": "Home"}});
+    assert_eq!(server.post("/api/log", Some(self::token(&token)), &logged).0, 200);
+
+    let credentials = home.0.join("profiles/guest/credentials");
+    std::fs::create_dir_all(&credentials).unwrap();
+    std::fs::write(credentials.join("whoop.json"), "{}").unwrap();
+    let copy = Home::new();
+    let path = copy.0.to_str().unwrap();
+    let out = home.ok(&["backup", path]);
+    assert_eq!(out["copied"], json!(["host.db", "profiles/guest/byobot.db"]));
+    assert!(!std::path::Path::new(&format!("{path}.partial")).exists());
+    assert!(!copy.0.join("profiles/guest/credentials").exists(), "sign-ins to services stay behind");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&copy.0).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+    assert_eq!(home.err(&["backup", path])["error"], "conflict");
+    drop(server);
+
+    assert_eq!(copy.ok(&["--profile", "guest", "list", "location"])["items"][0]["name"], "Home");
+    let restored = Server::start(&copy);
+    sign_in(&restored, "guest", "read");
 }
 
 #[test]
