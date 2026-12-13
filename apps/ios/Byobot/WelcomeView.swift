@@ -19,13 +19,16 @@ struct WelcomeView: View {
                 if let server = model.server {
                     Section {
                         LabeledContent("Signed in to", value: server.host() ?? server.absoluteString)
+                            .identifier(.welcomeSignedIn)
                         Button("Try again") { Task { await model.sync() } }
                             .disabled(model.syncing)
+                            .identifier(.welcomeTryAgain)
                         Button("Sign out", role: .destructive) { Task { await model.signOut() } }
                             .tint(Style.danger)
                             .foregroundStyle(Style.danger)
+                            .identifier(.welcomeSignOut)
                         if let problem = model.syncProblem {
-                            Text(problem).foregroundStyle(Style.danger)
+                            Text(problem).foregroundStyle(Style.danger).identifier(.welcomeProblem)
                         }
                     } footer: {
                         Text("Your logbook comes from your server once this phone reaches it.")
@@ -41,6 +44,7 @@ struct WelcomeView: View {
                 }
                 Section {
                     Button("Look around with sample data") { model.startDemo() }
+                        .identifier(.welcomeSample)
                 } footer: {
                     Text("A sample plan and history, kept apart from your own.")
                 }
@@ -63,10 +67,12 @@ struct SignInForm: View {
             .textContentType(.URL)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            .identifier(.signInAddress)
         Button("Sign in") { signIn() }
             .disabled(address.isEmpty || signingIn)
+            .identifier(.signInButton)
         if let problem = model.syncProblem {
-            Text(problem).foregroundStyle(Style.danger)
+            Text(problem).foregroundStyle(Style.danger).identifier(.signInProblem)
         }
     }
 

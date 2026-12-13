@@ -34,19 +34,25 @@ struct SessionView: View {
                                 Text(Format.metrics(effort.metrics)).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
-                        .swipeActions { Button("Undo", role: .destructive) { model.undo(effort) }.tint(Style.dangerFill) }
+                        .identifier(AccessibilityId.child(.sessionLogged, effort.id))
+                        .swipeActions {
+                            Button("Undo", role: .destructive) { model.undo(effort) }
+                                .tint(Style.dangerFill)
+                                .identifier(.sessionUndo)
+                        }
                     }
                 }
             }
             Section {
                 if running || active == nil { GymMenu() }
                 if running {
-                    Button("Log something else") { logging = LogTarget(editing: nil) }
-                    Button("Finish session") { confirmFinish = true }
+                    Button("Log something else") { logging = LogTarget(editing: nil) }.identifier(.sessionLogElse)
+                    Button("Finish session") { confirmFinish = true }.identifier(.sessionFinish)
                 } else if active != nil {
                     Text("Finish the session you're in before starting another.").foregroundStyle(.secondary)
+                        .identifier(.sessionBlocked)
                 } else {
-                    Button("Start a session") { model.start(nil, name: "Session") }
+                    Button("Start a session") { model.start(nil, name: "Session") }.identifier(.sessionStart)
                 }
             }
         }
@@ -65,6 +71,7 @@ struct SessionView: View {
                     dismiss()
                 }
             }
+            .identifier(.sessionFinishConfirm)
         }
     }
 }

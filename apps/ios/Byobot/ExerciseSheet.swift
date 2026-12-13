@@ -34,7 +34,11 @@ struct ExerciseSheet: View {
                 alternatives = await model.alternatives(to: exercise.effort.activityId)
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.identifier(.exerciseDone)
+                }
+            }
             .sheet(item: $editing) { form in
                 NavigationStack {
                     LogEffortView(planned: form.slot.effort, round: form.slot.round,
@@ -49,14 +53,15 @@ struct ExerciseSheet: View {
     @ViewBuilder
     private func about(_ exercise: Exercise, _ workout: Workout) -> some View {
         Section {
-            LabeledContent("Plan", value: Format.plan(exercise))
+            LabeledContent("Plan", value: Format.plan(exercise)).identifier(.exercisePlan)
             if exercise.swap != nil {
                 LabeledContent("In place of", value: workout.name(exercise.effort.activityId))
+                    .identifier(.exerciseInstead)
             }
             if let targets = workout.activity(exercise.activityId)?.targets {
-                LabeledContent("Works", value: Self.describe(targets))
+                LabeledContent("Works", value: Self.describe(targets)).identifier(.exerciseWorks)
             }
-            if let notes = exercise.effort.notes { Text(notes).foregroundStyle(.secondary) }
+            if let notes = exercise.effort.notes { Text(notes).foregroundStyle(.secondary).identifier(.exerciseNotes) }
         }
     }
 
@@ -75,8 +80,11 @@ struct ExerciseSheet: View {
                                 Text(Format.metrics(effort.metrics)).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
+                        .identifier(AccessibilityId.child(.exerciseSet, slot.id))
                         .swipeActions {
-                            Button("Undo", role: .destructive) { model.undo(effort) }.tint(Style.dangerFill)
+                            Button("Undo", role: .destructive) { model.undo(effort) }
+                                .tint(Style.dangerFill)
+                                .identifier(.exerciseUndo)
                         }
                     }
                 }
@@ -93,14 +101,16 @@ struct ExerciseSheet: View {
             } else if alternatives.isEmpty {
                 Text("No swaps for this one: no other activity works the same muscles.")
                     .foregroundStyle(.secondary)
+                    .identifier(.exerciseNone)
             } else {
-                TextField("Why? (optional)", text: $reason)
+                TextField("Why? (optional)", text: $reason).identifier(.exerciseReason)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(Self.reasons, id: \.self) { text in
                             Button(text) { reason = text }
                                 .buttonStyle(.bordered)
                                 .font(.caption)
+                                .identifier(AccessibilityId.child(.exerciseReasonChip, text))
                         }
                     }
                 }
@@ -113,6 +123,7 @@ struct ExerciseSheet: View {
                     } label: {
                         AlternativeRow(alternative: alternative, current: alternative.id == exercise.activityId)
                     }
+                    .identifier(AccessibilityId.child(.exerciseAlternative, alternative.id))
                 }
             }
         } header: {
@@ -128,6 +139,7 @@ struct ExerciseSheet: View {
                     model.swap(effortId, to: nil, for: planned)
                     dismiss()
                 }
+                .identifier(.exerciseBack)
             }
         }
     }
