@@ -1026,3 +1026,19 @@ fn a_parent_of_any_kind_is_kept_and_reads_as_unattached() {
     let found = &listed["items"][0];
     assert_eq!((found["id"].as_str(), &found["session_id"]), (Some(set.as_str()), &Value::Null));
 }
+
+#[test]
+fn an_observation_keeps_its_reference_range() {
+    let d = Scratch::new();
+    let mut s = open(&d, "a");
+    let range = json!({"max": 99, "text": "Fasting"});
+    log(
+        &mut s,
+        "observation",
+        None,
+        json!({"code": "blood_glucose", "value": 94, "unit": "mg/dL",
+        "modality": "sensed", "reference": range}),
+    );
+    let listed = reads::list(&s, "observation", &Map::new(), reads::Detail::Full, 10).unwrap();
+    assert_eq!(listed["items"][0]["reference"], range);
+}

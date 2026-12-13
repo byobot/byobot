@@ -34,8 +34,8 @@ const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
     ("overlay", "overlays", None, "id"),
     ("workout", "workouts", Some("start_ms"), "start_ms DESC, id"),
 ];
-const JSON_COLUMNS: [&str; 8] =
-    ["tags", "equipment", "targets", "default_metrics", "resistance_curve", "value", "raw", "fields"];
+const JSON_COLUMNS: [&str; 9] =
+    ["tags", "equipment", "targets", "default_metrics", "resistance_curve", "value", "raw", "fields", "reference"];
 const BRIEF_ACTIVITY: [&str; 9] =
     ["id", "name", "targets", "load_type", "equipment", "movement_type", "fatigue", "default_metrics", "library"];
 

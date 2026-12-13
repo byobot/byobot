@@ -977,7 +977,7 @@
   {
    "name": "observation/part_of",
    "outcome": "accepted",
-   "description": "A lab result belongs to its report, a kind this replica doesn't know; the report hasn't arrived, so the result reads as unattached.",
+   "description": "A lab result with its range, in a report, a kind this replica doesn't know; the report hasn't arrived, so the result reads as unattached.",
    "data": {
     "id": "019aa000-0000-7000-8000-0000000001a0",
     "schema_version": 1,
@@ -1008,6 +1008,44 @@
        "kind": "report",
        "id": "019aa000-0000-7000-8000-0000000001a2"
       }
+     },
+     "reference": {
+      "min": 70,
+      "max": 99
+     }
+    }
+   }
+  },
+  {
+   "name": "observation/reference_text",
+   "outcome": "accepted",
+   "description": "A result in words, with the words its lab calls normal.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001a3",
+    "schema_version": 1,
+    "record": {
+     "kind": "observation",
+     "id": "019aa000-0000-7000-8000-0000000001a4"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795129900000-000000",
+    "ts": "2026-11-21T06:45:10-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "code": "x.urine_ketones",
+     "value": "Negative",
+     "time": {
+      "start": "2026-11-18T08:05:00-05:00"
+     },
+     "modality": "sensed",
+     "reference": {
+      "text": "Negative"
      }
     }
    }
@@ -3965,6 +4003,49 @@
        ]
       }
      ]
+    }
+   }
+  },
+  {
+   "name": "rule/reference_order",
+   "outcome": "rejected",
+   "rule": "range_order",
+   "description": "A reference range's min is at most its max.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001a0",
+    "schema_version": 1,
+    "record": {
+     "kind": "observation",
+     "id": "019aa000-0000-7000-8000-0000000001a1"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795129900000-000000",
+    "ts": "2026-11-21T06:45:10-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "code": "blood_glucose",
+     "value": 94,
+     "unit": "mg/dL",
+     "time": {
+      "start": "2026-11-18T08:05:00-05:00"
+     },
+     "modality": "sensed",
+     "links": {
+      "part_of": {
+       "kind": "report",
+       "id": "019aa000-0000-7000-8000-0000000001a2"
+      }
+     },
+     "reference": {
+      "min": 99,
+      "max": 70
+     }
     }
    }
   },

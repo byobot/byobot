@@ -241,6 +241,17 @@
         "min": { "type": "number" },
         "max": { "type": "number" },
         "unit": { "$ref": "common.schema.json#/$defs/unit" },
+        "reference": {
+          "description": "The range the source calls normal, such as a lab's, in the observation's unit. Any part may be left out, as for a result with only an upper limit or only words, like `Negative`.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "text": { "$ref": "common.schema.json#/$defs/text" }
+          }
+        },
         "notes": { "$ref": "common.schema.json#/$defs/text" },
         "status": false,
         "links": { "not": { "required": ["answers"] } }

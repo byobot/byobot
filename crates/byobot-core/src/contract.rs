@@ -263,6 +263,13 @@ impl Contract {
                 broken.insert("code_value");
             }
         }
+        if kind == "observation"
+            && let Some(Value::Object(r)) = get(p, "reference")?
+            && let (Some(lo), Some(hi)) = (r.get("min").and_then(Value::as_f64), r.get("max").and_then(Value::as_f64))
+            && hi < lo
+        {
+            broken.insert("range_order");
+        }
         if kind == "planned_session" {
             let mut parts = vec![];
             for block in items(index(p, "blocks")?)? {

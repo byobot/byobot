@@ -207,6 +207,7 @@
     "std_min": "min in the code's own unit.",
     "std_max": "max in the code's own unit.",
     "std_unit": "The code's own unit.",
+    "reference": "JSON {min, max, text}: the range the source calls normal, in unit, if it gave one.",
     "overlay_id": "The correction (overlays.id) that set this value, if any.",
     "started_at": "When it started.",
     "ended_at": "When it ended, if known.",

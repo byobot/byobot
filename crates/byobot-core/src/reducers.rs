@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS observations (
   id TEXT PRIMARY KEY, code TEXT NOT NULL, value REAL, min REAL, max REAL, text TEXT, unit TEXT,
   started_at TEXT NOT NULL, ended_at TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL,
   local_date TEXT NOT NULL, zone TEXT, modality TEXT NOT NULL, std_value REAL, std_min REAL, std_max REAL,
-  std_unit TEXT, source TEXT, source_record_id TEXT, overlay_id TEXT);
+  std_unit TEXT, reference TEXT, source TEXT, source_record_id TEXT, overlay_id TEXT);
 CREATE INDEX IF NOT EXISTS observations_code ON observations (code, start_ms);
 CREATE INDEX IF NOT EXISTS observations_day ON observations (local_date);
 CREATE INDEX IF NOT EXISTS observations_source ON observations (source_record_id) WHERE source_record_id IS NOT NULL;
@@ -478,6 +478,7 @@ fn observation(conn: &Connection, c: &Contract, rid: &str, p: &Value, from: [Sql
             std_min,
             std_max,
             std_unit,
+            json(get(p, "reference")?)?,
             source,
             source_record,
             overlay,
