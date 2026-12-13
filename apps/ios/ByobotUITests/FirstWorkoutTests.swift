@@ -39,9 +39,6 @@ final class FirstWorkoutTests: XCTestCase {
         name.typeText(account)
         driver.shot("2 sign in")
         name.typeText("\n")
-        // iOS may offer to save the password; answer it only if it holds the sign-in, as others leave with the page.
-        let notNow = app.buttons["Not Now"]
-        if !driver.find("today.start").waitForExistence(timeout: 15), notNow.exists { notNow.tap() }
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server")
         driver.shot("3 today")
         driver.tap("today.start")
