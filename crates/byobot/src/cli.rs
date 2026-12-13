@@ -449,7 +449,7 @@ fn typed_name(account: &str) -> Result<bool, Error> {
     if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
         return Err(Error::Invalid("run `byobot account remove` in a terminal, so it can ask you to confirm".into()));
     }
-    eprint!("This removes {account} and its whole logbook for good. Type {account} to go on: ");
+    eprint!("This removes the account and its whole logbook for good. Type the account's name to go on: ");
     let mut line = String::new();
     std::io::stdin().read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
     Ok(line.trim() == account)
