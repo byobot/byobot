@@ -742,6 +742,37 @@ fn one_server_serves_a_home_at_a_time() {
 }
 
 #[test]
+fn a_backup_taken_while_serving_is_a_home_that_serves_again() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let token = sign_in(&server, "guest", "read write");
+    let logged = json!({"kind": "location", "id": "home", "payload": {"name": "Home"}});
+    assert_eq!(server.post("/api/log", Some(self::token(&token)), &logged).0, 200);
+
+    let credentials = home.0.join("profiles/guest/credentials");
+    std::fs::create_dir_all(&credentials).unwrap();
+    std::fs::write(credentials.join("whoop.json"), "{}").unwrap();
+    let copy = Home::new();
+    let path = copy.0.to_str().unwrap();
+    let out = home.ok(&["backup", path]);
+    assert_eq!(out["copied"], json!(["host.db", "profiles/guest/byobot.db"]));
+    assert!(!std::path::Path::new(&format!("{path}.partial")).exists());
+    assert!(!copy.0.join("profiles/guest/credentials").exists(), "sign-ins to services stay behind");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&copy.0).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+    assert_eq!(home.err(&["backup", path])["error"], "conflict");
+    drop(server);
+
+    assert_eq!(copy.ok(&["--profile", "guest", "list", "location"])["items"][0]["name"], "Home");
+    let restored = Server::start(&copy);
+    sign_in(&restored, "guest", "read");
+}
+
+#[test]
 fn the_server_describes_itself_to_apps() {
     let home = Home::new();
     let server = Server::start(&home);

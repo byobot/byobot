@@ -26,7 +26,7 @@ const SECTIONS: [(&str, &[&str]); 5] = [
         "fixing",
         &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],
     ),
-    ("setup", &["export", "restore", "rebuild", "schema", "validate", "disconnect"]),
+    ("setup", &["export", "restore", "backup", "rebuild", "schema", "validate", "disconnect"]),
     ("server", &["host", "account", "app", "sync"]),
 ];
 
@@ -61,6 +61,14 @@ fn own() -> Vec<clap::Command> {
         clap::Command::new("restore")
             .about("Restore the logbook from an export into a store with nothing in it.")
             .arg(path("The export file.")),
+        clap::Command::new("backup")
+            .about("Copy every profile's store, and the server's accounts, into a new folder. Safe while the server runs.")
+            .long_about(
+                "Copy every profile's store in this home, and the server's accounts, into a new folder that is a byobot \
+                 home of its own, safe while the server runs. Restore by stopping the server and using the folder as \
+                 the home. Sign-ins to services such as WHOOP aren't copied.",
+            )
+            .arg(path("A folder that doesn't exist yet.")),
         clap::Command::new("rebuild").about("Rebuild every derived table from the logbook."),
         clap::Command::new("connect").about(group_about("connect")).subcommand(
             clap::Command::new("whoop")
@@ -371,6 +379,7 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             return Ok(None);
         }
         "export" => backup::export(&mut home.open(false)?, Path::new(&text("path").unwrap_or_default()))?,
+        "backup" => backup::backup(&home.root, Path::new(&text("path").unwrap_or_default()))?,
         "restore" => backup::restore(&mut home.open(true)?, Path::new(&text("path").unwrap_or_default()))?,
         "connect whoop" => connect_whoop(&home, text("client_id"))?,
         "disconnect whoop" => Whoop::new(&home.dir).disconnect()?,
