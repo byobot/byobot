@@ -169,7 +169,7 @@ jobs:
   ios:
     name: iPhone app, used on the simulator
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       BYOBOT_HOME: ${{ github.workspace }}/target/server
