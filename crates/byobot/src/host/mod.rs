@@ -254,7 +254,7 @@ mod tests {
     fn guest(root: &Root) -> Home {
         let home = Home::named(&root.0, "guest");
         home.open(true).unwrap();
-        host_db(&home).unwrap().set_password("guest", &signin::hash("correct horse battery").unwrap()).unwrap();
+        host_db(&home).unwrap().set_password("guest", &signin::hash(&accounts::secret().unwrap()).unwrap()).unwrap();
         home
     }
 
