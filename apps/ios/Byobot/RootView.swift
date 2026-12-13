@@ -17,20 +17,35 @@ struct RootView: View {
             } else {
                 TabView {
                     TodayView()
-                        .tabItem { Label("today", systemImage: "figure.strengthtraining.traditional") }
+                        .tabItem { AppTab.today.label }
                     NavigationStack { PlanView() }
-                        .tabItem { Label("week", systemImage: "calendar") }
+                        .tabItem { AppTab.week.label }
                     NavigationStack { HistoryView() }
-                        .tabItem { Label("history", systemImage: "clock.arrow.circlepath") }
+                        .tabItem { AppTab.history.label }
                     NavigationStack { SettingsView() }
-                        .tabItem { Label("settings", systemImage: "gearshape") }
+                        .tabItem { AppTab.settings.label }
                 }
             }
         }
         .alert("byobot", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button("OK", role: .cancel) {}.identifier(.alertOk)
         } message: {
-            Text(model.message ?? "")
+            Text(model.message ?? "").identifier(.alertMessage)
+        }
+    }
+}
+
+private enum AppTab: String {
+    case today, week, history, settings
+
+    var label: some View { Label(rawValue, systemImage: symbol) }
+
+    private var symbol: String {
+        switch self {
+        case .today: "figure.strengthtraining.traditional"
+        case .week: "calendar"
+        case .history: "clock.arrow.circlepath"
+        case .settings: "gearshape"
         }
     }
 }

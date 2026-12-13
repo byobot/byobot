@@ -12,7 +12,8 @@ let package = Package(
     targets: [
         .binaryTarget(name: "ByobotCoreFFI", path: "Core/ByobotCoreFFI.xcframework"),
         .target(name: "ByobotCore", dependencies: ["ByobotCoreFFI"], path: "Core/Swift"),
-        .target(name: "ByobotKit", dependencies: ["ByobotCore"]),
+        .target(name: "ByobotKit", dependencies: ["ByobotCore"],
+                swiftSettings: [.define("DEBUG", .when(configuration: .debug))]),
         .testTarget(name: "ByobotKitTests", dependencies: ["ByobotKit"], exclude: ["plan.json"]),
     ]
 )

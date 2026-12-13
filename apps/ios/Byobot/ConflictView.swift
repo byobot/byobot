@@ -18,14 +18,16 @@ struct ConflictView: View {
                         ForEach(conflict.fields, id: \.self) { name in
                             LabeledContent(Format.words(name),
                                            value: Self.text(fields[name]))
+                                .identifier(AccessibilityId.child(.conflictField, name))
                         }
                     } else {
-                        Text("Removed it").foregroundStyle(.secondary)
+                        Text("Removed it").foregroundStyle(.secondary).identifier(.conflictRemoved)
                     }
                     Button("Keep this one") {
                         model.resolve(conflict, keeping: version)
                         dismiss()
                     }
+                    .identifier(.conflictKeep)
                 } header: {
                     Text("\(Self.author(version.actor)), \(Format.ago(version.ts))")
                 }
