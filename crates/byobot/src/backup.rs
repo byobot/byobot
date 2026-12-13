@@ -5,7 +5,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use byobot_core::error::Error;
-use byobot_core::store::Store;
+use byobot_core::table::Store;
 use serde_json::{Value, json};
 
 use crate::home::{new_private, tilde};

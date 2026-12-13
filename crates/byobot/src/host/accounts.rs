@@ -451,7 +451,7 @@ pub fn now() -> i64 {
 }
 
 pub fn when(seconds: i64) -> String {
-    byobot_core::time::Moment { micros: seconds * 1_000_000, offset_minutes: 0 }
+    byobot_core::table::Moment { micros: seconds * 1_000_000, offset_minutes: 0 }
         .stamp()
         .unwrap_or_else(|_| "out of range".into())
 }
