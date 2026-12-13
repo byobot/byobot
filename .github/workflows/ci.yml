@@ -178,6 +178,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: A simulator, set up while the rest builds
+        run: |
+          udid=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+          {
+            (
+              set -e
+              xcrun simctl bootstatus "$udid" -b
+              # Password AutoFill off, so iOS never offers to save the test's password while the sign-in waits on it.
+              data="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data"
+              for settings in \
+                Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist \
+                Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
+                Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist; do
+                plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$data/$settings"
+              done
+              xcrun simctl shutdown "$udid"
+              xcrun simctl bootstatus "$udid" -b
+            )
+            echo $? > "$RUNNER_TEMP/simulator.status"
+          } > "$RUNNER_TEMP/simulator.log" 2>&1 < /dev/null &
       - name: Rust, with the toolchain and targets in rust-toolchain.toml
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
@@ -218,25 +240,14 @@ jobs:
           link=$(byobot account invite | jq -r .link)
           curl -fsS -o /dev/null --data-urlencode "password=$password" --data-urlencode "again=$password" \
             "http://127.0.0.1:8765/${link#https://localhost:8443/}"
-      - name: A simulator that trusts the server
+      - name: The simulator trusts the server
         run: |
-          udid=$(xcrun simctl list devices available --json \
-            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl bootstatus "$udid" -b
-          # Password AutoFill off, so iOS never offers to save the test's password while the sign-in waits on it.
-          data="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data"
-          for settings in \
-            Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist \
-            Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
-            Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist; do
-            plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$data/$settings"
-          done
-          xcrun simctl shutdown "$udid"
-          xcrun simctl bootstatus "$udid" -b
+          until [ -f "$RUNNER_TEMP/simulator.status" ]; do sleep 1; done
+          cat "$RUNNER_TEMP/simulator.log"
+          test "$(cat "$RUNNER_TEMP/simulator.status")" = 0
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
           until [ -f "$root" ]; do sleep 1; done
-          xcrun simctl keychain "$udid" add-root-cert "$root"
-          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+          xcrun simctl keychain "$SIMULATOR" add-root-cert "$root"
       - name: Generate the Xcode project
         working-directory: apps/ios
         run: xcodegen generate
