@@ -247,9 +247,12 @@ jobs:
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
           export PATH="$PWD/target/debug:$PATH"
           byobot init
-          byobot log planned_session '{"scheduled_on": "'"$(date +%F)"'", "name": "Squat day", "blocks": [{"id": "b1",
-            "efforts": [{"id": "e1", "activity_id": "barbell_back_squat",
-            "metrics": {"reps": {"value": 5}, "load": {"value": 60, "unit": "kg"}}}]}]}'
+          # Tomorrow too, so a run that crosses midnight still has a session on its today.
+          for day in "$(date +%F)" "$(date -v+1d +%F)"; do
+            byobot log planned_session '{"scheduled_on": "'"$day"'", "name": "Squat day", "blocks": [{"id": "b1",
+              "efforts": [{"id": "e1", "activity_id": "barbell_back_squat",
+              "metrics": {"reps": {"value": 5}, "load": {"value": 60, "unit": "kg"}}}]}]}'
+          done
           nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
           caddy start --config apps/ios/ByobotUITests/Caddyfile
           until curl -fsS -o /dev/null http://127.0.0.1:8765/; do sleep 1; done
@@ -263,7 +266,17 @@ jobs:
         run: |
           udid=$(xcrun simctl list devices available --json \
             | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # Password AutoFill off, so iOS never offers to save the test's password while the sign-in waits on it.
+          data="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data"
+          for settings in \
+            Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist \
+            Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
+            Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist; do
+            plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$data/$settings"
+          done
+          xcrun simctl shutdown "$udid"
+          xcrun simctl bootstatus "$udid" -b
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
           until [ -f "$root" ]; do sleep 1; done
           xcrun simctl keychain "$udid" add-root-cert "$root"
