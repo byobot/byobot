@@ -21,10 +21,11 @@ struct PlanView: View {
                     } label: {
                         Label("Continue \(active.name ?? "session")", systemImage: "play.circle.fill")
                     }
+                    .identifier(.weekContinue)
                 }
             }
             if model.book.plannedSessions.isEmpty {
-                Text("Nothing planned this week.").foregroundStyle(.secondary)
+                Text("Nothing planned this week.").foregroundStyle(.secondary).identifier(.weekEmpty)
             }
             ForEach(model.book.days, id: \.date) { day in
                 Section(Format.day(day.date)) {
@@ -34,6 +35,7 @@ struct PlanView: View {
                         } label: {
                             SessionRow(session: session, done: done(session))
                         }
+                        .identifier(AccessibilityId.child(.weekSession, session.name))
                     }
                 }
             }
@@ -44,6 +46,7 @@ struct PlanView: View {
                     } label: {
                         Label("Something unplanned", systemImage: "plus.circle")
                     }
+                    .identifier(.weekUnplanned)
                 }
             }
         }

@@ -45,6 +45,8 @@ targets:
     platform: iOS
     sources:
       - path: ByobotUITests
+      - path: feature_map.json
+        buildPhase: resources
     dependencies:
       - target: Byobot
     settings:

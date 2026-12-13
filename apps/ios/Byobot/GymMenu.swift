@@ -21,16 +21,19 @@ struct GymMenu: View {
                 name = ""
                 adding = true
             }
+            .identifier(.gymAdd)
         } label: {
             Label(GymMenu.name(model.book.location(current), id: current), systemImage: "mappin.and.ellipse")
         }
+        .identifier(.gymMenu)
         .alert("Add a gym", isPresented: $adding) {
-            TextField("Name", text: $name)
+            TextField("Name", text: $name).identifier(.gymName)
             Button("Add") {
                 let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { model.addLocation(name: trimmed) }
             }
-            Button("Cancel", role: .cancel) {}
+            .identifier(.gymAddConfirm)
+            Button("Cancel", role: .cancel) {}.identifier(.gymCancel)
         } message: {
             Text("Loads you lift there compare only with each other.")
         }

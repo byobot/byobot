@@ -53,11 +53,13 @@ struct LogEffortView: View {
             Section {
                 if let planned {
                     LabeledContent("Activity", value: activity?.name ?? planned.activityId)
-                    if let round { LabeledContent("Round", value: String(round)) }
+                        .identifier(.logActivity)
+                    if let round { LabeledContent("Round", value: String(round)).identifier(.logRound) }
                 } else {
                     TextField("Activity, e.g. pull_up", text: $activityText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .identifier(.logActivityField)
                 }
             }
             Section("What you did") {
@@ -72,15 +74,18 @@ struct LogEffortView: View {
                         }
                     }
                 }
+                .identifier(.logAddMeasure)
                 HStack {
                     TextField("Your own, e.g. x.grade", text: $customName)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .identifier(.logCustom)
                     Button("Add") {
                         fields.append(EffortForm.field(name: customName, target: nil))
                         customName = ""
                     }
                     .disabled(!MetricRegistry.isCustom(customName) || fields.contains { $0.name == customName })
+                    .identifier(.logCustomAdd)
                 }
             }
             Section {
@@ -88,20 +93,21 @@ struct LogEffortView: View {
                     Text("Not one side").tag(Side?.none)
                     ForEach(Side.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(Side?.some($0)) }
                 }
-                TextField("Notes", text: $notes, axis: .vertical)
+                .identifier(.logSide)
+                TextField("Notes", text: $notes, axis: .vertical).identifier(.logNotes)
                 if editing != nil {
-                    DatePicker("When", selection: $performedAt)
+                    DatePicker("When", selection: $performedAt).identifier(.logWhen)
                 }
             }
             if let error {
-                Section { Text(error).foregroundStyle(Style.danger) }
+                Section { Text(error).foregroundStyle(Style.danger).identifier(.logError) }
             }
         }
         .navigationTitle(editing == nil ? "log" : "edit")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.identifier(.logCancel) }
+            ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.identifier(.logSave) }
         }
     }
 
@@ -145,6 +151,7 @@ private struct FieldRow: View {
                     .multilineTextAlignment(.trailing)
                     .keyboardType(field.spec?.kind == .text || field.spec == nil ? .default : .decimalPad)
                     .frame(maxWidth: 120)
+                    .identifier(AccessibilityId.child(.logField, field.name))
                 if field.units.count > 1 {
                     Picker("Unit", selection: $field.unit) {
                         ForEach(field.units, id: \.self) { Text(UnitLabel.text($0)).tag(String?.some($0)) }

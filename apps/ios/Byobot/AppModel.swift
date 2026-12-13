@@ -63,17 +63,46 @@ final class AppModel: ObservableObject {
     static var version: String? { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String }
 
     private func open() async {
+        #if DEBUG
+        await resetForLaunch()
+        #endif
         do {
             store = try await Self.open(Self.directory, origin: origin)
+            #if DEBUG
+            if Launch.requested().contains(.conflict) {
+                do { try await store?.sampleConflict() } catch { message = error.localizedDescription }
+            }
+            #endif
             hasLogbook = try await store?.synced() ?? false
             if Self.demoExists { demoStore = try await Self.open(Self.demoDirectory, origin: origin) }
             demo = demoStore != nil
+            #if DEBUG
+            if Launch.requested().contains(.sample), !Launch.requested().contains(.conflict) {
+                await openDemo()
+            }
+            #endif
             await refresh()
         } catch {
             message = "Couldn't open byobot's data on this phone: \(error.localizedDescription)"
         }
         ready = true
     }
+
+    #if DEBUG
+    /// A UI test or an agent asked for a known screen: drop this phone's account and start from an empty store.
+    private func resetForLaunch() async {
+        guard !Launch.requested().isEmpty else { return }
+        await signedIn.forget()
+        server = nil
+        syncedAt = nil
+        syncProblem = nil
+        hasLogbook = false
+        UserDefaults.standard.removeObject(forKey: "serverAddress")
+        for name in [Self.directory, Self.demoDirectory] {
+            if let dir = Self.url(name) { try? FileManager.default.removeItem(at: dir) }
+        }
+    }
+    #endif
 
     nonisolated private static func open(_ name: String, origin: Origin) async throws -> Core {
         try await Task.detached { try Core(directory: Core.directory(name), origin: origin) }.value
@@ -130,19 +159,21 @@ final class AppModel: ObservableObject {
 
     // MARK: Demo
 
-    /// Sample data to look around with: a plan, a session in progress to start and some history.
+    /// Sample data to look around with: a plan, a session to start and some history.
     func startDemo() {
-        Task {
-            do {
-                let sample = try await Self.open(Self.demoDirectory, origin: origin)
-                try await sample.run("log", ["kind": "batch", "payload": Demo.records(today: LocalDate.today())])
-                demoStore = sample
-                demo = true
-                book = Book()
-                await refresh()
-            } catch {
-                message = error.localizedDescription
-            }
+        Task { await openDemo() }
+    }
+
+    private func openDemo() async {
+        do {
+            let sample = try await Self.open(Self.demoDirectory, origin: origin)
+            try await sample.run("log", ["kind": "batch", "payload": Demo.records(today: LocalDate.today())])
+            demoStore = sample
+            demo = true
+            book = Book()
+            await refresh()
+        } catch {
+            message = error.localizedDescription
         }
     }
 
