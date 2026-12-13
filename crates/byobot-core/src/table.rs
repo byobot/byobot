@@ -905,7 +905,7 @@ fn table() -> Vec<Command> {
             "review",
             "Summarize recent training: workouts done, planned sessions done and missed, the last two \
              days of sets for each exercise at each location, weekly sets per muscle, daily recovery, sleep, body, \
-             activity, mobility and vitals, and what is planned from today on.",
+             activity, mobility and vitals, and what is planned from today on. Warm-up sets are left out.",
             vec![
                 param("weeks", Integer, "How many weeks back to look.").default(4.into()).bounds(1, 520),
                 param("until", Text, "The last day to include, as a date. Defaults to today."),

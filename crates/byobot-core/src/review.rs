@@ -219,7 +219,11 @@ fn workouts(store: &Store, first: &str, last: &str) -> Result<Vec<Value>> {
         if let Some(session) = mine {
             let sql = "SELECT location_id, planned_session_id FROM sessions WHERE id = ?";
             entry.extend(objects(store, sql, &[text(session)])?.into_iter().flatten());
-            let sets = objects(store, "SELECT count(*) AS n FROM efforts WHERE session_id = ?", &[text(session)])?;
+            let sets = objects(
+                store,
+                "SELECT count(*) AS n FROM efforts WHERE session_id = ? AND warmup IS NULL",
+                &[text(session)],
+            )?;
             entry.insert("sets".into(), sets[0]["n"].clone());
         }
         let found = compact(workout_metrics(store, o["id"].as_str().unwrap_or_default())?);

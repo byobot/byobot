@@ -834,7 +834,10 @@ fn review_summarizes_recent_training() {
     let session = json!({"kind": "session", "id": S1, "payload": {"name": "Pull", "location_id": "example_gym",
         "links": {"answers": {"kind": "planned_session", "id": MON}},
         "time": {"start": "2026-11-16T12:00:00-05:00", "end": "2026-11-16T12:45:00-05:00"}}});
-    s.log("batch", None, Value::Array(std::iter::once(session).chain(sets).collect()));
+    let warm_up = json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "warmup": true,
+        "time": {"start": "2026-11-16T11:58:00-05:00"}, "links": {"part_of": {"kind": "session", "id": S1}},
+        "metrics": {"reps": {"value": 10}, "load": {"value": 40, "unit": "kg"}}}});
+    s.log("batch", None, Value::Array([session, warm_up].into_iter().chain(sets).collect()));
 
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));
