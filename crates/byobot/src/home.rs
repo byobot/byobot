@@ -54,6 +54,20 @@ impl Home {
     }
 }
 
+/// The named profiles in the home at `root`, sorted.
+pub fn profiles(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root.join("profiles"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| valid_profile(n))
+        .collect();
+    names.sort();
+    names
+}
+
 pub fn valid_profile(name: &str) -> bool {
     (1..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }

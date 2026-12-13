@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
-use crate::home::Home;
+use crate::home::{Home, tilde};
 use crate::owner::Owner;
 use accounts::Accounts;
 use signin::Tries;
@@ -163,6 +163,42 @@ pub fn set_password(home: &Home, password: &str) -> Result<Value, Error> {
     Ok(json!({"account": account, "password_set": true}))
 }
 
+/// Every account on this home's server: each named profile, and any account with a password but no profile.
+pub fn list(home: &Home) -> Result<Value, Error> {
+    let db = host_db(home)?;
+    let mut names = db.names()?;
+    names.extend(crate::home::profiles(&home.root));
+    names.sort();
+    names.dedup();
+    let accounts = names
+        .iter()
+        .map(|n| Ok(json!({"account": n, "password_set": db.password(n)?.is_some(), "apps": db.grants(n)?.len()})))
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(json!({"accounts": accounts}))
+}
+
+/// Remove an account for good, once `confirm` says so: WHOOP's access, its approvals and password, and its profile
+/// with the logbook. Only while no server serves the home, so none keeps the removed store open.
+pub fn remove(home: &Home, confirm: impl FnOnce(&str) -> Result<bool, Error>) -> Result<Value, Error> {
+    let account = account(home)?;
+    let mut db = host_db(home)?;
+    if !home.dir.is_dir() && db.password(account)?.is_none() {
+        return Err(Error::NotFound(format!("no account {account}; `byobot account list` shows them")));
+    }
+    let _held = hold(&home.root)?
+        .ok_or_else(|| Error::Conflict("byobot host is serving this home; stop it, then remove the account".into()))?;
+    if !confirm(account)? {
+        return Err(Error::Invalid(format!("{account} was kept")));
+    }
+    let whoop = crate::whoop::Whoop::new(&home.dir).disconnect()?;
+    db.remove(account)?;
+    if home.dir.is_dir() {
+        std::fs::remove_dir_all(&home.dir).map_err(|e| Error::Store(format!("{}: {e}", tilde(&home.dir))))?;
+    }
+    Ok(json!({"removed": account, "whoop": whoop,
+        "note": "Backups made before now still hold it until they expire."}))
+}
+
 /// The apps the account approved.
 pub fn apps(home: &Home) -> Result<Value, Error> {
     Ok(json!({"apps": host_db(home)?.grants(account(home)?)?}))
@@ -199,7 +235,75 @@ fn public_url(url: &str) -> Result<String, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{exposed, public_url};
+    use super::*;
+
+    struct Root(PathBuf);
+
+    impl Root {
+        fn new() -> Root {
+            Root(std::env::temp_dir().join(format!("byobot-host-{}", accounts::secret().unwrap())))
+        }
+    }
+
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn guest(root: &Root) -> Home {
+        let home = Home::named(&root.0, "guest");
+        home.open(true).unwrap();
+        host_db(&home).unwrap().set_password("guest", &signin::hash("correct horse battery").unwrap()).unwrap();
+        home
+    }
+
+    #[test]
+    fn accounts_are_listed_with_their_password_and_apps() {
+        let root = Root::new();
+        let home = guest(&root);
+        Home::named(&root.0, "other").open(true).unwrap();
+        let listed = list(&home).unwrap();
+        assert_eq!(
+            listed,
+            json!({"accounts": [{"account": "guest", "password_set": true, "apps": 0},
+                {"account": "other", "password_set": false, "apps": 0}]})
+        );
+    }
+
+    #[test]
+    fn a_removed_account_leaves_nothing_behind_once_confirmed() {
+        let root = Root::new();
+        let home = guest(&root);
+        host_db(&home).unwrap().invite("guest").unwrap();
+        let e = remove(&home, |_| Ok(false)).unwrap_err();
+        assert!(e.to_string().contains("kept") && home.dir.is_dir(), "{e}");
+        let asked = std::cell::Cell::new(String::new());
+        remove(&home, |name| {
+            asked.set(name.to_string());
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(asked.take(), "guest");
+        assert!(!home.dir.exists());
+        let db = host_db(&home).unwrap();
+        assert_eq!((db.password("guest").unwrap(), db.names().unwrap()), (None, vec![]));
+        let left: i64 = rusqlite::Connection::open(root.0.join("host.db"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM invites", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+        assert!(matches!(remove(&home, |_| Ok(true)), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn an_account_isnt_removed_while_a_server_serves_its_home() {
+        let root = Root::new();
+        let home = guest(&root);
+        let _serving = hold(&root.0).unwrap().unwrap();
+        let e = remove(&home, |_| panic!("asked while the server runs")).unwrap_err();
+        assert!(matches!(e, Error::Conflict(_)) && home.dir.is_dir(), "{e}");
+    }
 
     #[test]
     fn listening_beyond_this_machine_is_warned_of() {

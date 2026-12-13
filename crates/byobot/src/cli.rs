@@ -111,7 +111,12 @@ fn own() -> Vec<clap::Command> {
             .subcommand(
                 clap::Command::new("password")
                     .about("Set --profile's password here, which signs out its apps. Asked for, never shown."),
-            ),
+            )
+            .subcommand(clap::Command::new("list").about("Every account on this machine's server."))
+            .subcommand(clap::Command::new("remove").about(
+                "Remove --profile's account and its logbook for good, with the server stopped. Asks you to type the \
+                 account's name.",
+            )),
         clap::Command::new("app")
             .about(group_about("app"))
             .subcommand(clap::Command::new("list").about("The apps --profile approved."))
@@ -376,6 +381,8 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
         }
         "account invite" => host::invite(&home)?,
         "account password" => host::set_password(&home, &new_password()?)?,
+        "account list" => host::list(&home)?,
+        "account remove" => host::remove(&home, typed_name)?,
         "app list" => host::apps(&home)?,
         "app remove" => host::remove_app(&home, &text("id").unwrap_or_default())?,
         "rebuild" => {
@@ -426,6 +433,17 @@ fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error>
             .stderr(std::process::Stdio::null())
             .spawn();
     })
+}
+
+/// Whether the person typed `account` to confirm removing it.
+fn typed_name(account: &str) -> Result<bool, Error> {
+    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        return Err(Error::Invalid("run `byobot account remove` in a terminal, so it can ask you to confirm".into()));
+    }
+    eprint!("This removes {account} and its whole logbook for good. Type {account} to go on: ");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
+    Ok(line.trim() == account)
 }
 
 fn new_password() -> Result<String, Error> {

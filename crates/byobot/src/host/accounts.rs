@@ -142,6 +142,21 @@ impl Accounts {
         Ok(())
     }
 
+    /// Every account with a password.
+    pub fn names(&self) -> Result<Vec<String>, Error> {
+        let mut stmt = self.conn.prepare("SELECT name FROM accounts ORDER BY name")?;
+        Ok(stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+    }
+
+    /// Forget `account`: its password, invites and approvals.
+    pub fn remove(&mut self, account: &str) -> Result<(), Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM invites WHERE account = ?", [account])?;
+        tx.execute("DELETE FROM accounts WHERE name = ?", [account])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// A code that sets `account`'s password once, within a week.
     pub fn invite(&self, account: &str) -> Result<String, Error> {
         let code = secret()?;
