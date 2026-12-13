@@ -742,9 +742,10 @@ fn a_query_is_held_to_its_size_and_time() {
         refused(&big, 10.0),
         "query refused: the answer is over 16 MiB; select fewer rows, columns or characters"
     );
-    let slow = format!("{}SELECT count(*) FROM n WHERE length(printf('%.*c', 900000 + i % 2, 'x')) > 0", n(10_000));
+    let cross_join_of_the_counter = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) \
+         SELECT sum((a.i * b.i) % (a.i + b.i)) FROM n a, n b";
     let started = std::time::Instant::now();
-    assert_eq!(refused(&slow, 0.2), "query stopped after 0.2 s; narrow it or add a LIMIT");
+    assert_eq!(refused(cross_join_of_the_counter, 0.2), "query stopped after 0.2 s; narrow it or add a LIMIT");
     assert!(started.elapsed().as_secs_f64() < 2.0, "{:?}", started.elapsed());
 }
 

@@ -719,6 +719,26 @@ mod tests {
     }
 
     #[test]
+    fn an_understood_payload_that_cant_be_read_is_refused() {
+        let mut schemas: Vec<Value> = SCHEMAS.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
+        schemas[0]["$defs"]["time"]["properties"]["start"] = json!({});
+        let contract = Contract::with_schemas(serde_json::from_str(REGISTRY).unwrap(), schemas).unwrap();
+        let event = |version: u64| {
+            json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
+                "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
+                "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000",
+                "actor": {"kind": "human", "id": "check"}, "prev": [],
+                "payload": {"activity_id": "ab_wheel", "time": {"start": 5}}})
+        };
+        assert_eq!(
+            contract.check(&event(1)),
+            Err(Rejected("payload can't be read".into())),
+            "start is left unchecked, since the shipped pattern refuses a number, so the rules have to read it"
+        );
+        assert_eq!(contract.check(&event(2)), Ok(()), "a newer kind version was checked by the install that wrote it");
+    }
+
+    #[test]
     fn an_event_takes_at_most_one_mib_as_canonical_json() {
         let mut event = json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": 2,
             "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
