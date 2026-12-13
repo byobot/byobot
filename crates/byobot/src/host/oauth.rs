@@ -10,7 +10,7 @@ use axum::extract::{Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use byobot_core::error::Error;
-use byobot_core::sources::plain_text;
+use byobot_core::table::plain_text;
 use data_encoding::BASE64;
 use serde_json::{Value, json};
 
