@@ -177,8 +177,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      # A required check, so a pull request that changes nothing the app or its server is built from passes here.
+      - name: Whether anything the app runs on changed
+        id: changed
+        env:
+          BASE: ${{ github.base_ref }}
+        run: >
+          [ "$GITHUB_EVENT_NAME" = pull_request ]
+          && git diff --quiet "origin/$BASE..." -- apps/ios crates schema library brand xtask
+          Cargo.toml Cargo.lock rust-toolchain.toml .cargo .github/workflows/ci.yml
+          || echo "app=true" >> "$GITHUB_OUTPUT"
       - name: A simulator, set up while the rest builds
+        if: steps.changed.outputs.app
         run: |
           udid=$(xcrun simctl list devices available --json \
             | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
@@ -201,25 +213,32 @@ jobs:
             echo $? > "$RUNNER_TEMP/simulator.status"
           } > "$RUNNER_TEMP/simulator.log" 2>&1 < /dev/null &
       - name: Rust, with the toolchain and targets in rust-toolchain.toml
+        if: steps.changed.outputs.app
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           command -v rustup || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
           rustup toolchain install
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.changed.outputs.app
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Versions
+        if: steps.changed.outputs.app
         run: xcodebuild -version && swift --version && cargo --version
       - name: Tools
+        if: steps.changed.outputs.app
         run: brew install xcodegen caddy
       # As the scheme's pre-action builds it, so Xcode finds it built.
       - name: The core for the app
+        if: steps.changed.outputs.app
         run: env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" cargo xtask ios
       - name: ByobotKit tests (against the shared fixtures)
+        if: steps.changed.outputs.app
         working-directory: apps/ios/ByobotKit
         run: swift test
       - name: The server, with today's session planned
+        if: steps.changed.outputs.app
         run: |
           cargo build --locked -p byobot
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
@@ -241,6 +260,7 @@ jobs:
           curl -fsS -o /dev/null --data-urlencode "password=$password" --data-urlencode "again=$password" \
             "http://127.0.0.1:8765/${link#https://localhost:8443/}"
       - name: The simulator trusts the server
+        if: steps.changed.outputs.app
         run: |
           until [ -f "$RUNNER_TEMP/simulator.status" ]; do sleep 1; done
           cat "$RUNNER_TEMP/simulator.log"
@@ -249,9 +269,11 @@ jobs:
           until [ -f "$root" ]; do sleep 1; done
           xcrun simctl keychain "$SIMULATOR" add-root-cert "$root"
       - name: Generate the Xcode project
+        if: steps.changed.outputs.app
         working-directory: apps/ios
         run: xcodegen generate
       - name: Use the app on the simulator
+        if: steps.changed.outputs.app
         working-directory: apps/ios
         env:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443
@@ -266,24 +288,25 @@ jobs:
           CODE_SIGN_IDENTITY=-
           CODE_SIGN_STYLE=Manual
       - name: The server has the set and the finished session
+        if: steps.changed.outputs.app
         run: |
           byobot list effort | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 5)'
           byobot list session | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
       - name: Screenshots
-        if: always()
+        if: always() && steps.changed.outputs.app
         run: |
           mkdir -p "$RUNNER_TEMP/screenshots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
           cp target/host.log "$RUNNER_TEMP/screenshots/" || true
       - name: What the app showed and the server logged
-        if: failure()
+        if: failure() && steps.changed.outputs.app
         working-directory: ${{ runner.temp }}/screenshots
         run: |
           jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("App UI hierarchy")) | .exportedFileName' \
             manifest.json | xargs cat || true
           cat host.log || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.changed.outputs.app
         with:
           name: iphone-screenshots
           path: ${{ runner.temp }}/screenshots
