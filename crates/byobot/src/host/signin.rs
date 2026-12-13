@@ -61,6 +61,10 @@ impl Tries {
         tries.retain(|_, &mut (_, since)| t - since < WINDOW_SECONDS);
         let (n, _) = tries.entry(account.to_string()).or_insert((0, t));
         if *n >= TRIES {
+            if *n == TRIES {
+                tracing::warn!(%account, "closed for 15 minutes after {TRIES} wrong passwords");
+                *n += 1;
+            }
             return false;
         }
         *n += 1;

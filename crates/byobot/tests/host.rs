@@ -335,6 +335,10 @@ fn a_spent_refresh_token_used_again_ends_the_approval() {
     assert_eq!((status, replay["error"].as_str()), (400, Some("invalid_grant")));
     assert_eq!(server.post("/api/status", Some(token(&second)), &json!({})).0, 401, "the whole approval is gone");
     assert_eq!(refresh(second["refresh_token"].as_str().unwrap()).0, 400);
+    let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
+    let line = log.lines().find(|l| l.contains("spent refresh token")).expect("the replay is logged");
+    assert!(line.contains("account=guest") && line.contains("app="), "{line}");
+    assert!(!log.contains(first["refresh_token"].as_str().unwrap()), "{log}");
 }
 
 #[test]
@@ -702,6 +706,11 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
         assert_eq!(attempt("nobody", "not the password"), 401);
     }
     assert_eq!(attempt("nobody", "not the password"), 429, "an account that isn't there closes the same way");
+    let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
+    let closed: Vec<&str> = log.lines().filter(|l| l.contains("wrong passwords")).collect();
+    assert_eq!(closed.len(), 2, "once for each account as it closes: {log}");
+    assert!(closed[0].contains("account=guest") && closed[1].contains("account=nobody"), "{log}");
+    assert!(!log.contains("not the password"), "{log}");
 }
 
 #[test]
