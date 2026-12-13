@@ -163,49 +163,10 @@ jobs:
       - name: Advisories, licences, bans and sources
         run: cargo deny --locked check
 
-  ios:
-    name: iPhone app (ByobotKit tests, simulator build)
-    runs-on: xcode-27
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Rust, with the toolchain and targets in rust-toolchain.toml
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          command -v rustup || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
-          rustup toolchain install
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: Versions
-        run: xcodebuild -version && swift --version && cargo --version
-      - name: The core for the app
-        run: cargo xtask ios
-      - name: ByobotKit tests (against the shared fixtures)
-        working-directory: apps/ios/ByobotKit
-        run: swift test
-      - name: Generate the Xcode project
-        working-directory: apps/ios
-        run: |
-          brew install xcodegen
-          xcodegen generate
-      - name: Build the app for the simulator, unsigned
-        working-directory: apps/ios
-        run: >
-          xcodebuild build
-          -project Byobot.xcodeproj
-          -scheme Byobot
-          -configuration Debug
-          -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath build
-          CODE_SIGNING_ALLOWED=NO
-
   # The app as a person uses it on the simulator. One test signs in to a real server, does today's session and sends
   # it; the server must then hold the set. The others follow apps/ios/feature_map.json on the sample data. Screenshots
   # from every test are the run's artifact.
-  ios-ui:
+  ios:
     name: iPhone app, used on the simulator
     runs-on: xcode-27
     timeout-minutes: 45
@@ -223,10 +184,15 @@ jobs:
           command -v rustup || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
           rustup toolchain install
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Versions
+        run: xcodebuild -version && swift --version && cargo --version
       - name: Tools
         run: brew install xcodegen caddy
       - name: The core for the app
         run: cargo xtask ios
+      - name: ByobotKit tests (against the shared fixtures)
+        working-directory: apps/ios/ByobotKit
+        run: swift test
       - name: The server, with today's session planned
         run: |
           cargo build --locked -p byobot
