@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use byobot_core::error::Error;
-use byobot_core::store::Store;
+use byobot_core::table::Store;
 use tokio::sync::oneshot;
 
 type Job = Box<dyn FnOnce(Result<&mut Store, Error>) + Send>;
@@ -61,7 +61,7 @@ impl Owner {
 
 #[cfg(test)]
 mod tests {
-    use byobot_core::store::Options;
+    use byobot_core::table;
 
     use super::*;
 
@@ -70,7 +70,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("byobot-owner-{}", crate::host::accounts::secret().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("byobot.db");
-        let owner = Owner::start(move || Store::open(&path, Options::new().unwrap()));
+        let owner = Owner::start(move || table::open(&path));
         assert!(owner.run(|_| -> Result<(), Error> { panic!("a bug") }).await.is_err());
         assert!(owner.run(|store| store.is_empty()).await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();

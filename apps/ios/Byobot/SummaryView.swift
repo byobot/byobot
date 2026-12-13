@@ -16,9 +16,9 @@ struct SummaryView: View {
                 VStack(spacing: 16) {
                     Turtle(face: .happy, cell: 3)
                     HStack {
-                        Stat(value: "\(summary.done)/\(summary.total)", label: "sets")
+                        Stat(value: "\(summary.done)/\(summary.total)", label: "sets", identifier: .summarySets)
                         if let duration = summary.duration {
-                            Stat(value: Format.duration(duration), label: "time")
+                            Stat(value: Format.duration(duration), label: "time", identifier: .summaryTime)
                         }
                     }
                 }
@@ -27,8 +27,9 @@ struct SummaryView: View {
             ForEach(summary.rows) { row in
                 Section {
                     LabeledContent("Plan", value: Format.plan(row.exercise))
+                        .identifier(AccessibilityId.child(.summaryExercise, row.exercise.activityId))
                     if row.sets.isEmpty {
-                        Text("Skipped").foregroundStyle(.secondary)
+                        Text("Skipped").foregroundStyle(.secondary).identifier(.summarySkipped)
                     }
                     ForEach(row.sets) { set in
                         Text(Format.metrics(set.metrics)).font(.subheadline)
@@ -47,17 +48,22 @@ struct SummaryView: View {
             }
         }
         .navigationTitle("done")
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } } }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Close") { dismiss() }.identifier(.summaryClose)
+            }
+        }
     }
 }
 
 private struct Stat: View {
     let value: String
     let label: String
+    var identifier: AccessibilityId
 
     var body: some View {
         VStack {
-            Text(value).font(.title.bold()).monospacedDigit()
+            Text(value).font(.title.bold()).monospacedDigit().identifier(identifier)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
