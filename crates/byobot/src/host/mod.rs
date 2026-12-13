@@ -263,11 +263,13 @@ mod tests {
         let root = Root::new();
         let home = guest(&root);
         Home::named(&root.0, "other").open(true).unwrap();
+        host_db(&home).unwrap().set_password("unopened", &signin::hash(&accounts::secret().unwrap()).unwrap()).unwrap();
         let listed = list(&home).unwrap();
         assert_eq!(
             listed,
             json!({"accounts": [{"account": "guest", "password_set": true, "apps": 0},
-                {"account": "other", "password_set": false, "apps": 0}]})
+                {"account": "other", "password_set": false, "apps": 0},
+                {"account": "unopened", "password_set": true, "apps": 0}]})
         );
     }
 
@@ -294,6 +296,21 @@ mod tests {
             .unwrap();
         assert_eq!(left, 0);
         assert!(matches!(remove(&home, |_| Ok(true)), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn an_account_with_only_a_profile_or_only_a_password_is_removed() {
+        let root = Root::new();
+        let profile = Home::named(&root.0, "profile_only");
+        profile.open(true).unwrap();
+        let password = Home::named(&root.0, "password_only");
+        host_db(&password)
+            .unwrap()
+            .set_password("password_only", &signin::hash(&accounts::secret().unwrap()).unwrap())
+            .unwrap();
+        assert_eq!(remove(&profile, |_| Ok(true)).unwrap()["removed"], "profile_only");
+        assert_eq!(remove(&password, |_| Ok(true)).unwrap()["removed"], "password_only");
+        assert_eq!(list(&profile).unwrap(), json!({"accounts": []}));
     }
 
     #[test]
