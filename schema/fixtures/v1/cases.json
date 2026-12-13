@@ -975,6 +975,44 @@
    }
   },
   {
+   "name": "observation/part_of",
+   "outcome": "accepted",
+   "description": "A lab result belongs to its report, a kind this replica doesn't know; the report hasn't arrived, so the result reads as unattached.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001a0",
+    "schema_version": 1,
+    "record": {
+     "kind": "observation",
+     "id": "019aa000-0000-7000-8000-0000000001a1"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795129900000-000000",
+    "ts": "2026-11-21T06:45:10-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "code": "blood_glucose",
+     "value": 94,
+     "unit": "mg/dL",
+     "time": {
+      "start": "2026-11-18T08:05:00-05:00"
+     },
+     "modality": "sensed",
+     "links": {
+      "part_of": {
+       "kind": "report",
+       "id": "019aa000-0000-7000-8000-0000000001a2"
+      }
+     }
+    }
+   }
+  },
+  {
    "name": "observation/no_measure",
    "outcome": "rejected",
    "description": "An observation holds a value, a range or both.",
@@ -2506,9 +2544,9 @@
    }
   },
   {
-   "name": "effort/part_of_plan",
-   "outcome": "rejected",
-   "description": "An effort belongs to a session.",
+   "name": "effort/part_of_any_kind",
+   "outcome": "accepted",
+   "description": "An effort may belong to any record, even of a kind this replica doesn't know yet, such as a class.",
    "data": {
     "id": "019aa000-0000-7000-8000-000000000005",
     "schema_version": 1,
@@ -2551,13 +2589,8 @@
      },
      "links": {
       "part_of": {
-       "kind": "plan",
-       "id": "019aa000-0000-7000-8000-000000000101"
-      },
-      "answers": {
-       "kind": "planned_session",
-       "id": "019aa000-0000-7000-8000-000000000102",
-       "part": "pe1"
+       "kind": "class",
+       "id": "019aa000-0000-7000-8000-000000000199"
       }
      }
     }

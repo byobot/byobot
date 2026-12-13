@@ -534,7 +534,7 @@ public struct Attachment: Codable, Equatable, Hashable, Sendable, Identifiable {
 }
 
 public struct Links: Codable, Equatable, Hashable, Sendable {
-    /// The record this one belongs to.
+    /// The one record this one belongs to, of any kind, even one this build doesn't know. One that is missing (not yet synced, or erased) leaves it unattached.
     public var partOf: Ref?
     /// The planned record (or planned part) this one carries out.
     public var answers: Ref?

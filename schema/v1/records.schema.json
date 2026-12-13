@@ -26,7 +26,7 @@
           "additionalProperties": false,
           "minProperties": 1,
           "properties": {
-            "part_of": { "$ref": "common.schema.json#/$defs/ref", "description": "The record this one belongs to." },
+            "part_of": { "$ref": "common.schema.json#/$defs/ref", "description": "The one record this one belongs to, of any kind, even one this build doesn't know. One that is missing (not yet synced, or erased) leaves it unattached." },
             "answers": { "$ref": "common.schema.json#/$defs/ref", "description": "The planned record (or planned part) this one carries out." },
             "derived_from": {
               "description": "The records this one was computed from.",
@@ -177,7 +177,6 @@
         "notes": { "$ref": "common.schema.json#/$defs/text" },
         "status": { "enum": ["planned", "skipped", "cancelled"] },
         "links": {
-          "properties": { "part_of": { "properties": { "kind": { "const": "plan" } }, "not": { "required": ["part"] } } },
           "not": { "anyOf": [{ "required": ["answers"] }, { "required": ["derived_from"] }] }
         }
       },
@@ -196,7 +195,6 @@
         "status": { "enum": ["in_progress", "completed"] },
         "links": {
           "properties": {
-            "part_of": { "properties": { "kind": { "const": "plan" } }, "not": { "required": ["part"] } },
             "answers": { "properties": { "kind": { "const": "planned_session" } }, "not": { "required": ["part"] } }
           },
           "not": { "required": ["derived_from"] }
@@ -219,7 +217,6 @@
         "status": { "enum": ["completed", "skipped"] },
         "links": {
           "properties": {
-            "part_of": { "properties": { "kind": { "const": "session" } }, "not": { "required": ["part"] } },
             "answers": { "properties": { "kind": { "const": "planned_session" } }, "required": ["part"] }
           },
           "not": { "required": ["derived_from"] }
@@ -228,7 +225,7 @@
       "unevaluatedProperties": false
     },
     "observation": {
-      "description": "One measurement of one code: a weight, a blood pressure reading, a night's lowest and highest heart rate. Sources' values become observations when read; this kind is for ones a person or agent writes. `value`, `min`, `max` and `unit` are a measure, as under `metrics`: an exact value, a range, or an estimate with its bounds.",
+      "description": "One measurement of one code: a weight, a blood pressure reading, a night's lowest and highest heart rate. `links.part_of` can name what it belongs to, such as a session or a lab report. Sources' values become observations when read; this kind is for ones a person or agent writes. `value`, `min`, `max` and `unit` are a measure, as under `metrics`: an exact value, a range, or an estimate with its bounds.",
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/header" }, { "anyOf": [{ "required": ["value"] }, { "required": ["min"] }, { "required": ["max"] }] }],
       "if": { "$ref": "common.schema.json#/$defs/estimate" },
@@ -246,9 +243,7 @@
         "unit": { "$ref": "common.schema.json#/$defs/unit" },
         "notes": { "$ref": "common.schema.json#/$defs/text" },
         "status": false,
-        "links": {
-          "not": { "anyOf": [{ "required": ["part_of"] }, { "required": ["answers"] }] }
-        }
+        "links": { "not": { "required": ["answers"] } }
       },
       "unevaluatedProperties": false
     },

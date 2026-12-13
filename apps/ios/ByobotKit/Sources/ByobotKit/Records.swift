@@ -30,9 +30,16 @@ public typealias PerformedSession = Record<SessionPayload>
 public typealias PerformedEffort = Record<EffortPayload>
 public typealias Setting = Record<SettingPayload>
 
+extension Links {
+    /// The id of the parent this names, if it is of `kind`.
+    func parent(of kind: String) -> String? {
+        partOf?.kind == kind ? partOf?.id : nil
+    }
+}
+
 extension Record where Payload == EffortPayload {
     public var performedAt: String { payload.time.start }
-    public var sessionId: String? { payload.links?.partOf?.id }
+    public var sessionId: String? { payload.links?.parent(of: "session") }
     public var plannedSessionId: String? { payload.links?.answers?.id }
     public var plannedEffortId: String? { payload.links?.answers?.part }
 }
@@ -41,7 +48,7 @@ extension Record where Payload == SessionPayload {
     public var startedAt: String { payload.time.start }
     public var endedAt: String? { payload.time.end }
     public var plannedSessionId: String? { payload.links?.answers?.id }
-    public var planId: String? { payload.links?.partOf?.id }
+    public var planId: String? { payload.links?.parent(of: "plan") }
 
     /// From start to end, once it has ended.
     public var duration: TimeInterval? {
@@ -51,7 +58,7 @@ extension Record where Payload == SessionPayload {
 }
 
 extension Record where Payload == PlannedSessionPayload {
-    public var planId: String? { payload.links?.partOf?.id }
+    public var planId: String? { payload.links?.parent(of: "plan") }
 
     /// How many planned efforts there are, counting each round.
     public var plannedCount: Int {

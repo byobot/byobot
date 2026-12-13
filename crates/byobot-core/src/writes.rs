@@ -156,7 +156,12 @@ fn named(p: &Value) -> [BTreeSet<&str>; 3] {
     [
         efforts.filter_map(|e| e["activity_id"].as_str()).collect(),
         p["location_id"].as_str().into_iter().collect(),
-        p["links"]["part_of"]["id"].as_str().into_iter().collect(),
+        p["links"]["part_of"]
+            .as_object()
+            .filter(|l| l["kind"] == "plan")
+            .and_then(|l| l["id"].as_str())
+            .into_iter()
+            .collect(),
     ]
 }
 

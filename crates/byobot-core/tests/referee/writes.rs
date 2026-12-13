@@ -1010,3 +1010,19 @@ fn a_planned_session_is_checked_whole_before_what_it_names() {
     let m = invalid(writes::log(&mut s, &me(), &[new("planned_session", None, plan)]));
     assert!(m.starts_with("blocks/0/efforts/0/activity_id: "), "the schema refuses it before any id is looked up");
 }
+
+#[test]
+fn a_parent_of_any_kind_is_kept_and_reads_as_unattached() {
+    let d = Scratch::new();
+    let mut s = open(&d, "a");
+    let class = json!({"part_of": {"kind": "class", "id": "019aa000-0000-7000-8000-000000000199"}});
+    let mut set = effort(5);
+    set["links"] = class.clone();
+    let set = rid(&log(&mut s, "effort", None, set));
+    let day = json!({"scheduled_on": "2026-03-04", "name": "Legs", "links": class,
+        "blocks": [{"efforts": [{"activity_id": "ab_wheel"}]}]});
+    log(&mut s, "planned_session", None, day);
+    let listed = reads::list(&s, "effort", &Map::new(), reads::Detail::Full, 10).unwrap();
+    let found = &listed["items"][0];
+    assert_eq!((found["id"].as_str(), &found["session_id"]), (Some(set.as_str()), &Value::Null));
+}

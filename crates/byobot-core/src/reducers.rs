@@ -244,6 +244,11 @@ fn link<'a>(p: &'a Value, name: &str, key: &str) -> Read<&'a Value> {
     field(field(get(p, "links")?, name)?, key)
 }
 
+/// The id of the record's parent if it is of `kind`.
+fn parent<'a>(p: &'a Value, kind: &str) -> Read<&'a Value> {
+    if link(p, "part_of", "kind")? == kind { link(p, "part_of", "id") } else { Ok(&Value::Null) }
+}
+
 /// The list at `key` of an object, empty if it has none.
 fn each<'a>(v: &'a Value, key: &str) -> Read<&'a [Value]> {
     v.as_object().ok_or(Unreadable)?.get(key).map_or(Ok(&[]), items)
@@ -357,7 +362,7 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
         "planned_sessions",
         [
             text(rid),
-            sql(link(p, "part_of", "id")?)?,
+            sql(parent(p, "plan")?)?,
             sql(need(p, "scheduled_on")?)?,
             sql(need(p, "name")?)?,
             sql(get(p, "location_id")?)?,
@@ -399,7 +404,7 @@ fn session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
         "sessions",
         [
             text(rid),
-            sql(link(p, "part_of", "id")?)?,
+            sql(parent(p, "plan")?)?,
             sql(link(p, "answers", "id")?)?,
             sql(get(p, "name")?)?,
             sql(get(p, "location_id")?)?,
@@ -423,7 +428,7 @@ fn effort(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
         "efforts",
         [
             text(rid),
-            sql(link(p, "part_of", "id")?)?,
+            sql(parent(p, "session")?)?,
             sql(need(p, "activity_id")?)?,
             sql(link(p, "answers", "id")?)?,
             sql(link(p, "answers", "part")?)?,
