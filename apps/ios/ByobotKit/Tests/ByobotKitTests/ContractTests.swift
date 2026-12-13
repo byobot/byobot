@@ -37,6 +37,12 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(checked.count, 6, "\(checked.sorted())")
     }
 
+    func testAParentOfAnotherKindLeavesARecordUnattached() {
+        XCTAssertEqual(Links(partOf: Ref(kind: "session", id: "s1")).parent(of: "session"), "s1")
+        XCTAssertNil(Links(partOf: Ref(kind: "lab_report", id: "s1")).parent(of: "session"))
+        XCTAssertNil(Links().parent(of: "session"))
+    }
+
     /// The core and the app read the same text as the same instant and day.
     func testTimesReadAsTheCoreReadsThem() throws {
         for item in try Fixtures.items("schema/fixtures/v1/times.json", "timestamps") {

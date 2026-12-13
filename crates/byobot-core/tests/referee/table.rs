@@ -295,6 +295,26 @@ fn list_bounds_a_kind_with_only_a_date_by_that_date() {
 }
 
 #[test]
+fn list_bounds_planned_sessions_by_when_they_start() {
+    let mut s = bench();
+    for day in [25, 26, 27] {
+        let start = format!("2026-11-{day}T18:00:00-05:00");
+        s.log(
+            "planned_session",
+            None,
+            json!({"time": {"start": start}, "name": "Pull",
+            "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]}),
+        );
+    }
+    let on = |s: &mut Bench, since: &str, until: &str| {
+        s.run("list", json!({"kind": "planned_session", "since": since, "until": until}))["count"].clone()
+    };
+    assert_eq!(on(&mut s, "2026-11-26", "2026-11-26"), 1, "a date takes the whole day");
+    assert_eq!(on(&mut s, "2026-11-25", "2026-11-26T12:00:00-05:00"), 1, "a timestamp stops at that instant");
+    assert_eq!(on(&mut s, "2026-11-25T19:00:00-05:00", "2026-11-27T18:00:01-05:00"), 2, "both ends by the start");
+}
+
+#[test]
 fn list_activities_by_library_muscle_and_equipment() {
     let mut s = bench();
     s.run(
