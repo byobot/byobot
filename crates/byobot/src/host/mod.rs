@@ -303,13 +303,13 @@ mod tests {
         let root = Root::new();
         let profile = Home::named(&root.0, "profile_only");
         profile.open(true).unwrap();
-        let password = Home::named(&root.0, "password_only");
-        host_db(&password)
+        let unopened = Home::named(&root.0, "unopened");
+        host_db(&unopened)
             .unwrap()
-            .set_password("password_only", &signin::hash(&accounts::secret().unwrap()).unwrap())
+            .set_password("unopened", &signin::hash(&accounts::secret().unwrap()).unwrap())
             .unwrap();
         assert_eq!(remove(&profile, |_| Ok(true)).unwrap()["removed"], "profile_only");
-        assert_eq!(remove(&password, |_| Ok(true)).unwrap()["removed"], "password_only");
+        assert_eq!(remove(&unopened, |_| Ok(true)).unwrap()["removed"], "unopened");
         assert_eq!(list(&profile).unwrap(), json!({"accounts": []}));
     }
 
