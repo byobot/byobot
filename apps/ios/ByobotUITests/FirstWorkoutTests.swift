@@ -37,10 +37,7 @@ final class FirstWorkoutTests: XCTestCase {
         name.typeText(account)
         screenshot("2 sign in")
         name.typeText("\n")
-        // The sign-in browser may offer to save the password; answer it only if it holds the sign-in.
         let start = app.buttons["Start"]
-        let notNow = page.buttons["Not Now"]
-        if !start.waitForExistence(timeout: 15) && notNow.exists { notNow.tap() }
         XCTAssertTrue(start.waitForExistence(timeout: 60), "today's planned session, from the server")
         screenshot("3 today")
         start.tap()
