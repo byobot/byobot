@@ -1,8 +1,10 @@
 name: Deep checks
 
 # The referee's soak, scale alone, every mutant of the core and every state of the sync model.
-# Maintainers start it from the Actions tab before each release and after a change to the core or the sync model.
+# Weekly, and from the Actions tab before a release or after a change to the core or the sync model.
 on:
+  schedule:
+    - cron: "17 6 * * 0"
   workflow_dispatch:
 
 concurrency:
