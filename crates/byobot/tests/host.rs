@@ -1,5 +1,14 @@
 //! `byobot host`, spoken to over HTTP as a phone, an assistant and a stranger would.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::dbg_macro,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "clippy.toml's test allowances only reach paths starting with tests/, and this crate lives under crates/"
+)]
+
 mod support;
 
 use std::io::{Read, Write};

@@ -31,7 +31,10 @@ impl Owner {
                         }
                     }
                 }
-                let opened = store.as_mut().expect("opened above");
+                let Some(opened) = store.as_mut() else {
+                    job(Err(Error::Store("the store didn't open".into())));
+                    continue;
+                };
                 // A job that panics loses only its own answer; the store is opened again for the next.
                 if panic::catch_unwind(AssertUnwindSafe(|| job(Ok(opened)))).is_err() {
                     store = None;

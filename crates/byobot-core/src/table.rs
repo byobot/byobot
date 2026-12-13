@@ -25,7 +25,7 @@ pub use crate::time::Moment;
 
 /// Open the store at `path`, making it if there is none.
 pub fn open(path: &Path) -> Result<Store> {
-    Store::open(path, crate::store::Options::default())
+    Store::open(path, crate::store::Options::new()?)
 }
 
 /// How long `query` and `describe` may run.
@@ -380,10 +380,10 @@ fn records(kind: &str, payload: &Value, id: Option<&str>) -> Result<Vec<New>> {
 const SCHEMA_NAMES: [&str; 8] = ["common", "records", "event", "registry", "sync", "sql", "guide", "vocabulary"];
 
 /// `schema registry` is the code registry itself; the others are JSON Schema files.
-fn schema(name: &str) -> Value {
+fn schema(name: &str) -> Result<Value> {
     match name {
-        "registry" => serde_json::from_str(REGISTRY).expect("the registry is JSON"),
-        name => shipped_schema(&format!("/{name}.schema.json")),
+        "registry" => serde_json::from_str(REGISTRY).map_err(|e| Error::Store(format!("the registry isn't JSON: {e}"))),
+        name => shipped_schema(&format!("/{name}.schema.json")).map_err(Error::Store),
     }
 }
 
@@ -852,17 +852,17 @@ fn table() -> Vec<Command> {
                     None => json!({"schema_version": SCHEMA_VERSION, "schemas": SCHEMA_NAMES}),
                     Some("sql") => json!({"name": "sql", "ddl": query::ddl()}),
                     Some("guide") => {
-                        let mut guide = reads::guide().clone();
+                        let mut guide = reads::guide()?.clone();
                         guide["name"] = "guide".into();
                         guide
                     }
                     Some("vocabulary") => {
-                        let mut v: Value =
-                            serde_json::from_str(crate::library::VOCABULARY).expect("the vocabulary is JSON");
+                        let mut v: Value = serde_json::from_str(crate::library::VOCABULARY)
+                            .map_err(|e| Error::Store(format!("the vocabulary isn't JSON: {e}")))?;
                         v["name"] = "vocabulary".into();
                         v
                     }
-                    Some(name) => schema(name),
+                    Some(name) => schema(name)?,
                 })
             },
         )

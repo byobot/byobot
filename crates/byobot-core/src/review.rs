@@ -265,7 +265,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
     let last = match until {
         Some(day) => time::date(day)
             .ok_or_else(|| invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day))))?,
-        None => store.now().date(),
+        None => store.now().date().ok_or_else(|| invalid("the clock is out of range"))?,
     };
     let first = Span::new()
         .try_weeks(weeks)

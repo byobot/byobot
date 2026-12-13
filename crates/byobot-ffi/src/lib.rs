@@ -1,6 +1,8 @@
 //! The core for Swift: open a store, run a command from the core's table, take in Apple Health samples and step
 //! sync, in JSON.
 
+#![warn(clippy::panic, clippy::print_stdout, clippy::print_stderr)]
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 

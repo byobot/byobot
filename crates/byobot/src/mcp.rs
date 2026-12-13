@@ -97,7 +97,9 @@ pub fn read_only() -> Error {
 }
 
 fn text(v: &Value) -> ContentBlock {
-    ContentBlock::text(serde_json::to_string_pretty(v).expect("JSON"))
+    let body = serde_json::to_string_pretty(v)
+        .unwrap_or_else(|e| serde_json::json!({"error": "store", "message": e.to_string()}).to_string());
+    ContentBlock::text(body)
 }
 
 fn weekly_plan() -> Prompt {
@@ -142,7 +144,7 @@ its metrics, for example {{\"rounds\": 3, \"metrics\": {{\"rest\": {{\"value\": 
 take one out with `remove`, and take back any write with `undo`.
 6. Leave out sessions already planned in `upcoming` unless I ask you to change them.
 ",
-        today = Moment::now().date()
+        today = Moment::now().date().map(|d| d.to_string()).unwrap_or_else(|| "an unknown day".into())
     )
 }
 
@@ -216,7 +218,8 @@ impl ServerHandler for Server {
         if request.uri != GUIDE {
             return Err(ErrorData::resource_not_found(format!("unknown resource: {}", request.uri), None));
         }
-        let guide = serde_json::to_string_pretty(guide()).expect("JSON");
+        let guide = guide().map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        let guide = serde_json::to_string_pretty(guide).map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
         let contents = ResourceContents::text(guide, GUIDE).with_mime_type("application/json");
         Ok(ReadResourceResult::new(vec![contents]).into())
     }
