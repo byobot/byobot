@@ -139,10 +139,10 @@ fn replanning_keeps_planned_effort_ids_by_position() {
     let mut w = World::new();
     w.replica("phone");
     let p = rid("planned_session", "p1");
-    let plan = json!({"scheduled_on": "2026-03-02", "name": "Legs",
+    let plan = json!({"time": {"start": "2026-03-02T00:00:00.000Z", "end": "2026-03-03T00:00:00.000Z"}, "name": "Legs",
         "blocks": [{"id": "b1", "efforts": [{"id": "pe1", "activity_id": "barbell_back_squat"}]}]});
     w.author("phone", Intent::Log(vec![("planned_session".into(), p.clone(), plan)]));
-    let again = json!({"scheduled_on": "2026-03-02", "name": "Legs",
+    let again = json!({"time": {"start": "2026-03-02T00:00:00.000Z", "end": "2026-03-03T00:00:00.000Z"}, "name": "Legs",
         "blocks": [{"efforts": [{"activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 3}}}]}]});
     w.author("phone", Intent::Replan(p.clone(), again));
     w.check("phone");
@@ -295,7 +295,7 @@ fn planned(blocks: &[Vec<(usize, Option<String>)>]) -> Value {
             json!({"efforts": efforts})
         })
         .collect();
-    json!({"scheduled_on": "2026-03-04", "name": "Legs", "blocks": blocks})
+    json!({"time": {"start": "2026-03-04T00:00:00.000Z", "end": "2026-03-05T00:00:00.000Z"}, "name": "Legs", "blocks": blocks})
 }
 
 /// Each planned effort's (activity, id) by its (block, effort) place.

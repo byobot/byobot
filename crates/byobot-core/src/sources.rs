@@ -107,11 +107,14 @@ fn sample_fields() -> Result<&'static BTreeSet<String>> {
     }
 }
 
-pub fn sample_type(hk_type: &str) -> &'static str {
+/// The kind of record a HealthKit type is kept as; a type byobot doesn't read is refused.
+pub fn sample_type(hk_type: &str) -> Result<&'static str> {
+    let known = mappers::codes().map_err(|_| Error::Store("unreadable registry".into()))?.contains_key(hk_type);
     match hk_type {
-        "HKWorkoutTypeIdentifier" => "workout",
-        t if t.starts_with("HKCategoryType") => "category_sample",
-        _ => "quantity_sample",
+        "HKWorkoutTypeIdentifier" => Ok("workout"),
+        t if known && t.starts_with("HKCategoryType") => Ok("category_sample"),
+        t if known && t.starts_with("HKQuantityType") => Ok("quantity_sample"),
+        t => Err(invalid(format!("byobot doesn't read the Apple Health type {t}"))),
     }
 }
 
@@ -141,7 +144,7 @@ pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -
                 };
             }
         }
-        records.push((sample_type(hk).to_string(), source_id.to_string(), Value::Object(kept)));
+        records.push((sample_type(hk)?.to_string(), source_id.to_string(), Value::Object(kept)));
     }
     let mut gone = vec![];
     for d in deleted {
@@ -149,7 +152,7 @@ pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -
         let (Some(HEALTH), Some(source_id), Some(hk)) = (field("source"), field("source_id"), field("type")) else {
             return Err(invalid("each deletion needs source apple_health, a source_id and a type"));
         };
-        gone.push((sample_type(hk).to_string(), source_id.to_string()));
+        gone.push((sample_type(hk)?.to_string(), source_id.to_string()));
     }
     ingest(store, HEALTH, &records, &gone)
 }
@@ -233,10 +236,13 @@ pub fn history(store: &Store, rid: &str) -> Result<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_health_store_type_names_its_kind_of_sample() {
+    fn a_health_store_type_names_its_kind_of_sample_and_an_unknown_one_is_refused() {
         let types =
             ["HKWorkoutTypeIdentifier", "HKCategoryTypeIdentifierSleepAnalysis", "HKQuantityTypeIdentifierStepCount"];
-        assert_eq!(types.map(super::sample_type), ["workout", "category_sample", "quantity_sample"]);
+        assert_eq!(types.map(|t| super::sample_type(t).unwrap()), ["workout", "category_sample", "quantity_sample"]);
+        for t in ["HKQuantityTypeIdentifierDietaryProtein", "HKCategoryTypeIdentifierMindfulSession", "steps"] {
+            assert!(super::sample_type(t).is_err(), "{t}");
+        }
     }
 
     #[test]

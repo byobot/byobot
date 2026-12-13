@@ -126,7 +126,7 @@
     {
       "id": "sess_lower_a",
       "payload": {
-        "scheduled_on": "2026-11-23",
+        "time": {"start": "2026-11-23T00:00:00-05:00", "end": "2026-11-24T00:00:00-05:00"},
         "name": "Lower A",
         "blocks": [
           {
@@ -209,7 +209,7 @@
     {
       "id": "sess_mobility",
       "payload": {
-        "scheduled_on": "2026-11-24",
+        "time": {"start": "2026-11-24T00:00:00-05:00", "end": "2026-11-25T00:00:00-05:00"},
         "name": "Hips",
         "blocks": [
           {
@@ -246,7 +246,7 @@
     {
       "id": "sess_upper",
       "payload": {
-        "scheduled_on": "2026-11-26",
+        "time": {"start": "2026-11-26T00:00:00-05:00", "end": "2026-11-27T00:00:00-05:00"},
         "name": "Upper superset",
         "blocks": [
           {
@@ -294,7 +294,7 @@
     {
       "id": "sess_emom",
       "payload": {
-        "scheduled_on": "2026-11-27",
+        "time": {"start": "2026-11-27T00:00:00-05:00", "end": "2026-11-28T00:00:00-05:00"},
         "name": "EMOM 10",
         "blocks": [
           {

@@ -225,7 +225,7 @@ fn an_edit_keeps_what_the_registry_refuses_but_adds_nothing_new() {
 fn a_planned_session_gets_ids_for_its_parts() {
     let d = Scratch::new();
     let mut s = open(&d, "a");
-    let plan = json!({"scheduled_on": "2026-03-04", "name": "Legs",
+    let plan = json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Legs",
         "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}, {"activity_id": "ab_wheel"}]}]});
     let e = log(&mut s, "planned_session", Some(P), plan);
     assert_eq!(e["payload"]["blocks"][0]["id"], format!("{P}.0"));
@@ -299,7 +299,10 @@ fn only_authored_kinds_and_overlays_are_removed() {
     assert!(m.contains("isn't removed by hand"), "{m}");
     let overlay = writes::exclude(&mut s, &me(), &target, None).unwrap();
     let gone = writes::remove(&mut s, &me(), "overlay", &rid(&overlay), Some("changed my mind")).unwrap();
-    assert_eq!((gone["op"].as_str(), &gone["payload"]), (Some("retract"), &json!({"reason": "changed my mind"})));
+    assert_eq!(
+        (gone["op"].as_str(), &gone["payload"], &gone["reason"]),
+        (Some("retract"), &json!({}), &json!("changed my mind"))
+    );
 }
 
 #[test]
@@ -358,7 +361,7 @@ fn a_removal_keeps_its_reason_only_when_there_is_one() {
     let mut s = open(&d, "a");
     let e = log(&mut s, "effort", None, effort(5));
     let gone = writes::remove(&mut s, &me(), "effort", &rid(&e), Some("")).unwrap();
-    assert_eq!(gone["payload"], json!({}));
+    assert_eq!((&gone["payload"], gone.get("reason")), (&json!({}), None));
     assert!(matches!(writes::remove(&mut s, &me(), "effort", &rid(&e), None), Err(Error::NotFound(_))));
 }
 
@@ -367,7 +370,7 @@ fn an_edit_checks_only_what_it_newly_names() {
     let d = Scratch::new();
     let mut s = open(&d, "a");
     log(&mut s, "activity", Some("x.cable_fly"), json!({"name": "Cable fly"}));
-    let push = json!({"scheduled_on": "2026-03-04", "name": "Push", "blocks": [{"efforts": [{"activity_id": "x.cable_fly"}]}]});
+    let push = json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Push", "blocks": [{"efforts": [{"activity_id": "x.cable_fly"}]}]});
     log(&mut s, "planned_session", Some(P), push);
     writes::remove(&mut s, &me(), "activity", "x.cable_fly", None).unwrap();
     writes::edit(&mut s, &me(), "planned_session", P, &json!({"name": "Push A"})).unwrap();
@@ -382,7 +385,7 @@ fn a_new_planned_effort_takes_the_next_unused_id() {
     let block = |ids: &[&str]| {
         let efforts: Vec<Value> =
             ids.iter().map(|i| json!({"id": format!("{P}.0.{i}"), "activity_id": "ab_wheel"})).collect();
-        json!({"scheduled_on": "2026-03-04", "name": "Core", "blocks": [{"efforts": efforts}]})
+        json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Core", "blocks": [{"efforts": efforts}]})
     };
     log(&mut s, "planned_session", Some(P), block(&["0", "0.2", "0.3"]));
     let mut more = block(&["0", "0.2", "0.3"]);
@@ -554,7 +557,7 @@ fn a_combined_planned_session_is_held_to_the_planned_session_rules() {
     let d = Scratch::new();
     let mut a = open(&d, "a");
     let mut b = peer(&d, &a, "b");
-    let legs = json!({"scheduled_on": "2026-03-04", "name": "Legs",
+    let legs = json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Legs",
         "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]});
     log(&mut a, "planned_session", Some(P), legs.clone());
     sync(&mut a, &mut b);
@@ -592,7 +595,7 @@ fn a_session_erased_with_its_efforts_leaves_one_moved_away() {
 fn a_planned_session_can_be_removed_and_erased() {
     let d = Scratch::new();
     let mut s = open(&d, "a");
-    let plan = || json!({"scheduled_on": "2026-03-04", "name": "Legs", "blocks": [{"efforts": [{"activity_id": "ab_wheel"}]}]});
+    let plan = || json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Legs", "blocks": [{"efforts": [{"activity_id": "ab_wheel"}]}]});
     let removed = log(&mut s, "planned_session", None, plan());
     writes::remove(&mut s, &me(), "planned_session", &rid(&removed), None).unwrap();
     let erased = log(&mut s, "planned_session", None, plan());
@@ -1006,7 +1009,56 @@ fn a_planned_session_is_checked_whole_before_what_it_names() {
     let mut s = open(&d, "a");
     let long = "a".repeat(200_000);
     let efforts: Vec<Value> = (0..5).map(|i| json!({"activity_id": format!("{long}{i}")})).collect();
-    let plan = json!({"scheduled_on": "2026-11-25", "name": "Legs", "blocks": [{"efforts": efforts}]});
+    let plan = json!({"time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"}, "name": "Legs", "blocks": [{"efforts": efforts}]});
     let m = invalid(writes::log(&mut s, &me(), &[new("planned_session", None, plan)]));
     assert!(m.starts_with("blocks/0/efforts/0/activity_id: "), "the schema refuses it before any id is looked up");
+}
+
+#[test]
+fn a_parent_of_any_kind_is_kept_and_reads_as_unattached() {
+    let d = Scratch::new();
+    let mut s = open(&d, "a");
+    let class = json!({"part_of": {"kind": "class", "id": "019aa000-0000-7000-8000-000000000199"}});
+    let mut set = effort(5);
+    set["links"] = class.clone();
+    let set = rid(&log(&mut s, "effort", None, set));
+    let day = json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Legs", "links": class,
+        "blocks": [{"efforts": [{"activity_id": "ab_wheel"}]}]});
+    log(&mut s, "planned_session", None, day);
+    let listed = reads::list(&s, "effort", &Map::new(), reads::Detail::Full, 10).unwrap();
+    let found = &listed["items"][0];
+    assert_eq!((found["id"].as_str(), &found["session_id"]), (Some(set.as_str()), &Value::Null));
+}
+
+#[test]
+fn an_observation_keeps_its_reference_range() {
+    let d = Scratch::new();
+    let mut s = open(&d, "a");
+    let range = json!({"max": 99, "text": "Fasting"});
+    log(
+        &mut s,
+        "observation",
+        None,
+        json!({"code": "blood_glucose", "value": 94, "unit": "mg/dL",
+        "modality": "sensed", "reference": range}),
+    );
+    let listed = reads::list(&s, "observation", &Map::new(), reads::Detail::Full, 10).unwrap();
+    assert_eq!(listed["items"][0]["reference"], range);
+}
+
+#[test]
+fn an_erase_blanks_each_reason_and_a_whole_copy_after_it_is_a_duplicate() {
+    let d = Scratch::new();
+    let mut a = open(&d, "a");
+    let mut b = peer(&d, &a, "b");
+    let e = log(&mut a, "effort", None, effort(5));
+    let gone = writes::remove(&mut a, &me(), "effort", &rid(&e), Some("example_secret_sport")).unwrap();
+    assert!(secret_on_disk(&d, "a"));
+    writes::erase(&mut a, &me(), "effort", &rid(&e), false).unwrap();
+    assert!(!secret_on_disk(&d, "a"));
+    let held = a.event(gone["id"].as_str().unwrap()).unwrap().unwrap();
+    assert_eq!((held.get("reason"), &held["erased_by"].is_string()), (None, &true));
+    assert_eq!(a.accept(&gone).unwrap().0, Outcome::Duplicate);
+    sync(&mut a, &mut b);
+    assert!(b.events(0).unwrap().iter().all(|e| e.get("reason").is_none()));
 }

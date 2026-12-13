@@ -252,7 +252,7 @@ fn words(sport: &str) -> String {
 // -- samples: Apple Health -------------------------------------------------------
 
 /// Each HealthKit sample type's registry code.
-fn codes() -> Read<&'static HashMap<String, String>> {
+pub(crate) fn codes() -> Read<&'static HashMap<String, String>> {
     static CODES: OnceLock<std::result::Result<HashMap<String, String>, String>> = OnceLock::new();
     match CODES.get_or_init(|| {
         let contract = Contract::shipped()?;

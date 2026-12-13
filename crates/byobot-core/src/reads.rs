@@ -26,7 +26,7 @@ const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
     ("location", "locations", None, "name, id"),
     ("setting", "settings", None, "id"),
     ("plan", "plans", Some("starts_on"), "starts_on DESC, id"),
-    ("planned_session", "planned_sessions", Some("scheduled_on"), "scheduled_on DESC, id"),
+    ("planned_session", "planned_sessions", Some("start_ms"), "start_ms DESC, id"),
     ("session", "sessions", Some("start_ms"), "start_ms DESC, id"),
     ("effort", "efforts", Some("start_ms"), "start_ms DESC, id"),
     ("observation", "observations", Some("start_ms"), "start_ms DESC, id"),
@@ -34,8 +34,8 @@ const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
     ("overlay", "overlays", None, "id"),
     ("workout", "workouts", Some("start_ms"), "start_ms DESC, id"),
 ];
-const JSON_COLUMNS: [&str; 8] =
-    ["tags", "equipment", "targets", "default_metrics", "resistance_curve", "value", "raw", "fields"];
+const JSON_COLUMNS: [&str; 9] =
+    ["tags", "equipment", "targets", "default_metrics", "resistance_curve", "value", "raw", "fields", "reference"];
 const BRIEF_ACTIVITY: [&str; 9] =
     ["id", "name", "targets", "load_type", "equipment", "movement_type", "fatigue", "default_metrics", "library"];
 
@@ -181,7 +181,7 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, detail: Det
         let instant = "CAST(round((julianday(ts) - 2440587.5) * 86400000) AS INTEGER)";
         w.between(filters, "substr(ts, 1, 10)", Some(instant))?;
         let sql = "SELECT seq, id, kind, record_id, op, hlc, ts, device_id, actor_kind, actor_id, actor_model, batch, \
-                   reverts, payload FROM events";
+                   reverts, reason, payload FROM events";
         (sql.to_string(), "seq DESC")
     } else {
         let &(_, table, time, order) = LISTS.iter().find(|l| l.0 == kind).ok_or_else(|| unknown(kind))?;
@@ -295,12 +295,13 @@ fn shape(
         for block in &mut blocks {
             let bid = block["id"].as_str().unwrap_or_default().to_string();
             block.insert("metrics".into(), metrics(store, kind, &id, &bid)?.into());
-            let sql = "SELECT id, activity_id, side FROM planned_efforts WHERE planned_session_id = ? AND block_id = ? \
+            let sql = "SELECT id, activity_id, side, warmup FROM planned_efforts WHERE planned_session_id = ? AND block_id = ? \
                        ORDER BY position";
             let mut efforts = objects(store, sql, &[text(&id), text(&bid)])?;
             for effort in &mut efforts {
                 let eid = effort["id"].as_str().unwrap_or_default().to_string();
                 effort.insert("metrics".into(), metrics(store, kind, &id, &eid)?.into());
+                warm_up(effort);
             }
             block.insert("efforts".into(), efforts.into_iter().map(Value::Object).collect());
         }
@@ -312,6 +313,13 @@ fn shape(
         row.insert("metrics".into(), workout_metrics(store, &id)?.into());
     }
     Ok(row.into())
+}
+
+/// Shows a warm-up as the record writes it, `true`, and leaves the key out otherwise.
+fn warm_up(row: &mut Map<String, Value>) {
+    if row.remove("warmup").is_some_and(|w| !w.is_null()) {
+        row.insert("warmup".into(), true.into());
+    }
 }
 
 /// The sessions and source records one workout is made of, each with its source.
@@ -441,7 +449,7 @@ pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit:
     w.between(filters, "e.local_date", Some("e.start_ms"))?;
     let sql = format!(
         "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
-         e.local_date, e.start_ms, e.side, e.planned_session_id, e.planned_effort_id FROM efforts e \
+         e.local_date, e.start_ms, e.side, e.warmup, e.planned_session_id, e.planned_effort_id FROM efforts e \
          LEFT JOIN sessions s ON s.id = e.session_id WHERE {} ORDER BY e.start_ms, e.id",
         w.clauses.join(" AND ")
     );
@@ -452,10 +460,11 @@ pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit:
     for set in &mut sets {
         let id = set["id"].as_str().unwrap_or_default().to_string();
         set.insert("metrics".into(), metrics(store, "effort", &id, "")?.into());
+        warm_up(set);
     }
     let mut elsewhere = false;
     if let Some(location) = location
-        && sets.iter().any(|s| s["metrics"].get("load").is_some())
+        && sets.iter().any(|s| s["metrics"].get("load").or(s["metrics"].get("assistance")).is_some())
     {
         let here: Vec<_> = sets.iter().filter(|s| s["location_id"] == location).cloned().collect();
         if here.is_empty() {

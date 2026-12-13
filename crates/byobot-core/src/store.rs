@@ -65,14 +65,14 @@ CREATE TABLE IF NOT EXISTS events (
   actor_kind TEXT AS (json_extract(header, '$.actor.kind')), actor_id TEXT AS (json_extract(header, '$.actor.id')),
   actor_model TEXT AS (json_extract(header, '$.actor.model')), prev TEXT AS (json_extract(header, '$.prev')),
   batch TEXT AS (json_extract(header, '$.batch')), reverts TEXT AS (json_extract(header, '$.reverts')),
-  erased_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL, chain TEXT NOT NULL);
+  reason TEXT AS (json_extract(header, '$.reason')), erased_by TEXT, payload TEXT NOT NULL, header TEXT NOT NULL, chain TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_record ON events (kind, record_id);
 CREATE INDEX IF NOT EXISTS events_batch ON events (batch) WHERE batch IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_device ON events (device_id, hlc);
 CREATE INDEX IF NOT EXISTS events_erase ON events (kind, record_id) WHERE op = 'erase';
 CREATE TRIGGER IF NOT EXISTS events_erase_only BEFORE UPDATE ON events
   WHEN OLD.op = 'erase' OR NEW.payload != '{}' OR NEW.erased_by IS NULL OR NEW.seq IS NOT OLD.seq
-    OR NEW.id IS NOT OLD.id OR NEW.header IS NOT OLD.header OR NEW.chain IS NOT OLD.chain
+    OR NEW.id IS NOT OLD.id OR NEW.header IS NOT json_remove(OLD.header, '$.reason') OR NEW.chain IS NOT OLD.chain
   BEGIN SELECT RAISE(ABORT, 'events are append-only; erase only blanks payloads'); END;
 CREATE TRIGGER IF NOT EXISTS events_append_only_delete BEFORE DELETE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
@@ -119,7 +119,7 @@ pub struct Record {
     pub tips: Vec<String>,
 }
 
-/// An event to write: {kind, id, op, payload?, reverts?, prev?, create?}.
+/// An event to write: {kind, id, op, payload?, reverts?, reason?, prev?, create?}.
 #[derive(Debug, Clone, Default)]
 pub struct Change {
     pub kind: String,
@@ -127,6 +127,7 @@ pub struct Change {
     pub op: String,
     pub payload: Option<Value>,
     pub reverts: Option<Value>,
+    pub reason: Option<String>,
     pub prev: Option<Vec<String>>,
     /// Refused if the record is live or erased by the time it is written.
     pub create: bool,
@@ -455,7 +456,7 @@ impl Store {
             let same = if held["record"]["kind"] == "source_record" {
                 content(&held, blank) == content(event, blank)
             } else if blank {
-                header(&held) == header(event)
+                unblanked(&held) == unblanked(event)
             } else {
                 jcs(&held).ok() == Some(canonical)
             };
@@ -499,11 +500,12 @@ impl Store {
         Ok(self.conn.query_row(sql, [kind, rid], |r| r.get(0)).optional()?)
     }
 
-    /// Blank every other event of an erased record, keeping ids and order so the logbook still replays.
+    /// Blank every other event of an erased record, with its reason, keeping ids and order so the logbook still
+    /// replays.
     fn blank(&self, kind: &str, rid: &str, erase: &str) -> Result<()> {
         let changed = self.conn.execute(
-            "UPDATE events SET payload = '{}', erased_by = ? WHERE kind = ? AND record_id = ? AND op != 'erase' \
-             AND (erased_by IS NULL OR erased_by != ?)",
+            "UPDATE events SET payload = '{}', erased_by = ?, header = json_remove(header, '$.reason') WHERE kind = ? \
+             AND record_id = ? AND op != 'erase' AND (erased_by IS NULL OR erased_by != ?)",
             [erase, kind, rid, erase],
         )?;
         if changed > 0 {
@@ -954,6 +956,9 @@ impl Store {
         if let Some(reverts) = change.reverts.as_ref().filter(|r| truthy(r)) {
             event["reverts"] = reverts.clone();
         }
+        if let Some(reason) = change.reason.as_ref().filter(|r| !r.is_empty() && op != "erase") {
+            event["reason"] = reason.as_str().into();
+        }
         if let Some(batch) = batch {
             event["batch"] = batch.into();
         }
@@ -997,11 +1002,20 @@ fn shape(contract: &Contract, library: &Library) -> Result<String> {
     Ok(sha256_hex(&jcs(&parts)?))
 }
 
-/// An event without what erase blanks.
+/// An event without its payload, as the events table holds it.
 fn header(event: &Value) -> String {
     let mut out = event.as_object().cloned().unwrap_or_default();
     out.shift_remove("payload");
     out.shift_remove("erased_by");
+    jcs(&Value::Object(out)).unwrap_or_default()
+}
+
+/// An event without what erase blanks.
+fn unblanked(event: &Value) -> String {
+    let mut out = event.as_object().cloned().unwrap_or_default();
+    for k in ["payload", "erased_by", "reason"] {
+        out.shift_remove(k);
+    }
     jcs(&Value::Object(out)).unwrap_or_default()
 }
 

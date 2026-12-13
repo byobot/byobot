@@ -430,14 +430,14 @@ impl Replica {
         ZONES.iter().find(|(zone, _)| *zone == name).map(|(_, offset)| *offset)
     }
 
-    /// A timed record as a command writes it: without a time, stamped with when it was written; a time without an
-    /// offset, or in UTC, written in the home zone if there is one.
+    /// A timed record as a command writes it: one that happens without a time, stamped with when it was written; a
+    /// time without an offset, or in UTC, written in the home zone if there is one.
     fn timed(&self, kind: &str, payload: Value, at: &str) -> Value {
         let Value::Object(mut p) = payload else { return payload };
-        if !TIMED.contains(&kind) {
+        if !TIMED.contains(&kind) && kind != "planned_session" {
             return Value::Object(p);
         }
-        if p.get("time").is_none_or(Value::is_null) {
+        if TIMED.contains(&kind) && p.get("time").is_none_or(Value::is_null) {
             p.insert("time".into(), json!({"start": at}));
         }
         if let (Some(home), Some(Value::Object(t))) = (self.home(), p.get_mut("time")) {
@@ -477,18 +477,18 @@ impl Replica {
 
     /// A planned session's new version; blocks and planned efforts without ids keep the old ones (see `parts`).
     pub fn replan(&mut self, at: &str, actor: &str, rid: &str, payload: &Value) -> Result<Write> {
-        let payload = self.planned(rid, payload)?;
+        let payload = self.planned(rid, payload, at)?;
         self.writable(&key("planned_session", rid))?;
         self.commit(at, actor, Draft::new("planned_session", rid, Op::Put, payload, Prior::Read))
     }
 
     /// A planned session's version made from its current one: parts keep their ids, and only what it names that
     /// the current one didn't must exist.
-    fn planned(&self, rid: &str, payload: &Value) -> Result<Value> {
+    fn planned(&self, rid: &str, payload: &Value, at: &str) -> Result<Value> {
         let current = self.fields(&key("planned_session", rid));
         self.references(payload, &BTreeSet::new(), current)?;
         let old = current.and_then(|f| f["blocks"].as_array()).cloned().unwrap_or_default();
-        Ok(parts(rid, payload.clone(), &old))
+        Ok(parts(rid, self.timed("planned_session", payload.clone(), at), &old))
     }
 
     /// Change a live record by a merge patch over its current version.
@@ -571,7 +571,7 @@ impl Replica {
                 (Some(picked.clone()), same)
             }
             Choice::Payload(_) if kind == "overlay" => return refused("an overlay is kept or removed, not combined"),
-            Choice::Payload(p) if kind == "planned_session" => (Some(self.planned(rid, p)?), None),
+            Choice::Payload(p) if kind == "planned_session" => (Some(self.planned(rid, p, at)?), None),
             Choice::Payload(p) => (Some(self.timed(kind, p.clone(), at)), None),
         };
         self.writable(&record)?;

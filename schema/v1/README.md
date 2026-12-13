@@ -42,8 +42,9 @@ The store key is 32 random bytes created with the store. It never enters the log
 
 - `prev` lists the events of the record the author saw as current. A record's heads are its events no other event of it names in `prev`. Two or more heads with different content are a conflict: reads show the head with the highest `hlc` and `id`, flagged, counted once. An ordinary write names the one version it was made from, so a conflict stays until a resolve names the heads the person saw.
 - `retract` removes a record and conflicts like any edit.
+- Any `put` or `retract` you write may say why in `reason`, such as why a set was removed. A `retract` carries nothing else.
 - Undo is a command, not an op: it writes the record's previous content (or a `retract` if the undone event created it) with `reverts` set and `prev` naming the undone event, which must be the record's only head.
-- `erase` always wins and never conflicts. Every replica then blanks the payload of each event of that record, sets `erased_by`, and keeps ids and order so the logbook still replays. An event of an erased record arriving later is stored blanked. Nothing derived from an erased payload's content may remain, except ids made with the store key.
+- `erase` always wins and never conflicts. Every replica then blanks the payload and `reason` of each event of that record, sets `erased_by`, and keeps ids and order so the logbook still replays. An event of an erased record arriving later is stored blanked. Nothing derived from an erased payload's content may remain, except ids made with the store key.
 - Source records never conflict. Only connectors `put` or `retract` them, with `prev` empty on a `put` and naming the deleted revision on a `retract`. The current revision is the latest by the time its mapper reads from `raw`, then by the rest of `raw` as canonical JSON, then event id; a `retract` hides the record only while the revision it names is current. Your changes to a source's record are overlays.
 
 ## Delivery
@@ -96,7 +97,7 @@ Fixture cases that break one of these name it in `rule`, and must be rejected:
 - `time_order`: `time.start <= time.end`, as instants.
 - `date_order`: a plan's `starts_on <= ends_on`.
 - `real_date`: every timestamp and date in the event, `ts` included, names a day the calendar has.
-- `range_order`: in a measure, `min <= max`, and an estimate's `value` lies within its bounds.
+- `range_order`: in a measure or an observation's `reference`, `min <= max`, and an estimate's `value` lies within its bounds.
 - `code_value`: a known code's value has its type (a quantity carries a unit, others don't), matches its `pattern`, and lies within its bounds once converted to its unit.
 - `part_ids`: block and planned effort ids are unique within a planned session.
 - `self_reference`: an event's `prev` and `reverts` don't name the event itself.

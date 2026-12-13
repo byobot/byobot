@@ -284,7 +284,7 @@
   {
    "name": "planned_session/put",
    "outcome": "accepted",
-   "description": "An agent plans a session in a plan; it owns its blocks and planned efforts.",
+   "description": "An agent plans a session for a whole day in a plan; it owns its blocks and planned efforts.",
    "data": {
     "id": "019aa000-0000-7000-8000-000000000003",
     "schema_version": 1,
@@ -304,7 +304,123 @@
     },
     "prev": [],
     "payload": {
-     "scheduled_on": "2026-11-21",
+     "time": {
+      "start": "2026-11-21T00:00:00-05:00",
+      "end": "2026-11-22T00:00:00-05:00"
+     },
+     "name": "Lower A",
+     "location_id": "example_gym",
+     "links": {
+      "part_of": {
+       "kind": "plan",
+       "id": "019aa000-0000-7000-8000-000000000101"
+      }
+     },
+     "blocks": [
+      {
+       "id": "b1",
+       "rounds": 3,
+       "metrics": {
+        "rest": {
+         "value": 3,
+         "unit": "min"
+        }
+       },
+       "efforts": [
+        {
+         "id": "pe1",
+         "activity_id": "barbell_back_squat",
+         "metrics": {
+          "reps": {
+           "value": 5
+          },
+          "load": {
+           "value": 100,
+           "unit": "kg"
+          },
+          "rpe": {
+           "min": 7,
+           "max": 8
+          }
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "planned_session/class",
+   "outcome": "accepted",
+   "description": "A booked class plans its start, and its end if known.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001b0",
+    "schema_version": 1,
+    "record": {
+     "kind": "planned_session",
+     "id": "019aa000-0000-7000-8000-0000000001b1"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100100000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "agent",
+     "id": "coach",
+     "model": "example-model"
+    },
+    "prev": [],
+    "payload": {
+     "time": {
+      "start": "2026-11-24T18:30:00-05:00",
+      "end": "2026-11-24T19:20:00-05:00"
+     },
+     "name": "Reformer Pilates",
+     "blocks": [
+      {
+       "id": "b1",
+       "efforts": [
+        {
+         "id": "pe1",
+         "activity_id": "x.reformer_pilates",
+         "metrics": {
+          "duration": {
+           "value": 50,
+           "unit": "min"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "planned_session/no_time",
+   "outcome": "rejected",
+   "description": "A planned session says when it is planned.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000003",
+    "schema_version": 1,
+    "record": {
+     "kind": "planned_session",
+     "id": "019aa000-0000-7000-8000-000000000102"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100100000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "agent",
+     "id": "coach",
+     "model": "example-model"
+    },
+    "prev": [],
+    "payload": {
      "name": "Lower A",
      "location_id": "example_gym",
      "links": {
@@ -445,6 +561,96 @@
        "part": "pe1"
       }
      }
+    }
+   }
+  },
+  {
+   "name": "effort/warmup",
+   "outcome": "accepted",
+   "description": "A warm-up set before the working sets; training totals leave it out.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001b0",
+    "schema_version": 1,
+    "record": {
+     "kind": "effort",
+     "id": "019aa000-0000-7000-8000-0000000001b1"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795131000000-000000",
+    "ts": "2026-11-21T07:10:30-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "activity_id": "barbell_back_squat",
+     "round": 1,
+     "time": {
+      "start": "2026-11-21T07:10:00-05:00"
+     },
+     "origin": {
+      "app": "byobot_ios",
+      "version": "0.1.0",
+      "device": "Example iPhone"
+     },
+     "metrics": {
+      "reps": {
+       "value": 10
+      },
+      "load": {
+       "value": 95,
+       "unit": "[lb_av]"
+      }
+     },
+     "warmup": true
+    }
+   }
+  },
+  {
+   "name": "effort/warmup_false",
+   "outcome": "rejected",
+   "description": "A set that is not a warm-up leaves the marker out; false is refused.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001b0",
+    "schema_version": 1,
+    "record": {
+     "kind": "effort",
+     "id": "019aa000-0000-7000-8000-0000000001b1"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795131000000-000000",
+    "ts": "2026-11-21T07:10:30-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "activity_id": "barbell_back_squat",
+     "round": 1,
+     "time": {
+      "start": "2026-11-21T07:10:00-05:00"
+     },
+     "origin": {
+      "app": "byobot_ios",
+      "version": "0.1.0",
+      "device": "Example iPhone"
+     },
+     "metrics": {
+      "reps": {
+       "value": 10
+      },
+      "load": {
+       "value": 95,
+       "unit": "[lb_av]"
+      }
+     },
+     "warmup": false
     }
    }
   },
@@ -674,7 +880,33 @@
   {
    "name": "effort/retract",
    "outcome": "accepted",
-   "description": "Removing a set is a write like any edit.",
+   "description": "Removing a set is a write like any edit; it may say why.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-00000000000b",
+    "schema_version": 1,
+    "record": {
+     "kind": "effort",
+     "id": "019aa000-0000-7000-8000-000000000104"
+    },
+    "op": "retract",
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [
+     "019aa000-0000-7000-8000-000000000009"
+    ],
+    "reason": "Logged twice.",
+    "payload": {}
+   }
+  },
+  {
+   "name": "effort/retract_reason_in_payload",
+   "outcome": "rejected",
+   "description": "A retract carries nothing in its payload; why goes in `reason`.",
    "data": {
     "id": "019aa000-0000-7000-8000-00000000000b",
     "schema_version": 1,
@@ -971,6 +1203,82 @@
       "end": "2026-11-21T06:40:00-05:00"
      },
      "modality": "sensed"
+    }
+   }
+  },
+  {
+   "name": "observation/part_of",
+   "outcome": "accepted",
+   "description": "A lab result with its range, in a report, a kind this replica doesn't know; the report hasn't arrived, so the result reads as unattached.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001a0",
+    "schema_version": 1,
+    "record": {
+     "kind": "observation",
+     "id": "019aa000-0000-7000-8000-0000000001a1"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795129900000-000000",
+    "ts": "2026-11-21T06:45:10-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "code": "blood_glucose",
+     "value": 94,
+     "unit": "mg/dL",
+     "time": {
+      "start": "2026-11-18T08:05:00-05:00"
+     },
+     "modality": "sensed",
+     "links": {
+      "part_of": {
+       "kind": "report",
+       "id": "019aa000-0000-7000-8000-0000000001a2"
+      }
+     },
+     "reference": {
+      "min": 70,
+      "max": 99
+     }
+    }
+   }
+  },
+  {
+   "name": "observation/reference_text",
+   "outcome": "accepted",
+   "description": "A result in words, with the words its lab calls normal.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001a3",
+    "schema_version": 1,
+    "record": {
+     "kind": "observation",
+     "id": "019aa000-0000-7000-8000-0000000001a4"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795129900000-000000",
+    "ts": "2026-11-21T06:45:10-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "code": "x.urine_ketones",
+     "value": "Negative",
+     "time": {
+      "start": "2026-11-18T08:05:00-05:00"
+     },
+     "modality": "sensed",
+     "reference": {
+      "text": "Negative"
+     }
     }
    }
   },
@@ -2506,9 +2814,9 @@
    }
   },
   {
-   "name": "effort/part_of_plan",
-   "outcome": "rejected",
-   "description": "An effort belongs to a session.",
+   "name": "effort/part_of_any_kind",
+   "outcome": "accepted",
+   "description": "An effort may belong to any record, even of a kind this replica doesn't know yet, such as a class.",
    "data": {
     "id": "019aa000-0000-7000-8000-000000000005",
     "schema_version": 1,
@@ -2551,13 +2859,8 @@
      },
      "links": {
       "part_of": {
-       "kind": "plan",
-       "id": "019aa000-0000-7000-8000-000000000101"
-      },
-      "answers": {
-       "kind": "planned_session",
-       "id": "019aa000-0000-7000-8000-000000000102",
-       "part": "pe1"
+       "kind": "class",
+       "id": "019aa000-0000-7000-8000-000000000199"
       }
      }
     }
@@ -3341,7 +3644,7 @@
   {
    "name": "source_record/retract_with_reason",
    "outcome": "rejected",
-   "description": "A source's retract carries nothing, so two devices write the same event.",
+   "description": "A source's event carries no reason, so two devices write the same event.",
    "data": {
     "id": "c4922a4b-df1f-50d2-a898-e67a4d540ba9",
     "schema_version": 1,
@@ -3360,9 +3663,8 @@
     "prev": [
      "1cefa2cd-1024-56cf-94b6-9bd77f0b595c"
     ],
-    "payload": {
-     "reason": "Deleted."
-    }
+    "reason": "Deleted.",
+    "payload": {}
    }
   },
   {
@@ -3390,6 +3692,32 @@
     "payload": {
      "reason": "Wrong weight"
     }
+   }
+  },
+  {
+   "name": "erase/with_reason",
+   "outcome": "rejected",
+   "description": "An erase says nothing about what it destroys, not even why.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000025",
+    "schema_version": 1,
+    "record": {
+     "kind": "effort",
+     "id": "019aa000-0000-7000-8000-000000000104"
+    },
+    "op": "erase",
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [
+     "019aa000-0000-7000-8000-000000000009"
+    ],
+    "reason": "Wrong person.",
+    "payload": {}
    }
   },
   {
@@ -3448,6 +3776,32 @@
       }
      }
     },
+    "erased_by": "019aa000-0000-7000-8000-000000000017"
+   }
+  },
+  {
+   "name": "blanked/with_reason",
+   "outcome": "rejected",
+   "description": "A blanked event keeps nothing of its reason either.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000005",
+    "schema_version": 1,
+    "record": {
+     "kind": "effort",
+     "id": "019aa000-0000-7000-8000-000000000104"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795131000000-000000",
+    "ts": "2026-11-21T07:10:30-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "reason": "Logged twice.",
+    "payload": {},
     "erased_by": "019aa000-0000-7000-8000-000000000017"
    }
   },
@@ -3892,7 +4246,10 @@
     },
     "prev": [],
     "payload": {
-     "scheduled_on": "2026-11-21",
+     "time": {
+      "start": "2026-11-21T00:00:00-05:00",
+      "end": "2026-11-22T00:00:00-05:00"
+     },
      "name": "Lower A",
      "location_id": "example_gym",
      "links": {
@@ -3932,6 +4289,49 @@
        ]
       }
      ]
+    }
+   }
+  },
+  {
+   "name": "rule/reference_order",
+   "outcome": "rejected",
+   "rule": "range_order",
+   "description": "A reference range's min is at most its max.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000001a0",
+    "schema_version": 1,
+    "record": {
+     "kind": "observation",
+     "id": "019aa000-0000-7000-8000-0000000001a1"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795129900000-000000",
+    "ts": "2026-11-21T06:45:10-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "code": "blood_glucose",
+     "value": 94,
+     "unit": "mg/dL",
+     "time": {
+      "start": "2026-11-18T08:05:00-05:00"
+     },
+     "modality": "sensed",
+     "links": {
+      "part_of": {
+       "kind": "report",
+       "id": "019aa000-0000-7000-8000-0000000001a2"
+      }
+     },
+     "reference": {
+      "min": 99,
+      "max": 70
+     }
     }
    }
   },
@@ -4294,7 +4694,10 @@
     },
     "prev": [],
     "payload": {
-     "scheduled_on": "2026-11-21",
+     "time": {
+      "start": "2026-11-21T00:00:00-05:00",
+      "end": "2026-11-22T00:00:00-05:00"
+     },
      "name": "Lower A",
      "location_id": "example_gym",
      "links": {

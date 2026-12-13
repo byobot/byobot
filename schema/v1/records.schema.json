@@ -26,7 +26,7 @@
           "additionalProperties": false,
           "minProperties": 1,
           "properties": {
-            "part_of": { "$ref": "common.schema.json#/$defs/ref", "description": "The record this one belongs to." },
+            "part_of": { "$ref": "common.schema.json#/$defs/ref", "description": "The one record this one belongs to, of any kind, even one this build doesn't know. One that is missing (not yet synced, or erased) leaves it unattached." },
             "answers": { "$ref": "common.schema.json#/$defs/ref", "description": "The planned record (or planned part) this one carries out." },
             "derived_from": {
               "description": "The records this one was computed from.",
@@ -144,6 +144,7 @@
         "id": { "$ref": "common.schema.json#/$defs/id" },
         "activity_id": { "$ref": "common.schema.json#/$defs/activity_id" },
         "side": { "$ref": "#/$defs/side" },
+        "warmup": { "const": true, "description": "A warm-up, left out of training totals." },
         "metrics": { "$ref": "common.schema.json#/$defs/metrics", "description": "Targets." },
         "notes": { "$ref": "common.schema.json#/$defs/text" }
       }
@@ -163,13 +164,11 @@
       }
     },
     "planned_session": {
-      "description": "A session to do on a day. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.",
+      "description": "A session to do. `time` is when: a whole day runs from local midnight to the next, a booked class from its start. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.",
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/header" }],
-      "required": ["scheduled_on", "name", "blocks"],
+      "required": ["time", "name", "blocks"],
       "properties": {
-        "time": false,
-        "scheduled_on": { "$ref": "common.schema.json#/$defs/date" },
         "name": { "$ref": "common.schema.json#/$defs/name" },
         "location_id": { "$ref": "common.schema.json#/$defs/slug" },
         "metrics": { "$ref": "common.schema.json#/$defs/metrics", "description": "Targets for the whole session." },
@@ -177,7 +176,6 @@
         "notes": { "$ref": "common.schema.json#/$defs/text" },
         "status": { "enum": ["planned", "skipped", "cancelled"] },
         "links": {
-          "properties": { "part_of": { "properties": { "kind": { "const": "plan" } }, "not": { "required": ["part"] } } },
           "not": { "anyOf": [{ "required": ["answers"] }, { "required": ["derived_from"] }] }
         }
       },
@@ -196,7 +194,6 @@
         "status": { "enum": ["in_progress", "completed"] },
         "links": {
           "properties": {
-            "part_of": { "properties": { "kind": { "const": "plan" } }, "not": { "required": ["part"] } },
             "answers": { "properties": { "kind": { "const": "planned_session" } }, "not": { "required": ["part"] } }
           },
           "not": { "required": ["derived_from"] }
@@ -213,13 +210,13 @@
         "activity_id": { "$ref": "common.schema.json#/$defs/activity_id" },
         "round": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Which round of the planned block." },
         "side": { "$ref": "#/$defs/side" },
+        "warmup": { "const": true, "description": "A warm-up, left out of training totals." },
         "location_id": { "$ref": "common.schema.json#/$defs/slug", "description": "Omit to take the session's." },
         "metrics": { "$ref": "common.schema.json#/$defs/metrics", "description": "What happened." },
         "notes": { "$ref": "common.schema.json#/$defs/text" },
         "status": { "enum": ["completed", "skipped"] },
         "links": {
           "properties": {
-            "part_of": { "properties": { "kind": { "const": "session" } }, "not": { "required": ["part"] } },
             "answers": { "properties": { "kind": { "const": "planned_session" } }, "required": ["part"] }
           },
           "not": { "required": ["derived_from"] }
@@ -228,7 +225,7 @@
       "unevaluatedProperties": false
     },
     "observation": {
-      "description": "One measurement of one code: a weight, a blood pressure reading, a night's lowest and highest heart rate. Sources' values become observations when read; this kind is for ones a person or agent writes. `value`, `min`, `max` and `unit` are a measure, as under `metrics`: an exact value, a range, or an estimate with its bounds.",
+      "description": "One measurement of one code: a weight, a blood pressure reading, a night's lowest and highest heart rate. `links.part_of` can name what it belongs to, such as a session or a lab report. Sources' values become observations when read; this kind is for ones a person or agent writes. `value`, `min`, `max` and `unit` are a measure, as under `metrics`: an exact value, a range, or an estimate with its bounds.",
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/header" }, { "anyOf": [{ "required": ["value"] }, { "required": ["min"] }, { "required": ["max"] }] }],
       "if": { "$ref": "common.schema.json#/$defs/estimate" },
@@ -244,11 +241,20 @@
         "min": { "type": "number" },
         "max": { "type": "number" },
         "unit": { "$ref": "common.schema.json#/$defs/unit" },
+        "reference": {
+          "description": "The range the source calls normal, such as a lab's, in the observation's unit. Any part may be left out, as for a result with only an upper limit or only words, like `Negative`.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "text": { "$ref": "common.schema.json#/$defs/text" }
+          }
+        },
         "notes": { "$ref": "common.schema.json#/$defs/text" },
         "status": false,
-        "links": {
-          "not": { "anyOf": [{ "required": ["part_of"] }, { "required": ["answers"] }] }
-        }
+        "links": { "not": { "required": ["answers"] } }
       },
       "unevaluatedProperties": false
     },

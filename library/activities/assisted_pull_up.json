@@ -2,6 +2,10 @@
   "name": "Assisted Pull-Up",
   "load_type": "machine",
   "movement_type": "compound",
+  "default_metrics": [
+    "assistance",
+    "reps"
+  ],
   "fatigue": 2,
   "resistance_curve": {
     "stretch": 3,

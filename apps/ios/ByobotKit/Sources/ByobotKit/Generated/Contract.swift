@@ -233,14 +233,17 @@ public struct PlannedEffort: Codable, Equatable, Hashable, Sendable, Identifiabl
     public var id: String
     public var activityId: String
     public var side: Side?
+    /// A warm-up, left out of training totals.
+    public var warmup: Bool?
     /// Targets.
     public var metrics: Metrics?
     public var notes: String?
 
-    public init(id: String, activityId: String, side: Side? = nil, metrics: Metrics? = nil, notes: String? = nil) {
+    public init(id: String, activityId: String, side: Side? = nil, warmup: Bool? = nil, metrics: Metrics? = nil, notes: String? = nil) {
         self.id = id
         self.activityId = activityId
         self.side = side
+        self.warmup = warmup
         self.metrics = metrics
         self.notes = notes
     }
@@ -249,6 +252,7 @@ public struct PlannedEffort: Codable, Equatable, Hashable, Sendable, Identifiabl
         case id
         case activityId = "activity_id"
         case side
+        case warmup
         case metrics
         case notes
     }
@@ -283,15 +287,15 @@ public struct Block: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// A session to do on a day. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.
+/// A session to do. `time` is when: a whole day runs from local midnight to the next, a booked class from its start. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.
 public struct PlannedSessionPayload: Codable, Equatable, Hashable, Sendable {
+    public var time: RecordTime
     /// The app and device that captured it, which may differ from the actor that wrote it.
     public var origin: Origin?
     public var status: RecordStatus?
     public var links: Links?
     /// Files the record refers to, such as a photo of a meal. The logbook holds only these references; the files are kept beside it.
     public var attachments: [Attachment]?
-    public var scheduledOn: String
     public var name: String
     public var locationId: String?
     /// Targets for the whole session.
@@ -299,12 +303,12 @@ public struct PlannedSessionPayload: Codable, Equatable, Hashable, Sendable {
     public var blocks: [Block]
     public var notes: String?
 
-    public init(origin: Origin? = nil, status: RecordStatus? = nil, links: Links? = nil, attachments: [Attachment]? = nil, scheduledOn: String, name: String, locationId: String? = nil, metrics: Metrics? = nil, blocks: [Block], notes: String? = nil) {
+    public init(time: RecordTime, origin: Origin? = nil, status: RecordStatus? = nil, links: Links? = nil, attachments: [Attachment]? = nil, name: String, locationId: String? = nil, metrics: Metrics? = nil, blocks: [Block], notes: String? = nil) {
+        self.time = time
         self.origin = origin
         self.status = status
         self.links = links
         self.attachments = attachments
-        self.scheduledOn = scheduledOn
         self.name = name
         self.locationId = locationId
         self.metrics = metrics
@@ -313,11 +317,11 @@ public struct PlannedSessionPayload: Codable, Equatable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case time
         case origin
         case status
         case links
         case attachments
-        case scheduledOn = "scheduled_on"
         case name
         case locationId = "location_id"
         case metrics
@@ -379,13 +383,15 @@ public struct EffortPayload: Codable, Equatable, Hashable, Sendable {
     /// Which round of the planned block.
     public var round: Int?
     public var side: Side?
+    /// A warm-up, left out of training totals.
+    public var warmup: Bool?
     /// Omit to take the session's.
     public var locationId: String?
     /// What happened.
     public var metrics: Metrics?
     public var notes: String?
 
-    public init(time: RecordTime, origin: Origin? = nil, status: RecordStatus? = nil, links: Links? = nil, attachments: [Attachment]? = nil, activityId: String, round: Int? = nil, side: Side? = nil, locationId: String? = nil, metrics: Metrics? = nil, notes: String? = nil) {
+    public init(time: RecordTime, origin: Origin? = nil, status: RecordStatus? = nil, links: Links? = nil, attachments: [Attachment]? = nil, activityId: String, round: Int? = nil, side: Side? = nil, warmup: Bool? = nil, locationId: String? = nil, metrics: Metrics? = nil, notes: String? = nil) {
         self.time = time
         self.origin = origin
         self.status = status
@@ -394,6 +400,7 @@ public struct EffortPayload: Codable, Equatable, Hashable, Sendable {
         self.activityId = activityId
         self.round = round
         self.side = side
+        self.warmup = warmup
         self.locationId = locationId
         self.metrics = metrics
         self.notes = notes
@@ -408,6 +415,7 @@ public struct EffortPayload: Codable, Equatable, Hashable, Sendable {
         case activityId = "activity_id"
         case round
         case side
+        case warmup
         case locationId = "location_id"
         case metrics
         case notes
@@ -534,7 +542,7 @@ public struct Attachment: Codable, Equatable, Hashable, Sendable, Identifiable {
 }
 
 public struct Links: Codable, Equatable, Hashable, Sendable {
-    /// The record this one belongs to.
+    /// The one record this one belongs to, of any kind, even one this build doesn't know. One that is missing (not yet synced, or erased) leaves it unattached.
     public var partOf: Ref?
     /// The planned record (or planned part) this one carries out.
     public var answers: Ref?
@@ -623,7 +631,8 @@ public enum MetricRegistry {
 
     public static let all: [MetricSpec] = [
         MetricSpec(name: "reps", summary: "Repetitions.", units: [], factors: [:], unitRequired: false, kind: .integer, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "load", summary: "Weight moved, or worn or held for bodyweight work.", units: ["kg", "[lb_av]"], factors: ["kg": 1.0, "[lb_av]": 0.45359237], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
+        MetricSpec(name: "load", summary: "Weight moved, or worn or held for bodyweight work. For dumbbells or kettlebells, the weight of one.", units: ["kg", "[lb_av]"], factors: ["kg": 1.0, "[lb_av]": 0.45359237], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
+        MetricSpec(name: "assistance", summary: "Weight a machine or band takes off, as on an assisted pull-up. More is easier.", units: ["kg", "[lb_av]"], factors: ["kg": 1.0, "[lb_av]": 0.45359237], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
         MetricSpec(name: "pct_of_1rm", summary: "Share of your one-rep max, in percent: 75 is 75%.", units: [], factors: [:], unitRequired: false, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: 200.0, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
         MetricSpec(name: "duration", summary: "How long. On a block, how long each round lasts (an EMOM is 60 s).", units: ["s", "min", "h"], factors: ["s": 1.0, "min": 60.0, "h": 3600.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
         MetricSpec(name: "distance", summary: "How far.", units: ["m", "km", "[mi_i]", "[yd_i]", "[ft_i]"], factors: ["m": 1.0, "km": 1000.0, "[mi_i]": 1609.344, "[yd_i]": 0.9144, "[ft_i]": 0.3048], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),

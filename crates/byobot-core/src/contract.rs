@@ -238,7 +238,7 @@ impl Contract {
                 broken.insert("time_order");
             }
         }
-        for k in ["starts_on", "ends_on", "scheduled_on"] {
+        for k in ["starts_on", "ends_on"] {
             if let Some(day) = get(p, k)?
                 && !real_day("date", day)?
             {
@@ -262,6 +262,13 @@ impl Contract {
             if !self.code_ok(&code, m)? {
                 broken.insert("code_value");
             }
+        }
+        if kind == "observation"
+            && let Some(Value::Object(r)) = get(p, "reference")?
+            && let (Some(lo), Some(hi)) = (r.get("min").and_then(Value::as_f64), r.get("max").and_then(Value::as_f64))
+            && hi < lo
+        {
+            broken.insert("range_order");
         }
         if kind == "planned_session" {
             let mut parts = vec![];

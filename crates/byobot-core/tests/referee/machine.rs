@@ -538,7 +538,7 @@ impl Machine {
                         block
                     })
                     .collect();
-                let payload = json!({"scheduled_on": "2026-03-04", "name": "Legs", "blocks": blocks,
+                let payload = json!({"time": {"start": self.when(r, 3, 0, 0), "end": self.when(r, 4, 0, 0)}, "name": "Legs", "blocks": blocks,
                     "links": {"part_of": link("plan", "p1")}});
                 let intent = if again {
                     Intent::Replan(rid("planned_session", "ps1"), payload)

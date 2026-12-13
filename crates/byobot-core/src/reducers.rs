@@ -23,15 +23,16 @@ CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS plans (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, goal TEXT, starts_on TEXT NOT NULL, ends_on TEXT);
 CREATE TABLE IF NOT EXISTS planned_sessions (
-  id TEXT PRIMARY KEY, plan_id TEXT, scheduled_on TEXT NOT NULL, name TEXT NOT NULL, location_id TEXT,
+  id TEXT PRIMARY KEY, plan_id TEXT, name TEXT NOT NULL, location_id TEXT, started_at TEXT NOT NULL, ended_at TEXT,
+  start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, zone TEXT,
   status TEXT);
-CREATE INDEX IF NOT EXISTS planned_sessions_day ON planned_sessions (scheduled_on);
+CREATE INDEX IF NOT EXISTS planned_sessions_day ON planned_sessions (local_date);
 CREATE TABLE IF NOT EXISTS planned_blocks (
   planned_session_id TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, name TEXT, rounds INTEGER,
   PRIMARY KEY (planned_session_id, id));
 CREATE TABLE IF NOT EXISTS planned_efforts (
   planned_session_id TEXT NOT NULL, block_id TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL,
-  activity_id TEXT NOT NULL, side TEXT, PRIMARY KEY (planned_session_id, id));
+  activity_id TEXT NOT NULL, side TEXT, warmup INTEGER, PRIMARY KEY (planned_session_id, id));
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, plan_id TEXT, planned_session_id TEXT, name TEXT, location_id TEXT,
   started_at TEXT NOT NULL, ended_at TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL,
@@ -40,7 +41,8 @@ CREATE INDEX IF NOT EXISTS sessions_start ON sessions (start_ms);
 CREATE INDEX IF NOT EXISTS sessions_day ON sessions (local_date);
 CREATE TABLE IF NOT EXISTS efforts (
   id TEXT PRIMARY KEY, session_id TEXT, activity_id TEXT NOT NULL, planned_session_id TEXT,
-  planned_effort_id TEXT, round INTEGER, side TEXT, location_id TEXT, started_at TEXT NOT NULL, ended_at TEXT,
+  planned_effort_id TEXT, round INTEGER, side TEXT, warmup INTEGER, location_id TEXT, started_at TEXT NOT NULL,
+  ended_at TEXT,
   start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, zone TEXT,
   status TEXT);
 CREATE INDEX IF NOT EXISTS efforts_start ON efforts (start_ms);
@@ -51,7 +53,7 @@ CREATE TABLE IF NOT EXISTS observations (
   id TEXT PRIMARY KEY, code TEXT NOT NULL, value REAL, min REAL, max REAL, text TEXT, unit TEXT,
   started_at TEXT NOT NULL, ended_at TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL,
   local_date TEXT NOT NULL, zone TEXT, modality TEXT NOT NULL, std_value REAL, std_min REAL, std_max REAL,
-  std_unit TEXT, source TEXT, source_record_id TEXT, overlay_id TEXT);
+  std_unit TEXT, reference TEXT, source TEXT, source_record_id TEXT, overlay_id TEXT);
 CREATE INDEX IF NOT EXISTS observations_code ON observations (code, start_ms);
 CREATE INDEX IF NOT EXISTS observations_day ON observations (local_date);
 CREATE INDEX IF NOT EXISTS observations_source ON observations (source_record_id) WHERE source_record_id IS NOT NULL;
@@ -244,6 +246,11 @@ fn link<'a>(p: &'a Value, name: &str, key: &str) -> Read<&'a Value> {
     field(field(get(p, "links")?, name)?, key)
 }
 
+/// The id of the record's parent if it is of `kind`.
+fn parent<'a>(p: &'a Value, kind: &str) -> Read<&'a Value> {
+    if link(p, "part_of", "kind")? == kind { link(p, "part_of", "id") } else { Ok(&Value::Null) }
+}
+
 /// The list at `key` of an object, empty if it has none.
 fn each<'a>(v: &'a Value, key: &str) -> Read<&'a [Value]> {
     v.as_object().ok_or(Unreadable)?.get(key).map_or(Ok(&[]), items)
@@ -352,15 +359,22 @@ fn plan(conn: &Connection, rid: &str, p: &Value) -> Out {
 }
 
 fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
+    let [start, end, start_ms, end_ms, offset, day, zone] = when(need(p, "time")?)?;
     insert(
         conn,
         "planned_sessions",
         [
             text(rid),
-            sql(link(p, "part_of", "id")?)?,
-            sql(need(p, "scheduled_on")?)?,
+            sql(parent(p, "plan")?)?,
             sql(need(p, "name")?)?,
             sql(get(p, "location_id")?)?,
+            start,
+            end,
+            start_ms,
+            end_ms,
+            offset,
+            day,
+            zone,
             sql(get(p, "status")?)?,
         ],
     )?;
@@ -384,6 +398,7 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
                     Sql::Integer(ei as i64),
                     sql(need(effort, "activity_id")?)?,
                     sql(get(effort, "side")?)?,
+                    sql(get(effort, "warmup")?)?,
                 ],
             )?;
             metrics(conn, c, owner, get(effort, "metrics")?, effort_id, &BTreeMap::new())?;
@@ -399,7 +414,7 @@ fn session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
         "sessions",
         [
             text(rid),
-            sql(link(p, "part_of", "id")?)?,
+            sql(parent(p, "plan")?)?,
             sql(link(p, "answers", "id")?)?,
             sql(get(p, "name")?)?,
             sql(get(p, "location_id")?)?,
@@ -423,12 +438,13 @@ fn effort(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
         "efforts",
         [
             text(rid),
-            sql(link(p, "part_of", "id")?)?,
+            sql(parent(p, "session")?)?,
             sql(need(p, "activity_id")?)?,
             sql(link(p, "answers", "id")?)?,
             sql(link(p, "answers", "part")?)?,
             sql(get(p, "round")?)?,
             sql(get(p, "side")?)?,
+            sql(get(p, "warmup")?)?,
             sql(get(p, "location_id")?)?,
             start,
             end,
@@ -473,6 +489,7 @@ fn observation(conn: &Connection, c: &Contract, rid: &str, p: &Value, from: [Sql
             std_min,
             std_max,
             std_unit,
+            json(get(p, "reference")?)?,
             source,
             source_record,
             overlay,

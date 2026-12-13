@@ -35,7 +35,9 @@ public struct Book: Sendable {
         self.activities = activities
         self.locations = locations
         self.settings = settings
-        self.plannedSessions = plannedSessions.sorted { ($0.scheduledOn, $0.id) < ($1.scheduledOn, $1.id) }
+        self.plannedSessions = plannedSessions.sorted {
+            (Timestamp.micros($0.time.start) ?? 0, $0.id) < (Timestamp.micros($1.time.start) ?? 0, $1.id)
+        }
         self.sessions = sessions
         self.efforts = efforts.sorted { (Timestamp.micros($0.performedAt) ?? 0) < (Timestamp.micros($1.performedAt) ?? 0) }
         self.conflicts = conflicts
@@ -63,7 +65,7 @@ public struct Book: Sendable {
 
     /// Planned sessions grouped by day, in date order.
     public var days: [(date: String, sessions: [PlannedSession])] {
-        let grouped = Dictionary(grouping: plannedSessions, by: { $0.payload.scheduledOn })
+        let grouped = Dictionary(grouping: plannedSessions, by: { $0.day })
         return grouped.keys.sorted().map { ($0, grouped[$0] ?? []) }
     }
 
@@ -87,7 +89,7 @@ public struct Book: Sendable {
     /// The first planned session from `today` on that you haven't finished or logged in full.
     public func upNext(today: String) -> PlannedSession? {
         let finished = Set(finishedSessions.compactMap(\.plannedSessionId))
-        return plannedSessions.first { $0.scheduledOn >= today && !finished.contains($0.id) && workout($0).next != nil }
+        return plannedSessions.first { $0.day >= today && !finished.contains($0.id) && workout($0).next != nil }
     }
 
     /// "Done as planned" for a slot, starting from the round before and the last time you did it here.

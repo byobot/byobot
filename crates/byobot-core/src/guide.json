@@ -20,7 +20,7 @@
    }
   },
   "exercise_progress": {
-   "about": "One row per activity, location and local date, over sets with reps or a load.",
+   "about": "One row per activity, location and local date, over sets with reps or a load, warm-ups left out.",
    "columns": {
     "local_date": "The local date.",
     "activity_id": "activities.id.",
@@ -36,7 +36,7 @@
    }
   },
   "weekly_volume_by_muscle": {
-   "about": "One row per Monday-start week and muscle: each effort counts once for each muscle its activity works, from activities.targets.",
+   "about": "One row per Monday-start week and muscle: each effort but a warm-up counts once for each muscle its activity works, from activities.targets.",
    "columns": {
     "week_start": "The Monday the week starts on.",
     "muscle": "A muscle name from `schema vocabulary`.",
@@ -55,6 +55,7 @@
     "started_at": "When the set started.",
     "round": "Which round of its block.",
     "side": "left, right or both.",
+    "warmup": "1 for a warm-up, else NULL.",
     "location_id": "Its own location, else its session's.",
     "reps": "Repetitions.",
     "load_kg": "Load in kg.",
@@ -123,13 +124,19 @@
    }
   },
   "planned_sessions": {
-   "about": "Sessions planned for a date.",
+   "about": "Sessions planned: for a whole day, from local midnight to the next, or from a set start, such as a class.",
    "columns": {
     "id": "Its id.",
     "plan_id": "plans.id, or NULL.",
-    "scheduled_on": "The date it is planned for.",
     "name": "Its name.",
     "location_id": "Where it is planned.",
+    "started_at": "When it starts.",
+    "ended_at": "When it ends, if set.",
+    "start_ms": "started_at in Unix milliseconds.",
+    "end_ms": "ended_at in Unix milliseconds.",
+    "offset_min": "The UTC offset it was written in, in minutes.",
+    "local_date": "The date it is planned for, in that offset.",
+    "zone": "The IANA time zone, if known.",
     "status": "planned, skipped or cancelled; NULL if none was written."
    }
   },
@@ -151,7 +158,8 @@
     "id": "The effort's id in its session.",
     "position": "Its place in its block, from 0.",
     "activity_id": "activities.id.",
-    "side": "left, right or both."
+    "side": "left, right or both.",
+    "warmup": "1 for a warm-up, else NULL."
    }
   },
   "sessions": {
@@ -182,6 +190,7 @@
     "planned_effort_id": "The planned effort it carries out, or NULL.",
     "round": "Which round of its block.",
     "side": "left, right or both.",
+    "warmup": "1 for a warm-up, else NULL.",
     "location_id": "Its own location; NULL means its session's.",
     "started_at": "When it started.",
     "ended_at": "When it ended, if known.",
@@ -207,6 +216,7 @@
     "std_min": "min in the code's own unit.",
     "std_max": "max in the code's own unit.",
     "std_unit": "The code's own unit.",
+    "reference": "JSON {min, max, text}: the range the source calls normal, in unit, if it gave one.",
     "overlay_id": "The correction (overlays.id) that set this value, if any.",
     "started_at": "When it started.",
     "ended_at": "When it ended, if known.",
@@ -340,6 +350,7 @@
     "prev": "JSON array of the events it follows.",
     "batch": "The batch it was written in.",
     "reverts": "The event it undoes, if any.",
+    "reason": "Why it was written, if the writer said.",
     "erased_by": "The erase that blanked it, if any.",
     "payload": "The record as written, as JSON.",
     "header": "The event less its payload, as JSON.",

@@ -18,6 +18,7 @@ use crate::time;
 pub(crate) const AUTHORED: [&str; 8] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
+const SCHEDULED: &str = "planned_session";
 
 /// What remove, undo and resolve work on: every kind written by hand.
 pub(crate) const TAKEN_BACK: [&str; 9] =
@@ -76,9 +77,13 @@ fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {
     }
 }
 
-/// Times keep the offset they were written in: now, if none was given, and the local one if it was left off.
+/// Times keep the offset they were written in: now, if none was given and the kind happens rather than is planned,
+/// and the local one if it was left off.
 fn timed(store: &mut Store, kind: &str, payload: Value) -> Result<Value> {
     let Value::Object(mut p) = payload else { return Ok(payload) };
+    if kind == SCHEDULED {
+        return Ok(Value::Object(times(store, p)?));
+    }
     if !TIMED.contains(&kind) {
         return Ok(Value::Object(p));
     }
@@ -156,7 +161,12 @@ fn named(p: &Value) -> [BTreeSet<&str>; 3] {
     [
         efforts.filter_map(|e| e["activity_id"].as_str()).collect(),
         p["location_id"].as_str().into_iter().collect(),
-        p["links"]["part_of"]["id"].as_str().into_iter().collect(),
+        p["links"]["part_of"]
+            .as_object()
+            .filter(|l| l["kind"] == "plan")
+            .and_then(|l| l["id"].as_str())
+            .into_iter()
+            .collect(),
     ]
 }
 
@@ -453,8 +463,8 @@ pub fn remove(store: &mut Store, actor: &Value, kind: &str, rid: &str, reason: O
         return Err(invalid(format!("{kind} isn't removed by hand")));
     }
     let found = live(store, kind, rid)?;
-    let payload = reason.filter(|r| !r.is_empty()).map_or(json!({}), |r| json!({"reason": r}));
-    let change = Change { op: "retract".into(), ..put(kind, rid, payload, Some(&found)) };
+    let change =
+        Change { op: "retract".into(), reason: reason.map(str::to_string), ..put(kind, rid, json!({}), Some(&found)) };
     Ok(one(store.write(actor, &[change])?))
 }
 

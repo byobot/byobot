@@ -187,7 +187,7 @@ fn arguments_are_checked_before_a_command_runs() {
 fn a_planned_session_must_name_records_that_exist() {
     let mut s = bench();
     let plan = |activity: &str| {
-        json!({"scheduled_on": "2026-11-25", "name": "Legs", "location_id": "example_gim",
+        json!({"time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"}, "name": "Legs", "location_id": "example_gim",
             "blocks": [{"efforts": [{"activity_id": activity}]}], "links": {"part_of": {"kind": "plan", "id": PLAN}}})
     };
     let why = s.refused("log", json!({"kind": "planned_session", "payload": plan("back_squat")}));
@@ -206,7 +206,7 @@ fn a_planned_session_must_name_records_that_exist() {
 fn a_record_over_one_mib_is_refused() {
     let mut s = bench();
     let effort = json!({"activity_id": "barbell_back_squat", "notes": "💪".repeat(4000)});
-    let payload = json!({"scheduled_on": "2026-11-25", "name": "Legs", "blocks": [{"efforts": vec![effort; 100]}]});
+    let payload = json!({"time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"}, "name": "Legs", "blocks": [{"efforts": vec![effort; 100]}]});
     let why = s.refused("log", json!({"kind": "planned_session", "payload": payload}));
     assert_eq!(why, "the event is over 1048576 bytes");
 }
@@ -284,20 +284,34 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
 #[test]
 fn list_bounds_a_kind_with_only_a_date_by_that_date() {
     let mut s = bench();
-    s.log("plan", Some("01a2147e-0000-7000-8000-000000000001"), json!({"name": "Block", "starts_on": "2026-11-23"}));
     for day in [25, 26, 27] {
+        s.log("plan", None, json!({"name": "Block", "starts_on": format!("2026-11-{day}")}));
+    }
+    let on = |s: &mut Bench, since: &str, until: &str| {
+        s.run("list", json!({"kind": "plan", "since": since, "until": until}))["count"].clone()
+    };
+    assert_eq!(on(&mut s, "2026-11-26", "2026-11-26"), 1, "until takes the day it names");
+    assert_eq!(on(&mut s, "2026-11-25", "2026-11-26T12:00:00-05:00"), 1, "until stops before a timestamp's day");
+}
+
+#[test]
+fn list_bounds_planned_sessions_by_when_they_start() {
+    let mut s = bench();
+    for day in [25, 26, 27] {
+        let start = format!("2026-11-{day}T18:00:00-05:00");
         s.log(
             "planned_session",
             None,
-            json!({"scheduled_on": format!("2026-11-{day}"), "name": "Full body",
-            "links": {"part_of": {"kind": "plan", "id": "01a2147e-0000-7000-8000-000000000001"}}, "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]}),
+            json!({"time": {"start": start}, "name": "Pull",
+            "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]}),
         );
     }
     let on = |s: &mut Bench, since: &str, until: &str| {
         s.run("list", json!({"kind": "planned_session", "since": since, "until": until}))["count"].clone()
     };
-    assert_eq!(on(&mut s, "2026-11-26", "2026-11-26"), 1, "until takes the day it names");
-    assert_eq!(on(&mut s, "2026-11-25", "2026-11-26T12:00:00-05:00"), 1, "until stops before a timestamp's day");
+    assert_eq!(on(&mut s, "2026-11-26", "2026-11-26"), 1, "a date takes the whole day");
+    assert_eq!(on(&mut s, "2026-11-25", "2026-11-26T12:00:00-05:00"), 1, "a timestamp stops at that instant");
+    assert_eq!(on(&mut s, "2026-11-25T19:00:00-05:00", "2026-11-27T18:00:01-05:00"), 2, "both ends by the start");
 }
 
 #[test]
@@ -423,6 +437,33 @@ fn effort_history_compares_loads_only_at_one_location() {
 }
 
 #[test]
+fn an_assisted_set_keeps_to_its_gym_and_a_warm_up_says_so() {
+    let mut s = bench();
+    let set = |at: &str, gym: &str, kg: i64, warmup: bool| {
+        let mut p = json!({"activity_id": "assisted_pull_up", "location_id": gym, "time": {"start": at},
+            "metrics": {"assistance": {"value": kg, "unit": "kg"}, "reps": {"value": 8}}});
+        if warmup {
+            p["warmup"] = true.into();
+        }
+        p
+    };
+    s.log("effort", None, set("2026-11-18T18:00:00Z", "example_gym", 40, true));
+    s.log("effort", None, set("2026-11-18T18:05:00Z", "example_gym", 20, false));
+    s.log("effort", None, set("2026-11-20T18:00:00Z", "home", 30, false));
+    let out = s.run("effort history", json!({"activity": "assisted_pull_up", "location": "example_gym"}));
+    let warmups: Vec<Option<&Value>> =
+        out["times"].as_array().unwrap().iter().map(|t| t["sets"][0].get("warmup")).collect();
+    assert_eq!((&out["elsewhere"], warmups), (&json!(false), vec![None, Some(&json!(true))]));
+    let activity = s.run("list", json!({"kind": "activity", "id": "assisted_pull_up", "detail": "payload"}));
+    assert_eq!(activity["items"][0]["payload"]["default_metrics"], json!(["assistance", "reps"]), "{activity}");
+    s.log("planned_session", Some(MON), json!({"time": {"start": "2026-11-25T18:00:00Z"}, "name": "Pull",
+        "blocks": [{"efforts": [{"activity_id": "assisted_pull_up", "warmup": true}, {"activity_id": "assisted_pull_up"}]}]}));
+    let planned = s.run("list", json!({"kind": "planned_session", "id": MON}));
+    let efforts = &planned["items"][0]["blocks"][0]["efforts"];
+    assert_eq!((efforts[0].get("warmup"), efforts[1].get("warmup")), (Some(&json!(true)), None), "{planned}");
+}
+
+#[test]
 fn effort_history_without_loads_ignores_the_location() {
     let mut s = bench();
     squat(&mut s, "2026-11-20T18:00:00Z", Some("home"), None, None);
@@ -478,7 +519,7 @@ fn schema_names_every_schema_and_serves_each() {
 #[test]
 fn validate_answers_as_log_would() {
     let mut s = bench();
-    let legs = json!({"scheduled_on": "2026-11-25", "name": "Legs",
+    let legs = json!({"time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"}, "name": "Legs",
         "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}]});
     let mut typo = legs.clone();
     typo["blocks"][0]["efforts"][0]["activity_id"] = "back_squat".into();
@@ -542,7 +583,7 @@ fn erase_says_what_still_links_to_the_record() {
     let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T18:00:00Z"}})));
     squat(&mut s, "2026-11-20T18:00:00Z", None, Some(&sid), None);
     s.log("plan", Some(&sid), json!({"name": "Strength", "starts_on": "2026-11-23"}));
-    let legs = json!({"name": "Legs", "scheduled_on": "2026-11-25",
+    let legs = json!({"name": "Legs", "time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"},
         "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}], "links": {"part_of": {"kind": "plan", "id": sid}}});
     s.log("planned_session", None, legs);
     let out = s.run("erase", json!({"kind": "session", "id": sid}));
@@ -793,7 +834,7 @@ fn review_summarizes_recent_training() {
         s.log(
             "planned_session",
             Some(id),
-            json!({"scheduled_on": day, "name": name, "location_id": "example_gym",
+            json!({"time": {"start": format!("{day}T00:00:00")}, "name": name, "location_id": "example_gym",
             "blocks": [{"efforts": [{"activity_id": "x.barbell_row"}]}]}),
         );
     }
@@ -813,7 +854,10 @@ fn review_summarizes_recent_training() {
     let session = json!({"kind": "session", "id": S1, "payload": {"name": "Pull", "location_id": "example_gym",
         "links": {"answers": {"kind": "planned_session", "id": MON}},
         "time": {"start": "2026-11-16T12:00:00-05:00", "end": "2026-11-16T12:45:00-05:00"}}});
-    s.log("batch", None, Value::Array(std::iter::once(session).chain(sets).collect()));
+    let warm_up = json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "warmup": true,
+        "time": {"start": "2026-11-16T11:58:00-05:00"}, "links": {"part_of": {"kind": "session", "id": S1}},
+        "metrics": {"reps": {"value": 10}, "load": {"value": 40, "unit": "kg"}}}});
+    s.log("batch", None, Value::Array([session, warm_up].into_iter().chain(sets).collect()));
 
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));
@@ -826,7 +870,7 @@ fn review_summarizes_recent_training() {
     assert_eq!(
         out["plan_adherence"],
         json!({"planned": 2, "done": 1,
-        "missed": [{"id": WED, "scheduled_on": "2026-11-18", "name": "Pull again"}]})
+        "missed": [{"id": WED, "local_date": "2026-11-18", "name": "Pull again"}]})
     );
     let sets = json!([{"load": "60 kg", "reps": 8, "rpe": 7.5}, {"reps": "8-10", "side": "left"}]);
     assert_eq!(
@@ -1010,7 +1054,7 @@ fn every_failure_has_one_code() {
     let code = |r: Result<Value, Error>| r.unwrap_err().to_json();
     let missing = code(s.try_run("versions", json!({"kind": "plan", "id": PLAN})));
     assert_eq!(missing, json!({"error": "not_found", "message": format!("no plan {PLAN}")}));
-    let plan = json!({"scheduled_on": "2026-11-25", "name": "Legs",
+    let plan = json!({"time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"}, "name": "Legs",
         "blocks": [{"efforts": [{"activity_id": "back_squat"}]}]});
     let hinted = code(s.try_run("log", json!({"kind": "planned_session", "payload": plan})));
     assert_eq!(hinted["error"], "invalid");
