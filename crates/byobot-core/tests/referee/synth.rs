@@ -453,7 +453,7 @@ impl Gen {
             let id = format!("weigh-{d}-{t}");
             let sample = json!({"source": "apple_health", "source_id": id, "type": t, "start": stamp(at, 0),
                     "end": stamp(at, 0), "value": v, "unit": u});
-            (sample_type(t).to_string(), id, sample)
+            (sample_type(t).unwrap().to_string(), id, sample)
         })
         .collect();
         self.add(at, Op::Ingest(self.phone(d).into(), "apple_health", samples));
