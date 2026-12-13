@@ -299,7 +299,10 @@ fn only_authored_kinds_and_overlays_are_removed() {
     assert!(m.contains("isn't removed by hand"), "{m}");
     let overlay = writes::exclude(&mut s, &me(), &target, None).unwrap();
     let gone = writes::remove(&mut s, &me(), "overlay", &rid(&overlay), Some("changed my mind")).unwrap();
-    assert_eq!((gone["op"].as_str(), &gone["payload"]), (Some("retract"), &json!({"reason": "changed my mind"})));
+    assert_eq!(
+        (gone["op"].as_str(), &gone["payload"], &gone["reason"]),
+        (Some("retract"), &json!({}), &json!("changed my mind"))
+    );
 }
 
 #[test]
@@ -358,7 +361,7 @@ fn a_removal_keeps_its_reason_only_when_there_is_one() {
     let mut s = open(&d, "a");
     let e = log(&mut s, "effort", None, effort(5));
     let gone = writes::remove(&mut s, &me(), "effort", &rid(&e), Some("")).unwrap();
-    assert_eq!(gone["payload"], json!({}));
+    assert_eq!((&gone["payload"], gone.get("reason")), (&json!({}), None));
     assert!(matches!(writes::remove(&mut s, &me(), "effort", &rid(&e), None), Err(Error::NotFound(_))));
 }
 
@@ -1041,4 +1044,21 @@ fn an_observation_keeps_its_reference_range() {
     );
     let listed = reads::list(&s, "observation", &Map::new(), reads::Detail::Full, 10).unwrap();
     assert_eq!(listed["items"][0]["reference"], range);
+}
+
+#[test]
+fn an_erase_blanks_each_reason_and_a_whole_copy_after_it_is_a_duplicate() {
+    let d = Scratch::new();
+    let mut a = open(&d, "a");
+    let mut b = peer(&d, &a, "b");
+    let e = log(&mut a, "effort", None, effort(5));
+    let gone = writes::remove(&mut a, &me(), "effort", &rid(&e), Some("example_secret_sport")).unwrap();
+    assert!(secret_on_disk(&d, "a"));
+    writes::erase(&mut a, &me(), "effort", &rid(&e), false).unwrap();
+    assert!(!secret_on_disk(&d, "a"));
+    let held = a.event(gone["id"].as_str().unwrap()).unwrap().unwrap();
+    assert_eq!((held.get("reason"), &held["erased_by"].is_string()), (None, &true));
+    assert_eq!(a.accept(&gone).unwrap().0, Outcome::Duplicate);
+    sync(&mut a, &mut b);
+    assert!(b.events(0).unwrap().iter().all(|e| e.get("reason").is_none()));
 }

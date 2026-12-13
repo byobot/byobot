@@ -88,6 +88,10 @@
       "$ref": "common.schema.json#/$defs/uuid",
       "description": "Set by undo: the event this one takes back."
     },
+    "reason": {
+      "$ref": "common.schema.json#/$defs/text",
+      "description": "Why it was written, such as why a set was removed. Never on an erase or a source's event; erasing a record blanks it with the payload."
+    },
     "erased_by": {
       "$ref": "common.schema.json#/$defs/uuid",
       "description": "Set when the record was erased: the erase event. The payload is then empty."
@@ -141,12 +145,7 @@
       "then": {
         "properties": {
           "payload": {
-            "additionalProperties": false,
-            "properties": {
-              "reason": {
-                "$ref": "common.schema.json#/$defs/text"
-              }
-            }
+            "maxProperties": 0
           }
         }
       }
@@ -176,6 +175,11 @@
               "required": [
                 "erased_by"
               ]
+            },
+            {
+              "required": [
+                "reason"
+              ]
             }
           ]
         }
@@ -192,6 +196,11 @@
           "payload": {
             "maxProperties": 0
           }
+        },
+        "not": {
+          "required": [
+            "reason"
+          ]
         }
       }
     },
@@ -339,8 +348,17 @@
           }
         },
         "not": {
-          "required": [
-            "reverts"
+          "anyOf": [
+            {
+              "required": [
+                "reverts"
+              ]
+            },
+            {
+              "required": [
+                "reason"
+              ]
+            }
           ]
         }
       }
@@ -387,9 +405,6 @@
         "properties": {
           "prev": {
             "maxItems": 1
-          },
-          "payload": {
-            "maxProperties": 0
           }
         }
       }

@@ -458,8 +458,8 @@ pub fn remove(store: &mut Store, actor: &Value, kind: &str, rid: &str, reason: O
         return Err(invalid(format!("{kind} isn't removed by hand")));
     }
     let found = live(store, kind, rid)?;
-    let payload = reason.filter(|r| !r.is_empty()).map_or(json!({}), |r| json!({"reason": r}));
-    let change = Change { op: "retract".into(), ..put(kind, rid, payload, Some(&found)) };
+    let change =
+        Change { op: "retract".into(), reason: reason.map(str::to_string), ..put(kind, rid, json!({}), Some(&found)) };
     Ok(one(store.write(actor, &[change])?))
 }
 

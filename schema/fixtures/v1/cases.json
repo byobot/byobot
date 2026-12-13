@@ -674,7 +674,33 @@
   {
    "name": "effort/retract",
    "outcome": "accepted",
-   "description": "Removing a set is a write like any edit.",
+   "description": "Removing a set is a write like any edit; it may say why.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-00000000000b",
+    "schema_version": 1,
+    "record": {
+     "kind": "effort",
+     "id": "019aa000-0000-7000-8000-000000000104"
+    },
+    "op": "retract",
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [
+     "019aa000-0000-7000-8000-000000000009"
+    ],
+    "reason": "Logged twice.",
+    "payload": {}
+   }
+  },
+  {
+   "name": "effort/retract_reason_in_payload",
+   "outcome": "rejected",
+   "description": "A retract carries nothing in its payload; why goes in `reason`.",
    "data": {
     "id": "019aa000-0000-7000-8000-00000000000b",
     "schema_version": 1,
@@ -3412,7 +3438,7 @@
   {
    "name": "source_record/retract_with_reason",
    "outcome": "rejected",
-   "description": "A source's retract carries nothing, so two devices write the same event.",
+   "description": "A source's event carries no reason, so two devices write the same event.",
    "data": {
     "id": "c4922a4b-df1f-50d2-a898-e67a4d540ba9",
     "schema_version": 1,
@@ -3431,9 +3457,8 @@
     "prev": [
      "1cefa2cd-1024-56cf-94b6-9bd77f0b595c"
     ],
-    "payload": {
-     "reason": "Deleted."
-    }
+    "reason": "Deleted.",
+    "payload": {}
    }
   },
   {
@@ -3461,6 +3486,32 @@
     "payload": {
      "reason": "Wrong weight"
     }
+   }
+  },
+  {
+   "name": "erase/with_reason",
+   "outcome": "rejected",
+   "description": "An erase says nothing about what it destroys, not even why.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000025",
+    "schema_version": 1,
+    "record": {
+     "kind": "effort",
+     "id": "019aa000-0000-7000-8000-000000000104"
+    },
+    "op": "erase",
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [
+     "019aa000-0000-7000-8000-000000000009"
+    ],
+    "reason": "Wrong person.",
+    "payload": {}
    }
   },
   {
@@ -3519,6 +3570,32 @@
       }
      }
     },
+    "erased_by": "019aa000-0000-7000-8000-000000000017"
+   }
+  },
+  {
+   "name": "blanked/with_reason",
+   "outcome": "rejected",
+   "description": "A blanked event keeps nothing of its reason either.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000005",
+    "schema_version": 1,
+    "record": {
+     "kind": "effort",
+     "id": "019aa000-0000-7000-8000-000000000104"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795131000000-000000",
+    "ts": "2026-11-21T07:10:30-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000ab01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "reason": "Logged twice.",
+    "payload": {},
     "erased_by": "019aa000-0000-7000-8000-000000000017"
    }
   },

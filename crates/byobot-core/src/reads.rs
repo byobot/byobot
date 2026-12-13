@@ -181,7 +181,7 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, detail: Det
         let instant = "CAST(round((julianday(ts) - 2440587.5) * 86400000) AS INTEGER)";
         w.between(filters, "substr(ts, 1, 10)", Some(instant))?;
         let sql = "SELECT seq, id, kind, record_id, op, hlc, ts, device_id, actor_kind, actor_id, actor_model, batch, \
-                   reverts, payload FROM events";
+                   reverts, reason, payload FROM events";
         (sql.to_string(), "seq DESC")
     } else {
         let &(_, table, time, order) = LISTS.iter().find(|l| l.0 == kind).ok_or_else(|| unknown(kind))?;
