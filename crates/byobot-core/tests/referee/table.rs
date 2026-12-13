@@ -436,6 +436,11 @@ fn an_assisted_set_keeps_to_its_gym_and_a_warm_up_says_so() {
     assert_eq!((&out["elsewhere"], warmups), (&json!(false), vec![None, Some(&json!(true))]));
     let activity = s.run("list", json!({"kind": "activity", "id": "assisted_pull_up", "detail": "payload"}));
     assert_eq!(activity["items"][0]["payload"]["default_metrics"], json!(["assistance", "reps"]), "{activity}");
+    s.log("planned_session", Some(MON), json!({"time": {"start": "2026-11-25T18:00:00Z"}, "name": "Pull",
+        "blocks": [{"efforts": [{"activity_id": "assisted_pull_up", "warmup": true}, {"activity_id": "assisted_pull_up"}]}]}));
+    let planned = s.run("list", json!({"kind": "planned_session", "id": MON}));
+    let efforts = &planned["items"][0]["blocks"][0]["efforts"];
+    assert_eq!((efforts[0].get("warmup"), efforts[1].get("warmup")), (Some(&json!(true)), None), "{planned}");
 }
 
 #[test]
