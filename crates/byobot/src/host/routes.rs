@@ -124,7 +124,7 @@ fn admit(host: &Host, mut request: Request) -> Result<(Request, String), Respons
     }
     let actor = json!({"kind": "agent", "id": plain_text(&caller.app, 100)});
     request.extensions_mut().insert(Reach {
-        owner: host.store(&caller.account),
+        owner: host.store(&caller.account).map_err(|e| refusal(&e))?,
         actor: Some(actor),
         write: caller.access >= Access::Write,
     });
@@ -148,7 +148,9 @@ async fn deadline(request: Request, next: Next) -> Response {
 /// One sync exchange with a phone, as `byobot_core::sync` runs it. Only an app approved to keep a copy of the
 /// logbook syncs, since what it pushes can say anyone wrote it.
 async fn sync_with(request: Request) -> Response {
-    let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
+    let Some(reach) = request.extensions().get::<Reach>().cloned() else {
+        return refusal(&Error::Store("the request wasn't signed in".into()));
+    };
     let syncs = request.extensions().get::<Access>() == Some(&Access::Sync);
     let sent = match body_json(request).await {
         Ok(v) => v,
@@ -162,7 +164,9 @@ async fn sync_with(request: Request) -> Response {
 
 /// A command from the table, as over MCP: `POST /api/<tool name>` with its arguments as a JSON object.
 async fn api(Path(name): Path<String>, request: Request) -> Response {
-    let reach = request.extensions().get::<Reach>().cloned().expect("signed in");
+    let Some(reach) = request.extensions().get::<Reach>().cloned() else {
+        return refusal(&Error::Store("the request wasn't signed in".into()));
+    };
     let args = body_json(request).await;
     let Some(c) = commands::for_agents(true).find(|c| c.tool() == name) else {
         return refusal(&Error::NotFound(format!("no command {}", plain_text(&name, 60))));
@@ -176,7 +180,9 @@ async fn api(Path(name): Path<String>, request: Request) -> Response {
     if c.writes && !reach.write {
         return refusal(&read_only());
     }
-    let actor = reach.actor.clone().expect("a signed-in app is an agent");
+    let Some(actor) = reach.actor.clone() else {
+        return refusal(&Error::Store("a signed-in app has no actor".into()));
+    };
     answer(reach.owner.run(move |store| c.run(store, &actor, args)).await)
 }
 

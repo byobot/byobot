@@ -6,7 +6,7 @@ const MASCOT: &str = include_str!("../../../brand/mascot.json");
 
 /// The idle turtle beside the version, for a terminal; `plain` draws it in one color.
 pub fn banner(plain: bool) -> String {
-    let m: Value = serde_json::from_str(MASCOT).expect("the mascot is JSON");
+    let Ok(m) = serde_json::from_str::<Value>(MASCOT) else { return String::new() };
     let mut grid: Vec<Vec<char>> =
         m["grid"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|r| r.chars().collect()).collect();
     let (x, y) = (m["eyes_at"][0].as_u64().unwrap_or(0) as usize, m["eyes_at"][1].as_u64().unwrap_or(0) as usize);

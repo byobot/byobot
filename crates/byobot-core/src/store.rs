@@ -150,16 +150,17 @@ pub struct Options {
     pub trace: Option<Trace>,
 }
 
-impl Default for Options {
-    fn default() -> Options {
-        Options {
-            contract: Contract::shipped(),
-            library: Library::shipped(),
+impl Options {
+    /// The contract and library that ship with byobot, this machine's clock and UUIDv7 ids.
+    pub fn new() -> Result<Options> {
+        Ok(Options {
+            contract: Contract::shipped().map_err(Error::Store)?,
+            library: Library::shipped().map_err(Error::Store)?,
             device_id: None,
             wall: Box::new(Moment::now),
             new_id: Box::new(uuid7),
             trace: None,
-        }
+        })
     }
 }
 
@@ -241,22 +242,22 @@ impl Store {
             }
             if version == 0 {
                 s.set("store_id", &uuid7())?;
-                s.set("store_key", &hex(&random::<32>()))?;
+                s.set("store_key", &hex(&random::<32>()?))?;
                 let device = device_id.map_or_else(uuid7, String::from);
                 s.set("device_id", &device)?;
-                s.set("hlc", &Reading::new(0, 0).format().expect("zero is in range"))?;
+                s.set("hlc", &Reading::new(0, 0).format()?)?;
                 reducers::seed_library(&s.conn, &s.library)?;
                 s.conn.pragma_update(None, "user_version", STORE_VERSION)?;
             } else if let Some(device) = device_id {
                 s.set("device_id", device)?;
             }
             // recorded with the rebuild, so one cut short runs again on the next open
-            s.set("shape", &shape(&s.contract, &s.library))
+            s.set("shape", &shape(&s.contract, &s.library)?)
         })
     }
 
     fn reshaped(&self) -> Result<bool> {
-        Ok(self.get("shape")? != Some(shape(&self.contract, &self.library)))
+        Ok(self.get("shape")? != Some(shape(&self.contract, &self.library)?))
     }
 
     /// Writes inside commit together; nested, they roll back on their own.
@@ -547,7 +548,11 @@ impl Store {
             self.conn.execute(
                 "INSERT INTO clocks VALUES (?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET \
                  hlc = max(hlc, excluded.hlc), seen_at = excluded.seen_at",
-                params![e["device_id"].as_str().unwrap_or_default(), hlc, wall.stamp()],
+                params![
+                    e["device_id"].as_str().unwrap_or_default(),
+                    hlc,
+                    wall.stamp().map_err(|_| invalid("the clock is out of range"))?
+                ],
             )?;
         }
         Ok(())
@@ -788,7 +793,7 @@ impl Store {
     pub fn export(&mut self) -> Result<Vec<String>> {
         // in one read transaction, so a write meanwhile can't make the count disagree
         let (events, key) = self.snapshot(|s| Ok((s.events(0)?, s.meta("store_key"))))?;
-        let at = (self.wall)().stamp();
+        let at = (self.wall)().stamp().map_err(|_| invalid("the clock is out of range"))?;
         let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": SCHEMA_VERSION,
             "store_id": self.store_id(), "store_key": key, "exported_at": at, "events": events.len()});
         let lines = std::iter::once(head).chain(events).map(|v| jcs(&v).map(|t| t + "\n"));
@@ -938,8 +943,9 @@ impl Store {
             .collect();
         let payload = if op == "erase" { json!({}) } else { change.payload.clone().unwrap_or_else(|| json!({})) };
         let id = change.event_id.clone().unwrap_or_else(|| (self.new_id)());
+        let ts = wall.stamp().map_err(|_| invalid("the clock is out of range"))?;
         let mut event = json!({"id": id, "schema_version": SCHEMA_VERSION, "record": {"kind": kind, "id": rid},
-            "op": op, "hlc": hlc, "ts": wall.stamp(), "device_id": self.device_id(), "actor": actor, "prev": prev,
+            "op": op, "hlc": hlc, "ts": ts, "device_id": self.device_id(), "actor": actor, "prev": prev,
             "payload": payload});
         if op == "put" {
             let shipped = self.contract.version(kind);
@@ -986,9 +992,9 @@ pub(crate) fn text(s: &str) -> SqlValue {
     SqlValue::Text(s.into())
 }
 
-fn shape(contract: &Contract, library: &Library) -> String {
-    let parts = json!([DDL, reducers::ddl(), reducers::RULES, contract.fingerprint(), library.fingerprint()]);
-    sha256_hex(&jcs(&parts).expect("text is finite"))
+fn shape(contract: &Contract, library: &Library) -> Result<String> {
+    let parts = json!([DDL, reducers::ddl(), reducers::RULES, contract.fingerprint()?, library.fingerprint()]);
+    Ok(sha256_hex(&jcs(&parts)?))
 }
 
 /// An event without what erase blanks.
@@ -1078,10 +1084,10 @@ fn private(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn random<const N: usize>() -> [u8; N] {
+fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).expect("the system has randomness");
-    bytes
+    getrandom::fill(&mut bytes).map_err(|e| Error::Store(format!("no randomness: {e}")))?;
+    Ok(bytes)
 }
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -1111,7 +1117,7 @@ mod tests {
     #[test]
     fn a_day_ahead_is_a_runaway_clock() {
         let wall = Moment { micros: 1_795_100_000_000_000, offset_minutes: 0 };
-        let ts = |ms: i64| json!(Moment { micros: ms * 1000, offset_minutes: 60 }.stamp());
+        let ts = |ms: i64| json!(Moment { micros: ms * 1000, offset_minutes: 60 }.stamp().unwrap());
         assert!(!runaway(&ts(wall.millis() + 86_400_000), wall));
         assert!(runaway(&ts(wall.millis() + 86_400_001), wall));
         assert!(!runaway(&ts(wall.millis() - 86_400_001), wall));
@@ -1135,7 +1141,7 @@ mod tests {
         });
         Store::open(
             path,
-            Options { device_id: Some("0193a0b0-0000-7000-8000-00000000aa01".into()), wall, ..Options::default() },
+            Options { device_id: Some("0193a0b0-0000-7000-8000-00000000aa01".into()), wall, ..Options::new().unwrap() },
         )
         .unwrap()
     }
@@ -1241,7 +1247,7 @@ mod tests {
             other.execute_batch("CREATE TABLE notes (text TEXT)").unwrap();
             other.pragma_update(None, "user_version", version).unwrap();
             drop(other);
-            let open = Store::open(&path, Options::default());
+            let open = Store::open(&path, Options::new().unwrap());
             assert!(matches!(open, Err(Error::Store(_))), "{name}");
             let other = Connection::open(&path).unwrap();
             let mode: String = other.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();

@@ -76,7 +76,7 @@ impl Credentials {
     }
 
     pub fn save(&self, secret: &Value) -> Result<(), Error> {
-        let data = serde_json::to_vec(secret).expect("JSON");
+        let data = serde_json::to_vec(secret).map_err(|e| Error::Store(format!("can't write the sign-in: {e}")))?;
         if self.keychain {
             // on stdin, so the secret never shows in the process list
             let line =
@@ -149,8 +149,10 @@ fn security(args: &[&str], input: Option<&str>) -> Result<std::process::Output, 
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| Error::Store(format!("can't reach the Keychain: {e}")))?;
-    if let Some(text) = input {
-        let _ = child.stdin.take().expect("piped").write_all(text.as_bytes());
+    if let Some(text) = input
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        let _ = stdin.write_all(text.as_bytes());
     }
     child.wait_with_output().map_err(|e| Error::Store(format!("can't reach the Keychain: {e}")))
 }

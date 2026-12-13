@@ -50,7 +50,7 @@ impl Home {
         {
             return Err(Error::NotFound(format!("no profile {name}; run `byobot --profile {name} init` to make it")));
         }
-        Store::open(&self.store_path(), Options::default())
+        Store::open(&self.store_path(), Options::new()?)
     }
 }
 

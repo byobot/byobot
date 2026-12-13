@@ -50,7 +50,8 @@ fn vocabulary_is_sorted_unique_names() {
         let list: Vec<_> = list.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         assert!(list.is_sorted() && list.windows(2).all(|w| w[0] != w[1]), "{kind} must be sorted, without repeats");
         for name in list {
-            let errors = Contract::shipped().payload_errors("activity", &serde_json::json!({"name": name}), Some(name));
+            let errors =
+                Contract::shipped().unwrap().payload_errors("activity", &serde_json::json!({"name": name}), Some(name));
             assert!(errors.is_empty(), "{name}: {errors:?}");
         }
     }
@@ -64,7 +65,7 @@ fn every_activity_is_valid_and_uses_the_vocabulary() {
     let mut seen = BTreeSet::new();
     for (id, a) in activities() {
         assert!(is_id(&id), "{id}: name the file by its id, lowercase words joined by underscores");
-        let errors = Contract::shipped().payload_errors("activity", &Value::Object(a.clone()), Some(&id));
+        let errors = Contract::shipped().unwrap().payload_errors("activity", &Value::Object(a.clone()), Some(&id));
         assert!(errors.is_empty(), "{id}: {errors:?}");
         assert!(!a.contains_key("id"), "{id}: the file name is the id");
         let targets = a.get("targets").and_then(Value::as_object).cloned().unwrap_or_default();
