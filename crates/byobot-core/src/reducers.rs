@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS planned_blocks (
   PRIMARY KEY (planned_session_id, id));
 CREATE TABLE IF NOT EXISTS planned_efforts (
   planned_session_id TEXT NOT NULL, block_id TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL,
-  activity_id TEXT NOT NULL, side TEXT, PRIMARY KEY (planned_session_id, id));
+  activity_id TEXT NOT NULL, side TEXT, warmup INTEGER, PRIMARY KEY (planned_session_id, id));
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, plan_id TEXT, planned_session_id TEXT, name TEXT, location_id TEXT,
   started_at TEXT NOT NULL, ended_at TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL,
@@ -41,7 +41,8 @@ CREATE INDEX IF NOT EXISTS sessions_start ON sessions (start_ms);
 CREATE INDEX IF NOT EXISTS sessions_day ON sessions (local_date);
 CREATE TABLE IF NOT EXISTS efforts (
   id TEXT PRIMARY KEY, session_id TEXT, activity_id TEXT NOT NULL, planned_session_id TEXT,
-  planned_effort_id TEXT, round INTEGER, side TEXT, location_id TEXT, started_at TEXT NOT NULL, ended_at TEXT,
+  planned_effort_id TEXT, round INTEGER, side TEXT, warmup INTEGER, location_id TEXT, started_at TEXT NOT NULL,
+  ended_at TEXT,
   start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, zone TEXT,
   status TEXT);
 CREATE INDEX IF NOT EXISTS efforts_start ON efforts (start_ms);
@@ -397,6 +398,7 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
                     Sql::Integer(ei as i64),
                     sql(need(effort, "activity_id")?)?,
                     sql(get(effort, "side")?)?,
+                    sql(get(effort, "warmup")?)?,
                 ],
             )?;
             metrics(conn, c, owner, get(effort, "metrics")?, effort_id, &BTreeMap::new())?;
@@ -442,6 +444,7 @@ fn effort(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
             sql(link(p, "answers", "part")?)?,
             sql(get(p, "round")?)?,
             sql(get(p, "side")?)?,
+            sql(get(p, "warmup")?)?,
             sql(get(p, "location_id")?)?,
             start,
             end,

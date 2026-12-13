@@ -144,6 +144,7 @@
         "id": { "$ref": "common.schema.json#/$defs/id" },
         "activity_id": { "$ref": "common.schema.json#/$defs/activity_id" },
         "side": { "$ref": "#/$defs/side" },
+        "warmup": { "const": true, "description": "A warm-up, left out of training totals." },
         "metrics": { "$ref": "common.schema.json#/$defs/metrics", "description": "Targets." },
         "notes": { "$ref": "common.schema.json#/$defs/text" }
       }
@@ -209,6 +210,7 @@
         "activity_id": { "$ref": "common.schema.json#/$defs/activity_id" },
         "round": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Which round of the planned block." },
         "side": { "$ref": "#/$defs/side" },
+        "warmup": { "const": true, "description": "A warm-up, left out of training totals." },
         "location_id": { "$ref": "common.schema.json#/$defs/slug", "description": "Omit to take the session's." },
         "metrics": { "$ref": "common.schema.json#/$defs/metrics", "description": "What happened." },
         "notes": { "$ref": "common.schema.json#/$defs/text" },

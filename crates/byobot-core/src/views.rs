@@ -12,7 +12,7 @@ pub(crate) const VIEWS: [(&str, &str); 5] = [
 
 const STRENGTH_SETS: &str = r#"
 CREATE VIEW IF NOT EXISTS strength_sets AS
-SELECT e.id, e.activity_id, e.session_id, e.local_date, e.started_at, e.round, e.side,
+SELECT e.id, e.activity_id, e.session_id, e.local_date, e.started_at, e.round, e.side, e.warmup,
   coalesce(e.location_id, s.location_id) AS location_id,
   (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'reps') AS reps,
   (SELECT std_value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'load')
@@ -93,7 +93,7 @@ SELECT s.local_date, s.activity_id, a.name AS activity_name, s.location_id, coun
   max(CASE WHEN s.reps BETWEEN 1 AND 12 THEN s.load_kg * (1 + s.reps / 30.0) END) AS max_e1rm_kg,
   avg(s.rpe) AS avg_rpe
 FROM strength_sets s LEFT JOIN activities a ON a.id = s.activity_id
-WHERE s.reps IS NOT NULL OR s.load_kg IS NOT NULL
+WHERE s.warmup IS NULL AND (s.reps IS NOT NULL OR s.load_kg IS NOT NULL)
 GROUP BY s.local_date, s.activity_id, s.location_id;"#;
 
 const WEEKLY_VOLUME_BY_MUSCLE: &str = r#"
@@ -104,4 +104,5 @@ SELECT date(s.local_date, '-6 days', 'weekday 1') AS week_start, m.value AS musc
 FROM strength_sets s JOIN activities a ON a.id = s.activity_id
 JOIN (SELECT 'main' AS role UNION ALL SELECT 'synergists') r
 JOIN json_each(a.targets, '$.' || r.role) m
+WHERE s.warmup IS NULL
 GROUP BY week_start, muscle;"#;

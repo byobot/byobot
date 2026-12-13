@@ -168,7 +168,7 @@ fn exercises(store: &Store, first: &str, last: &str) -> Result<(Vec<Value>, Week
     }
     let sql = "SELECT e.id, e.activity_id, e.local_date, e.side, coalesce(e.location_id, s.location_id) AS location_id \
                FROM efforts e LEFT JOIN sessions s ON s.id = e.session_id \
-               WHERE e.local_date >= ? AND e.local_date <= ? ORDER BY e.start_ms, e.id";
+               WHERE e.warmup IS NULL AND e.local_date >= ? AND e.local_date <= ? ORDER BY e.start_ms, e.id";
     let mut occasions: Vec<Occasion> = vec![];
     let mut weekly = Weekly::new();
     for e in objects(store, sql, &[text(first), text(last)])? {

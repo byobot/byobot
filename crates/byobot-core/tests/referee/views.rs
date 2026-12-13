@@ -28,7 +28,12 @@ fn lift(activity: &str, start: &str, reps: i64, kg: Option<f64>, rpe: Option<f64
     New { kind: "effort".into(), id: None, payload }
 }
 
-/// A store with sets of one row.
+fn warmup(mut set: New) -> New {
+    set.payload["warmup"] = true.into();
+    set
+}
+
+/// A store with sets of one row, one of them a warm-up.
 fn fixture() -> Scratch {
     let d = Scratch::new();
     let mut s = open(&d);
@@ -42,6 +47,7 @@ fn fixture() -> Scratch {
         &me(),
         &[
             row,
+            warmup(lift("x.row", "2026-03-04T09:55:00-05:00", 10, Some(20.0), None, "example_gym")),
             lift("x.row", "2026-03-04T10:00:00-05:00", 8, Some(60.0), Some(7.0), "example_gym"),
             lift("x.row", "2026-03-04T10:05:00-05:00", 6, Some(70.0), Some(9.0), "example_gym"),
             lift("x.row", "2026-03-04T10:10:00-05:00", 20, None, None, "example_gym"),
@@ -85,6 +91,15 @@ fn exercise_progress_is_one_row_per_activity_location_and_day() {
     assert_rows(
         rows(&f, "SELECT location_id FROM exercise_progress ORDER BY local_date"),
         json!([{"location_id": "example_gym"}, {"location_id": "home"}, {"location_id": "example_gym"}]),
+    );
+}
+
+#[test]
+fn a_warm_up_is_a_strength_set_left_out_of_totals() {
+    let f = fixture();
+    assert_rows(
+        rows(&f, "SELECT reps, warmup FROM strength_sets WHERE local_date = '2026-03-04' ORDER BY started_at LIMIT 2"),
+        json!([{"reps": 10, "warmup": 1}, {"reps": 8, "warmup": null}]),
     );
 }
 

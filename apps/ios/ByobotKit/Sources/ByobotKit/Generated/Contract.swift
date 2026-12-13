@@ -233,14 +233,17 @@ public struct PlannedEffort: Codable, Equatable, Hashable, Sendable, Identifiabl
     public var id: String
     public var activityId: String
     public var side: Side?
+    /// A warm-up, left out of training totals.
+    public var warmup: Bool?
     /// Targets.
     public var metrics: Metrics?
     public var notes: String?
 
-    public init(id: String, activityId: String, side: Side? = nil, metrics: Metrics? = nil, notes: String? = nil) {
+    public init(id: String, activityId: String, side: Side? = nil, warmup: Bool? = nil, metrics: Metrics? = nil, notes: String? = nil) {
         self.id = id
         self.activityId = activityId
         self.side = side
+        self.warmup = warmup
         self.metrics = metrics
         self.notes = notes
     }
@@ -249,6 +252,7 @@ public struct PlannedEffort: Codable, Equatable, Hashable, Sendable, Identifiabl
         case id
         case activityId = "activity_id"
         case side
+        case warmup
         case metrics
         case notes
     }
@@ -379,13 +383,15 @@ public struct EffortPayload: Codable, Equatable, Hashable, Sendable {
     /// Which round of the planned block.
     public var round: Int?
     public var side: Side?
+    /// A warm-up, left out of training totals.
+    public var warmup: Bool?
     /// Omit to take the session's.
     public var locationId: String?
     /// What happened.
     public var metrics: Metrics?
     public var notes: String?
 
-    public init(time: RecordTime, origin: Origin? = nil, status: RecordStatus? = nil, links: Links? = nil, attachments: [Attachment]? = nil, activityId: String, round: Int? = nil, side: Side? = nil, locationId: String? = nil, metrics: Metrics? = nil, notes: String? = nil) {
+    public init(time: RecordTime, origin: Origin? = nil, status: RecordStatus? = nil, links: Links? = nil, attachments: [Attachment]? = nil, activityId: String, round: Int? = nil, side: Side? = nil, warmup: Bool? = nil, locationId: String? = nil, metrics: Metrics? = nil, notes: String? = nil) {
         self.time = time
         self.origin = origin
         self.status = status
@@ -394,6 +400,7 @@ public struct EffortPayload: Codable, Equatable, Hashable, Sendable {
         self.activityId = activityId
         self.round = round
         self.side = side
+        self.warmup = warmup
         self.locationId = locationId
         self.metrics = metrics
         self.notes = notes
@@ -408,6 +415,7 @@ public struct EffortPayload: Codable, Equatable, Hashable, Sendable {
         case activityId = "activity_id"
         case round
         case side
+        case warmup
         case locationId = "location_id"
         case metrics
         case notes

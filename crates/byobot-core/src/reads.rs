@@ -295,7 +295,7 @@ fn shape(
         for block in &mut blocks {
             let bid = block["id"].as_str().unwrap_or_default().to_string();
             block.insert("metrics".into(), metrics(store, kind, &id, &bid)?.into());
-            let sql = "SELECT id, activity_id, side FROM planned_efforts WHERE planned_session_id = ? AND block_id = ? \
+            let sql = "SELECT id, activity_id, side, warmup FROM planned_efforts WHERE planned_session_id = ? AND block_id = ? \
                        ORDER BY position";
             let mut efforts = objects(store, sql, &[text(&id), text(&bid)])?;
             for effort in &mut efforts {
