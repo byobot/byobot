@@ -1,5 +1,14 @@
 //! The command line, run as a program.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::dbg_macro,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "clippy.toml's test allowances only reach paths starting with tests/, and this crate lives under crates/"
+)]
+
 mod support;
 
 use std::io::Read;

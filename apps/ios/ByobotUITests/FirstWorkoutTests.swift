@@ -26,22 +26,21 @@ final class FirstWorkoutTests: XCTestCase {
         screenshot("1 server")
         app.buttons["Sign in"].tap()
 
-        let page = signInPage()
+        let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
         let name = page.textFields.firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 30), "the server's sign-in page")
+        let secret = page.secureTextFields.firstMatch
+        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in a browser outside the app")
+        // The keyboard covers the password field once it's up, so fill that first, then the account above it.
+        secret.tap()
+        secret.typeText(password)
         name.tap()
         name.typeText(account)
-        // The keyboard covers the password field and Allow, so move and send with it as a person would.
-        page.buttons["Next"].tap()
-        let secret = page.secureTextFields.firstMatch
-        secret.typeText(password)
         screenshot("2 sign in")
-        secret.typeText("\n")
-        // iOS may offer to save the password, and holds the sign-in until that's answered.
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 10) { notNow.tap() }
-
+        name.typeText("\n")
+        // iOS may offer to save the password; answer it only if it holds the sign-in, as others leave with the page.
         let start = app.buttons["Start"]
+        let notNow = app.buttons["Not Now"]
+        if !start.waitForExistence(timeout: 15) && notNow.exists { notNow.tap() }
         XCTAssertTrue(start.waitForExistence(timeout: 60), "today's planned session, from the server")
         screenshot("3 today")
         start.tap()
@@ -69,12 +68,6 @@ final class FirstWorkoutTests: XCTestCase {
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
         screenshot("7 sent")
-    }
-
-    /// The server's page in the sign-in browser, which runs outside the app.
-    private func signInPage() -> XCUIApplication {
-        let browser = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        return browser.wait(for: .runningForeground, timeout: 15) ? browser : app
     }
 
     private func screenshot(_ name: String) {

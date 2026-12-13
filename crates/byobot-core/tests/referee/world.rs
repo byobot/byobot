@@ -131,7 +131,7 @@ impl Scratch {
 
 /// A store whose clock stands still at `micros`, in `offset_minutes`.
 pub fn at(micros: i64, offset_minutes: i32) -> Options {
-    Options { wall: Box::new(move || Moment { micros, offset_minutes }), ..Options::default() }
+    Options { wall: Box::new(move || Moment { micros, offset_minutes }), ..Options::new().unwrap() }
 }
 
 impl Drop for Scratch {
@@ -215,7 +215,7 @@ impl World {
             replicas: BTreeMap::new(),
             changes: vec![],
             identity: None,
-            contract: Contract::shipped(),
+            contract: Contract::shipped().unwrap(),
             opened: 0,
         }
     }
@@ -242,7 +242,7 @@ impl World {
             Box::new(move || at.get())
         };
         let new_id = device_ids(name, counter.clone());
-        let options = Options { contract, device_id: Some(device(name)), wall, new_id, ..Options::default() };
+        let options = Options { contract, device_id: Some(device(name)), wall, new_id, ..Options::new().unwrap() };
         let store = Store::open(&path, options).unwrap();
         let mut rep = Rep {
             store,
@@ -388,7 +388,7 @@ impl World {
             device_id: Some(device(name)),
             wall: Box::new(move || at.get()),
             new_id: device_ids(name, rep.counter.clone()),
-            ..Options::default()
+            ..Options::new().unwrap()
         };
         rep.store = Store::open(&rep.path, options).unwrap();
         rep.shadow.upgrade(version);

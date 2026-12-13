@@ -26,7 +26,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Personal information, commits, wording and names
+      - name: Personal information, commits, wording, names and comments
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
           PR_TITLE: ${{ github.event.pull_request.title }}

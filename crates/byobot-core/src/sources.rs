@@ -96,12 +96,15 @@ fn derived(store: &Store, namespace: &str, parts: Value) -> Result<String> {
     store.contract.derived(namespace, &parts).map_err(|_| invalid("unreadable id"))
 }
 
-fn sample_fields() -> &'static BTreeSet<String> {
-    static FIELDS: OnceLock<BTreeSet<String>> = OnceLock::new();
-    FIELDS.get_or_init(|| {
-        let health = contract::shipped_schema("health.schema.json");
-        health["$defs"]["sample"]["properties"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).collect()
-    })
+fn sample_fields() -> Result<&'static BTreeSet<String>> {
+    static FIELDS: OnceLock<std::result::Result<BTreeSet<String>, String>> = OnceLock::new();
+    match FIELDS.get_or_init(|| {
+        let health = contract::shipped_schema("health.schema.json")?;
+        Ok(health["$defs"]["sample"]["properties"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).collect())
+    }) {
+        Ok(fields) => Ok(fields),
+        Err(e) => Err(Error::Store(e.clone())),
+    }
 }
 
 pub fn sample_type(hk_type: &str) -> &'static str {
@@ -122,11 +125,12 @@ pub fn ingest_samples(store: &mut Store, samples: &[Value], deleted: &[Value]) -
         let (Some(HEALTH), Some(source_id), Some(hk)) = (field("source"), field("source_id"), field("type")) else {
             return Err(invalid("each sample needs source apple_health, a source_id and a type"));
         };
+        let fields = sample_fields()?;
         let mut kept: Map<String, Value> = s
             .as_object()
             .into_iter()
             .flatten()
-            .filter(|(k, _)| sample_fields().contains(*k))
+            .filter(|(k, _)| fields.contains(*k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         for k in ["device", "origin_app"] {
@@ -204,7 +208,8 @@ fn stamped(store: &mut Store, rid: &str, payload: Value) -> Result<Value> {
     if let Some(micros) = RevisionOrder::of(&found).micros.filter(|&m| at.micros <= m) {
         at.micros = micros + 1000;
     }
-    Ok(mappers::stamped(payload, &at.stamp()))
+    let stamp = at.stamp().map_err(|_| invalid("the clock is out of range"))?;
+    Ok(mappers::stamped(payload, &stamp))
 }
 
 /// The current revision sent again with only a newer revision time, as a day's running total is.

@@ -17,8 +17,9 @@ type Frames = Vec<(Grid, f64)>;
 
 struct Mascot(Value);
 
-fn grid(rows: &Value) -> Grid {
-    rows.as_array().unwrap().iter().map(|r| r.as_str().unwrap().chars().collect()).collect()
+fn grid(rows: &Value) -> Result<Grid, String> {
+    let rows = rows.as_array().ok_or("a mascot grid is a list")?;
+    rows.iter().map(|r| Ok(r.as_str().ok_or("a mascot row is text")?.chars().collect())).collect()
 }
 
 fn text(grid: &Grid) -> Vec<String> {
@@ -39,57 +40,69 @@ fn stamp(grid: &mut Grid, x: usize, y: usize, rows: &Grid) {
     }
 }
 
-fn int(v: &Value) -> usize {
-    v.as_u64().unwrap() as usize
+fn int(v: &Value) -> Result<usize, String> {
+    Ok(v.as_u64().ok_or("a mascot count isn't a number")? as usize)
 }
 
-fn hold(v: &Value) -> f64 {
-    v.as_f64().unwrap()
+fn hold(v: &Value) -> Result<f64, String> {
+    v.as_f64().ok_or_else(|| "a mascot hold isn't a number".into())
 }
 
 impl Mascot {
-    fn palette(&self) -> Vec<(char, String)> {
-        let palette = self.0["palette"].as_object().unwrap();
-        palette.iter().map(|(k, v)| (k.chars().next().unwrap(), v["hex"].as_str().unwrap().into())).collect()
+    fn palette(&self) -> Result<Vec<(char, String)>, String> {
+        let palette = self.0["palette"].as_object().ok_or("the mascot palette is an object")?;
+        palette
+            .iter()
+            .map(|(k, v)| {
+                let key = k.chars().next().ok_or_else(|| format!("palette key {k} is empty"))?;
+                let hex = v["hex"].as_str().ok_or_else(|| format!("palette {k} has no hex"))?;
+                Ok((key, hex.into()))
+            })
+            .collect()
     }
 
-    fn color(&self, key: char) -> String {
-        self.palette().into_iter().find(|(k, _)| *k == key).unwrap().1
+    fn color(&self, key: char) -> Result<String, String> {
+        self.palette()?
+            .into_iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, hex)| hex)
+            .ok_or_else(|| format!("the mascot has no color {key}"))
     }
 
-    fn faces(&self) -> Vec<String> {
-        self.0["faces"].as_object().unwrap().keys().cloned().collect()
+    fn faces(&self) -> Result<Vec<String>, String> {
+        Ok(self.0["faces"].as_object().ok_or("the mascot faces are an object")?.keys().cloned().collect())
     }
 
-    fn eyes(&self, grid: &mut Grid, eyes: &Grid) {
+    fn eyes(&self, grid: &mut Grid, eyes: &Grid) -> Result<(), String> {
         let at = &self.0["eyes_at"];
-        stamp(grid, int(&at[0]), int(&at[1]), eyes);
+        stamp(grid, int(&at[0])?, int(&at[1])?, eyes);
+        Ok(())
     }
 
-    fn face(&self, face: &str) -> Grid {
+    fn face(&self, face: &str) -> Result<Grid, String> {
         grid(&self.0["faces"][face])
     }
 
-    fn pixels(&self, face: &str) -> Grid {
-        let mut out = grid(&self.0["grid"]);
-        self.eyes(&mut out, &self.face(face));
+    fn pixels(&self, face: &str) -> Result<Grid, String> {
+        let mut out = grid(&self.0["grid"])?;
+        self.eyes(&mut out, &self.face(face)?)?;
         if face == "sleeping" {
-            stamp(&mut out, 23, 0, &grid(&self.0["zzz"]));
+            stamp(&mut out, 23, 0, &grid(&self.0["zzz"])?);
         }
-        out
+        Ok(out)
     }
 
     /// The idle turtle without its empty rows.
-    fn turtle(&self) -> Grid {
-        self.pixels("idle").into_iter().filter(|r| r.iter().any(|&c| c != '.')).collect()
+    fn turtle(&self) -> Result<Grid, String> {
+        Ok(self.pixels("idle")?.into_iter().filter(|r| r.iter().any(|&c| c != '.')).collect())
     }
 
     /// A walk frame: the raised feet a pixel off the ground and the shell a pixel up.
-    fn step(&self, raised: &[Value]) -> Grid {
-        let mut out = self.pixels("idle");
+    fn step(&self, raised: &[Value]) -> Result<Grid, String> {
+        let mut out = self.pixels("idle")?;
         for foot in raised {
-            let span = &self.0["feet"][int(foot)];
-            let feet = int(&span[0])..int(&span[1]);
+            let span = &self.0["feet"][int(foot)?];
+            let feet = int(&span[0])?..int(&span[1])?;
             for y in 20..22 {
                 let below = out[y + 1][feet.clone()].to_vec();
                 out[y][feet.clone()].copy_from_slice(&below);
@@ -97,18 +110,18 @@ impl Mascot {
             out[22][feet].fill('.');
         }
         if raised.is_empty() {
-            return out;
+            return Ok(out);
         }
         let mut up = out[1..17].to_vec();
         up.push(out[16].clone());
         up.extend_from_slice(&out[17..]);
-        up
+        Ok(up)
     }
 
     /// A squat frame, 28 by 24: the legs `bend` pixels shorter under a barbell, feet on the last row.
-    fn squat(&self, bend: usize) -> Grid {
-        let barbell = grid(&self.0["squat"]["barbell"]);
-        let all = self.pixels("training");
+    fn squat(&self, bend: usize) -> Result<Grid, String> {
+        let barbell = grid(&self.0["squat"]["barbell"])?;
+        let all = self.pixels("training")?;
         let dropped = &[2, 1][..bend];
         let mut rows = all[..18].to_vec();
         rows.extend(all[18..22].iter().enumerate().filter(|(i, _)| !dropped.contains(i)).map(|(_, r)| r.clone()));
@@ -116,21 +129,21 @@ impl Mascot {
         let mut out = blank(barbell[0].len(), 24);
         stamp(&mut out, 2, 24 - rows.len(), &rows);
         stamp(&mut out, 0, bend, &barbell);
-        out
+        Ok(out)
     }
 
     /// Dozing, 30 by 29: the sleeping turtle breathing, two z's drifting up and right as they fade.
-    fn doze(&self, frame: usize) -> Grid {
-        let frames = int(&self.0["doze"]["frames"]);
-        let mut body = grid(&self.0["grid"]);
-        self.eyes(&mut body, &self.face("sleeping"));
+    fn doze(&self, frame: usize) -> Result<Grid, String> {
+        let frames = int(&self.0["doze"]["frames"])?;
+        let mut body = grid(&self.0["grid"])?;
+        self.eyes(&mut body, &self.face("sleeping")?)?;
         if frame >= frames / 2 {
             let breath = body[16].clone();
             body.insert(17, breath);
         }
         let mut out = blank(30, 29);
         stamp(&mut out, 0, 29 - body.len(), &body);
-        let zzz = grid(&self.0["zzz"]);
+        let zzz = grid(&self.0["zzz"])?;
         for start in [0, frames / 2] {
             let age = (frame + frames - start) % frames;
             let color = if age < 5 { 'p' } else { 'h' };
@@ -142,11 +155,11 @@ impl Mascot {
                 }
             }
         }
-        out
+        Ok(out)
     }
 
-    fn swift(&self) -> String {
-        let faces = self.faces();
+    fn swift(&self) -> Result<String, String> {
+        let faces = self.faces()?;
         let mut lines = banner("brand/mascot.json", "the mascot");
         lines.extend([
             "import SwiftUI".into(),
@@ -156,8 +169,8 @@ impl Mascot {
             String::new(),
             "    static let colors: [Character: Color] = [".into(),
         ]);
-        for (key, hex) in self.palette() {
-            let [r, g, b] = rgb(&hex);
+        for (key, hex) in self.palette()? {
+            let [r, g, b] = rgb(&hex)?;
             lines.push(format!("        \"{key}\": Color(red: {r} / 255, green: {g} / 255, blue: {b} / 255),"));
         }
         lines.extend(["    ]".into(), String::new(), "    static func grid(_ face: Face) -> [String] {".into()]);
@@ -165,7 +178,7 @@ impl Mascot {
         for face in &faces {
             lines.push(format!("        case .{face}:"));
             lines.push("            return [".into());
-            lines.extend(text(&self.pixels(face)).iter().map(|r| format!("                \"{r}\",")));
+            lines.extend(text(&self.pixels(face)?).iter().map(|r| format!("                \"{r}\",")));
             lines.push("            ]".into());
         }
         lines.extend(
@@ -179,24 +192,32 @@ impl Mascot {
             .map(String::from),
         );
         let walk = &self.0["walk"];
-        for raised in walk["raised"].as_array().unwrap() {
+        let raised = walk["raised"].as_array().ok_or("the walk has no raised frames")?;
+        for raised in raised {
             lines.push("        [".into());
-            lines.extend(text(&self.step(raised.as_array().unwrap())).iter().map(|r| format!("            \"{r}\",")));
+            let frame = raised.as_array().ok_or("a walk frame isn't a list")?;
+            lines.extend(text(&self.step(frame)?).iter().map(|r| format!("            \"{r}\",")));
             lines.push("        ],".into());
         }
-        lines.extend(["    ]".into(), format!("    static let walkStep = {:?}", hold(&walk["hold"]))]);
-        let frames = |key: &str| self.0[key]["frames"].as_array().unwrap().clone();
-        let doze_hold = hold(&self.0["doze"]["hold"]);
+        lines.extend(["    ]".into(), format!("    static let walkStep = {:?}", hold(&walk["hold"])?)]);
+        let frames =
+            |key: &str| self.0[key]["frames"].as_array().cloned().ok_or_else(|| format!("{key} has no frames"));
+        let doze_hold = hold(&self.0["doze"]["hold"])?;
         let timed: [(&str, &str, Frames); 2] = [
             (
                 "squat",
                 "A squat rep under a barbell",
-                frames("squat").iter().map(|f| (self.squat(int(&f["bend"])), hold(&f["hold"]))).collect(),
+                frames("squat")?
+                    .iter()
+                    .map(|f| Ok((self.squat(int(&f["bend"])?)?, hold(&f["hold"])?)))
+                    .collect::<Result<_, String>>()?,
             ),
             (
                 "doze",
                 "Asleep, the shell breathing as two z's drift up",
-                (0..int(&self.0["doze"]["frames"])).map(|f| (self.doze(f), doze_hold)).collect(),
+                (0..int(&self.0["doze"]["frames"])?)
+                    .map(|f| Ok((self.doze(f)?, doze_hold)))
+                    .collect::<Result<_, String>>()?,
             ),
         ];
         for (name, doc, frames) in timed {
@@ -213,33 +234,34 @@ impl Mascot {
             lines.push("    ]".into());
         }
         lines.push("}".into());
-        lines.join("\n") + "\n"
+        Ok(lines.join("\n") + "\n")
     }
 
-    fn lockup(&self, word: &str, x0: usize, y0: usize) -> (usize, usize, Vec<String>) {
-        let turtle = self.turtle();
-        let wordmark = grid(&self.0["wordmark"]);
+    fn lockup(&self, word: &str, x0: usize, y0: usize) -> Result<(usize, usize, Vec<String>), String> {
+        let turtle = self.turtle()?;
+        let wordmark = grid(&self.0["wordmark"])?;
         let word_x = x0 + turtle[0].len() * TURTLE_CELL + GAP;
-        let mut paths = svg_paths(&turtle, x0, y0, TURTLE_CELL, &self.palette());
-        paths.extend(svg_paths(&wordmark, word_x, y0, WORD_CELL, &[('#', word.into())]));
-        (word_x + wordmark[0].len() * WORD_CELL - x0, wordmark.len() * WORD_CELL, paths)
+        let mut paths = svg_paths(&turtle, x0, y0, TURTLE_CELL, &self.palette()?)?;
+        paths.extend(svg_paths(&wordmark, word_x, y0, WORD_CELL, &[('#', word.into())])?);
+        Ok((word_x + wordmark[0].len() * WORD_CELL - x0, wordmark.len() * WORD_CELL, paths))
     }
 
-    fn banner(&self, word: &str) -> String {
-        let (w, h, paths) = self.lockup(word, PAD, PAD);
+    fn banner(&self, word: &str) -> Result<String, String> {
+        let (w, h, paths) = self.lockup(word, PAD, PAD)?;
         let (width, height) = (w + 2 * PAD, h + 2 * PAD);
         let head = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" width=\"{width}\" \
              height=\"{height}\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"byobot\">"
         );
-        [vec![head], paths, vec!["</svg>".into()]].concat().join("\n") + "\n"
+        Ok([vec![head], paths, vec!["</svg>".into()]].concat().join("\n") + "\n")
     }
 
     /// The app icon: the turtle centred on ink.
-    fn icon(&self, size: usize, cell: usize) -> Vec<u8> {
-        let turtle = self.turtle();
-        let ink = rgb(&self.color('#'));
-        let colors: Vec<(char, [u8; 3])> = self.palette().iter().map(|(k, h)| (*k, rgb(h))).collect();
+    fn icon(&self, size: usize, cell: usize) -> Result<Vec<u8>, String> {
+        let turtle = self.turtle()?;
+        let ink = rgb(&self.color('#')?)?;
+        let colors: Vec<(char, [u8; 3])> =
+            self.palette()?.iter().map(|(k, h)| Ok((*k, rgb(h)?))).collect::<Result<_, String>>()?;
         let (w, h) = (turtle[0].len() * cell, turtle.len() * cell);
         let (x0, y0) = ((size - w) / 2, (size - h) / 2);
         let rows = (0..size).map(|y| {
@@ -251,17 +273,21 @@ impl Mascot {
                 })
                 .collect::<Vec<u8>>()
         });
-        png(size, rows)
+        Ok(png(size, rows))
     }
 }
 
 /// `#RRGGBB` or `RRGGBB` as red, green and blue.
-pub fn rgb(hex: &str) -> [u8; 3] {
+pub fn rgb(hex: &str) -> Result<[u8; 3], String> {
     let hex = hex.trim_start_matches('#');
-    [0, 2, 4].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+    let byte = |i: usize| {
+        let digits = hex.get(i..i + 2).ok_or_else(|| format!("{hex} isn't a color"))?;
+        u8::from_str_radix(digits, 16).map_err(|e| format!("{hex}: {e}"))
+    };
+    Ok([byte(0)?, byte(2)?, byte(4)?])
 }
 
-fn svg_paths(grid: &Grid, x0: usize, y0: usize, size: usize, colors: &[(char, String)]) -> Vec<String> {
+fn svg_paths(grid: &Grid, x0: usize, y0: usize, size: usize, colors: &[(char, String)]) -> Result<Vec<String>, String> {
     let mut runs: Vec<(char, String)> = vec![];
     for (y, row) in grid.iter().enumerate() {
         let mut x = 0;
@@ -282,7 +308,14 @@ fn svg_paths(grid: &Grid, x0: usize, y0: usize, size: usize, colors: &[(char, St
         }
     }
     runs.iter()
-        .map(|(c, d)| format!("<path fill=\"{}\" d=\"{d}\"/>", colors.iter().find(|(k, _)| k == c).unwrap().1))
+        .map(|(c, d)| {
+            let fill = colors
+                .iter()
+                .find(|(k, _)| k == c)
+                .map(|(_, hex)| hex.as_str())
+                .ok_or_else(|| format!("the mascot has no color {c}"))?;
+            Ok(format!("<path fill=\"{fill}\" d=\"{d}\"/>"))
+        })
         .collect()
 }
 
@@ -315,45 +348,51 @@ fn png(size: usize, rows: impl Iterator<Item = Vec<u8>>) -> Vec<u8> {
     .concat()
 }
 
-fn asset(mut contents: Value) -> String {
+fn asset(mut contents: Value) -> Result<String, String> {
     contents["info"] = json!({"author": "xcode", "version": 1});
-    serde_json::to_string_pretty(&contents).unwrap() + "\n"
+    Ok(serde_json::to_string_pretty(&contents).map_err(|e| e.to_string())? + "\n")
 }
 
-fn srgb(hex: &str, dark: bool) -> Value {
-    let [r, g, b] = rgb(hex).map(|c| format!("0x{c:02X}"));
+fn srgb(hex: &str, dark: bool) -> Result<Value, String> {
+    let [r, g, b] = rgb(hex)?.map(|c| format!("0x{c:02X}"));
     let color = json!({"color-space": "srgb", "components": {"red": r, "green": g, "blue": b, "alpha": "1.000"}});
-    if dark {
+    Ok(if dark {
         json!({"appearances": [{"appearance": "luminosity", "value": "dark"}], "idiom": "universal", "color": color})
     } else {
         json!({"idiom": "universal", "color": color})
-    }
+    })
 }
 
-pub fn outputs() -> Vec<Output> {
-    let m = Mascot(read_json("brand/mascot.json"));
+pub fn outputs() -> Result<Vec<Output>, String> {
+    let m = Mascot(read_json("brand/mascot.json")?);
     let assets = format!("{APP}/Assets.xcassets");
     let accent = &m.0["accent"];
-    let (light, dark) = (accent["light"].as_str().unwrap(), accent["dark"].as_str().unwrap());
-    vec![
-        Output::text("brand/byobot_banner_light.svg", m.banner(&m.color('#'))),
-        Output::text("brand/byobot_banner_dark.svg", m.banner(&m.color('w'))),
-        Output::text(&format!("{APP}/Generated/Mascot.swift"), m.swift()),
-        Output::text(&format!("{assets}/Contents.json"), asset(json!({}))),
+    let light = accent["light"].as_str().ok_or("the accent has no light color")?;
+    let dark = accent["dark"].as_str().ok_or("the accent has no dark color")?;
+    Ok(vec![
+        Output::text("brand/byobot_banner_light.svg", m.banner(&m.color('#')?)?),
+        Output::text("brand/byobot_banner_dark.svg", m.banner(&m.color('w')?)?),
+        Output::text(&format!("{APP}/Generated/Mascot.swift"), m.swift()?),
+        Output::text(&format!("{assets}/Contents.json"), asset(json!({}))?),
         Output::text(
             &format!("{assets}/AppIcon.appiconset/Contents.json"),
-            asset(
-                json!({"images": [{"filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}]}),
-            ),
+            asset(json!({
+                "images": [{
+                    "filename": "AppIcon.png",
+                    "idiom": "universal",
+                    "platform": "ios",
+                    "size": "1024x1024"
+                }]
+            }))?,
         ),
-        Output { path: format!("{assets}/AppIcon.appiconset/AppIcon.png"), bytes: m.icon(1024, 30) },
+        Output { path: format!("{assets}/AppIcon.appiconset/AppIcon.png"), bytes: m.icon(1024, 30)? },
         Output::text(
             &format!("{assets}/AccentColor.colorset/Contents.json"),
-            asset(json!({"colors": [srgb(light, false), srgb(dark, true)]})),
+            asset(json!({"colors": [srgb(light, false)?, srgb(dark, true)?]}))?,
         ),
         Output::text(
             &format!("{assets}/AccentFill.colorset/Contents.json"),
-            asset(json!({"colors": [srgb(light, false)]})),
+            asset(json!({"colors": [srgb(light, false)?]}))?,
         ),
-    ]
+    ])
 }

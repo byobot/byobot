@@ -19,32 +19,35 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn shipped() -> Arc<Library> {
-        static SHIPPED: OnceLock<Arc<Library>> = OnceLock::new();
+    pub fn shipped() -> Result<Arc<Library>, String> {
+        static SHIPPED: OnceLock<Result<Arc<Library>, String>> = OnceLock::new();
         SHIPPED
             .get_or_init(|| {
-                let activities = FILES.iter().map(|(id, text)| {
-                    let mut a = Map::from_iter([("id".to_string(), Value::from(*id))]);
-                    a.extend(
-                        serde_json::from_str::<Map<String, Value>>(text).expect("a library file is a JSON object"),
-                    );
-                    a
-                });
-                Arc::new(Library::new(activities.collect()))
+                let activities = FILES
+                    .iter()
+                    .map(|(id, text)| {
+                        let mut a = Map::from_iter([("id".to_string(), Value::from(*id))]);
+                        let fields = serde_json::from_str::<Map<String, Value>>(text)
+                            .map_err(|e| format!("{id} isn't a JSON object: {e}"))?;
+                        a.extend(fields);
+                        Ok(a)
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(Arc::new(Library::new(activities)?))
             })
             .clone()
     }
 
     /// From each activity's payload with its id.
-    pub fn new(mut activities: Vec<Map<String, Value>>) -> Library {
+    pub fn new(mut activities: Vec<Map<String, Value>>) -> Result<Library, String> {
         activities.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
         let all = Value::from(activities.iter().cloned().map(Value::Object).collect::<Vec<_>>());
-        let fingerprint = sha256_hex(&jcs(&all).expect("the library's numbers are doubles"));
+        let fingerprint = sha256_hex(&jcs(&all).map_err(|e| e.to_string())?);
         let by_id = activities.into_iter().map(|mut a| {
             let id = a.remove("id").and_then(|id| id.as_str().map(String::from)).unwrap_or_default();
             (id, Value::Object(a))
         });
-        Library { by_id: by_id.collect(), fingerprint }
+        Ok(Library { by_id: by_id.collect(), fingerprint })
     }
 
     /// Every activity's payload, by id.
