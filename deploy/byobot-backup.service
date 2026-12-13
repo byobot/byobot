@@ -1,0 +1,32 @@
+[Unit]
+Description=Back up byobot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=byobot
+Group=byobot
+Environment=BYOBOT_HOME=/var/lib/byobot
+Environment=RESTIC_CACHE_DIR=/var/cache/byobot-backup/restic
+EnvironmentFile=/etc/byobot/backup.env
+StateDirectory=byobot
+CacheDirectory=byobot-backup
+CacheDirectoryMode=0700
+ExecStartPre=rm -rf /var/cache/byobot-backup/copy /var/cache/byobot-backup/copy.partial
+ExecStart=byobot backup /var/cache/byobot-backup/copy
+ExecStart=restic backup --host byobot /var/cache/byobot-backup/copy
+ExecStart=restic forget --host byobot --keep-hourly 48 --keep-daily 30 --prune
+ExecStartPost=rm -rf /var/cache/byobot-backup/copy
+ExecStartPost=-curl -fsS -m 10 --retry 3 -o /dev/null ${BYOBOT_CHECK_URL}
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
