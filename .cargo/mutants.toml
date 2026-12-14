@@ -6,6 +6,7 @@ exclude_re = [
     'replace > with >= in limit_time$',
     'replace > with >= in Tokens::fresh$',
     'replace < with <= in catch$',
+    'replace > with >= in Pending::live$',
     # Sleeps the long wait it should refuse, so only a timeout ends it.
     'replace \|\| with && in Whoop::call$',
     'replace > with == in Whoop::call$',

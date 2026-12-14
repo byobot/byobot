@@ -38,7 +38,6 @@ impl Host {
         let code = sign_in.state.clone();
         let expires = Instant::now() + LINK;
         let mut waiting = self.lock_sign_ins()?;
-        waiting.retain(|_, p| p.expires > Instant::now());
         while waiting.len() >= WAITING {
             let Some(oldest) = waiting.iter().min_by_key(|(_, p)| p.expires).map(|(c, _)| c.clone()) else { break };
             waiting.remove(&oldest);
@@ -85,24 +84,31 @@ impl Host {
     }
 }
 
+impl Pending {
+    fn live(&self) -> bool {
+        self.expires > Instant::now()
+    }
+}
+
 /// Import WHOOP for every connected account each hour, and for one that just connected, one at a time so the
 /// server's WHOOP app stays under WHOOP's limit.
 pub async fn import(host: Arc<Host>) {
+    let mut hourly = tokio::time::interval(EVERY);
+    hourly.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        for account in profiles(&host.root) {
-            if host.whoop_at(&account).connected().unwrap_or(false) {
-                host.queue_import(&account);
+        tokio::select! {
+            _ = hourly.tick() => {
+                for account in profiles(&host.root) {
+                    if host.whoop_at(&account).connected().unwrap_or(false) {
+                        host.queue_import(&account);
+                    }
+                }
             }
+            _ = host.nudge.notified() => {}
         }
-        let due = tokio::time::Instant::now() + EVERY;
-        loop {
-            while let Some(account) = host.next_import() {
-                let host = host.clone();
-                let _ = tokio::task::spawn_blocking(move || host.import_whoop(&account)).await;
-            }
-            if tokio::time::timeout_at(due, host.nudge.notified()).await.is_err() {
-                break;
-            }
+        while let Some(account) = host.next_import() {
+            let host = host.clone();
+            let _ = tokio::task::spawn_blocking(move || host.import_whoop(&account)).await;
         }
     }
 }
@@ -115,7 +121,7 @@ pub async fn ask(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Res
     let (Some(app), Ok(waiting)) = (&host.whoop, host.lock_sign_ins()) else {
         return message(StatusCode::NOT_FOUND, TITLE, GONE);
     };
-    let Some(pending) = waiting.get(&code).filter(|p| p.expires > Instant::now()) else {
+    let Some(pending) = waiting.get(&code).filter(|p| p.live()) else {
         return message(StatusCode::NOT_FOUND, TITLE, GONE);
     };
     let to = host.whoop_at(&pending.account).sign_in_page(app, &pending.sign_in);
@@ -136,7 +142,7 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) 
     let fields = parse(query.as_deref().unwrap_or_default());
     let field = |k: &str| fields.iter().find(|(f, _)| f == k).map(|(_, v)| v.clone());
     let pending = match host.lock_sign_ins() {
-        Ok(mut waiting) => field("state").and_then(|s| waiting.remove(&s)).filter(|p| p.expires > Instant::now()),
+        Ok(mut waiting) => field("state").and_then(|s| waiting.remove(&s)).filter(Pending::live),
         Err(e) => return refusal(&e),
     };
     let (Some(pending), Some(app)) = (pending, host.whoop.as_ref()) else {
