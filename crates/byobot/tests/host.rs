@@ -499,6 +499,8 @@ fn the_server_offers_only_the_commands_marked_for_it() {
         listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     tools.sort();
     assert_eq!(tools, SERVED);
+    let whoop = listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "connect_whoop").unwrap();
+    assert_eq!(whoop["annotations"]["readOnlyHint"], false, "{whoop}");
 
     let path = json!({"path": home.0.join("host.db").to_str().unwrap()});
     let (status, answer) = server.post("/api/import_logbook", Some(token(&app)), &path);
