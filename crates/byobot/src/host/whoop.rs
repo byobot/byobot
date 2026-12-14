@@ -79,8 +79,8 @@ impl Host {
         let home = Home::named(&self.root, account);
         let result = home.open(false).and_then(|mut store| self.whoop_at(account).import(&mut store, None));
         match result {
-            Ok(out) => eprintln!("byobot host: imported WHOOP for {account}: {} new", out["written"]),
-            Err(e) => eprintln!("byobot host: WHOOP import for {account} failed: {}", plain_text(&e.to_string(), 300)),
+            Ok(out) => tracing::info!(%account, written = %out["written"], "imported WHOOP"),
+            Err(e) => tracing::warn!(%account, "WHOOP import failed: {}", plain_text(&e.to_string(), 300)),
         }
     }
 }
@@ -162,7 +162,7 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) 
             message(StatusCode::OK, "WHOOP is connected", &text)
         }
         Ok(Err(e)) => {
-            eprintln!("byobot host: connecting WHOOP for {account} failed: {}", plain_text(&e.to_string(), 300));
+            tracing::warn!(%account, "connecting WHOOP failed: {}", plain_text(&e.to_string(), 300));
             message(
                 StatusCode::BAD_GATEWAY,
                 TITLE,
