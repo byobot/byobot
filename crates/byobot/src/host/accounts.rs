@@ -148,11 +148,17 @@ impl Accounts {
         Ok(stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
     }
 
-    /// Forget `account`: its password, invites and approvals.
+    /// The account that may invite people from its phone.
+    pub fn admin(&self) -> Result<Option<String>, Error> {
+        self.setting("admin")
+    }
+
+    /// Forget `account`: its password, invites and approvals, and that it was the admin.
     pub fn remove(&mut self, account: &str) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM invites WHERE account = ?", [account])?;
         tx.execute("DELETE FROM accounts WHERE name = ?", [account])?;
+        tx.execute("DELETE FROM settings WHERE name = 'admin' AND value = ?", [account])?;
         tx.commit()?;
         Ok(())
     }
@@ -162,6 +168,21 @@ impl Accounts {
         let code = secret()?;
         let sql = "INSERT INTO invites VALUES (?, ?, ?)";
         self.conn.execute(sql, params![hash(&code), account, now() + INVITE_SECONDS])?;
+        Ok(code)
+    }
+
+    /// An invite to an account with no password yet, as the admin's phone makes one, so it never replaces a
+    /// password.
+    pub fn invite_new(&mut self, account: &str) -> Result<String, Error> {
+        let tx = self.conn.transaction()?;
+        let taken: bool =
+            tx.query_row("SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?)", [account], |r| r.get(0))?;
+        if taken {
+            return Err(Error::Conflict(format!("{account} already has a password")));
+        }
+        let code = secret()?;
+        tx.execute("INSERT INTO invites VALUES (?, ?, ?)", params![hash(&code), account, now() + INVITE_SECONDS])?;
+        tx.commit()?;
         Ok(code)
     }
 
@@ -416,10 +437,11 @@ pub fn private(path: &Path) -> std::io::Result<std::fs::File> {
     file.open(path)
 }
 
-/// A new password shuts out whoever knew the old one, so it ends the account's approvals.
+/// A new password shuts out whoever knew the old one, so it ends the account's approvals, and its open invites.
 fn password(tx: &Transaction, account: &str, hash: &str) -> Result<(), Error> {
     tx.execute("INSERT INTO accounts VALUES (?1, ?2) ON CONFLICT DO UPDATE SET password = ?2", [account, hash])?;
     tx.execute("DELETE FROM grants WHERE account = ?", [account])?;
+    tx.execute("DELETE FROM invites WHERE account = ?", [account])?;
     Ok(())
 }
 
@@ -785,6 +807,41 @@ mod tests {
         assert!(db.invited(&late).unwrap().is_none());
         assert!(db.accept(&late, "late").is_err());
         assert_eq!(db.password("guest_2").unwrap().as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn a_new_password_voids_only_its_account_s_open_invites() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (mine, other) = (db.invite("guest").unwrap(), db.invite("guest_2").unwrap());
+        db.set_password("guest", "set at the server").unwrap();
+        assert!(db.invited(&mine).unwrap().is_none());
+        assert!(db.accept(&mine, "late").is_err());
+        assert_eq!(db.password("guest").unwrap().as_deref(), Some("set at the server"));
+        assert_eq!(db.invited(&other).unwrap().as_deref(), Some("guest_2"));
+    }
+
+    #[test]
+    fn the_admin_s_invites_are_only_to_accounts_with_no_password() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        db.set_password("guest", "hash").unwrap();
+        assert!(matches!(db.invite_new("guest"), Err(Error::Conflict(_))));
+        assert_eq!(db.password("guest").unwrap().as_deref(), Some("hash"));
+        let code = db.invite_new("guest_2").unwrap();
+        assert_eq!(db.accept(&code, "new").unwrap(), "guest_2");
+        assert!(matches!(db.invite_new("guest_2"), Err(Error::Conflict(_))));
+    }
+
+    #[test]
+    fn a_removed_admin_is_no_longer_the_admin() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        db.set_setting("admin", "guest").unwrap();
+        db.remove("guest_2").unwrap();
+        assert_eq!(db.admin().unwrap().as_deref(), Some("guest"));
+        db.remove("guest").unwrap();
+        assert_eq!(db.admin().unwrap(), None);
     }
 
     #[test]
