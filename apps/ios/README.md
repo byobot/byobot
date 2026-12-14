@@ -21,7 +21,18 @@ cargo xtask ios                                 # builds the core for iPhone, th
 (cd apps/ios && xcodegen generate && open Byobot.xcodeproj)
 ```
 
-Xcode rebuilds the core before each build. To run on a device, set your own team and bundle id under Signing & Capabilities; HealthKit works with a free or paid Apple developer account.
+Xcode rebuilds the core before each build. To run on a device, put your Apple developer team, and an app id of your own unless you publish byobot's, in `Support/Local.xcconfig`, which git ignores and `xcodegen generate` keeps:
+
+```
+DEVELOPMENT_TEAM = ABCDE12345
+BYOBOT_BUNDLE_ID = com.example.byobot
+```
+
+HealthKit works with a free or paid Apple developer account.
+
+## TestFlight
+
+With a paid account, pick Any iOS Device, then Product > Archive. In the Organizer, Distribute App > TestFlight Internal Only uploads it. `Byobot/PrivacyInfo.xcprivacy` declares the system APIs the app and its SQLite use, which App Store Connect checks on upload.
 
 **Look around with sample data**, on Today or in Settings, opens a sample plan and history in a store of its own, for App Review or a first look. Settings has Leave the demo.
 

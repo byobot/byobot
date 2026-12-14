@@ -5,3 +5,5 @@ Byobot.xcodeproj/
 DerivedData/
 # Built by `cargo xtask ios`
 ByobotKit/Core/
+# Your team and app id, from Support/Signing.xcconfig
+Support/Local.xcconfig
