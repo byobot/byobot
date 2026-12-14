@@ -277,6 +277,10 @@ jobs:
           -resultBundlePath "$RUNNER_TEMP/ui.xcresult"
           CODE_SIGN_IDENTITY=-
           CODE_SIGN_STYLE=Manual
+      - name: The app ships its privacy manifest
+        if: steps.changed.outputs.app
+        working-directory: apps/ios/build/Build/Products/Debug-iphonesimulator/Byobot.app
+        run: plutil -lint PrivacyInfo.xcprivacy
       - name: The server has the set and the finished session
         if: steps.changed.outputs.app
         run: |
