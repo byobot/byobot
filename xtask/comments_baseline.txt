@@ -1,7 +1,7 @@
 # path count
 # Plain // lines and /* */ lines in Rust and Swift. A count may only fall; record the new count here.
 
-apps/ios/Byobot/AppModel.swift 14
+apps/ios/Byobot/AppModel.swift 13
 apps/ios/Byobot/ByobotApp.swift 3
 apps/ios/Byobot/ConflictView.swift 2
 apps/ios/Byobot/ExerciseSheet.swift 3
