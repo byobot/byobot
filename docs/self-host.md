@@ -45,12 +45,12 @@ Make the user byobot runs as, and copy in the service files from `deploy/`:
 ```bash
 sudo useradd --system --home-dir /var/lib/byobot --shell /usr/sbin/nologin byobot
 sudo install -d -m 0755 /etc/byobot
-sudo install -m 0644 deploy/host.env /etc/byobot/host.env
+sudo install -m 0600 deploy/host.env /etc/byobot/host.env
 sudo install -m 0644 deploy/*.service deploy/*.timer /etc/systemd/system/
 sudo install -m 0644 deploy/Caddyfile /etc/caddy/Caddyfile
 ```
 
-Put your domain in `/etc/byobot/host.env` and `/etc/caddy/Caddyfile` in place of `byobot.example.com`, then start both:
+Put your domain in place of `byobot.example.com` in `/etc/byobot/host.env` (`sudoedit` it, as it will hold a secret) and `/etc/caddy/Caddyfile`, then start both:
 
 ```bash
 sudo systemctl daemon-reload
@@ -78,18 +78,14 @@ The answer is a link for that person to set their password. Then they sign in fr
 
 ## WHOOP
 
-WHOOP sends its sign-in back to `localhost:8766`, so the first time, connect from your own computer with that port carried over SSH:
+Make an app in [WHOOP's developer dashboard](https://developer.whoop.com/docs/developing/getting-started) with the redirect URL `https://byobot.example.com/whoop/callback` and the recovery, cycles, sleep and workout scopes. Put its client id and secret in `/etc/byobot/host.env`, then restart the server:
 
 ```bash
-ssh -L 8766:localhost:8766 you@byobot.example.com
-byobot-server --profile alex connect whoop
+sudoedit /etc/byobot/host.env
+sudo systemctl restart byobot
 ```
 
-Open the link it prints on your computer and approve. Then import every hour:
-
-```bash
-sudo systemctl enable --now byobot-import@alex.timer
-```
+Each person then connects their own WHOOP from a link their assistant gets with `connect_whoop`. The server imports WHOOP for every connected account each hour.
 
 ## Backups
 
@@ -121,7 +117,7 @@ sudo mv /var/lib/byobot-restore/var/cache/byobot-backup/copy /var/lib/byobot
 sudo systemctl start byobot
 ```
 
-Then connect WHOOP again, and remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once all is well. Try a restore once before you rely on the backups.
+Then have each person connect WHOOP again, and remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once all is well. Try a restore once before you rely on the backups.
 
 ## Update
 
