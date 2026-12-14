@@ -141,8 +141,8 @@ impl Host {
                 "an account's name is 1 to 40 lowercase letters, digits and underscores".into(),
             ));
         }
-        let code = self.accounts(|a| a.invite_new(account))?;
         Home::named(&self.root, account).open(true)?;
+        let code = self.accounts(|a| a.invite_new(account))?;
         Ok(invite_link(&self.url, account, &code))
     }
 
