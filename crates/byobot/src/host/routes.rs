@@ -174,7 +174,7 @@ async fn account(request: Request) -> Response {
         return refusal(&Error::Store("the request wasn't signed in".into()));
     };
     let account = served.caller.account.clone();
-    answer(tokio::task::spawn_blocking(move || served.host.account(&account)).await.unwrap_or_else(stopped))
+    answer(blocking(move || served.host.account(&account)).await)
 }
 
 /// The admin invites a person from the byobot app: `{"account": name}` makes the account and answers the link
@@ -189,15 +189,12 @@ async fn invite(request: Request) -> Response {
     };
     let account = sent["account"].as_str().unwrap_or_default().to_string();
     let Served { host, caller } = served;
-    answer(
-        tokio::task::spawn_blocking(move || host.invite(&caller.account, caller.access, &account))
-            .await
-            .unwrap_or_else(stopped),
-    )
+    answer(blocking(move || host.invite(&caller.account, caller.access, &account)).await)
 }
 
-fn stopped(_: tokio::task::JoinError) -> Result<Value, Error> {
-    Err(Error::Store("the request stopped".into()))
+/// `f` on a blocking thread.
+async fn blocking(f: impl FnOnce() -> Result<Value, Error> + Send + 'static) -> Result<Value, Error> {
+    tokio::task::spawn_blocking(f).await.unwrap_or_else(|_| Err(Error::Store("the request stopped".into())))
 }
 
 /// A command from the table, or one only the server answers, as over MCP: `POST /api/<tool name>` with its
@@ -215,7 +212,7 @@ async fn api(Path(name): Path<String>, request: Request) -> Response {
     if let Some(served) = reach.served.clone()
         && let Some(t) = TOOLS.iter().find(|t| t.name == name)
     {
-        return answer(tokio::task::spawn_blocking(move || t.call(&served, &args)).await.unwrap_or_else(stopped));
+        return answer(blocking(move || t.call(&served, &args)).await);
     }
     let Some(c) = commands::for_agents(true).find(|c| c.tool() == name) else {
         return refusal(&Error::NotFound(format!("no command {}", plain_text(&name, 60))));
