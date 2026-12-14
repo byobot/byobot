@@ -105,7 +105,7 @@ sudoedit /etc/byobot/backup.env
 `RESTIC_PASSWORD` encrypts every backup: keep it somewhere other than the server, as nothing can be restored without it. `BYOBOT_CHECK_URL` is optional, a check such as [Healthchecks.io](https://healthchecks.io) that emails you when backups stop. Give restic a short name that runs it with those secrets, make the repository, and start the timer:
 
 ```bash
-alias byobot-restic='sudo systemd-run --pipe --wait --quiet -p User=byobot -p EnvironmentFile=/etc/byobot/backup.env -p StateDirectory=byobot-restore -p CacheDirectory=byobot-backup -E RESTIC_CACHE_DIR=/var/cache/byobot-backup/restic restic'
+alias byobot-restic='</dev/null sudo systemd-run --pipe --wait --quiet -p User=byobot -p EnvironmentFile=/etc/byobot/backup.env -p StateDirectory=byobot-restore -p CacheDirectory=byobot-backup -E RESTIC_CACHE_DIR=/var/cache/byobot-backup/restic restic'
 byobot-restic init
 sudo systemctl enable --now byobot-backup.timer
 sudo systemctl start byobot-backup && byobot-restic snapshots
