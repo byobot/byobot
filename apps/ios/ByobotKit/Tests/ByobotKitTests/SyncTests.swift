@@ -157,6 +157,35 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    func testTheServerSaysWhoYouAreAndGivesLinks() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Stub.self]
+        let server = try Server(url: URL(string: "https://example.com")!, session: URLSession(configuration: config)) { "t0k" }
+
+        (Stub.status, Stub.body) = (200, #"{"account":"alex","admin":true,"whoop":"not_connected"}"#)
+        let account = try await server.account()
+        XCTAssertEqual(account, AccountStatus(account: "alex", admin: true, whoop: .notConnected))
+        XCTAssertEqual(Stub.last?.httpMethod, "GET")
+        XCTAssertEqual(Stub.last?.url?.path, "/account")
+
+        Stub.body = #"{"account":"guest","link":"https://example.com/invite/c1","expires_at":"2026-01-08T00:00:00.000Z"}"#
+        let invite = try await server.invite("guest")
+        XCTAssertEqual(invite, URL(string: "https://example.com/invite/c1"))
+        XCTAssertEqual(Stub.last?.httpMethod, "POST")
+        XCTAssertEqual(Stub.last?.url?.path, "/account/invite")
+
+        Stub.body = #"{"link":"https://example.com/whoop/connect/c2","expires_at":"2026-01-01T01:00:00.000Z","connected":false}"#
+        let whoop = try await server.connectWhoop()
+        XCTAssertEqual(whoop, URL(string: "https://example.com/whoop/connect/c2"))
+        XCTAssertEqual(Stub.last?.url?.path, "/api/connect_whoop")
+        XCTAssertEqual(Stub.last?.value(forHTTPHeaderField: "Authorization"), "Bearer t0k")
+
+        (Stub.status, Stub.body) = (409, #"{"error":"conflict","message":"guest already has a password"}"#)
+        await XCTAssertThrows(Refusal(code: "conflict", message: "guest already has a password")) {
+            _ = try await server.invite("guest")
+        }
+    }
+
     final class Stub: URLProtocol {
         static var status = 200
         static var body = #"{"ok":true}"#

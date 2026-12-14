@@ -37,10 +37,32 @@ public struct Server: Sendable {
 
     /// One exchange: the core's request in, the server's answer out.
     func exchange(_ body: Data) async throws -> Data {
-        var request = URLRequest(url: url.appendingPathComponent("sync"))
-        request.httpMethod = "POST"
-        request.httpBody = body
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        try await send("sync", body)
+    }
+
+    /// Your account as the server sees it.
+    public func account() async throws -> AccountStatus {
+        try JSONDecoder().decode(AccountStatus.self, from: try await send("account", nil))
+    }
+
+    /// The server's admin invites a person to a new account `name`: the link where they set its password.
+    public func invite(_ name: String) async throws -> URL {
+        try JSONDecoder().decode(Link.self, from: try await send("account/invite", try JSONEncoder().encode(["account": name]))).link
+    }
+
+    /// A link that connects your WHOOP to your account, once, within the hour.
+    public func connectWhoop() async throws -> URL {
+        try JSONDecoder().decode(Link.self, from: try await send("api/connect_whoop", Data("{}".utf8))).link
+    }
+
+    /// A POST of `body` to `path`, or a GET without one, signed in.
+    private func send(_ path: String, _ body: Data?) async throws -> Data {
+        var request = URLRequest(url: url.appendingPathComponent(path))
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
@@ -52,5 +74,23 @@ public struct Server: Sendable {
             }
             throw Refusal(code: said.error, message: said.message ?? said.error)
         }
+    }
+
+    private struct Link: Decodable {
+        let link: URL
+    }
+}
+
+/// Your account on the server: its name, whether you're the server's admin, and whether WHOOP is connected.
+public struct AccountStatus: Decodable, Equatable, Sendable {
+    public let account: String
+    public let admin: Bool
+    public let whoop: Whoop
+
+    public enum Whoop: String, Decodable, Sendable {
+        /// The server has no WHOOP app set up.
+        case notOffered = "not_offered"
+        case connected
+        case notConnected = "not_connected"
     }
 }
