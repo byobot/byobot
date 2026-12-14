@@ -29,3 +29,7 @@ module signout { import access(BUG = "signout", IDS = 9).* from "./access" }
 module reset { import access(BUG = "reset", IDS = 9).* from "./access" }
 module again { import access(BUG = "again", IDS = 9).* from "./access" }
 module owner { import access(BUG = "owner", IDS = 9).* from "./access" }
+module admin { import access(BUG = "admin", IDS = 9).* from "./access" }
+module assistant { import access(BUG = "assistant", IDS = 9).* from "./access" }
+module takeover { import access(BUG = "takeover", IDS = 9).* from "./access" }
+module stale { import access(BUG = "stale", IDS = 9).* from "./access" }

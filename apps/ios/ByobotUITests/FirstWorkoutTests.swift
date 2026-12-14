@@ -1,5 +1,5 @@
-// The app as a person first uses it: sign in to a server, do today's planned session and send it there. CI starts
-// the server, plans the session and checks afterwards that the server has the set.
+// The app as a person first uses it: sign in, do today's session, send it, connect WHOOP and invite someone. CI starts
+// the server, plans the session and checks afterwards that the server has the set and the new account.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -13,7 +13,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver = try AppDriver(self)
     }
 
-    func testSignInDoTodaysSessionAndSendIt() throws {
+    func testSignInDoTodaysSessionSendItAndInviteSomeone() throws {
         let env = ProcessInfo.processInfo.environment
         let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
         let account = try XCTUnwrap(env["BYOBOT_ACCOUNT"], "the account to sign in to")
@@ -60,5 +60,24 @@ final class FirstWorkoutTests: XCTestCase {
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
         driver.shot("7 sent")
+
+        driver.tap("settings.whoop", timeout: 30)
+        let browsers = [driver.app, XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")]
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            browsers.contains { $0.links["Continue to WHOOP"].exists }
+        }, object: nil)
+        wait(for: [shown], timeout: 60)
+        driver.shot("8 whoop")
+        let close = try XCTUnwrap(browsers.first { $0.buttons["Close"].exists }, "the browser's Close button")
+        close.buttons["Close"].tap()
+        driver.tap("settings.invite", timeout: 30)
+        let invitee = driver.find("invite.name")
+        XCTAssertTrue(invitee.waitForExistence(timeout: 10))
+        invitee.tap()
+        invitee.typeText("guest")
+        driver.tap("invite.send")
+        XCTAssertTrue(driver.find("invite.link").waitForExistence(timeout: 30), "the link for guest to set a password")
+        driver.shot("9 invited")
+        driver.tap("invite.done")
     }
 }

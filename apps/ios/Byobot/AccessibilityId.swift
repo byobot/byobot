@@ -127,6 +127,16 @@ enum AccessibilityId: String {
     case settingsSignOut = "settings.sign_out"
     case settingsSignOutConfirm = "settings.sign_out_confirm"
     case settingsExportUnsent = "settings.export_unsent"
+    case settingsWhoop = "settings.whoop"
+    case settingsWhoopConnected = "settings.whoop_connected"
+    case settingsInvite = "settings.invite"
+
+    case inviteName = "invite.name"
+    case inviteSend = "invite.send"
+    case inviteLink = "invite.link"
+    case inviteShare = "invite.share"
+    case inviteProblem = "invite.problem"
+    case inviteDone = "invite.done"
 
     case conflictField = "conflict.field"
     case conflictKeep = "conflict.keep"

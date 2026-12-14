@@ -69,7 +69,7 @@ fn conventional_re() -> Result<&'static Regex, String> {
 }
 
 /// Personal information in `text`: emails, addresses, hostnames, device names and home folders that aren't example
-/// data. A systemd unit such as `byobot-import@alex.timer` isn't an email.
+/// data.
 pub fn personal(text: &str) -> Result<Vec<String>, String> {
     let mut found = vec![];
     for m in email_re()?.find_iter(text) {
@@ -79,8 +79,7 @@ pub fn personal(text: &str) -> Result<Vec<String>, String> {
             || ["example.com", "example.org", "example.net"]
                 .iter()
                 .any(|d| domain == *d || domain.ends_with(&format!(".{d}")));
-        let unit = [".service", ".timer"].iter().any(|kind| domain.ends_with(kind));
-        if !example && !unit && !noreply(&email) && !PUBLIC.contains(&email.as_str()) {
+        if !example && !noreply(&email) && !PUBLIC.contains(&email.as_str()) {
             found.push(format!("the email {}", m.as_str()));
         }
     }
@@ -488,8 +487,7 @@ mod tests {
     fn example_data_passes() {
         let text = "Example iPhone at 192.0.2.10, example-laptop.local, you@example.com, ops@mail.example.org, \
             127.0.0.1:8080, 0.0.0.0, 1+octo@users.noreply.github.com, noreply@github.com, /home/runner/work, \
-            /Users/example/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb, \
-            byobot-import@alex.timer, byobot-import@alex.service";
+            /Users/example/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb";
         assert_eq!(personal(text).unwrap(), Vec::<String>::new());
     }
 

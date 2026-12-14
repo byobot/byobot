@@ -94,7 +94,10 @@ fn own() -> Vec<clap::Command> {
             .long_about(
                 "Serve each named profile in this home as an account: sync for phones, MCP and the HTTP API for \
                  agents, each app signed in to one account with OAuth. It speaks plain HTTP on --listen; put HTTPS in \
-                 front of it, such as Caddy or Tailscale, at --url.",
+                 front of it, such as Caddy or Tailscale, at --url. With BYOBOT_WHOOP_CLIENT_ID and \
+                 BYOBOT_WHOOP_CLIENT_SECRET set to a WHOOP developer app whose redirect URL is --url followed by \
+                 /whoop/callback, people connect their own WHOOP from a link, and the server imports it each \
+                 hour.",
             )
             .arg(
                 Arg::new("url")
@@ -119,6 +122,10 @@ fn own() -> Vec<clap::Command> {
             .subcommand(
                 clap::Command::new("password")
                     .about("Set --profile's password here, which signs out its apps. Asked for, never shown."),
+            )
+            .subcommand(
+                clap::Command::new("admin")
+                    .about("Make --profile the server's admin, who can invite people from the byobot app."),
             )
             .subcommand(clap::Command::new("list").about("Every account on this machine's server."))
             .subcommand(clap::Command::new("remove").about(
@@ -384,12 +391,13 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
         "connect whoop" => connect_whoop(&home, text("client_id"))?,
         "disconnect whoop" => Whoop::new(&home.dir).disconnect()?,
         "host" => {
-            let host = Host::new(home.root.clone(), &text("url").unwrap_or_default())?;
+            let host = Host::new(home.root.clone(), &text("url").unwrap_or_default(), whoop_app()?)?;
             host::run(host, &text("listen").unwrap_or_default())?;
             return Ok(None);
         }
         "account invite" => host::invite(&home)?,
         "account password" => host::set_password(&home, &new_password()?)?,
+        "account admin" => host::make_admin(&home)?,
         "account list" => host::list(&home)?,
         "account remove" => host::remove(&home, typed_name)?,
         "app list" => host::apps(&home)?,
@@ -410,6 +418,16 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
         }
     };
     Ok(Some(out))
+}
+
+/// The server's WHOOP app, from BYOBOT_WHOOP_CLIENT_ID and BYOBOT_WHOOP_CLIENT_SECRET.
+fn whoop_app() -> Result<Option<whoop::App>, Error> {
+    let var = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    match (var("BYOBOT_WHOOP_CLIENT_ID"), var("BYOBOT_WHOOP_CLIENT_SECRET")) {
+        (Some(client_id), Some(client_secret)) => Ok(Some(whoop::App { client_id, client_secret })),
+        (None, None) => Ok(None),
+        _ => Err(Error::Invalid("set both BYOBOT_WHOOP_CLIENT_ID and BYOBOT_WHOOP_CLIENT_SECRET, or neither".into())),
+    }
 }
 
 fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error> {
@@ -433,7 +451,8 @@ fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error>
         return Err(Error::Invalid("connect whoop needs your WHOOP app's client id and secret".into()));
     }
     home.open(false)?;
-    Whoop::new(&home.dir).connect(&client_id, secret.trim(), |url| {
+    let app = whoop::App { client_id, client_secret: secret.trim().into() };
+    Whoop::new(&home.dir).connect(&app, |url| {
         eprintln!("Opening WHOOP's sign-in in your browser. If it doesn't open, visit:\n{url}");
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
         let _ = std::process::Command::new(opener)

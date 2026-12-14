@@ -1,13 +1,18 @@
-// The demo, conflicts to settle, your gym and equipment, Apple Health and your server.
+// The demo, conflicts to settle, your gym and equipment, Apple Health, your server and who's on it.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import ByobotKit
+import SafariServices
 import SwiftUI
 import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @State private var export: URL?
+    @State private var leaving: UInt64?
+    @State private var inviting = false
+    @State private var whoop: URL?
 
     var body: some View {
         Form {
@@ -67,46 +72,10 @@ struct SettingsView: View {
                 } footer: {
                     Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts. It never reads nutrition or cycle tracking. Where byobot connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
                 }
-                ServerSection()
+                ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
             }
         }
         .navigationTitle("settings")
-    }
-}
-
-/// Your byobot server: this phone keeps in step with it.
-private struct ServerSection: View {
-    @EnvironmentObject var model: AppModel
-    @State private var export: URL?
-    @State private var leaving: UInt64?
-
-    var body: some View {
-        Section {
-            if let server = model.server {
-                LabeledContent("Signed in to", value: server.host() ?? server.absoluteString)
-                    .identifier(.settingsSignedIn)
-                LabeledContent("Last synced", value: Format.ago(model.syncedAt))
-                    .identifier(.settingsLastSynced)
-                Button("Sync now") { Task { await model.sync() } }
-                    .disabled(model.syncing)
-                    .identifier(.settingsSync)
-                if let problem = model.syncProblem {
-                    Text(problem).foregroundStyle(Style.danger).identifier(.settingsProblem)
-                }
-            } else {
-                SignInForm()
-            }
-            Button("Export logbook") { Task { export = await model.exportLogbook() } }
-                .identifier(.settingsExport)
-            Button("Sign out", role: .destructive) { Task { leaving = await model.unsent() } }
-                .tint(Style.danger)
-                .foregroundStyle(Style.danger)
-                .identifier(.settingsSignOut)
-        } header: {
-            Text("Server")
-        } footer: {
-            Text("Your byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the store's key, so keep it private.")
-        }
         .confirmationDialog("Sign out?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
                             titleVisibility: .visible) {
             if leaving ?? 0 > 0 {
@@ -123,12 +92,68 @@ private struct ServerSection: View {
         .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { done() } })) {
             if let export { ShareSheet(file: export, finished: done) }
         }
+        .sheet(isPresented: $inviting) { InviteSheet() }
+        .sheet(isPresented: Binding(get: { whoop != nil }, set: { if !$0 { whoop = nil } }),
+               onDismiss: { Task { await model.readAccount() } }) {
+            if let whoop { WebPage(url: whoop) { self.whoop = nil } }
+        }
     }
 
     /// The export leaves the phone only through the share sheet.
     private func done() {
         if let folder = export?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
         export = nil
+    }
+}
+
+/// Your byobot server: this phone keeps in step with it.
+private struct ServerSection: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var export: URL?
+    @Binding var leaving: UInt64?
+    @Binding var inviting: Bool
+    @Binding var whoop: URL?
+
+    var body: some View {
+        Section {
+            if let server = model.server {
+                LabeledContent("Signed in to", value: server.host() ?? server.absoluteString)
+                    .identifier(.settingsSignedIn)
+                LabeledContent("Last synced", value: Format.ago(model.syncedAt))
+                    .identifier(.settingsLastSynced)
+                Button("Sync now") { Task { await model.sync() } }
+                    .disabled(model.syncing)
+                    .identifier(.settingsSync)
+                if let problem = model.syncProblem {
+                    Text(problem).foregroundStyle(Style.danger).identifier(.settingsProblem)
+                }
+                switch model.serverAccount?.whoop {
+                case .notConnected:
+                    Button("Connect WHOOP") { Task { whoop = await model.whoopLink() } }
+                        .identifier(.settingsWhoop)
+                case .connected:
+                    LabeledContent("WHOOP", value: "Connected").identifier(.settingsWhoopConnected)
+                case .notOffered, nil:
+                    EmptyView()
+                }
+                if model.serverAccount?.admin == true {
+                    Button("Invite someone") { inviting = true }
+                        .identifier(.settingsInvite)
+                }
+            } else {
+                SignInForm()
+            }
+            Button("Export logbook") { Task { export = await model.exportLogbook() } }
+                .identifier(.settingsExport)
+            Button("Sign out", role: .destructive) { Task { leaving = await model.unsent() } }
+                .tint(Style.danger)
+                .foregroundStyle(Style.danger)
+                .identifier(.settingsSignOut)
+        } header: {
+            Text("Server")
+        } footer: {
+            Text("Your byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the store's key, so keep it private.")
+        }
     }
 }
 
@@ -143,6 +168,90 @@ private struct ShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// A page of your server's, such as its WHOOP sign-in, in a browser inside the app.
+private struct WebPage: UIViewControllerRepresentable {
+    let url: URL
+    let finished: @MainActor () -> Void
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let page = SFSafariViewController(url: url)
+        page.delegate = context.coordinator
+        return page
+    }
+
+    func updateUIViewController(_ page: SFSafariViewController, context: Context) {}
+
+    func makeCoordinator() -> Done { Done(finished) }
+
+    final class Done: NSObject, SFSafariViewControllerDelegate {
+        let finished: @MainActor () -> Void
+
+        init(_ finished: @escaping @MainActor () -> Void) { self.finished = finished }
+
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+            MainActor.assumeIsolated { finished() }
+        }
+    }
+}
+
+/// The server's admin makes an account for someone, and shares the link where they set its password.
+private struct InviteSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var link: URL?
+    @State private var problem: String?
+    @State private var sending = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let link {
+                    Section {
+                        Text(link.absoluteString).textSelection(.enabled).identifier(.inviteLink)
+                        ShareLink("Share the link", item: link).identifier(.inviteShare)
+                    } footer: {
+                        Text("\(name) opens it within a week to set a password, then signs in to this server from the byobot app.")
+                    }
+                } else {
+                    Section {
+                        TextField("name", text: $name)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .identifier(.inviteName)
+                        Button("Make the account") { Task { await send() } }
+                            .disabled(name.isEmpty || sending)
+                            .identifier(.inviteSend)
+                        if let problem {
+                            Text(problem).foregroundStyle(Style.danger).identifier(.inviteProblem)
+                        }
+                    } footer: {
+                        Text("The account's name, in lowercase letters, digits and underscores. You get a link to send them.")
+                    }
+                }
+            }
+            .navigationTitle("invite someone")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.identifier(.inviteDone)
+                }
+            }
+        }
+    }
+
+    private func send() async {
+        sending = true
+        defer { sending = false }
+        do {
+            link = try await model.invite(name)
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
 }
 
 /// The equipment you have where you are, or by default, so swaps you can do come first.

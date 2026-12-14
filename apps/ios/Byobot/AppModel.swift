@@ -33,6 +33,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var hasLogbook = false
     @Published private(set) var syncedAt: String?
     @Published private(set) var syncProblem: String?
+    /// Your account as your server sees it, read after each sync.
+    @Published private(set) var serverAccount: AccountStatus?
     var syncing: Bool { syncRun != nil }
 
     let health = HealthKitReader()
@@ -96,6 +98,7 @@ final class AppModel: ObservableObject {
         server = nil
         syncedAt = nil
         syncProblem = nil
+        serverAccount = nil
         hasLogbook = false
         UserDefaults.standard.removeObject(forKey: "serverAddress")
         for name in [Self.directory, Self.demoDirectory] {
@@ -266,6 +269,7 @@ final class AppModel: ObservableObject {
         server = nil
         syncedAt = nil
         syncProblem = nil
+        serverAccount = nil
         do {
             if let dir = Self.url(Self.directory) { try FileManager.default.removeItem(at: dir) }
             store = try await Self.open(Self.directory, origin: origin)
@@ -299,26 +303,53 @@ final class AppModel: ObservableObject {
     }
 
     private func syncOnce() async {
-        guard let store, let account = await signedIn.account else { return }
-        let signedIn = self.signedIn
+        guard let store, await signedIn.account != nil else { return }
         do {
-            let remote = try Server(url: account.server) { try await signedIn.token() }
-            do {
-                try await store.sync(with: remote)
-            } catch SyncError.signedOut {
-                // An access token the server turned down: a fresh one, or a sign-out if the server says so.
-                guard await signedIn.account != nil else { throw SyncError.signedOut }
-                await signedIn.expire()
-                try await store.sync(with: remote)
-            }
+            try await withServer { try await store.sync(with: $0) }
             syncedAt = Timestamp.string(Date())
             syncProblem = nil
+            await readAccount()
         } catch {
             if !Task.isCancelled { syncProblem = error.localizedDescription }
         }
         hasLogbook = (try? await store.synced()) ?? false
         server = await signedIn.account?.server
         await refresh()
+    }
+
+    /// `call` your server, and once more with a fresh access token if the server turned the first one down: a
+    /// sign-out if the server says so.
+    private func withServer<T: Sendable>(_ call: @Sendable (Server) async throws -> T) async throws -> T {
+        guard let account = await signedIn.account else { throw SyncError.signedOut }
+        let signedIn = self.signedIn
+        let remote = try Server(url: account.server) { try await signedIn.token() }
+        do {
+            return try await call(remote)
+        } catch SyncError.signedOut {
+            guard await signedIn.account != nil else { throw SyncError.signedOut }
+            await signedIn.expire()
+            return try await call(remote)
+        }
+    }
+
+    /// Read your account as your server sees it again, such as after connecting WHOOP.
+    func readAccount() async {
+        serverAccount = try? await withServer { try await $0.account() }
+    }
+
+    /// As your server's admin, make an account `name` for a person: the link where they set its password.
+    func invite(_ name: String) async throws -> URL {
+        try await withServer { try await $0.invite(name) }
+    }
+
+    /// A link that connects your WHOOP to your account on your server.
+    func whoopLink() async -> URL? {
+        do {
+            return try await withServer { try await $0.connectWhoop() }
+        } catch {
+            syncProblem = error.localizedDescription
+            return nil
+        }
     }
 
     /// A sync a moment after a write, so a burst of sets goes in one.

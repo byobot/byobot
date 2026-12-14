@@ -594,7 +594,7 @@ mod tests {
 
     fn host() -> Test {
         let dir = std::env::temp_dir().join(format!("byobot-oauth-{}", secret().unwrap()));
-        Test(Arc::new(Host::new(dir.clone(), URL).unwrap()), dir)
+        Test(Arc::new(Host::new(dir.clone(), URL, None).unwrap()), dir)
     }
 
     async fn read(response: Response) -> (StatusCode, HeaderMap, String) {

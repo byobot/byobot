@@ -47,6 +47,8 @@ impl Server {
         let child = home
             .command()
             .args(["host", "--url", &url, "--listen", &format!("127.0.0.1:{port}")])
+            .env("BYOBOT_WHOOP_CLIENT_ID", "example-client")
+            .env("BYOBOT_WHOOP_CLIENT_SECRET", "example-secret")
             .stdout(Stdio::null())
             .stderr(log)
             .spawn()
@@ -71,6 +73,18 @@ impl Server {
 
     fn form(&self, path: &str, fields: &[(&str, &str)]) -> ureq::http::Response<ureq::Body> {
         self.agent.post(format!("{}{path}", self.url)).send_form(fields.iter().copied()).unwrap()
+    }
+
+    /// A signed-in GET's status and answer.
+    fn read(&self, path: &str, token: &str) -> (u16, Value) {
+        let mut response = self
+            .agent
+            .get(format!("{}{path}", self.url))
+            .header("Authorization", &format!("Bearer {token}"))
+            .call()
+            .unwrap();
+        let status = response.status().as_u16();
+        (status, serde_json::from_str(&response.body_mut().read_to_string().unwrap()).unwrap())
     }
 
     /// A JSON POST, with `token` if given; its status and answer.
@@ -446,8 +460,9 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
 }
 
 /// Every command the server offers. A new one is added here and to `hostile`.
-const SERVED: [&str; 20] = [
+const SERVED: [&str; 21] = [
     "conflicts",
+    "connect_whoop",
     "correct",
     "describe",
     "edit",
@@ -484,6 +499,8 @@ fn the_server_offers_only_the_commands_marked_for_it() {
         listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     tools.sort();
     assert_eq!(tools, SERVED);
+    let whoop = listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "connect_whoop").unwrap();
+    assert_eq!(whoop["annotations"]["readOnlyHint"], false, "{whoop}");
 
     let path = json!({"path": home.0.join("host.db").to_str().unwrap()});
     let (status, answer) = server.post("/api/import_logbook", Some(token(&app)), &path);
@@ -497,6 +514,7 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
     let gym = || json!({"kind": "location", "id": "example_gym"});
     match tool {
         "conflicts" | "versions" => gym(),
+        "connect_whoop" => json!({}),
         "correct" => json!({"id": record, "fields": {"notes": "changed"}}),
         "describe" => json!({"table": "events", "values": 100}),
         "edit" => json!({"kind": "location", "id": "example_gym", "patch": {"name": "Taken"}}),
@@ -546,7 +564,7 @@ fn every_served_command_keeps_to_its_own_account_and_its_app_s_access() {
 
     for tool in SERVED {
         let args = hostile(tool, store, record, &event);
-        let writes = table::commands().iter().find(|c| c.tool() == tool).unwrap().writes;
+        let writes = table::commands().iter().find(|c| c.tool() == tool).is_none_or(|c| c.writes);
         let (status, answer) = server.post(&format!("/api/{tool}"), Some(token(&reader)), &args);
         if writes {
             assert_eq!((status, answer["error"].as_str()), (403, Some("forbidden")), "{tool} by a read-only app");
@@ -966,4 +984,99 @@ fn big_events_sync_in_exchanges_the_server_takes() {
     settle(&server, token(&app), &mut other);
     assert_eq!(ids(&other).len(), 300);
     assert_eq!(ids(&other), ids(&mine));
+}
+
+#[test]
+fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let phone = sign_in(&server, "guest", "read write sync");
+    let assistant = sign_in(&server, "guest", "read write");
+    let other_phone = sign_in(&server, "guest_2", "read write sync");
+    let invite = |app: &Value, name: &str| server.post("/account/invite", Some(token(app)), &json!({"account": name}));
+
+    assert_eq!(invite(&phone, "guest_3").0, 403, "no admin yet");
+    assert_eq!(home.ok(&["--profile", "guest", "account", "admin"]), json!({"admin": "guest"}));
+    assert_eq!(
+        server.read("/account", token(&phone)),
+        (200, json!({"account": "guest", "admin": true, "whoop": "not_connected"}))
+    );
+    assert_eq!(server.read("/account", token(&other_phone)).1["admin"], false);
+    assert_eq!(invite(&assistant, "guest_3").0, 403, "an assistant doesn't invite");
+    assert_eq!(invite(&other_phone, "guest_3").0, 403, "nor does anyone else's phone");
+    assert_eq!(invite(&phone, "guest_2").0, 409, "an account with a password stays its person's");
+    assert_eq!(invite(&phone, "Guest 3").0, 400);
+
+    let (status, invited) = invite(&phone, "guest_3");
+    assert_eq!(status, 200, "{invited}");
+    assert_eq!(invited["account"], "guest_3");
+    let path = invited["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
+    let set = server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]);
+    assert_eq!(set.status(), 200);
+    let listed = home.ok(&["account", "list"]);
+    let new = listed["accounts"].as_array().unwrap().iter().find(|a| a["account"] == "guest_3").unwrap();
+    assert_eq!((new["password_set"].clone(), new["admin"].clone()), (json!(true), json!(false)));
+    let signed_in = sign_in(&server, "guest_3", "read");
+    assert_eq!(server.post("/api/status", Some(token(&signed_in)), &json!({})).0, 200);
+}
+
+#[test]
+fn a_whoop_link_is_for_its_own_account_and_only_apps_that_make_changes() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let reader = sign_in(&server, "guest", "read");
+    let writer = sign_in(&server, "guest", "read write");
+    assert_eq!(server.post("/api/connect_whoop", Some(token(&reader)), &json!({})).0, 403);
+    let (status, link) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({}));
+    assert_eq!(status, 200, "{link}");
+    assert_eq!(link["connected"], false);
+    let path = link["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
+    let (status, page) = server.get(path);
+    assert_eq!(status, 200);
+    assert!(page.contains("<strong>guest</strong>") && page.contains("https://api.prod.whoop.com/oauth/"), "{page}");
+    assert!(page.contains("client_id=example-client") && !page.contains("example-secret"), "{page}");
+    let called = server.mcp(token(&writer), "connect_whoop", json!({}));
+    assert!(called["result"]["structuredContent"]["link"].as_str().unwrap().contains("/whoop/connect/"), "{called}");
+    assert_eq!(server.get("/whoop/callback?code=stolen&state=guessed").0, 404);
+    let (status, refused) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({"account": "guest_2"}));
+    assert_eq!((status, refused["error"].as_str()), (400, Some("invalid")), "a link is only for its own account");
+}
+
+#[test]
+fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    home.ok(&["--profile", "guest", "account", "admin"]);
+    let phone = sign_in(&server, "guest", "read write sync");
+    for body in [json!({"account": "a".repeat(41)}), json!({"account": 7}), json!([]), json!({"account": "../guest"})] {
+        let (status, answer) = server.post("/account/invite", Some(token(&phone)), &body);
+        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid")), "{body}");
+    }
+    let long = "z".repeat(8_000);
+    assert_eq!(server.get(&format!("/whoop/connect/{long}")).0, 404);
+    assert_eq!(server.get(&format!("/whoop/callback?code={long}&state={long}")).0, 404);
+
+    let links: Vec<String> = (0..4)
+        .flat_map(|_| {
+            std::thread::scope(|s| {
+                let asks: Vec<_> = (0..30)
+                    .map(|_| s.spawn(|| server.post("/api/connect_whoop", Some(token(&phone)), &json!({}))))
+                    .collect();
+                asks.into_iter()
+                    .map(|ask| {
+                        let (status, link) = ask.join().unwrap();
+                        assert_eq!(status, 200, "{link}");
+                        link["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    let open = links.iter().filter(|path| server.get(path).0 == 200).count();
+    assert_eq!(open, 100, "at most 100 links wait at once");
+    assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "the server is well");
 }

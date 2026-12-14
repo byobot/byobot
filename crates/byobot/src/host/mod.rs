@@ -7,8 +7,9 @@ mod oauth;
 mod pages;
 mod routes;
 pub mod signin;
+mod whoop;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -21,11 +22,12 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 use crate::home::{Home, tilde};
 use crate::owner::Owner;
-use accounts::Accounts;
+use crate::whoop::{App, SignIn, Whoop};
+use accounts::{Access, Accounts, Caller};
 use signin::Tries;
 
 pub const LISTEN: &str = "127.0.0.1:8765";
@@ -38,11 +40,65 @@ pub struct Host {
     accounts: Mutex<Accounts>,
     stores: Mutex<HashMap<String, Owner>>,
     tries: Tries,
+    /// The server's WHOOP app, which every account connects through, once its admin set one.
+    whoop: Option<App>,
+    whoop_at: Box<dyn Fn(&Path) -> Whoop + Send + Sync>,
+    /// WHOOP sign-ins under way, by the code in their link.
+    sign_ins: Mutex<HashMap<String, Pending>>,
+    /// Accounts waiting for a WHOOP import, and the importer's nudge.
+    imports: Mutex<BTreeSet<String>>,
+    nudge: Notify,
     _serving: File,
 }
 
+/// A signed-in request on a server: the server, and whom it speaks for.
+#[derive(Clone)]
+pub struct Served {
+    pub host: Arc<Host>,
+    pub caller: Caller,
+}
+
+/// What only a server answers, beside the table's commands: it reaches past the account's store.
+pub struct Tool {
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub writes: bool,
+    run: fn(&Host, &str) -> Result<Value, Error>,
+}
+
+pub static TOOLS: [Tool; 1] = [Tool {
+    name: "connect_whoop",
+    summary: "A link for the person to open: it connects their WHOOP to this account, once, within the hour. The \
+              server then imports WHOOP each hour on its own.",
+    writes: true,
+    run: Host::connect_whoop,
+}];
+
+impl Tool {
+    pub fn input_schema() -> Value {
+        json!({"type": "object", "properties": {}, "additionalProperties": false})
+    }
+
+    pub fn call(&self, served: &Served, args: &serde_json::Map<String, Value>) -> Result<Value, Error> {
+        if self.writes && served.caller.access < Access::Write {
+            return Err(crate::mcp::read_only());
+        }
+        if !args.is_empty() {
+            return Err(Error::Invalid(format!("{} takes no arguments", self.name)));
+        }
+        (self.run)(&served.host, &served.caller.account)
+    }
+}
+
+/// A link to connect WHOOP to an account, not yet used.
+struct Pending {
+    account: String,
+    sign_in: SignIn,
+    expires: std::time::Instant,
+}
+
 impl Host {
-    pub fn new(root: PathBuf, url: &str) -> Result<Host, Error> {
+    pub fn new(root: PathBuf, url: &str, whoop: Option<App>) -> Result<Host, Error> {
         let url = public_url(url)?;
         let accounts = Accounts::open(&root.join("host.db"))?;
         let serving = hold(&root)?.ok_or_else(|| Error::Conflict("another byobot host is serving this home".into()))?;
@@ -54,8 +110,40 @@ impl Host {
             accounts: Mutex::new(accounts),
             stores: Mutex::default(),
             tries: Tries::default(),
+            whoop,
+            whoop_at: Box::new(Whoop::new),
+            sign_ins: Mutex::default(),
+            imports: Mutex::default(),
+            nudge: Notify::new(),
             _serving: serving,
         })
+    }
+
+    /// WHOOP for `account`.
+    fn whoop_at(&self, account: &str) -> Whoop {
+        (self.whoop_at)(&Home::named(&self.root, account).dir)
+    }
+
+    /// What the byobot app shows about its account.
+    pub fn account(&self, account: &str) -> Result<Value, Error> {
+        let admin = self.accounts(|a| a.admin())?;
+        Ok(json!({"account": account, "admin": admin.as_deref() == Some(account),
+            "whoop": self.whoop_status(account)?}))
+    }
+
+    /// The admin invites a person from the byobot app to a new account: the link that sets its password.
+    pub fn invite(&self, by: &str, access: Access, account: &str) -> Result<Value, Error> {
+        if access != Access::Sync || self.accounts(|a| a.admin())?.as_deref() != Some(by) {
+            return Err(Error::Forbidden("only the server's admin invites people, from the byobot app".into()));
+        }
+        if !crate::home::valid_profile(account) {
+            return Err(Error::Invalid(
+                "an account's name is 1 to 40 lowercase letters, digits and underscores".into(),
+            ));
+        }
+        Home::named(&self.root, account).open(true)?;
+        let code = self.accounts(|a| a.invite_new(account))?;
+        Ok(invite_link(&self.url, account, &code))
     }
 
     fn accounts<T>(&self, f: impl FnOnce(&mut Accounts) -> Result<T, Error>) -> Result<T, Error> {
@@ -91,7 +179,9 @@ pub fn run(host: Host, listen: &str) -> Result<Value, Error> {
         if let Some(warning) = exposed(at) {
             eprintln!("byobot host: warning: {warning}");
         }
-        let router = routes::router(Arc::new(host));
+        let host = Arc::new(host);
+        tokio::spawn(whoop::import(host.clone()));
+        let router = routes::router(host);
         let room = Arc::new(Semaphore::new(CONNECTIONS));
         loop {
             let Ok((stream, _)) = listener.accept().await else {
@@ -150,8 +240,12 @@ pub fn invite(home: &Home) -> Result<Value, Error> {
     })?;
     home.open(true)?;
     let code = db.invite(account)?;
-    Ok(json!({"account": account, "link": format!("{url}/invite/{code}"),
-        "expires_at": accounts::when(accounts::now() + accounts::INVITE_SECONDS)}))
+    Ok(invite_link(&url, account, &code))
+}
+
+fn invite_link(url: &str, account: &str, code: &str) -> Value {
+    json!({"account": account, "link": format!("{url}/invite/{code}"),
+        "expires_at": accounts::when(accounts::now() + accounts::INVITE_SECONDS)})
 }
 
 /// `byobot account password`, typed at the server.
@@ -163,16 +257,31 @@ pub fn set_password(home: &Home, password: &str) -> Result<Value, Error> {
     Ok(json!({"account": account, "password_set": true}))
 }
 
+/// Make the account the server's admin, the one who invites people from the byobot app. There is one admin.
+pub fn make_admin(home: &Home) -> Result<Value, Error> {
+    let account = account(home)?;
+    let db = host_db(home)?;
+    if db.password(account)?.is_none() {
+        return Err(Error::Invalid(format!("{account} has no password yet; set one before making it the admin")));
+    }
+    db.set_setting("admin", account)?;
+    Ok(json!({"admin": account}))
+}
+
 /// Every account on this home's server: each named profile, and any account with a password but no profile.
 pub fn list(home: &Home) -> Result<Value, Error> {
     let db = host_db(home)?;
+    let admin = db.admin()?;
     let mut names = db.names()?;
     names.extend(crate::home::profiles(&home.root));
     names.sort();
     names.dedup();
     let accounts = names
         .iter()
-        .map(|n| Ok(json!({"account": n, "password_set": db.password(n)?.is_some(), "apps": db.grants(n)?.len()})))
+        .map(|n| {
+            Ok(json!({"account": n, "password_set": db.password(n)?.is_some(), "apps": db.grants(n)?.len(),
+                "admin": admin.as_deref() == Some(n)}))
+        })
         .collect::<Result<Vec<_>, Error>>()?;
     Ok(json!({"accounts": accounts}))
 }
@@ -264,12 +373,14 @@ mod tests {
         let home = guest(&root);
         Home::named(&root.0, "other").open(true).unwrap();
         host_db(&home).unwrap().set_password("unopened", &signin::hash(&accounts::secret().unwrap()).unwrap()).unwrap();
+        assert!(make_admin(&Home::named(&root.0, "other")).is_err(), "no password yet");
+        make_admin(&home).unwrap();
         let listed = list(&home).unwrap();
         assert_eq!(
             listed,
-            json!({"accounts": [{"account": "guest", "password_set": true, "apps": 0},
-                {"account": "other", "password_set": false, "apps": 0},
-                {"account": "unopened", "password_set": true, "apps": 0}]})
+            json!({"accounts": [{"account": "guest", "password_set": true, "apps": 0, "admin": true},
+                {"account": "other", "password_set": false, "apps": 0, "admin": false},
+                {"account": "unopened", "password_set": true, "apps": 0, "admin": false}]})
         );
     }
 

@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::commands;
 use crate::home::Home;
+use crate::host::{Served, TOOLS};
 use crate::owner::Owner;
 
 const INSTRUCTIONS: &str = "byobot is the user's personal health store. Read with `list`, `review`, `describe` \
@@ -45,6 +46,8 @@ pub struct Reach {
     /// The agent to record writes as; else the one the client names.
     pub actor: Option<Value>,
     pub write: bool,
+    /// On a server, the server and whom the request speaks for.
+    pub served: Option<Served>,
 }
 
 /// Over stdio the server has one reach; over HTTP each request brings its own, from its sign-in.
@@ -73,7 +76,7 @@ pub fn serve(home: Home, actor: Option<Value>) -> Result<(), Error> {
         .map_err(|e| Error::Store(format!("can't start: {e}")))?;
     runtime.block_on(async {
         let owner = Owner::start(move || home.open(false));
-        let running = Server { reach: Some(Reach { owner, actor, write: true }) }
+        let running = Server { reach: Some(Reach { owner, actor, write: true, served: None }) }
             .serve(rmcp::transport::stdio())
             .await
             .map_err(|e| Error::Store(format!("MCP didn't start: {e}")))?;
@@ -89,6 +92,28 @@ fn tool(c: &Command) -> Tool {
     };
     let hints = ToolAnnotations::new().read_only(!c.writes).destructive(c.destructive).open_world(false);
     Tool::new(c.tool(), c.help(), Arc::new(schema)).with_annotations(hints)
+}
+
+fn served_tool(t: &crate::host::Tool) -> Tool {
+    let schema: JsonObject = match crate::host::Tool::input_schema() {
+        Value::Object(o) => o,
+        _ => unreachable!("an input schema is an object"),
+    };
+    let hints = ToolAnnotations::new().read_only(!t.writes).destructive(false).open_world(true);
+    Tool::new(t.name, t.summary, Arc::new(schema)).with_annotations(hints)
+}
+
+fn answered(answer: Result<Value, Error>, structured: bool) -> CallToolResult {
+    match answer {
+        Ok(out) => {
+            let mut result = CallToolResult::success(vec![text(&out)]);
+            if structured {
+                result.structured_content = Some(out);
+            }
+            result
+        }
+        Err(e) => CallToolResult::error(vec![text(&e.to_json())]),
+    }
 }
 
 /// What a write gets from an app approved only to read.
@@ -162,7 +187,11 @@ impl ServerHandler for Server {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(commands::for_agents(self.reach.is_none()).map(tool).collect()))
+        let mut tools: Vec<Tool> = commands::for_agents(self.reach.is_none()).map(tool).collect();
+        if self.reach.is_none() {
+            tools.extend(TOOLS.iter().map(served_tool));
+        }
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
@@ -170,34 +199,29 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let Some(c) = commands::for_agents(self.reach.is_none()).find(|c| c.tool() == request.name) else {
-            return Err(ErrorData::invalid_params(format!("unknown tool: {}", request.name), None));
-        };
         let Some(reach) = self.reach(&context) else {
             return Err(ErrorData::internal_error("no store for this request", None));
+        };
+        let structured = context.protocol_version().is_some_and(|v| v.as_str() >= STRUCTURED);
+        if let Some(served) = &reach.served
+            && let Some(t) = TOOLS.iter().find(|t| t.name == request.name)
+        {
+            return Ok(answered(t.call(served, &request.arguments.unwrap_or_default()), structured).into());
+        }
+        let Some(c) = commands::for_agents(self.reach.is_none()).find(|c| c.tool() == request.name) else {
+            return Err(ErrorData::invalid_params(format!("unknown tool: {}", request.name), None));
         };
         let actor = reach.actor.unwrap_or_else(|| {
             let name = context.client_info().map(|i| plain_text(&i.name, 200)).unwrap_or_default();
             json!({"kind": "agent", "id": if name.is_empty() { "mcp_client".into() } else { name }})
         });
         let args = request.arguments.unwrap_or_default();
-        let structured = context.protocol_version().is_some_and(|v| v.as_str() >= STRUCTURED);
         let answer = if c.writes && !reach.write {
             Err(read_only())
         } else {
             reach.owner.run(move |store| c.run(store, &actor, args)).await
         };
-        let result = match answer {
-            Ok(out) => {
-                let mut result = CallToolResult::success(vec![text(&out)]);
-                if structured {
-                    result.structured_content = Some(out);
-                }
-                result
-            }
-            Err(e) => CallToolResult::error(vec![text(&e.to_json())]),
-        };
-        Ok(result.into())
+        Ok(answered(answer, structured).into())
     }
 
     async fn list_resources(

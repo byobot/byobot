@@ -4,7 +4,8 @@
 // grant allows: to read (0), to make changes (1), or to sync a whole copy (2). Refresh tokens rotate: a spent one
 // presented again revokes the grant, since only a copy of it could be presented again. The one exception is an app
 // whose answer was lost: within a minute of spending a token, and while the pair it got for it is untouched, the
-// token gets a new pair once more, and the untouched pair ends.
+// token gets a new pair once more, and the untouched pair ends. The server's admin may also invite people from their
+// own phone, but only to new accounts, so an invite made that way never replaces a password.
 module access {
   // "none" is the design; any other value puts back one bug, to show the rules catch it.
   const BUG: str
@@ -15,6 +16,8 @@ module access {
   pure val APPS = Set("app1", "app2")
   // Apps that return only to their own scheme, as byobot for iPhone does, not to a web address.
   pure val NATIVE = Set("app1")
+  // The account the server's owner made its admin.
+  pure val ADMIN = "a1"
 
   pure val REACH = Set(0, 1, 2)
 
@@ -28,8 +31,11 @@ module access {
 
   type State = {
     password: Set[str],
-    invites: int -> { account: str, used: bool },
+    // `by` is the grant an app invited with, or 0 for the server's owner.
+    invites: int -> { account: str, used: bool, by: int },
     accepted: int -> int,
+    // Accounts whose password an app's invite replaced.
+    replaced: Set[str],
     grants: int -> Grant,
     codes: int -> Code,
     issued: int -> int,
@@ -51,6 +57,7 @@ module access {
     password: Set(),
     invites: Map(),
     accepted: Map(),
+    replaced: Set(),
     grants: Map(),
     codes: Map(),
     issued: Map(),
@@ -61,10 +68,12 @@ module access {
   }
 
   // `s` with account `a`'s password set, which ends its approvals, so a new password shuts out whoever knew the old
-  // one; `keep` leaves them.
+  // one, and its open invites; `keep` leaves the approvals.
   def withPassword(a: str, keep: bool): State =
     val before = s.grants.keys().filter(g => s.grants.get(g).account == a and s.grants.get(g).live)
-    { ...s, password: s.password.union(Set(a)), grants: if (keep) s.grants else end(before),
+    val invites = if (BUG == "stale") s.invites
+      else s.invites.keys().mapBy(i => if (s.invites.get(i).account == a) { ...s.invites.get(i), used: true } else s.invites.get(i))
+    { ...s, password: s.password.union(Set(a)), invites: invites, grants: if (keep) s.grants else end(before),
       ended: s.ended.union(before) }
 
   // The server's owner sets an account's password there, or invites a person to set it once.
@@ -72,15 +81,33 @@ module access {
 
   action invite(a: str): bool = all {
     s.next <= IDS,
-    s' = { ...s, invites: s.invites.put(s.next, { account: a, used: false }), next: s.next + 1 },
+    s' = { ...s, invites: s.invites.put(s.next, { account: a, used: false, by: 0 }), next: s.next + 1 },
+  }
+
+  // An app invites a person to account `a` with access token `t`; only the admin's phone may, and only to an account
+  // with no password yet.
+  action appInvite(t: int, a: str): bool = all {
+    s.next <= IDS,
+    val tok = s.tokens.get(t)
+    val g = s.grants.get(tok.grant)
+    all {
+      not(tok.refresh),
+      not(tok.spent),
+      g.live,
+      g.account == ADMIN or BUG == "admin",
+      g.reach == 2 or BUG == "assistant",
+      not(s.password.contains(a)) or BUG == "takeover",
+      s' = { ...s, invites: s.invites.put(s.next, { account: a, used: false, by: tok.grant }), next: s.next + 1 },
+    },
   }
 
   action accept(i: int): bool = all {
     not(s.invites.get(i).used) or BUG == "invite",
     val a = s.invites.get(i).account
     val n = if (s.accepted.keys().contains(i)) s.accepted.get(i) + 1 else 1
-    s' = { ...withPassword(a, BUG == "reset"), invites: s.invites.set(i, { ...s.invites.get(i), used: true }),
-           accepted: s.accepted.put(i, n) },
+    val after = withPassword(a, BUG == "reset")
+    s' = { ...after, invites: after.invites.set(i, { ...s.invites.get(i), used: true }), accepted: s.accepted.put(i, n),
+           replaced: if (s.invites.get(i).by > 0 and s.password.contains(a)) s.replaced.union(Set(a)) else s.replaced },
   }
 
   // Someone approves `app` on account `a`'s sign-in page; `knows` is whether they typed its password. Only a native
@@ -188,6 +215,11 @@ module access {
     nondet a = ACCOUNTS.oneOf()
     invite(a)
   }
+  action appInviteAny = {
+    nondet t = s.tokens.keys().oneOf()
+    nondet a = ACCOUNTS.oneOf()
+    all { s.tokens.keys().size() > 0, appInvite(t, a) }
+  }
   action acceptAny = {
     nondet i = s.invites.keys().oneOf()
     all { s.invites.keys().size() > 0, accept(i) }
@@ -230,13 +262,19 @@ module access {
     all { s.grants.keys().size() > 0, revoke(g) }
   }
 
-  action step = any { setPasswordAny, inviteAny, acceptAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny,
+  action step = any { setPasswordAny, inviteAny, appInviteAny, acceptAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny,
     s' = s }
 
   // ---- rules
 
   // An invite sets a password once.
   val invitesOnce = s.accepted.keys().forall(i => s.accepted.get(i) <= 1)
+
+  // An app invites only from the admin's phone, and its invites never replace a password.
+  val adminInvites = s.invites.keys().forall(i =>
+    val by = s.invites.get(i).by
+    by == 0 or (s.grants.get(by).account == ADMIN and s.grants.get(by).reach == 2))
+  val invitesNew = s.replaced == Set()
 
   // Only someone who typed an account's password approves an app on it.
   val ownerApproves = s.grants.keys().forall(g => s.grants.get(g).byOwner)
@@ -266,7 +304,7 @@ module access {
   val reachGranted = s.uses.forall(u => u.need <= u.granted)
   val removedStaysOut = s.uses.forall(u => u.live)
 
-  val rules = invitesOnce and ownerApproves and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
+  val rules = invitesOnce and adminInvites and invitesNew and ownerApproves and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
     and reachGranted and removedStaysOut
 }
 

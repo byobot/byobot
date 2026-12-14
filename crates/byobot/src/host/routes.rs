@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use tracing::Instrument;
 
 use super::accounts::Access;
-use super::{Host, oauth};
+use super::{Host, Served, TOOLS, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
 
@@ -47,10 +47,14 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/oauth/token", post(oauth::token))
         .route("/oauth/revoke", post(oauth::revoke))
         .route("/invite/{code}", get(oauth::invite).post(oauth::accept))
+        .route("/whoop/connect/{code}", get(whoop::ask))
+        .route("/whoop/callback", get(whoop::callback))
         .route("/api/openapi.json", get(openapi))
         .layer(DefaultBodyLimit::max(SMALL));
     let signed_in = Router::new()
         .route("/sync", post(sync_with))
+        .route("/account", get(account))
+        .route("/account/invite", post(invite))
         .route("/api/{name}", post(api))
         .route_service("/mcp", mcp_service)
         .layer(DefaultBodyLimit::disable())
@@ -89,7 +93,7 @@ async fn sign_in(State(host): State<Arc<Host>>, request: Request, next: Next) ->
 }
 
 /// The request with what it may reach, and its account.
-fn admit(host: &Host, mut request: Request) -> Result<(Request, String), Response> {
+fn admit(host: &Arc<Host>, mut request: Request) -> Result<(Request, String), Response> {
     if let Some(origin) = request.headers().get(header::ORIGIN)
         && origin.as_bytes() != host.url.as_bytes()
     {
@@ -124,15 +128,16 @@ fn admit(host: &Host, mut request: Request) -> Result<(Request, String), Respons
         return Err(response);
     }
     let actor = json!({"kind": "agent", "id": plain_text(&caller.app, 100)});
+    let account = caller.account.clone();
     request.extensions_mut().insert(Reach {
         owner: host.store(&caller.account).map_err(|e| refusal(&e))?,
         actor: Some(actor),
         write: caller.access >= Access::Write,
+        served: Some(Served { host: host.clone(), caller }),
     });
-    request.extensions_mut().insert(caller.access);
     let body = std::mem::take(request.body_mut());
     *request.body_mut() = Body::new(Limited::new(body, BODY));
-    Ok((request, caller.account))
+    Ok((request, account))
 }
 
 async fn deadline(request: Request, next: Next) -> Response {
@@ -152,7 +157,7 @@ async fn sync_with(request: Request) -> Response {
     let Some(reach) = request.extensions().get::<Reach>().cloned() else {
         return refusal(&Error::Store("the request wasn't signed in".into()));
     };
-    let syncs = request.extensions().get::<Access>() == Some(&Access::Sync);
+    let syncs = reach.served.as_ref().is_some_and(|s| s.caller.access == Access::Sync);
     let sent = match body_json(request).await {
         Ok(v) => v,
         Err(e) => return refusal(&e),
@@ -163,20 +168,54 @@ async fn sync_with(request: Request) -> Response {
     answer(reach.owner.run(move |store| table::serve(store, &sent, table::BATCH)).await)
 }
 
-/// A command from the table, as over MCP: `POST /api/<tool name>` with its arguments as a JSON object.
+/// What the byobot app shows about its account: whether it is the admin, and its WHOOP.
+async fn account(request: Request) -> Response {
+    let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
+        return refusal(&Error::Store("the request wasn't signed in".into()));
+    };
+    let account = served.caller.account.clone();
+    answer(blocking(move || served.host.account(&account)).await)
+}
+
+/// The admin invites a person from the byobot app: `{"account": name}` makes the account and answers the link
+/// that sets its password, as `byobot account invite` does.
+async fn invite(request: Request) -> Response {
+    let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
+        return refusal(&Error::Store("the request wasn't signed in".into()));
+    };
+    let sent = match body_json(request).await {
+        Ok(v) => v,
+        Err(e) => return refusal(&e),
+    };
+    let account = sent["account"].as_str().unwrap_or_default().to_string();
+    let Served { host, caller } = served;
+    answer(blocking(move || host.invite(&caller.account, caller.access, &account)).await)
+}
+
+/// `f` on a blocking thread.
+async fn blocking(f: impl FnOnce() -> Result<Value, Error> + Send + 'static) -> Result<Value, Error> {
+    tokio::task::spawn_blocking(f).await.unwrap_or_else(|_| Err(Error::Store("the request stopped".into())))
+}
+
+/// A command from the table, or one only the server answers, as over MCP: `POST /api/<tool name>` with its
+/// arguments as a JSON object.
 async fn api(Path(name): Path<String>, request: Request) -> Response {
     let Some(reach) = request.extensions().get::<Reach>().cloned() else {
         return refusal(&Error::Store("the request wasn't signed in".into()));
     };
-    let args = body_json(request).await;
-    let Some(c) = commands::for_agents(true).find(|c| c.tool() == name) else {
-        return refusal(&Error::NotFound(format!("no command {}", plain_text(&name, 60))));
-    };
-    let args = match args {
+    let args = match body_json(request).await {
         Ok(Value::Object(args)) => args,
         Ok(Value::Null) => Map::new(),
         Ok(_) => return refusal(&Error::Invalid("send the arguments as a JSON object".into())),
         Err(e) => return refusal(&e),
+    };
+    if let Some(served) = reach.served.clone()
+        && let Some(t) = TOOLS.iter().find(|t| t.name == name)
+    {
+        return answer(blocking(move || t.call(&served, &args)).await);
+    }
+    let Some(c) = commands::for_agents(true).find(|c| c.tool() == name) else {
+        return refusal(&Error::NotFound(format!("no command {}", plain_text(&name, 60))));
     };
     if c.writes && !reach.write {
         return refusal(&read_only());
@@ -204,6 +243,18 @@ async fn openapi(State(host): State<Arc<Host>>) -> Json<Value> {
             operation["description"] = c.description.into();
         }
         paths.insert(format!("/api/{}", c.tool()), json!({"post": operation}));
+    }
+    for t in &TOOLS {
+        let operation = json!({
+            "operationId": t.name,
+            "summary": t.summary,
+            "requestBody": {"content": {"application/json": {"schema": super::Tool::input_schema()}}},
+            "responses": {
+                "200": {"description": "The answer", "content": {"application/json": {}}},
+                "default": {"description": "An error: {error, message, details?}"},
+            },
+        });
+        paths.insert(format!("/api/{}", t.name), json!({"post": operation}));
     }
     let url = &host.url;
     Json(json!({
@@ -274,7 +325,7 @@ mod tests {
     use super::*;
 
     /// A server's state in a fresh home, removed when dropped.
-    struct Test(Host, std::path::PathBuf);
+    struct Test(Arc<Host>, std::path::PathBuf);
 
     impl Drop for Test {
         fn drop(&mut self) {
@@ -285,7 +336,7 @@ mod tests {
     /// A host and an access token for an app approved for `access`.
     fn signed_in(access: Access) -> (Test, String) {
         let dir = std::env::temp_dir().join(format!("byobot-routes-{}", super::super::accounts::secret().unwrap()));
-        let host = Host::new(dir.clone(), "https://byobot.example.com").unwrap();
+        let host = Arc::new(Host::new(dir.clone(), "https://byobot.example.com", None).unwrap());
         let verifier = "a-verifier-of-at-least-forty-three-characters-long";
         let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
         let back = "http://127.0.0.1:9/cb";
@@ -324,8 +375,8 @@ mod tests {
         let (admitted, account) =
             admit(host, request(&[(header::AUTHORIZATION, &format!("bearer  {token} "))])).unwrap();
         assert_eq!(account, "guest");
-        assert_eq!(admitted.extensions().get::<Access>(), Some(&Access::Read));
         let reach = admitted.extensions().get::<Reach>().unwrap();
+        assert_eq!(reach.served.as_ref().unwrap().caller.access, Access::Read);
         assert!(!reach.write);
         assert_eq!(reach.actor, Some(json!({"kind": "agent", "id": "Example coach"})));
 

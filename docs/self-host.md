@@ -45,12 +45,12 @@ Make the user byobot runs as, and copy in the service files from `deploy/`:
 ```bash
 sudo useradd --system --home-dir /var/lib/byobot --shell /usr/sbin/nologin byobot
 sudo install -d -m 0755 /etc/byobot
-sudo install -m 0644 deploy/host.env /etc/byobot/host.env
+sudo install -m 0600 deploy/host.env /etc/byobot/host.env
 sudo install -m 0644 deploy/*.service deploy/*.timer /etc/systemd/system/
 sudo install -m 0644 deploy/Caddyfile /etc/caddy/Caddyfile
 ```
 
-Put your domain in `/etc/byobot/host.env` and `/etc/caddy/Caddyfile` in place of `byobot.example.com`, then start both:
+Put your domain in place of `byobot.example.com` in `/etc/byobot/host.env` (`sudoedit` it, as it will hold a secret) and `/etc/caddy/Caddyfile`, then start both:
 
 ```bash
 sudo systemctl daemon-reload
@@ -68,28 +68,30 @@ alias byobot-server='sudo -u byobot BYOBOT_HOME=/var/lib/byobot byobot'
 
 ## Accounts
 
-Each person gets an account, named like a profile:
+Make your own account first:
 
 ```bash
 byobot-server --profile alex account invite
 ```
 
-The answer is a link for that person to set their password. Then they sign in from the iPhone app with `https://byobot.example.com`, and add `https://byobot.example.com/mcp` to their assistant as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook, with the server stopped.
+Open the link it prints and set your password, then make the account the server's admin:
+
+```bash
+byobot-server --profile alex account admin
+```
+
+Sign in from the iPhone app with `https://byobot.example.com`. From then on, Invite someone in the app's Settings makes an account for each person and gives you the link to send them. They set their password there, sign in from the app the same way, and add `https://byobot.example.com/mcp` to their assistant as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook, with the server stopped.
 
 ## WHOOP
 
-WHOOP sends its sign-in back to `localhost:8766`, so the first time, connect from your own computer with that port carried over SSH:
+Make an app in [WHOOP's developer dashboard](https://developer.whoop.com/docs/developing/getting-started) with the redirect URL `https://byobot.example.com/whoop/callback` and the recovery, cycles, sleep and workout scopes. Put its client id and secret in `/etc/byobot/host.env`, then restart the server:
 
 ```bash
-ssh -L 8766:localhost:8766 you@byobot.example.com
-byobot-server --profile alex connect whoop
+sudoedit /etc/byobot/host.env
+sudo systemctl restart byobot
 ```
 
-Open the link it prints on your computer and approve. Then import every hour:
-
-```bash
-sudo systemctl enable --now byobot-import@alex.timer
-```
+Each person then connects their own WHOOP with Connect WHOOP in the app's Settings, or from a link their assistant gets with `connect_whoop`. The server imports WHOOP for every connected account each hour.
 
 ## Backups
 
@@ -121,7 +123,7 @@ sudo mv /var/lib/byobot-restore/var/cache/byobot-backup/copy /var/lib/byobot
 sudo systemctl start byobot
 ```
 
-Then connect WHOOP again, and remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once all is well. Try a restore once before you rely on the backups.
+Then have each person connect WHOOP again, and remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once all is well. Try a restore once before you rely on the backups.
 
 ## Update
 
