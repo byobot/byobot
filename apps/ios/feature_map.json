@@ -60,9 +60,14 @@
     },
     {
       "id": "settings",
-      "entry": "The settings tab. The sample's Leave the demo is at the top. The server's Sync now is at the end.",
+      "entry": "The settings tab. The sample's Leave the demo is at the top. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin.",
       "tab": "settings",
-      "identifiers": ["settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "gym.menu"]
+      "identifiers": ["settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_connected", "settings.invite", "gym.menu"]
+    },
+    {
+      "id": "invite",
+      "entry": "Invite someone in Settings, signed in as the server's admin.",
+      "identifiers": ["invite.name", "invite.send", "invite.problem", "invite.link", "invite.share", "invite.done"]
     },
     {
       "id": "conflict",
@@ -176,16 +181,18 @@
     },
     {
       "id": "sign_in",
-      "summary": "Sign in to a server, do today's planned session and send it.",
+      "summary": "Sign in to a server, do today's planned session and send it, then connect WHOOP and invite someone as the server's admin.",
       "steps": [
         "Launch fresh, with the server's address, account and password in the environment.",
         "Type the address into sign_in.address and tap sign_in.button.",
         "Sign in on the server's page.",
         "Tap today.start, workout.log_set, workout.finish and workout.finish_confirm.",
-        "Open the settings tab and tap settings.sync."
+        "Open the settings tab and tap settings.sync.",
+        "Tap settings.whoop: the server's WHOOP page opens in Safari. Come back to the app.",
+        "Tap settings.invite, type guest into invite.name and tap invite.send: invite.link shows the link."
       ],
       "tab": "settings",
-      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.log_set", "workout.finish", "workout.finish_confirm", "summary.close", "settings.sync"]
+      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.log_set", "workout.finish", "workout.finish_confirm", "summary.close", "settings.sync", "settings.whoop", "settings.invite", "invite.name", "invite.send", "invite.link"]
     }
   ]
 }

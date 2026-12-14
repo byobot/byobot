@@ -163,8 +163,8 @@ jobs:
       - name: Advisories, licences, bans and sources
         run: cargo deny --locked check
 
-  # The app as a person uses it on the simulator. One test signs in to a real server, does today's session and sends
-  # it; the server must then hold the set. The others follow apps/ios/feature_map.json on the sample data. Screenshots
+  # The app as a person uses it on the simulator. One test signs in to a real server, does today's session, sends it
+  # and invites someone; the server must then hold the set and the account. The others follow apps/ios/feature_map.json on the sample data. Screenshots
   # from every test are the run's artifact.
   ios:
     name: iPhone app, used on the simulator
@@ -229,7 +229,8 @@ jobs:
               "efforts": [{"id": "e1", "activity_id": "barbell_back_squat",
               "metrics": {"reps": {"value": 5}, "load": {"value": 60, "unit": "kg"}}}]}]}'
           done
-          nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
+          BYOBOT_WHOOP_CLIENT_ID=example-client BYOBOT_WHOOP_CLIENT_SECRET=example-secret \
+            nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
           caddy start --config apps/ios/ByobotUITests/Caddyfile
           until curl -fsS -o /dev/null http://127.0.0.1:8765/; do sleep 1; done
           password=$(openssl rand -hex 16)
@@ -238,6 +239,7 @@ jobs:
           link=$(byobot account invite | jq -r .link)
           curl -fsS -o /dev/null --data-urlencode "password=$password" --data-urlencode "again=$password" \
             "http://127.0.0.1:8765/${link#https://localhost:8443/}"
+          byobot account admin
       - name: A simulator that trusts the server
         if: steps.changed.outputs.app
         run: |
@@ -277,11 +279,12 @@ jobs:
           -resultBundlePath "$RUNNER_TEMP/ui.xcresult"
           CODE_SIGN_IDENTITY=-
           CODE_SIGN_STYLE=Manual
-      - name: The server has the set and the finished session
+      - name: The server has the set, the finished session and the invited account
         if: steps.changed.outputs.app
         run: |
           byobot list effort | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 5)'
           byobot list session | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
+          byobot account list | jq -e '.accounts | any(.account == "guest" and .password_set == false)'
       - name: Screenshots
         if: always() && steps.changed.outputs.app
         run: |
