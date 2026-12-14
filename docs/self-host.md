@@ -68,13 +68,19 @@ alias byobot-server='sudo -u byobot BYOBOT_HOME=/var/lib/byobot byobot'
 
 ## Accounts
 
-Each person gets an account, named like a profile:
+Make your own account first:
 
 ```bash
 byobot-server --profile alex account invite
 ```
 
-The answer is a link for that person to set their password. Then they sign in from the iPhone app with `https://byobot.example.com`, and add `https://byobot.example.com/mcp` to their assistant as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook, with the server stopped.
+Open the link it prints and set your password, then make the account the server's admin:
+
+```bash
+byobot-server --profile alex account admin
+```
+
+Sign in from the iPhone app with `https://byobot.example.com`. From then on, Invite someone in the app's Settings makes an account for each person and gives you the link to send them. They set their password there, sign in from the app the same way, and add `https://byobot.example.com/mcp` to their assistant as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook, with the server stopped.
 
 ## WHOOP
 
@@ -85,7 +91,7 @@ sudoedit /etc/byobot/host.env
 sudo systemctl restart byobot
 ```
 
-Each person then connects their own WHOOP from a link their assistant gets with `connect_whoop`. The server imports WHOOP for every connected account each hour.
+Each person then connects their own WHOOP with Connect WHOOP in the app's Settings, or from a link their assistant gets with `connect_whoop`. The server imports WHOOP for every connected account each hour.
 
 ## Backups
 
