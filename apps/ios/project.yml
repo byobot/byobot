@@ -7,6 +7,9 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
   xcodeVersion: "27.2"
+configFiles:
+  Debug: Support/Signing.xcconfig
+  Release: Support/Signing.xcconfig
 packages:
   ByobotKit:
     path: ByobotKit
@@ -16,7 +19,6 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    DEVELOPMENT_TEAM: ""
     STRING_CATALOG_GENERATE_SYMBOLS: YES
 targets:
   Byobot:
@@ -29,8 +31,7 @@ targets:
       - sdk: HealthKit.framework
     settings:
       base:
-        # Change to your own reverse-DNS id, and set your team on the project, to run on a phone.
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.byobot.app
+        PRODUCT_BUNDLE_IDENTIFIER: $(BYOBOT_BUNDLE_ID)
         PRODUCT_NAME: Byobot
         INFOPLIST_FILE: Support/Info.plist
         CODE_SIGN_ENTITLEMENTS: Support/Byobot.entitlements
@@ -51,7 +52,7 @@ targets:
       - target: Byobot
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.byobot.app.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: $(BYOBOT_BUNDLE_ID).uitests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
 schemes:
