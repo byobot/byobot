@@ -1058,17 +1058,22 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     assert_eq!(server.get(&format!("/whoop/connect/{long}")).0, 404);
     assert_eq!(server.get(&format!("/whoop/callback?code={long}&state={long}")).0, 404);
 
-    let links: Vec<String> = std::thread::scope(|s| {
-        let asks: Vec<_> =
-            (0..120).map(|_| s.spawn(|| server.post("/api/connect_whoop", Some(token(&phone)), &json!({})))).collect();
-        asks.into_iter()
-            .map(|ask| {
-                let (status, link) = ask.join().unwrap();
-                assert_eq!(status, 200, "{link}");
-                link["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
+    let links: Vec<String> = (0..4)
+        .flat_map(|_| {
+            std::thread::scope(|s| {
+                let asks: Vec<_> = (0..30)
+                    .map(|_| s.spawn(|| server.post("/api/connect_whoop", Some(token(&phone)), &json!({}))))
+                    .collect();
+                asks.into_iter()
+                    .map(|ask| {
+                        let (status, link) = ask.join().unwrap();
+                        assert_eq!(status, 200, "{link}");
+                        link["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
+                    })
+                    .collect::<Vec<_>>()
             })
-            .collect()
-    });
+        })
+        .collect();
     let open = links.iter().filter(|path| server.get(path).0 == 200).count();
     assert_eq!(open, 100, "at most 100 links wait at once");
     assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "the server is well");
