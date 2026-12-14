@@ -512,7 +512,7 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
     let gym = || json!({"kind": "location", "id": "example_gym"});
     match tool {
         "conflicts" | "versions" => gym(),
-        "connect_whoop" => json!({"account": "guest_2"}),
+        "connect_whoop" => json!({}),
         "correct" => json!({"id": record, "fields": {"notes": "changed"}}),
         "describe" => json!({"table": "events", "values": 100}),
         "edit" => json!({"kind": "location", "id": "example_gym", "patch": {"name": "Taken"}}),
@@ -1039,4 +1039,37 @@ fn a_whoop_link_is_for_its_own_account_and_only_apps_that_make_changes() {
     let called = server.mcp(token(&writer), "connect_whoop", json!({}));
     assert!(called["result"]["structuredContent"]["link"].as_str().unwrap().contains("/whoop/connect/"), "{called}");
     assert_eq!(server.get("/whoop/callback?code=stolen&state=guessed").0, 404);
+    let (status, refused) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({"account": "guest_2"}));
+    assert_eq!((status, refused["error"].as_str()), (400, Some("invalid")), "a link is only for its own account");
+}
+
+#[test]
+fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    home.ok(&["--profile", "guest", "account", "admin"]);
+    let phone = sign_in(&server, "guest", "read write sync");
+    for body in [json!({"account": "a".repeat(41)}), json!({"account": 7}), json!([]), json!({"account": "../guest"})] {
+        let (status, answer) = server.post("/account/invite", Some(token(&phone)), &body);
+        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid")), "{body}");
+    }
+    let long = "z".repeat(8_000);
+    assert_eq!(server.get(&format!("/whoop/connect/{long}")).0, 404);
+    assert_eq!(server.get(&format!("/whoop/callback?code={long}&state={long}")).0, 404);
+
+    let links: Vec<String> = std::thread::scope(|s| {
+        let asks: Vec<_> =
+            (0..120).map(|_| s.spawn(|| server.post("/api/connect_whoop", Some(token(&phone)), &json!({})))).collect();
+        asks.into_iter()
+            .map(|ask| {
+                let (status, link) = ask.join().unwrap();
+                assert_eq!(status, 200, "{link}");
+                link["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
+            })
+            .collect()
+    });
+    let open = links.iter().filter(|path| server.get(path).0 == 200).count();
+    assert_eq!(open, 100, "at most 100 links wait at once");
+    assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "the server is well");
 }
