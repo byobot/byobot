@@ -9,6 +9,10 @@ import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @State private var export: URL?
+    @State private var leaving: UInt64?
+    @State private var inviting = false
+    @State private var whoop: URL?
 
     var body: some View {
         Form {
@@ -68,20 +72,47 @@ struct SettingsView: View {
                 } footer: {
                     Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts. It never reads nutrition or cycle tracking. Where byobot connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
                 }
-                ServerSection()
+                ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
             }
         }
         .navigationTitle("settings")
+        .confirmationDialog("Sign out?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                            titleVisibility: .visible) {
+            if leaving ?? 0 > 0 {
+                Button("Export logbook") { Task { export = await model.exportLogbook() } }
+                    .identifier(.settingsExportUnsent)
+            }
+            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+                .identifier(.settingsSignOutConfirm)
+        } message: {
+            Text(leaving ?? 0 > 0
+                 ? "\(leaving ?? 0) changes haven't reached your server, and signing out removes them from this phone. Export the logbook first to keep them."
+                 : "This phone's copy of your logbook goes. Your server keeps it.")
+        }
+        .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { done() } })) {
+            if let export { ShareSheet(file: export, finished: done) }
+        }
+        .sheet(isPresented: $inviting) { InviteSheet() }
+        .sheet(isPresented: Binding(get: { whoop != nil }, set: { if !$0 { whoop = nil } }),
+               onDismiss: { Task { await model.readAccount() } }) {
+            if let whoop { WebPage(url: whoop) { self.whoop = nil } }
+        }
+    }
+
+    /// The export leaves the phone only through the share sheet.
+    private func done() {
+        if let folder = export?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
+        export = nil
     }
 }
 
 /// Your byobot server: this phone keeps in step with it.
 private struct ServerSection: View {
     @EnvironmentObject var model: AppModel
-    @State private var export: URL?
-    @State private var leaving: UInt64?
-    @State private var inviting = false
-    @State private var whoop: URL?
+    @Binding var export: URL?
+    @Binding var leaving: UInt64?
+    @Binding var inviting: Bool
+    @Binding var whoop: URL?
 
     var body: some View {
         Section {
@@ -123,33 +154,6 @@ private struct ServerSection: View {
         } footer: {
             Text("Your byobot server, reached over HTTPS. This phone sends it what you log and takes in what your other devices and assistants added. An export holds everything here and the store's key, so keep it private.")
         }
-        .confirmationDialog("Sign out?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
-                            titleVisibility: .visible) {
-            if leaving ?? 0 > 0 {
-                Button("Export logbook") { Task { export = await model.exportLogbook() } }
-                    .identifier(.settingsExportUnsent)
-            }
-            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-                .identifier(.settingsSignOutConfirm)
-        } message: {
-            Text(leaving ?? 0 > 0
-                 ? "\(leaving ?? 0) changes haven't reached your server, and signing out removes them from this phone. Export the logbook first to keep them."
-                 : "This phone's copy of your logbook goes. Your server keeps it.")
-        }
-        .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { done() } })) {
-            if let export { ShareSheet(file: export, finished: done) }
-        }
-        .sheet(isPresented: $inviting) { InviteSheet() }
-        .sheet(isPresented: Binding(get: { whoop != nil }, set: { if !$0 { whoop = nil } }),
-               onDismiss: { Task { await model.readAccount() } }) {
-            if let whoop { WebPage(url: whoop) { self.whoop = nil } }
-        }
-    }
-
-    /// The export leaves the phone only through the share sheet.
-    private func done() {
-        if let folder = export?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
-        export = nil
     }
 }
 
