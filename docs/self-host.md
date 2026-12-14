@@ -14,7 +14,7 @@ sudo sshd -t && sudo systemctl restart ssh
 Sign in again from a second window before you close the first. Then allow only SSH, HTTP and HTTPS through the firewall (or the same three ports in your provider's firewall), and bring the server up to date:
 
 ```bash
-sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw enable
+sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw --force enable
 sudo apt update && sudo apt full-upgrade -y && sudo reboot
 ```
 
