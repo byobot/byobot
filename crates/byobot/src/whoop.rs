@@ -19,7 +19,8 @@ use crate::urlencoded::{decode, form};
 
 const NAME: &str = "whoop";
 const PORT: u16 = 8766;
-const CALLBACK: &str = "/whoop/callback";
+/// Where WHOOP's sign-in sends the person back, on this machine or on a server.
+pub const CALLBACK: &str = "/whoop/callback";
 const SCOPES: &str = "offline read:recovery read:cycles read:sleep read:workout";
 const PAGE: &str = "25";
 const TRIES: u32 = 5;
@@ -39,6 +40,27 @@ const COLLECTIONS: [(&str, &str, &str); 4] = [
 /// The redirect address to add to the WHOOP app.
 pub fn redirect() -> String {
     format!("http://localhost:{PORT}{CALLBACK}")
+}
+
+/// A WHOOP developer app, which every sign-in goes through.
+#[derive(Clone)]
+pub struct App {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+/// One sign-in under way: `state` comes back with WHOOP's answer, and only the verifier trades it for tokens.
+pub struct SignIn {
+    pub state: String,
+    verifier: String,
+    redirect: String,
+}
+
+impl SignIn {
+    /// A sign-in that WHOOP answers at `redirect`.
+    pub fn new(redirect: &str) -> Result<SignIn, Error> {
+        Ok(SignIn { state: random(32)?, verifier: random(48)?, redirect: redirect.into() })
+    }
 }
 
 pub struct Whoop {
@@ -126,42 +148,51 @@ impl Whoop {
         }
     }
 
-    /// Sign in with the person's WHOOP app and keep the tokens. `show` is given the sign-in page to open.
-    pub fn connect(&mut self, client_id: &str, client_secret: &str, show: impl FnOnce(&str)) -> Result<Value, Error> {
+    /// Sign in on this machine with the person's WHOOP app and keep the tokens. `show` is given the sign-in page to
+    /// open.
+    pub fn connect(&mut self, app: &App, show: impl FnOnce(&str)) -> Result<Value, Error> {
         let listeners: Vec<TcpListener> = self.catch_at.iter().filter_map(|a| TcpListener::bind(a).ok()).collect();
         if listeners.is_empty() {
             return Err(Error::Conflict(format!("port {PORT} is in use; close what's using it and connect again")));
         }
-        let verifier = random(48)?;
-        let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
-        let state = random(32)?;
         let port = listeners[0].local_addr().map_err(|e| Error::Store(e.to_string()))?.port();
-        let redirect = format!("http://localhost:{port}{CALLBACK}");
+        let sign_in = SignIn::new(&format!("http://localhost:{port}{CALLBACK}"))?;
+        show(&self.sign_in_page(app, &sign_in));
+        let code = catch(&listeners, &sign_in.state, self.sign_in_wait)?;
+        self.finish(app, &sign_in, &code)
+    }
+
+    /// WHOOP's page where the person signs in and allows byobot to read their data.
+    pub fn sign_in_page(&self, app: &App, sign_in: &SignIn) -> String {
+        let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(sign_in.verifier.as_bytes()));
         let query = [
             ("response_type", "code"),
-            ("client_id", client_id),
-            ("redirect_uri", &redirect),
+            ("client_id", &app.client_id),
+            ("redirect_uri", &sign_in.redirect),
             ("scope", SCOPES),
-            ("state", &state),
+            ("state", &sign_in.state),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
         ];
-        show(&format!("{}?{}", self.auth, form(&query)));
-        let code = catch(&listeners, &state, self.sign_in_wait)?;
+        format!("{}?{}", self.auth, form(&query))
+    }
+
+    /// Trade the code WHOOP's sign-in sent back for tokens, and keep them.
+    pub fn finish(&mut self, app: &App, sign_in: &SignIn, code: &str) -> Result<Value, Error> {
         let answer = self.post_token(&[
             ("grant_type", "authorization_code"),
-            ("code", &code),
-            ("redirect_uri", &redirect),
-            ("client_id", client_id),
-            ("client_secret", client_secret),
-            ("code_verifier", &verifier),
+            ("code", code),
+            ("redirect_uri", &sign_in.redirect),
+            ("client_id", &app.client_id),
+            ("client_secret", &app.client_secret),
+            ("code_verifier", &sign_in.verifier),
         ])?;
         if answer["refresh_token"].as_str().is_none() {
             return Err(upstream("WHOOP gave no refresh token; check that your WHOOP app has the offline scope"));
         }
         let blank = Tokens {
-            client_id: client_id.into(),
-            client_secret: client_secret.into(),
+            client_id: app.client_id.clone(),
+            client_secret: app.client_secret.clone(),
             access_token: String::new(),
             refresh_token: String::new(),
             expires_at: 0,
@@ -171,6 +202,11 @@ impl Whoop {
         self.saved.save(&tokens.json())?;
         let scopes: Vec<&str> = answer["scope"].as_str().unwrap_or(SCOPES).split_whitespace().collect();
         Ok(json!({"connected": true, "scopes": scopes}))
+    }
+
+    /// Whether a WHOOP sign-in is kept.
+    pub fn connected(&self) -> Result<bool, Error> {
+        Ok(self.saved.load()?.is_some())
     }
 
     /// Revoke byobot's access at WHOOP and forget the tokens. What was imported stays.
@@ -302,7 +338,8 @@ impl Whoop {
     }
 
     /// New tokens, one process at a time. A newer refresh another process saved meanwhile is used instead of
-    /// spending the refresh token again, and a different sign-in saved meanwhile is never overwritten.
+    /// spending the refresh token again, and a different sign-in saved meanwhile is never overwritten. A sign-in
+    /// WHOOP ended is forgotten, so it shows as not connected.
     fn refresh(&mut self, old: &Tokens) -> Result<(), Error> {
         let _lock = self.saved.lock()?;
         let latest = self.saved.load()?.as_ref().and_then(Tokens::read).ok_or_else(not_connected)?;
@@ -320,7 +357,12 @@ impl Whoop {
             ("client_id", &latest.client_id),
             ("client_secret", &latest.client_secret),
             ("scope", "offline"),
-        ])?;
+        ]);
+        if let Err(Error::NotFound(_)) = answer {
+            self.saved.delete()?;
+            self.signed_in = None;
+        }
+        let answer = answer?;
         let renewed = latest.renewed(&answer)?;
         self.saved.save(&renewed.json())?;
         self.signed_in = Some(renewed);
@@ -506,7 +548,7 @@ fn random(bytes: usize) -> Result<String, Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
@@ -514,16 +556,16 @@ mod tests {
 
     use super::*;
 
-    type Reply = (u16, &'static str, String);
+    pub(crate) type Reply = (u16, &'static str, String);
 
     /// A stand-in for WHOOP on this machine: `reply` answers each request, given its method, target and body.
-    struct StandIn {
-        url: String,
+    pub(crate) struct StandIn {
+        pub(crate) url: String,
         seen: Arc<Mutex<Vec<String>>>,
     }
 
     impl StandIn {
-        fn new(reply: impl Fn(&str, &str, &str) -> Reply + Send + 'static) -> StandIn {
+        pub(crate) fn new(reply: impl Fn(&str, &str, &str) -> Reply + Send + 'static) -> StandIn {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
             let seen = Arc::new(Mutex::new(vec![]));
@@ -544,7 +586,7 @@ mod tests {
             StandIn { url, seen }
         }
 
-        fn seen(&self) -> Vec<String> {
+        pub(crate) fn seen(&self) -> Vec<String> {
             self.seen.lock().unwrap().clone()
         }
     }
@@ -595,7 +637,8 @@ mod tests {
         }
     }
 
-    fn whoop(dir: &Path, w: &StandIn) -> Whoop {
+    /// WHOOP at the stand-in, for the profile in `dir`, at full speed.
+    pub(crate) fn whoop(dir: &Path, w: &StandIn) -> Whoop {
         Whoop {
             http: ureq::Agent::config_builder()
                 .http_status_as_error(false)
@@ -626,7 +669,7 @@ mod tests {
         Credentials::in_file(dir, NAME).load().unwrap().unwrap_or_default()
     }
 
-    fn ok(body: Value) -> Reply {
+    pub(crate) fn ok(body: Value) -> Reply {
         (200, "", body.to_string())
     }
 
@@ -906,7 +949,9 @@ mod tests {
         let e = whoop(&dir, &signed_out).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert_eq!(e.to_json()["error"], "not_found");
         assert!(e.to_string().contains("byobot connect whoop"), "{e}");
+        assert_eq!(saved(&dir), Value::Null, "a sign-in WHOOP ended is forgotten");
 
+        signed_in(&dir, now() + 3600);
         let refused = StandIn::new(|_, target, _| match target {
             "/token" => (400, "", json!({"error": "invalid_request"}).to_string()),
             _ => (401, "", String::new()),
@@ -949,7 +994,8 @@ mod tests {
         answer: impl Fn(&str, &str) -> Vec<String>,
     ) -> (Result<Value, Error>, Vec<String>) {
         let mut browser = None;
-        let result = whoop(dir, w).connect("app", "secret", |url| {
+        let app = App { client_id: "app".into(), client_secret: "secret".into() };
+        let result = whoop(dir, w).connect(&app, |url| {
             let query = url.split_once('?').unwrap().1;
             let field = |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(k)?.strip_prefix('=')).map(decode);
             assert_eq!(field("code_challenge_method").unwrap(), "S256");

@@ -433,7 +433,8 @@ fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error>
         return Err(Error::Invalid("connect whoop needs your WHOOP app's client id and secret".into()));
     }
     home.open(false)?;
-    Whoop::new(&home.dir).connect(&client_id, secret.trim(), |url| {
+    let app = whoop::App { client_id, client_secret: secret.trim().into() };
+    Whoop::new(&home.dir).connect(&app, |url| {
         eprintln!("Opening WHOOP's sign-in in your browser. If it doesn't open, visit:\n{url}");
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
         let _ = std::process::Command::new(opener)
