@@ -2,8 +2,8 @@ name: Review
 
 # A fresh Claude reviews every pull request with only read access to it, and its verdict is the check. Its
 # instructions come from main, so a pull request can't change what its review looks for; this workflow itself runs as
-# the pull request has it. A draft isn't reviewed until it's marked ready. Pull requests from forks get no secrets, so
-# they pass with a note and a maintainer reviews them by hand.
+# the pull request has it. A draft isn't reviewed until it's marked ready. Pull requests from forks and Dependabot get
+# no secrets, so they pass with a note and a maintainer reviews them by hand.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
@@ -22,22 +22,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      FORK: ${{ github.event.pull_request.head.repo.fork }}
+      NO_TOKEN: ${{ github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]' }}
     steps:
-      - name: A fork's pull request
-        if: env.FORK == 'true'
+      - name: A pull request with no review token
+        if: env.NO_TOKEN == 'true'
         run: |
-          echo "::notice::Skipped: a pull request from a fork gets no review token, so a maintainer must review it by hand."
-          printf '## Fresh review: skipped\n\nThis pull request comes from a fork, which gets no review token. A maintainer must review it by hand.\n' \
+          echo "::notice::Skipped: a pull request from a fork or Dependabot gets no review token, so a maintainer must review it by hand."
+          printf '## Fresh review: skipped\n\nThis pull request comes from a fork or Dependabot, which get no review token. A maintainer must review it by hand.\n' \
             >> "$GITHUB_STEP_SUMMARY"
-      - if: env.FORK != 'true'
+      - if: env.NO_TOKEN != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: What to review
-        if: env.FORK != 'true'
+        if: env.NO_TOKEN != 'true'
         env:
           BASE: origin/${{ github.base_ref }}
           TITLE: ${{ github.event.pull_request.title }}
@@ -50,12 +50,12 @@ jobs:
           git show "$BASE:.github/review.md" > "$dir/instructions.md"
           echo "REVIEW=$dir" >> "$GITHUB_ENV"
       - name: Claude Code
-        if: env.FORK != 'true'
+        if: env.NO_TOKEN != 'true'
         run: npm install -g @anthropic-ai/claude-code@2.1.332
       # Read-only tools, no network tools and no commands. It runs from the review folder, so none of the repository's
       # settings, hooks, MCP servers or CLAUDE.md files load.
       - name: Review
-        if: env.FORK != 'true'
+        if: env.NO_TOKEN != 'true'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
@@ -78,7 +78,7 @@ jobs:
             --json-schema "$schema" \
             > answer.json
       - name: Verdict
-        if: env.FORK != 'true'
+        if: env.NO_TOKEN != 'true'
         run: |
           jq -e '.structured_output.verdict' "$REVIEW/answer.json" > /dev/null || { echo "::error::The review gave no verdict."; exit 1; }
           esc='gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A")'
