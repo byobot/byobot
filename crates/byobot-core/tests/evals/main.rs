@@ -270,12 +270,12 @@ fn every_question_gets_its_answer() {
 
 /// Every value in `want`'s rows found in the agent's answer: a number to within 0.05 or half a percent, written with
 /// or without thousands separators and a unit or in words up to ninety-nine, and a string as a whole word or phrase
-/// ignoring case, with `_` and a hyphen between letters read as spaces. The answer may give up to ten numbers in digits
-/// beyond the ones asked for, but not list every number it saw.
+/// ignoring case, with `_` and a hyphen between letters read as spaces. The answer may show its working, up to ten other
+/// numbers in digits for each one asked for, counting a repeated number once, but not list every number it saw.
 fn holds(answer: &str, want: &Value) -> bool {
     let want: Vec<&Value> = want.as_array().unwrap().iter().flat_map(|row| row.as_array().unwrap()).collect();
     let tokens = || answer.split(|c: char| !(c.is_alphanumeric() || ".,-%".contains(c)));
-    let digits: Vec<f64> = tokens()
+    let mut digits: Vec<f64> = tokens()
         .filter_map(|t| {
             t.trim_end_matches(['.', ','])
                 .trim_end_matches(|c: char| c.is_alphabetic() || c == '%')
@@ -285,6 +285,8 @@ fn holds(answer: &str, want: &Value) -> bool {
         })
         .collect();
     let numbers: Vec<f64> = digits.iter().copied().chain(tokens().filter_map(spelled)).collect();
+    digits.sort_by(f64::total_cmp);
+    digits.dedup();
     let words = |s: &str| {
         let c: Vec<char> = s.to_lowercase().chars().collect();
         let spaced = |i: usize| i > 0 && i + 1 < c.len() && c[i - 1].is_alphabetic() && c[i + 1].is_alphabetic();
@@ -303,7 +305,7 @@ fn holds(answer: &str, want: &Value) -> bool {
                 .any(|(i, _)| edge(text[..i].chars().last()) && edge(text[i + phrase.len()..].chars().next()))
         }
     };
-    digits.len() <= want.iter().filter(|w| w.is_number()).count() + 10 && want.iter().all(found)
+    digits.len() <= 11 * want.iter().filter(|w| w.is_number()).count().max(1) && want.iter().all(found)
 }
 
 fn spelled(token: &str) -> Option<f64> {
@@ -338,6 +340,11 @@ fn a_wrong_or_partial_answer_fails() {
     assert!(holds("On twenty-one days.", &json!([[21]])), "a compound number in words");
     assert!(!holds("Five days.", &json!([[4]])), "a wrong number in words");
     assert!(!holds("Someone walked.", &json!([[1]])), "a number word inside a word");
+    let working = "Nov 9 to 15: 53, 54, 52, 53, 54, 52 and 53 bpm, which sum to 371 and average 53.0, so 53 in 2026.";
+    assert!(holds(working, &json!([[53.0]])), "a repeated number counts once");
+    let table = "| 2026-11-02 | 9 | 4,612.5 | 100, 102.5, 105 |\n| 2026-11-09 | 9 | 4,200 | 107.5, 60, 112.5 |\n\
+        | 2026-11-16 | 6 | 3,487.5 | 115, 117.5 |, all 3 sets of 5.";
+    assert!(holds(table, &json!([["2026-11-02", 4612.5], ["2026-11-09", 4200.0], ["2026-11-16", 3487.5]])), "a table");
     let words = ["one"; 12].join(", ");
     assert!(holds(&format!("{words}: 4612.5 kg."), &json!([[4612.5]])), "number words are not a dump");
 }
