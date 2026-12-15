@@ -165,7 +165,7 @@ struct WorkoutView: View {
     @ViewBuilder
     private func focus(_ planned: PlannedSession, _ workout: Workout) -> some View {
         if let running = model.clock, running.plannedSessionId == planned.id, let timer = model.intervalClock(running) {
-            ClockCard(clock: timer, elapsed: now.timeIntervalSince(running.startedAt), workout: workout) {
+            ClockCard(clock: timer, elapsed: max(0, now.timeIntervalSince(running.startedAt)), workout: workout) {
                 model.stopClock()
             }
         } else if let rest = model.rest {
@@ -376,7 +376,7 @@ private struct RestCard: View {
                 .font(.system(size: 72, weight: .bold, design: .monospaced))
                 .monospacedDigit()
                 .identifier(.workoutRest)
-            ProgressView(value: rest.seconds - rest.remaining(at: now), total: max(rest.seconds, 1))
+            ProgressView(value: rest.elapsed(at: now), total: max(rest.seconds, 1))
             if let next {
                 Text("Next: \(workout.name(next.activityId)), set \(next.round) of \(next.rounds)")
                     .font(.subheadline)
