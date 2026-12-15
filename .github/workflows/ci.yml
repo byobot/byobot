@@ -173,7 +173,7 @@ jobs:
   # and invites someone; the server must then hold the set and the account. The others follow
   # apps/ios/feature_map.json on the sample data. Screenshots from every test are the run's artifact.
   ios:
-    name: iPhone app, used on the simulator
+    name: ${{ matrix.copy == 1 && 'iPhone app, used on the simulator' || format('iPhone app, copy {0}', matrix.copy) }}
     runs-on: xcode-27
     timeout-minutes: 60
     strategy:
