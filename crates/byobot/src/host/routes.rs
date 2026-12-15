@@ -272,9 +272,8 @@ async fn openapi(State(host): State<Arc<Host>>) -> Json<Value> {
 }
 
 async fn front(State(host): State<Arc<Host>>) -> Response {
-    let text =
-        format!("This is a byobot server. Connect an assistant to {}/mcp, or sign in from the byobot app.", host.url);
-    super::pages::message(StatusCode::OK, "byobot", &text)
+    let text = format!("Connect an assistant to {}/mcp, or sign in from the byobot app.", host.url);
+    super::pages::message(StatusCode::OK, "A byobot server", &text)
 }
 
 /// A signed-in request's body. Read before any refusal, so the client can reuse the connection.
