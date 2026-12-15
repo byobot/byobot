@@ -1,4 +1,5 @@
-//! The readme banners and the app's turtle, palette and icon, from the mascot's pixel grid in `brand/mascot.json`.
+//! The readme banners, the server pages' mark, and the app's turtle, palette and icon, from the mascot's pixel grid
+//! in `brand/mascot.json`.
 
 use serde_json::{Value, json};
 
@@ -249,11 +250,13 @@ impl Mascot {
     fn banner(&self, word: &str) -> Result<String, String> {
         let (w, h, paths) = self.lockup(word, PAD, PAD)?;
         let (width, height) = (w + 2 * PAD, h + 2 * PAD);
-        let head = format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" width=\"{width}\" \
-             height=\"{height}\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"byobot\">"
-        );
-        Ok([vec![head], paths, vec!["</svg>".into()]].concat().join("\n") + "\n")
+        Ok(svg(&format!("viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\""), paths))
+    }
+
+    /// The lockup for the server's pages: unpadded, sized by the page, the wordmark in the text's color.
+    fn mark(&self) -> Result<String, String> {
+        let (w, h, paths) = self.lockup("currentColor", 0, 0)?;
+        Ok(svg(&format!("viewBox=\"0 0 {w} {h}\""), paths))
     }
 
     /// The app icon: the turtle centred on ink.
@@ -285,6 +288,14 @@ pub fn rgb(hex: &str) -> Result<[u8; 3], String> {
         u8::from_str_radix(digits, 16).map_err(|e| format!("{hex}: {e}"))
     };
     Ok([byte(0)?, byte(2)?, byte(4)?])
+}
+
+fn svg(size: &str, paths: Vec<String>) -> String {
+    let head = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" {size} shape-rendering=\"crispEdges\" role=\"img\" \
+         aria-label=\"byobot\">"
+    );
+    [vec![head], paths, vec!["</svg>".into()]].concat().join("\n") + "\n"
 }
 
 fn svg_paths(grid: &Grid, x0: usize, y0: usize, size: usize, colors: &[(char, String)]) -> Result<Vec<String>, String> {
@@ -372,6 +383,7 @@ pub fn outputs() -> Result<Vec<Output>, String> {
     Ok(vec![
         Output::text("brand/byobot_banner_light.svg", m.banner(&m.color('#')?)?),
         Output::text("brand/byobot_banner_dark.svg", m.banner(&m.color('w')?)?),
+        Output::text("brand/byobot_mark.svg", m.mark()?),
         Output::text(&format!("{APP}/Generated/Mascot.swift"), m.swift()?),
         Output::text(&format!("{assets}/Contents.json"), asset(json!({}))?),
         Output::text(
