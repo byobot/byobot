@@ -17,16 +17,34 @@ pub fn escape(text: &str) -> String {
         .collect()
 }
 
+/// The turtle and wordmark, drawn from the mascot's pixel grid by `cargo xtask gen`.
+const MARK: &str = include_str!("../../../../brand/byobot_mark.svg");
+
+/// The app's look: the mascot's ink and white, its pink accent, square edges and monospaced type, light or dark.
+const STYLE: &str = ":root{color-scheme:light dark;--bg:#FFFFFF;--fg:#18191E;--accent:#E11273;--wrong:#EA0C00}\
+     @media(prefers-color-scheme:dark){:root{--bg:#18191E;--fg:#FFFFFF;--accent:#F25FA4;--wrong:#FF5D53}}\
+     body{font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;max-width:30rem;margin:0 auto;\
+     padding:2.5rem 1.25rem;overflow-wrap:anywhere;background:var(--bg);color:var(--fg)}\
+     svg{display:block;width:17rem;max-width:100%;height:auto;margin-bottom:2.5rem}\
+     h1{font-size:1.5rem;line-height:1.25;margin:0 0 1.25rem}a{color:var(--accent)}\
+     label{display:block;font-weight:bold}\
+     label:has([type=checkbox]){display:flex;gap:.6rem;align-items:center;font-weight:normal}\
+     input{font:inherit;color:inherit;background:var(--bg);width:100%;box-sizing:border-box;padding:.6rem;\
+     margin:.35rem 0 1.25rem;border:2px solid var(--fg);border-radius:0}\
+     input[type=checkbox]{flex:none;width:1.25rem;height:1.25rem;margin:0;accent-color:#E11273}\
+     button,.button{font:inherit;font-weight:bold;display:inline-block;padding:.6rem 1.25rem;\
+     margin:.25rem 1rem .5rem 0;border:2px solid var(--fg);border-radius:0;background:#E11273;color:#FFFFFF;\
+     text-decoration:none;box-shadow:4px 4px 0 var(--fg);cursor:pointer}\
+     button+button{background:var(--bg);color:var(--fg)}\
+     :focus-visible{outline:3px solid var(--accent);outline-offset:3px}\
+     .note{border-left:4px solid var(--accent);padding-left:.75rem}.wrong{color:var(--wrong);font-weight:bold}";
+
 /// A page. `body` is HTML; anything in it from a request must already be escaped.
 pub fn page(status: StatusCode, title: &str, body: &str) -> Response {
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title} · byobot</title>\
-         <style>body{{font:16px/1.5 ui-monospace,Menlo,monospace;max-width:28rem;margin:3rem auto;padding:0 1rem;\
-         color:#e8e2d0;background:#1d1f1a}}input{{font:inherit;width:100%;box-sizing:border-box;padding:.5rem;\
-         margin:.25rem 0 1rem}}input[type=checkbox]{{width:auto}}button{{font:inherit;padding:.5rem 1rem;\
-         margin-right:.5rem}}.note{{color:#b9b29c}}.wrong{{color:#e0876a}}</style></head>\
-         <body><h1>{title}</h1>{body}</body></html>",
+         <style>{STYLE}</style></head><body>{MARK}<h1>{title}</h1>{body}</body></html>",
         title = escape(title)
     );
     let mut response = (status, html).into_response();
@@ -57,10 +75,20 @@ pub fn hidden(fields: &[(String, String)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::escape;
+    use super::{STYLE, escape};
 
     #[test]
     fn text_from_a_request_cant_become_html() {
         assert_eq!(escape("<a href='x'>\"&"), "&lt;a href=&#39;x&#39;&gt;&quot;&amp;");
+    }
+
+    #[test]
+    fn pages_take_the_mascot_s_colors() {
+        let m: serde_json::Value = serde_json::from_str(include_str!("../../../../brand/mascot.json")).unwrap();
+        let hex = |v: &serde_json::Value| v.as_str().unwrap().to_owned();
+        for color in [&m["palette"]["#"]["hex"], &m["palette"]["w"]["hex"], &m["accent"]["light"], &m["accent"]["dark"]]
+        {
+            assert!(STYLE.contains(&hex(color)), "the page style lacks the mascot's {color}");
+        }
     }
 }

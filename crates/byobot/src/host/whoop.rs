@@ -128,7 +128,7 @@ pub async fn ask(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Res
     let body = format!(
         "<p>This connects your WHOOP to the byobot account <strong>{}</strong> on {}, which then imports your \
          recovery, sleep, strain and workouts each hour.</p><p>If that isn't your account, close this page.</p>\
-         <p><a href=\"{}\">Continue to WHOOP</a></p>",
+         <p><a class=\"button\" href=\"{}\">Continue to WHOOP</a></p>",
         escape(&pending.account),
         escape(&host.url),
         escape(&to)
