@@ -16,8 +16,9 @@ mdbook build "$next/src/docs" --dest-dir "$next/docs"
 rm -rf "$next/src"
 echo "$commit" >"$next/commit"
 chmod 0755 "$next"
-old=$(readlink "$www/current" || true)
 ln -sfn "$next" "$www/current.new"
 mv -T "$www/current.new" "$www/current"
 trap - EXIT
-[ -z "$old" ] || rm -rf "$old"
+for build in "$www"/build.*; do
+	[ "$build" = "$next" ] || rm -rf "$build"
+done
