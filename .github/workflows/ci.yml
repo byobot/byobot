@@ -213,7 +213,7 @@ jobs:
       - name: ByobotKit tests (against the shared fixtures)
         if: steps.changed.outputs.app
         working-directory: apps/ios/ByobotKit
-        run: swift test
+        run: swift test -Xswiftc -warnings-as-errors
       - name: The server, with today's session planned
         if: steps.changed.outputs.app
         run: |
@@ -279,6 +279,7 @@ jobs:
           -resultBundlePath "$RUNNER_TEMP/ui.xcresult"
           CODE_SIGN_IDENTITY=-
           CODE_SIGN_STYLE=Manual
+          SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
       - name: The app ships its privacy manifest under byobot's app id
         if: steps.changed.outputs.app
         working-directory: apps/ios/build/Build/Products/Debug-iphonesimulator/Byobot.app
