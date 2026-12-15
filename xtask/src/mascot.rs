@@ -414,3 +414,20 @@ pub fn outputs() -> Result<Vec<Output>, String> {
         ),
     ])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_turtle_spans_the_wordmark_or_the_lockup_is_refused() {
+        let mut m = Mascot(read_json("brand/mascot.json").unwrap());
+        let (_, height, _) = m.lockup("#000", 0, 0, 0).unwrap();
+        assert_eq!(height, grid(&m.0["wordmark"]).unwrap().len() * WORD_CELL);
+        assert_eq!(height % m.turtle().unwrap().len(), 0);
+        let rows = m.0["grid"].as_array_mut().unwrap();
+        let foot = rows.iter().rev().find(|r| r.as_str().unwrap().contains(|c| c != '.')).unwrap().clone();
+        rows.push(foot);
+        assert!(m.lockup("#000", 0, 0, 0).is_err());
+    }
+}
