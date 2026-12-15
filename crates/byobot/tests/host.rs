@@ -145,7 +145,7 @@ fn account(home: &Home, server: &Server, name: &str) {
     assert_eq!(server.get(path).0, 200);
     let mut done = server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]);
     assert_eq!(done.status(), 200);
-    assert!(done.body_mut().read_to_string().unwrap().contains("password is set"));
+    assert!(done.body_mut().read_to_string().unwrap().contains("all set"));
     assert_eq!(server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]).status(), 404, "used once");
 }
 
