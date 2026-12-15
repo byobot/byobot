@@ -1,0 +1,23 @@
+[Unit]
+Description=Publish byobot.app and docs.byobot.app from main
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=byobot-site
+Group=byobot-site
+Environment=HOME=/var/lib/byobot-site
+StateDirectory=byobot-site
+StateDirectoryMode=0755
+ExecStart=/usr/local/bin/byobot-site-publish
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

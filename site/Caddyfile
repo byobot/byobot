@@ -1,0 +1,11 @@
+byobot.app {
+	root * /var/lib/byobot-site/www/current/home
+	encode zstd gzip
+	file_server
+}
+
+docs.byobot.app {
+	root * /var/lib/byobot-site/www/current/docs
+	encode zstd gzip
+	file_server
+}

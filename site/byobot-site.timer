@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish byobot.app and docs.byobot.app every 10 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target
