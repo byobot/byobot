@@ -497,13 +497,14 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
 fn password_form(account: &str, wrong: &str) -> Response {
     let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
     let body = format!(
-        "<p>Choose a password for <strong>{}</strong>. You'll sign in with it from the byobot app and when you \
+        "<p>Choose a password for <strong>{account}</strong>. You'll sign in with it from the byobot app and when you \
          connect an assistant. This page works once and for {} days.</p>{wrong}<form method=\"post\">\
-         <label>Password<input type=\"password\" name=\"password\" autocomplete=\"new-password\" minlength=\"10\" \
-         required></label><label>Again<input type=\"password\" name=\"again\" autocomplete=\"new-password\" \
-         required></label><p><button>Set password</button></p></form>",
-        escape(account),
-        INVITE_SECONDS / 86400
+         <input autocomplete=\"username\" value=\"{account}\" hidden><label>Password<input type=\"password\" \
+         name=\"password\" autocomplete=\"new-password\" minlength=\"10\" required></label><label>Again\
+         <input type=\"password\" name=\"again\" autocomplete=\"new-password\" required></label>\
+         <p><button>Set password</button></p></form>",
+        INVITE_SECONDS / 86400,
+        account = escape(account)
     );
     page(StatusCode::OK, "Set your password", &body)
 }
