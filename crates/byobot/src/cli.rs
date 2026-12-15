@@ -589,6 +589,27 @@ mod tests {
     }
 
     #[test]
+    fn the_docs_list_every_command_and_only_those() {
+        fn leaves(command: &clap::Command, path: String, out: &mut Vec<String>) {
+            if command.has_subcommands() {
+                for sub in command.get_subcommands() {
+                    leaves(sub, format!("{path} {}", sub.get_name()), out);
+                }
+            } else {
+                out.push(path);
+            }
+        }
+        let mut commands = Vec::new();
+        leaves(&parser(), "byobot".into(), &mut commands);
+        let docs = include_str!("../../../docs/src/commands.md");
+        let mut listed: Vec<String> =
+            docs.lines().filter_map(|line| line.strip_prefix("| `")?.split('`').next().map(String::from)).collect();
+        commands.sort_unstable();
+        listed.sort_unstable();
+        assert_eq!(listed, commands, "docs/src/commands.md has one row per command");
+    }
+
+    #[test]
     fn the_parser_is_well_formed() {
         parser().debug_assert();
     }
