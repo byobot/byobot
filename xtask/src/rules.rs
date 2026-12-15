@@ -375,9 +375,11 @@ fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|e| format!("git output isn't UTF-8: {e}"))
 }
 
-/// Whether `path` is a doc a person reads: Markdown, or the app's screens.
+/// Whether `path` is a doc a person reads: Markdown, the app's screens, or the website.
 fn is_doc(path: &str) -> bool {
-    path.ends_with(".md") || (path.starts_with("apps/ios/Byobot/") && path.ends_with(".swift"))
+    path.ends_with(".md")
+        || (path.starts_with("apps/ios/Byobot/") && path.ends_with(".swift"))
+        || (path.starts_with("site/public/") && path.ends_with(".html"))
 }
 
 fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
@@ -506,6 +508,12 @@ mod tests {
             let found = personal(planted).unwrap();
             assert!(found.len() == 1 && found[0].starts_with(want), "{planted}: {found:?}");
         }
+    }
+
+    #[test]
+    fn the_website_is_a_doc() {
+        assert!(is_doc("site/public/index.html") && is_doc("docs/self-host.md"));
+        assert!(!is_doc("site/publish.sh") && !is_doc("crates/byobot/src/host/pages.rs"));
     }
 
     #[test]
