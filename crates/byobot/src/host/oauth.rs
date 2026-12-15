@@ -315,23 +315,21 @@ fn stand_in() -> Result<&'static str, Error> {
 fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Response {
     let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
     let checked = if access == Access::Write { " checked" } else { "" };
-    let (title, ask, button) = match access {
+    let (title, ask, changes, button) = match access {
         Access::Sync => (
             "Sign in to byobot".to_string(),
             format!("<p>Sign in to use your logbook in {}.</p>", escape(&a.app.name)),
+            String::new(),
             "Sign in",
         ),
         _ => (
             format!("Connect {} to your byobot?", a.app.name),
             "<p>It will be able to read your logbook.</p>".to_string(),
+            format!(
+                "<p><label><input type=\"checkbox\" name=\"changes\" value=\"on\"{checked}> Also let it make \
+                 changes</label></p>"
+            ),
             "Allow",
-        ),
-    };
-    let changes = match access {
-        Access::Sync => String::new(),
-        _ => format!(
-            "<p><label><input type=\"checkbox\" name=\"changes\" value=\"on\"{checked}> Also let it make \
-             changes</label></p>"
         ),
     };
     let back = website(&a.redirect)
@@ -774,7 +772,10 @@ mod tests {
             let asked = query(app["client_id"].as_str().unwrap(), &[("redirect_uri", uris[0]), ("scope", "sync")]);
             let (status, headers, page) = read(ask(State(host.clone()), RawQuery(Some(asked.clone()))).await).await;
             if allowed {
-                assert!(status == StatusCode::OK && page.contains("Sign in to byobot"), "{page}");
+                assert!(
+                    status == StatusCode::OK && page.contains("Sign in to byobot") && !page.contains("changes"),
+                    "{page}"
+                );
                 let body = format!("{asked}&account=guest&password=correct+horse+battery&decision=allow");
                 host.accounts(|a| a.set_password("guest", &signin::hash("correct horse battery")?)).unwrap();
                 let (_, headers, _) = read(answer(State(host.clone()), Bytes::from(body)).await).await;
