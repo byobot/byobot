@@ -233,7 +233,6 @@ pub async fn ask(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) -> Re
         Err(why) => return stopped(&format!("The link to this page isn't right: {why}. Start again from the app.")),
     };
     match asked(&host, &given) {
-        // Making changes is the person's to opt in to, whatever the app asked for.
         Ok(a) => sign_in(&a, StatusCode::OK, "", if a.access == Access::Sync { Access::Sync } else { Access::Read }),
         Err(refused) => refused.shown(),
     }
