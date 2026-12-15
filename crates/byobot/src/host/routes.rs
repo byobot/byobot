@@ -431,4 +431,13 @@ mod tests {
         let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
         assert!(!String::from_utf8_lossy(&body).contains("secret"));
     }
+
+    #[tokio::test]
+    async fn the_front_page_says_what_to_enter_in_the_app_and_give_an_assistant() {
+        let (test, _) = signed_in(Access::Read);
+        let body = axum::body::to_bytes(front(State(test.0.clone())).await.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("<strong>byobot.example.com</strong> as your server"), "{text}");
+        assert!(text.contains("<strong>https://byobot.example.com/mcp</strong>"), "{text}");
+    }
 }
