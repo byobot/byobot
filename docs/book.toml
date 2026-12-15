@@ -1,0 +1,22 @@
+[book]
+title = "byobot"
+description = "The AI-native operating system for your health."
+language = "en"
+src = "src"
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/byobot/byobot"
+edit-url-template = "https://github.com/byobot/byobot/edit/main/docs/src/{path}"
+no-section-label = true
+site-url = "/"
+
+[output.html.fold]
+enable = false
+
+[output.html.search]
+enable = true
+
+[output.html.print]
+enable = false

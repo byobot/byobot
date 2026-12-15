@@ -1,6 +1,8 @@
-# Run byobot on your own server
+# Run your own server
 
-This sets up `byobot host` on a Linux server with systemd, behind Caddy for HTTPS, with each person's account, WHOOP imports and hourly encrypted backups. It takes a server you can reach over SSH, a domain name whose A (and AAAA) record points at it, and ports 80 and 443 open. The commands are for Ubuntu; `byobot.example.com` stands for your domain.
+A byobot server keeps a logbook for each person who uses it. The iPhone app syncs with it, and agents connect to it from anywhere, each signed in to one person's account. Running one is free, and it's the same `byobot` program: `byobot host` serves every named profile in its home as an account.
+
+This guide sets up `byobot host` on a Linux server with systemd, behind Caddy for HTTPS, with each person's account, WHOOP imports and hourly encrypted backups. It takes a server you can reach over SSH, a domain name whose A (and AAAA) record points at it, and ports 80 and 443 open. The commands are for Ubuntu; `byobot.example.com` stands for your domain.
 
 ## Secure the server
 
@@ -78,6 +80,14 @@ Open the link it prints and set your password, then make the account the server'
 
 ```bash
 byobot-server --profile alex account admin
+```
+
+If you tried byobot on your computer first, you can bring that logbook into your account now, before you sign in from the app. On your computer, run `byobot export byobot-export.jsonl` and copy the file to the server. Then restore it into your account and delete the copies, since the file holds your whole logbook and the key that protects it:
+
+```bash
+sudo install -o byobot -m 0600 byobot-export.jsonl /var/lib/byobot/byobot-export.jsonl
+byobot-server --profile alex restore /var/lib/byobot/byobot-export.jsonl
+sudo rm /var/lib/byobot/byobot-export.jsonl byobot-export.jsonl
 ```
 
 Sign in from the iPhone app with `https://byobot.example.com`. From then on, Invite someone in the app's Settings makes an account for each person and gives you the link to send them. They set their password there, sign in from the app the same way, and add `https://byobot.example.com/mcp` to their assistant as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook, with the server stopped.
