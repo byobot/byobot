@@ -50,8 +50,8 @@ final class AppModel: ObservableObject {
     private var syncSoon: Task<Void, Never>?
     private let origin = Origin(app: "byobot_ios", version: AppModel.version, device: UIDevice.current.name)
 
-    private static let directory = "byobot"
-    private static let demoDirectory = "byobot-demo"
+    nonisolated private static let directory = "byobot"
+    nonisolated private static let demoDirectory = "byobot-demo"
 
     static let backgroundSync = "io.github.byobot.sync"
 
