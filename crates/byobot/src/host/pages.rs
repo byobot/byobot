@@ -37,7 +37,7 @@ const STYLE: &str = ":root{color-scheme:light dark;--bg:#FFFFFF;--fg:#18191E;--a
      text-decoration:none;box-shadow:4px 4px 0 var(--fg);cursor:pointer}\
      button+button{background:var(--bg);color:var(--fg)}\
      :focus-visible{outline:3px solid var(--accent);outline-offset:3px}\
-     .note{border-left:4px solid var(--accent);padding-left:.75rem}.wrong{color:var(--wrong);font-weight:bold}";
+     .wrong{color:var(--wrong);font-weight:bold}";
 
 /// A page. `body` is HTML; anything in it from a request must already be escaped.
 pub fn page(status: StatusCode, title: &str, body: &str) -> Response {
