@@ -37,6 +37,8 @@ final class FirstWorkoutTests: XCTestCase {
         name.tap()
         name.typeText(account)
         driver.shot("2 sign in")
+        page.staticTexts["Sign in to byobot"].firstMatch.tap()
+        XCTAssertTrue(page.keyboards.firstMatch.waitForNonExistence(timeout: 10), "the keyboard off the Allow button")
         page.buttons["Allow"].tap()
         XCTAssertTrue(secret.waitForNonExistence(timeout: 60), "the sign-in page closes after Allow")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server")
