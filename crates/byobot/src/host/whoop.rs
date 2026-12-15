@@ -130,8 +130,8 @@ pub async fn ask(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Res
     };
     let to = host.whoop_at(&pending.account).sign_in_page(app, &pending.sign_in);
     let body = format!(
-        "<p>Your WHOOP recovery, sleep, strain and workouts will come into byobot every hour, for the account \
-         <strong>{}</strong>.</p><p>Not your account? Close this page.</p>\
+        "<p>Your WHOOP recovery, sleep, strain and workouts will come into byobot every hour, for \
+         <strong>{}</strong>.</p><p>Not you? Close this page.</p>\
          <p><a class=\"button\" href=\"{}\">Continue to WHOOP</a></p>",
         escape(&pending.account),
         escape(&to)

@@ -264,13 +264,13 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         _ => Access::Read,
     };
     if !crate::home::valid_profile(&account) {
-        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account name or password isn't right.", access);
+        return sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access);
     }
     if !host.tries.start(&account) {
         return sign_in(
             &a,
             StatusCode::TOO_MANY_REQUESTS,
-            "Too many wrong tries for this account. Wait 15 minutes, then try again.",
+            "Too many wrong tries for this username. Wait 15 minutes, then try again.",
             access,
         );
     }
@@ -290,7 +290,7 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     .await
     .unwrap_or(false);
     if !right {
-        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account name or password isn't right.", access);
+        return sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access);
     }
     host.tries.right(&account);
     match host.accounts(|x| x.approve(&account, &a.app_id, access, &a.challenge, &a.redirect)) {
@@ -339,7 +339,7 @@ fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Respon
         .unwrap_or_default();
     let body = format!(
         "{ask}{back}{wrong}<form method=\"post\" action=\"/oauth/authorize\">{fields}\
-         <label>Account name<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required>\
+         <label>Username<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required>\
          </label><label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" \
          required></label>{changes}<p><button name=\"decision\" value=\"allow\">{button}</button>\
          <button name=\"decision\" value=\"deny\" formnovalidate>Cancel</button></p></form>",
@@ -518,9 +518,9 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
 fn password_form(account: &str, wrong: &str) -> Response {
     let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
     let body = format!(
-        "<p>You're invited to byobot as <strong>{account}</strong>. Choose a password to finish. This link works \
-         once, for {} days.</p>{wrong}<form method=\"post\"><input autocomplete=\"username\" value=\"{account}\" \
-         hidden><label>Password, at least {} characters<input type=\"password\" name=\"password\" \
+        "<p>You're invited to byobot with the username <strong>{account}</strong>. Choose a password to finish. \
+         This link works once, for {} days.</p>{wrong}<form method=\"post\"><input autocomplete=\"username\" \
+         value=\"{account}\" hidden><label>Password, at least {} characters<input type=\"password\" name=\"password\" \
          autocomplete=\"new-password\" minlength=\"{}\" required></label><label>Password again<input \
          type=\"password\" name=\"again\" autocomplete=\"new-password\" required></label>\
          <p><button>Save password</button></p></form>",
@@ -886,7 +886,9 @@ mod tests {
             accept(State(host.clone()), Path(code.to_string()), Bytes::from(form(fields)))
         };
         let (status, _, text) = read(open(&code).await).await;
-        assert!(status == StatusCode::OK && text.contains("as <strong>guest</strong>") && text.contains("7 days"));
+        assert!(
+            status == StatusCode::OK && text.contains("username <strong>guest</strong>") && text.contains("7 days")
+        );
         assert_eq!(read(open("unknown").await).await.0, StatusCode::NOT_FOUND);
 
         let (_, _, text) = read(set(&code, &[("password", "correct horse battery"), ("again", "other")]).await).await;
