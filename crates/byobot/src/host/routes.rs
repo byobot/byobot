@@ -272,8 +272,13 @@ async fn openapi(State(host): State<Arc<Host>>) -> Json<Value> {
 }
 
 async fn front(State(host): State<Arc<Host>>) -> Response {
-    let text = format!("Connect an assistant to {}/mcp, or sign in from the byobot app.", host.url);
-    super::pages::message(StatusCode::OK, "A byobot server", &text)
+    let body = format!(
+        "<p>To use it, enter <strong>{}</strong> as your server in the byobot app.</p>\
+         <p>To connect an AI assistant, give it this address: <strong>{}/mcp</strong></p>",
+        super::pages::escape(host.url.trim_start_matches("https://")),
+        super::pages::escape(&host.url)
+    );
+    super::pages::page(StatusCode::OK, "This is a byobot server", &body)
 }
 
 /// A signed-in request's body. Read before any refusal, so the client can reuse the connection.
