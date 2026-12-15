@@ -233,7 +233,8 @@ pub async fn ask(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) -> Re
         Err(why) => return stopped(&format!("The link to this page isn't right: {why}. Start again from the app.")),
     };
     match asked(&host, &given) {
-        Ok(a) => sign_in(&a, StatusCode::OK, "", a.access),
+        // Making changes is the person's to opt in to, whatever the app asked for.
+        Ok(a) => sign_in(&a, StatusCode::OK, "", if a.access == Access::Sync { Access::Sync } else { Access::Read }),
         Err(refused) => refused.shown(),
     }
 }
@@ -720,7 +721,7 @@ mod tests {
 
         let (status, _, page) = read(ask(&[("redirect_uri", "")]).await).await;
         assert_eq!(status, StatusCode::OK, "the one registered address is the default");
-        assert!(page.contains("Connect an app to your byobot?") && page.contains("checked"), "{page}");
+        assert!(page.contains("Connect an app to your byobot?") && !page.contains("checked"), "{page}");
         assert!(!page.contains("127.0.0.1"), "an app on this computer shows no address: {page}");
         let (_, _, page) = read(ask(&[("scope", "read")]).await).await;
         assert!(!page.contains("checked") && page.contains("read your logbook"), "{page}");
@@ -794,6 +795,19 @@ mod tests {
                 assert!(status == StatusCode::BAD_REQUEST && headers.get(header::LOCATION).is_none(), "{uris:?}");
                 assert!(page.contains("may sync"), "{page}");
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_keeps_what_the_person_ticked() {
+        let Test(host, _dir) = &host();
+        let (_, app) = register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
+        let asked = query(app["client_id"].as_str().unwrap(), &[]);
+        for (changes, ticked) in [("&changes=on", true), ("", false)] {
+            let body = format!("{asked}&account=guest&password=wrong+password&decision=allow{changes}");
+            let (status, _, page) = read(answer(State(host.clone()), Bytes::from(body)).await).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+            assert_eq!(page.contains("checked"), ticked, "{page}");
         }
     }
 
