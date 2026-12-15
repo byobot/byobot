@@ -25,7 +25,7 @@ const STYLE: &str = ":root{color-scheme:light dark;--bg:#FFFFFF;--fg:#18191E;--a
      @media(prefers-color-scheme:dark){:root{--bg:#18191E;--fg:#FFFFFF;--accent:#F25FA4;--wrong:#FF5D53}}\
      body{font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;max-width:30rem;margin:0 auto;\
      padding:2.5rem 1.25rem;overflow-wrap:anywhere;background:var(--bg);color:var(--fg)}\
-     svg{display:block;width:17rem;max-width:100%;height:auto;margin-bottom:2.5rem}\
+     svg{display:block;width:18rem;max-width:100%;height:auto;margin:0 auto 2.5rem}\
      h1{font-size:1.5rem;line-height:1.25;margin:0 0 1.25rem}a{color:var(--accent)}\
      label{display:block;font-weight:bold}\
      label:has([type=checkbox]){display:flex;gap:.6rem;align-items:center;font-weight:normal}\

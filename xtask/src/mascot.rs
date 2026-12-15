@@ -10,6 +10,8 @@ const APP: &str = "apps/ios/Byobot";
 const TURTLE_CELL: usize = 11;
 const WORD_CELL: usize = 21;
 const GAP: usize = 66;
+/// The pages' mark sits smaller on screen, so its turtle stands further from the wordmark.
+const MARK_GAP: usize = 132;
 const PAD: usize = 64;
 
 type Grid = Vec<Vec<char>>;
@@ -238,24 +240,24 @@ impl Mascot {
         Ok(lines.join("\n") + "\n")
     }
 
-    fn lockup(&self, word: &str, x0: usize, y0: usize) -> Result<(usize, usize, Vec<String>), String> {
+    fn lockup(&self, word: &str, x0: usize, y0: usize, gap: usize) -> Result<(usize, usize, Vec<String>), String> {
         let turtle = self.turtle()?;
         let wordmark = grid(&self.0["wordmark"])?;
-        let word_x = x0 + turtle[0].len() * TURTLE_CELL + GAP;
+        let word_x = x0 + turtle[0].len() * TURTLE_CELL + gap;
         let mut paths = svg_paths(&turtle, x0, y0, TURTLE_CELL, &self.palette()?)?;
         paths.extend(svg_paths(&wordmark, word_x, y0, WORD_CELL, &[('#', word.into())])?);
         Ok((word_x + wordmark[0].len() * WORD_CELL - x0, wordmark.len() * WORD_CELL, paths))
     }
 
     fn banner(&self, word: &str) -> Result<String, String> {
-        let (w, h, paths) = self.lockup(word, PAD, PAD)?;
+        let (w, h, paths) = self.lockup(word, PAD, PAD, GAP)?;
         let (width, height) = (w + 2 * PAD, h + 2 * PAD);
         Ok(svg(&format!("viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\""), paths))
     }
 
     /// The lockup for the server's pages: unpadded, sized by the page, the wordmark in the text's color.
     fn mark(&self) -> Result<String, String> {
-        let (w, h, paths) = self.lockup("currentColor", 0, 0)?;
+        let (w, h, paths) = self.lockup("currentColor", 0, 0, MARK_GAP)?;
         Ok(svg(&format!("viewBox=\"0 0 {w} {h}\""), paths))
     }
 
