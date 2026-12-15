@@ -1,11 +1,12 @@
 name: Rules
 
-# A title or body edit reruns this alone; main's commit message is the pull request's title.
+# A title or body edit reruns this alone; main's commit message is the pull request's title. A draft's body needn't
+# show its proof until it's marked ready.
 on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_dispatch:
 
 concurrency:
@@ -35,6 +36,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
           PR_BRANCH: ${{ github.head_ref }}
         run: |
           git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD~1

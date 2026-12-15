@@ -442,7 +442,8 @@ fn pull_request(found: &mut Vec<String>) -> Result<(), String> {
     }
     if let Some(author) = var("PR_AUTHOR") {
         let body = var("PR_BODY").unwrap_or_default();
-        let proof = if author.ends_with("[bot]") { None } else { proof(&body) };
+        let ready = !author.ends_with("[bot]") && var("PR_DRAFT").as_deref() != Some("true");
+        let proof = if ready { proof(&body) } else { None };
         proof.into_iter().chain(personal(&body)?).for_each(|w| found.push(format!("the body: {w}")));
     }
     if let Some(branch) = var("PR_BRANCH") {
