@@ -1,0 +1,124 @@
+:root {
+    --mono-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --code-font-size: 0.875em;
+}
+
+.light, .rust, html:not(.js) {
+    --bg: #FFFFFF;
+    --fg: #18191E;
+    --sidebar-bg: #F1F3F6;
+    --sidebar-fg: #18191E;
+    --sidebar-non-existant: #8A90A0;
+    --sidebar-active: #E11273;
+    --sidebar-spacer: #CFD5E1;
+    --sidebar-header-border-color: #E11273;
+    --scrollbar: #BAC1CE;
+    --icons: #5A6070;
+    --icons-hover: #18191E;
+    --links: #E11273;
+    --inline-code-color: #18191E;
+    --theme-popup-bg: #FFFFFF;
+    --theme-popup-border: #CFD5E1;
+    --theme-hover: #F1F3F6;
+    --quote-bg: #F1F3F6;
+    --quote-border: #CFD5E1;
+    --table-border-color: #CFD5E1;
+    --table-header-bg: #E4E8EE;
+    --table-alternate-bg: #F7F8FA;
+    --searchbar-border-color: #BAC1CE;
+    --searchbar-bg: #FFFFFF;
+    --searchbar-fg: #18191E;
+    --searchbar-shadow-color: transparent;
+    --searchresults-header-fg: #5A6070;
+    --searchresults-border-color: #CFD5E1;
+    --searchresults-li-bg: #F1F3F6;
+    --search-mark-bg: #F9C2DC;
+    --footnote-highlight: #E11273;
+    --code-bg: #F1F3F6;
+    --banner: url("../byobot_banner_light.svg");
+}
+
+.navy, .coal, .ayu {
+    --bg: #18191E;
+    --fg: #E4E7EE;
+    --sidebar-bg: #202128;
+    --sidebar-fg: #CFD5E1;
+    --sidebar-non-existant: #6B7080;
+    --sidebar-active: #F25FA4;
+    --sidebar-spacer: #2C2E36;
+    --sidebar-header-border-color: #F25FA4;
+    --scrollbar: #3A3D47;
+    --icons: #8A90A0;
+    --icons-hover: #FFFFFF;
+    --links: #F25FA4;
+    --inline-code-color: #E4E7EE;
+    --theme-popup-bg: #202128;
+    --theme-popup-border: #3A3D47;
+    --theme-hover: #2C2E36;
+    --quote-bg: #202128;
+    --quote-border: #2C2E36;
+    --table-border-color: #2C2E36;
+    --table-header-bg: #2C2E36;
+    --table-alternate-bg: #1D1E24;
+    --searchbar-border-color: #3A3D47;
+    --searchbar-bg: #202128;
+    --searchbar-fg: #E4E7EE;
+    --searchbar-shadow-color: transparent;
+    --searchresults-header-fg: #8A90A0;
+    --searchresults-border-color: #2C2E36;
+    --searchresults-li-bg: #202128;
+    --search-mark-bg: #7A1747;
+    --footnote-highlight: #F25FA4;
+    --code-bg: #202128;
+    --banner: url("../byobot_banner_dark.svg");
+}
+
+#mdbook-theme-toggle {
+    display: none;
+}
+
+.menu-title {
+    color: transparent;
+    background: var(--banner) center / contain no-repeat;
+    margin: 6px auto;
+    width: 160px;
+    height: calc(var(--menu-bar-height) - 12px);
+    flex: none;
+}
+
+h1, h2, h3, h4, .sidebar, .menu-bar, table th {
+    font-family: var(--mono-font);
+}
+
+.content main {
+    max-width: 720px;
+}
+
+.content p, .content li {
+    line-height: 1.6;
+}
+
+pre, pre > code, code.hljs, .hljs, :not(pre) > code {
+    background: var(--code-bg);
+    border-radius: 0;
+}
+
+:not(pre) > code {
+    padding: 0.1em 0.3em;
+}
+
+.content a, .content a:visited {
+    color: var(--links);
+}
+
+#mdbook-searchbar, .chapter li a, blockquote, table, .theme-popup {
+    border-radius: 0;
+}
+
+table th {
+    text-align: left;
+}
+
+table td:first-child code {
+    white-space: nowrap;
+}

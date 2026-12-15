@@ -5,6 +5,7 @@ language = "en"
 src = "src"
 
 [output.html]
+additional-css = ["theme/byobot.css"]
 default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/byobot/byobot"
