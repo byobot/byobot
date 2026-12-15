@@ -37,7 +37,6 @@ final class FirstWorkoutTests: XCTestCase {
         name.tap()
         name.typeText(account)
         driver.shot("2 sign in")
-        // XCTest can't scroll to the keyboard's own Done button, so tap where it is.
         page.toolbars["Toolbar"].buttons["Done"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(page.keyboards.firstMatch.waitForNonExistence(timeout: 10), "the keyboard off the Allow button")
         page.buttons["Allow"].tap()
