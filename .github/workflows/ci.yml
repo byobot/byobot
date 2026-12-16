@@ -351,6 +351,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/screenshots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
           cp target/host.log "$RUNNER_TEMP/screenshots/" || true
+          # Each request the app and its browser made, with how long the server took, without queries.
+          jq -r '[.ts, .request.method, (.request.uri | split("?")[0]), .status, .duration] | @tsv' target/requests.log || true
       - name: What the app showed and the server logged
         if: failure() && steps.changed.outputs.app
         working-directory: ${{ runner.temp }}/screenshots
