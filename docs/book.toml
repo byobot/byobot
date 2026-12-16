@@ -1,6 +1,6 @@
 [book]
 title = "byobot"
-description = "The AI-native operating system for your health."
+description = "an open source personal health operating system. you own your data. bring any agent. (plus an opinionated workout app)"
 language = "en"
 src = "src"
 

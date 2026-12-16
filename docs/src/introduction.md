@@ -1,7 +1,5 @@
 # byobot
 
-**The AI-native operating system for your health.**
-
 an open source personal health operating system. you own your data. bring any agent. (plus an opinionated workout app)
 
 byobot brings your workouts, sleep and body measurements together from the devices you already use, into one logbook that belongs to you. Bring any AI agent, and it can read your history, plan your training and coach you from everything you've done. Change your watch, your scale or your AI, and your history comes with you. You can see, export, move or delete your data at any time.
