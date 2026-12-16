@@ -1,8 +1,8 @@
 # Commands
 
-Every command works the same way from the command line and, where it has a name in the last column, from your agent over MCP or the HTTP API. Run `byobot <command> --help` for a command's arguments.
+Every command works the same from the command line and, if it has a name in the last column, from your agent over MCP or the HTTP API. Run `byobot <command> --help` to see a command's arguments.
 
-Every command takes `--profile NAME` to use a named profile and `--home DIR` to use another byobot home. `--actor` says who is writing, such as `agent:coach`; it defaults to you.
+Every command takes `--profile NAME` to use a named profile and `--home DIR` to use another byobot home. `--actor` sets who is writing, such as `agent:coach`. It defaults to you.
 
 ## Start
 
@@ -34,9 +34,9 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 |---|---|---|
 | `byobot edit` | Change something you or your agent wrote. | `edit` |
 | `byobot remove` | Remove something you or your agent wrote. | `remove` |
-| `byobot undo` | Take back a change. | `undo` |
+| `byobot undo` | Undo a change. | `undo` |
 | `byobot conflicts` | List things two devices or authors changed at once. | `conflicts` |
-| `byobot resolve` | End a conflict. | `resolve` |
+| `byobot resolve` | Settle a conflict. | `resolve` |
 | `byobot correct` | Use your values over what a source imported. | `correct` |
 | `byobot exclude` | Leave something a source imported out of everything you read. | `exclude` |
 | `byobot same_as` | Say an imported workout is the same as another one. | `same_as` |
@@ -49,8 +49,8 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 |---|---|---|
 | `byobot export` | Write your whole logbook to a file. | — |
 | `byobot restore` | Restore an export into a logbook with nothing in it. | — |
-| `byobot backup` | Copy every profile's logbook, safely while a server runs. | — |
-| `byobot rebuild` | Work out every table again from the logbook. | — |
+| `byobot backup` | Copy every profile's logbook. Safe while a server runs. | — |
+| `byobot rebuild` | Recompute every table from the logbook. | — |
 | `byobot schema` | Show byobot's data format, its SQL tables and the guide to them. | `schema` |
 | `byobot validate` | Check something you would write, without writing it. | `validate` |
 | `byobot disconnect whoop` | End byobot's access at WHOOP. What was imported stays. | — |
@@ -66,7 +66,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot account list` | List every account. | — |
 | `byobot account remove` | Delete an account and its logbook for good, with the server stopped. | — |
 | `byobot app list` | List the apps an account allowed. | — |
-| `byobot app remove` | Take back an app's access. | — |
+| `byobot app remove` | Remove an app's access. | — |
 | `byobot sync refused` | List what a phone's server refused, and why. Only a phone's logbook has any. | `sync_refused`, not on a server |
 
 On a server, agents also get `connect_whoop`, which gives you a link to connect your WHOOP.
