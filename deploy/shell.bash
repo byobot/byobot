@@ -37,7 +37,7 @@ byobot_welcome() {
         done < <(systemctl show "$1" --timestamp=unix -p LoadState -p ActiveState -p Result -p StateChangeTimestamp)
     }
 
-    # byobot alone greets a terminal with its turtle and version on stderr; drop the help.
+    # byobot alone greets a terminal with its turtle, wordmark and version on stderr; drop the help.
     command -v byobot >/dev/null && byobot >/dev/null
 
     local load state result at

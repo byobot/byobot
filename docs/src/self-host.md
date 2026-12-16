@@ -137,7 +137,7 @@ Then have each person connect WHOOP again. Once everything works, remove `/var/l
 
 ## Shell
 
-`deploy/shell.bash` colors the server's prompt and greets you at sign-in with the turtle and the server's status: whether byobot is running, when it was last updated, how the last backup went and how much disk is free. To use it, and turn off Ubuntu's own sign-in messages (the last sign-in among them):
+`deploy/shell.bash` colors the server's prompt and greets you at sign-in with the turtle, the byobot wordmark and its version, and the server's status: whether byobot is running, when it was last updated, how the last backup went and how much disk is free. To use it, and turn off Ubuntu's own sign-in messages (the last sign-in among them):
 
 ```bash
 sudo install -m 0644 deploy/shell.bash /etc/byobot/shell.bash
