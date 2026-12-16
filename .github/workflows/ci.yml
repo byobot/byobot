@@ -168,6 +168,8 @@ jobs:
           fallback: none
       - name: Build the site
         run: mdbook build docs
+      - name: The home page shows the commit the docs follow
+        run: docs/stamp-commit.sh "$GITHUB_SHA"
       - name: Every link and anchor between pages resolves
         env:
           LYCHEE: lychee-x86_64-unknown-linux-gnu
