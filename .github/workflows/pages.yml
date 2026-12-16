@@ -27,6 +27,8 @@ jobs:
           tool: mdbook@0.5.4
           fallback: none
       - run: mdbook build docs
+      - name: Show the commit the docs follow
+        run: docs/stamp-commit.sh "$GITHUB_SHA"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: docs/book

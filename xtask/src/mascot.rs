@@ -265,6 +265,13 @@ impl Mascot {
         Ok(svg(&format!("viewBox=\"0 0 {w} {h}\""), paths))
     }
 
+    /// The turtle alone, a unit a pixel, for the docs' header.
+    fn turtle_svg(&self) -> Result<String, String> {
+        let turtle = self.turtle()?;
+        let paths = svg_paths(&turtle, 0, 0, 1, &self.palette()?)?;
+        Ok(svg(&format!("viewBox=\"0 0 {} {}\"", turtle[0].len(), turtle.len()), paths))
+    }
+
     /// The app icon: the turtle centred on ink.
     fn icon(&self, size: usize, cell: usize) -> Result<Vec<u8>, String> {
         let turtle = self.turtle()?;
@@ -390,6 +397,7 @@ pub fn outputs() -> Result<Vec<Output>, String> {
         Output::text("brand/byobot_banner_light.svg", m.banner(&m.color('#')?)?),
         Output::text("brand/byobot_banner_dark.svg", m.banner(&m.color('w')?)?),
         Output::text("brand/byobot_mark.svg", m.mark()?),
+        Output::text("brand/byobot_turtle.svg", m.turtle_svg()?),
         Output::text(&format!("{APP}/Generated/Mascot.swift"), m.swift()?),
         Output::text(&format!("{assets}/Contents.json"), asset(json!({}))?),
         Output::text(

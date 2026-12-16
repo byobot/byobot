@@ -1,6 +1,6 @@
 # Summary
 
-[byobot](introduction.md)
+[Home](introduction.md)
 
 # Start
 
