@@ -5,11 +5,11 @@
 
 an open source personal health operating system. you own your data. bring any agent. (plus an opinionated workout app)
 
-byobot brings together your workouts, sleep and body measurements from the devices you already use. Give any AI agent access, and it can coach you and plan your training from everything you've done. Change your watch, your scale or your AI, and your history comes with you. You own your data, so you can see, export, move or delete it anytime.
+byobot keeps your workouts, sleep and body measurements in one logbook, whichever watch, scale or app they came from. Any AI agent you connect can read that logbook, plan your training and coach you. If you switch devices or agents, your history stays put. You can export, move or delete it whenever you like.
 
-The byobot iPhone app is an opinionated workout tracker built around your data. Workouts your AI plans appear in the app automatically, along with its coaching notes, and every set you log flows straight back.
+The byobot iPhone app is an opinionated workout tracker. Sessions your agent plans show up in it with the agent's notes, and each set you log goes back to your logbook.
 
-Pre-alpha: nothing is released yet, and the app isn't on the App Store yet.
+byobot is pre-alpha. Nothing is released yet, and the app isn't on the App Store.
 
 ## Try it
 
@@ -21,11 +21,11 @@ cd byobot && cargo install --path crates/byobot
 byobot init
 ```
 
-Then give your agent the `byobot mcp` command as a stdio MCP server; for Claude Code, `claude mcp add byobot -- byobot mcp`. `byobot` alone lists every command.
+Then add `byobot mcp` to your agent as an MCP server that runs a command. For Claude Code, that's `claude mcp add byobot -- byobot mcp`. Run `byobot` alone to list the commands.
 
 ## Docs
 
-[The docs](docs/src/introduction.md) cover running your own server, the iPhone app, connecting your agent, bringing in your data and every command. To read them as a site, install [mdBook](https://rust-lang.github.io/mdBook/) and run `mdbook serve docs`.
+[The docs](https://docs.byobot.app) cover running your own server, the iPhone app, connecting your agent, importing your data and every command. Their source is in [`docs/`](docs/src/introduction.md). To preview them locally, install [mdBook](https://rust-lang.github.io/mdBook/) and run `mdbook serve docs`.
 
 `cargo test` runs the tests. To build the app, see [`apps/ios`](apps/ios).
 

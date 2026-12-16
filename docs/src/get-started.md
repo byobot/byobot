@@ -1,6 +1,6 @@
 # Try it on your computer
 
-This sets up byobot on your own computer and connects it to your AI agent. You need [Rust](https://rustup.rs) to build it.
+This page installs byobot on your computer and connects your agent to it. You need [Rust](https://rustup.rs) to build it.
 
 ## Install
 
@@ -15,7 +15,7 @@ Then create your logbook:
 byobot init
 ```
 
-byobot keeps everything in a folder called the byobot home, `~/.byobot` unless you set `BYOBOT_HOME`. Run `byobot` on its own to see every command, and `byobot <command> --help` to learn about one.
+byobot keeps everything in one folder, the byobot home. It's `~/.byobot` unless you set `BYOBOT_HOME`. Run `byobot` alone to list the commands, and `byobot <command> --help` for details on one.
 
 ## Connect your agent
 
@@ -31,17 +31,17 @@ Most other agents take the same thing as JSON:
 { "mcpServers": { "byobot": { "command": "byobot", "args": ["mcp"] } } }
 ```
 
-Then ask it something, such as "What did I train this week?" or "Plan my next four weeks of lifting." It will find your logbook empty at first. Ask it to log a workout you just did, and it writes it into your logbook.
+Then ask it something, such as "What did I train this week?" or "Plan my next four weeks of lifting." Your logbook starts empty, so try asking it to log a workout you just did.
 
 ## Log something yourself
 
-Everything your agent can do, you can do from the command line too. To log a weigh-in:
+You can run every command your agent can. To log a weigh-in:
 
 ```bash
 byobot log observation '{"code": "body_mass", "value": 80, "unit": "kg"}'
 ```
 
-`byobot list observation` shows it, and `byobot review` sums up your recent weeks. Every change you or your agent make is kept with who made it, and `byobot undo` takes one back. [Fix a mistake](fix.md) has more.
+`byobot list observation` shows it, and `byobot review` sums up your last few weeks. byobot notes who made each change, yours or your agent's, and `byobot undo` reverses one. See [Fix a mistake](fix.md).
 
 ## Next
 
