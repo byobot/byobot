@@ -589,6 +589,14 @@ mod tests {
     }
 
     #[test]
+    fn the_readme_and_docs_carry_the_help_tagline() {
+        let tagline = ABOUT.strip_prefix("byobot: ").unwrap();
+        for page in [include_str!("../../../README.md"), include_str!("../../../docs/src/introduction.md")] {
+            assert!(page.lines().any(|line| line == tagline));
+        }
+    }
+
+    #[test]
     fn the_docs_list_every_command_and_only_those() {
         fn leaves(command: &clap::Command, path: String, out: &mut Vec<String>) {
             if command.has_subcommands() {
