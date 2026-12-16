@@ -16,7 +16,7 @@ use crate::host::{self, Host};
 use crate::whoop::{self, Whoop};
 use crate::{backup, commands, mascot, mcp};
 
-const ABOUT: &str = "byobot: an open source personal health operating system. You own your data; bring any agent.";
+const ABOUT: &str = "byobot: an open source personal health operating system. you own your data. bring any agent. (plus an opinionated workout app)";
 
 /// `byobot --help` lists the commands in the order someone needs them.
 const SECTIONS: [(&str, &[&str]); 5] = [
@@ -585,6 +585,16 @@ mod tests {
         assert_eq!(read_json(r#"{"a": 1}"#, true).unwrap(), json!({"a": 1}));
         let e = read_json("remove", false).unwrap_err().to_string();
         assert!(e.starts_with("could not read JSON from the argument"), "{e}");
+    }
+
+    #[test]
+    fn the_readme_and_docs_carry_the_help_tagline() {
+        let tagline = ABOUT.strip_prefix("byobot: ").unwrap();
+        for page in [include_str!("../../../README.md"), include_str!("../../../docs/src/introduction.md")] {
+            assert!(page.lines().any(|line| line == tagline));
+        }
+        let description = format!("description = \"{tagline}\"");
+        assert!(include_str!("../../../docs/book.toml").lines().any(|line| line == description));
     }
 
     #[test]
