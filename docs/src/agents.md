@@ -22,7 +22,7 @@ Add `"--profile", "NAME"` to the arguments to use a profile other than the defau
 
 An agent that runs elsewhere, such as Claude on the web or on your phone, connects to your server. Add `https://byobot.example.com/mcp` as a custom connector, with your server's address in place of `byobot.example.com`.
 
-The first time, your agent sends you to your server's sign-in page. Sign in with your account's name and password, and choose whether the agent may make changes or only read. The page names the app asking, and you should only allow it if you started connecting it just now.
+The first time, your agent sends you to your server's sign-in page. Sign in with your username and password. The agent can only read your logbook unless you tick **Also let it make changes**. The page names the app asking, and you should only allow it if you started connecting it just now.
 
 On a server, an agent reaches only your own logbook. It can also give you a link to connect your WHOOP. A few commands that only make sense on your own computer, such as importing a logbook from a file, are left out.
 
