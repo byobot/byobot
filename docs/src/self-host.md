@@ -1,26 +1,26 @@
 # Run your own server
 
-A byobot server keeps a logbook for each person who uses it. The iPhone app syncs with it, and agents connect to it from anywhere, each signed in to one person's account. Running one is free, and it's the same `byobot` program: `byobot host` serves every named profile in its home as an account.
+A byobot server keeps a logbook for each person who uses it. The iPhone app syncs with it, and agents connect to it from anywhere, each signed in to one person's account. It's the same free `byobot` program: `byobot host` serves each named profile in its home as an account.
 
-This guide sets up `byobot host` on a Linux server with systemd, behind Caddy for HTTPS, with each person's account, WHOOP imports and hourly encrypted backups. It takes a server you can reach over SSH, a domain name whose A (and AAAA) record points at it, and ports 80 and 443 open. The commands are for Ubuntu; `byobot.example.com` stands for your domain.
+This guide sets up `byobot host` on a Linux server with systemd, behind Caddy for HTTPS, with accounts, WHOOP imports and hourly encrypted backups. You need a server you can reach over SSH, a domain name whose A (and AAAA) record points at it, and ports 80 and 443 open. The commands are for Ubuntu; `byobot.example.com` stands for your domain.
 
 ## Secure the server
 
-Sign in with an SSH key, then turn off password sign-in, so only your key gets in:
+Sign in with an SSH key, then turn off password sign-in so only your key works:
 
 ```bash
 printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' | sudo tee /etc/ssh/sshd_config.d/10-byobot.conf
 sudo sshd -t && sudo systemctl restart ssh
 ```
 
-Sign in again from a second window before you close the first. Then allow only SSH, HTTP and HTTPS through the firewall (or the same three ports in your provider's firewall), and bring the server up to date:
+Check that you can still sign in from a second window before you close the first. Then allow only SSH, HTTP and HTTPS through the firewall (or open the same three ports in your provider's firewall), and update the server:
 
 ```bash
 sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw --force enable
 sudo apt update && sudo apt full-upgrade -y && sudo reboot
 ```
 
-Ubuntu installs security updates every day after that.
+After that, Ubuntu installs security updates every day.
 
 ## Install
 
@@ -32,7 +32,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 . "$HOME/.cargo/env"
 ```
 
-Build byobot and put it where the services find it:
+Build byobot and install it where the services look for it:
 
 ```bash
 git clone https://github.com/byobot/byobot.git && cd byobot
@@ -42,7 +42,7 @@ sudo install -m 0755 target/release/byobot /usr/local/bin/byobot
 
 ## Serve
 
-Make the user byobot runs as, and copy in the service files from `deploy/`:
+Create the user byobot runs as, and copy in the service files from `deploy/`:
 
 ```bash
 sudo useradd --system --home-dir /var/lib/byobot --shell /usr/sbin/nologin byobot
@@ -52,7 +52,7 @@ sudo install -m 0644 deploy/*.service deploy/*.timer /etc/systemd/system/
 sudo install -m 0644 deploy/Caddyfile /etc/caddy/Caddyfile
 ```
 
-Put your domain in place of `byobot.example.com` in `/etc/byobot/host.env` (`sudoedit` it, as it will hold a secret) and `/etc/caddy/Caddyfile`, then start both:
+Replace `byobot.example.com` with your domain in `/etc/byobot/host.env` (edit it with `sudoedit`, because it will hold a secret) and in `/etc/caddy/Caddyfile`, then start both:
 
 ```bash
 sudo systemctl daemon-reload
@@ -62,7 +62,7 @@ sudo systemctl restart caddy
 
 Caddy gets a certificate the first time someone opens `https://byobot.example.com`. The server keeps everything in `/var/lib/byobot` and logs to the journal: `journalctl -u byobot`.
 
-Every command below runs as the byobot user on that home, so give it a short name for this shell:
+The commands below run as the byobot user on that home, so give that a short name for this shell:
 
 ```bash
 alias byobot-server='sudo -u byobot BYOBOT_HOME=/var/lib/byobot byobot'
@@ -76,13 +76,13 @@ Make your own account first:
 byobot-server --profile alex account invite
 ```
 
-Open the link it prints and set your password, then make the account the server's admin:
+Open the link it prints and set your password. Then make the account the server's admin:
 
 ```bash
 byobot-server --profile alex account admin
 ```
 
-If you tried byobot on your computer first, you can bring that logbook into your account now, before you sign in from the app. On your computer, run `byobot export byobot-export.jsonl` and copy the file to the server. Then restore it into your account and delete the copies, since the file holds your whole logbook and the key that protects it:
+If you tried byobot on your computer first, you can move that logbook into your account now, before you sign in from the app. On your computer, run `byobot export byobot-export.jsonl` and copy the file to the server. Then restore it into your account and delete both copies, because the file holds your whole logbook and the key that protects it:
 
 ```bash
 sudo install -o byobot -m 0600 byobot-export.jsonl /var/lib/byobot/byobot-export.jsonl
@@ -90,7 +90,7 @@ byobot-server --profile alex restore /var/lib/byobot/byobot-export.jsonl
 sudo rm /var/lib/byobot/byobot-export.jsonl byobot-export.jsonl
 ```
 
-Sign in from the iPhone app with `https://byobot.example.com`. From then on, Invite someone in the app's Settings makes an account for each person and gives you the link to send them. They set their password there, sign in from the app the same way, and add `https://byobot.example.com/mcp` to their assistant as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook, with the server stopped.
+Sign in from the iPhone app with `https://byobot.example.com`. After that, use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They set their password there, sign in from the app the same way, and add `https://byobot.example.com/mcp` to their agent as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook, with the server stopped.
 
 ## WHOOP
 
@@ -101,11 +101,11 @@ sudoedit /etc/byobot/host.env
 sudo systemctl restart byobot
 ```
 
-Each person then connects their own WHOOP with Connect WHOOP in the app's Settings, or from a link their assistant gets with `connect_whoop`. The server imports WHOOP for every connected account each hour.
+Each person then connects their own WHOOP with Connect WHOOP in the app's Settings, or with a link their agent gets from `connect_whoop`. The server imports from WHOOP for every connected account each hour.
 
 ## Backups
 
-`byobot backup DIR` copies every account's logbook and the server's accounts into a new folder, safely while the server runs. The backup service does that every hour and sends the copy to [restic](https://restic.net), encrypted, keeping hourly copies for two days and daily copies for a month. Sign-ins to services such as WHOOP aren't copied.
+`byobot backup DIR` copies every account and its logbook into a new folder, and it's safe to run while the server is up. The backup service runs it every hour and sends the copy to [restic](https://restic.net), encrypted. restic keeps hourly copies for two days and daily copies for a month. Sign-ins to services such as WHOOP aren't copied.
 
 Make a bucket at a storage provider restic supports (the example is Backblaze B2's S3 address) and a key for that bucket alone, then fill in the secrets, readable by root only:
 
@@ -114,7 +114,7 @@ sudo install -m 0600 deploy/backup.env /etc/byobot/backup.env
 sudoedit /etc/byobot/backup.env
 ```
 
-`RESTIC_PASSWORD` encrypts every backup: keep it somewhere other than the server, as nothing can be restored without it. `BYOBOT_CHECK_URL` is optional, a check such as [Healthchecks.io](https://healthchecks.io) that emails you when backups stop. Give restic a short name that runs it with those secrets, make the repository, and start the timer:
+`RESTIC_PASSWORD` encrypts every backup. Keep a copy somewhere other than the server, because nothing can be restored without it. `BYOBOT_CHECK_URL` is optional: a check such as [Healthchecks.io](https://healthchecks.io) that emails you if backups stop. Give restic a short name that runs it with those secrets, make the repository, and start the timer:
 
 ```bash
 alias byobot-restic='</dev/null sudo systemd-run --pipe --wait --quiet -p User=byobot -p EnvironmentFile=/etc/byobot/backup.env -p StateDirectory=byobot-restore -p CacheDirectory=byobot-backup -E RESTIC_CACHE_DIR=/var/cache/byobot-backup/restic restic'
@@ -133,7 +133,7 @@ sudo mv /var/lib/byobot-restore/var/cache/byobot-backup/copy /var/lib/byobot
 sudo systemctl start byobot
 ```
 
-Then have each person connect WHOOP again, and remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once all is well. Try a restore once before you rely on the backups.
+Then have each person connect WHOOP again. Once everything works, remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore`. Test a restore once before you rely on the backups.
 
 ## Shell
 
