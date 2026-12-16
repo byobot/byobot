@@ -21,7 +21,7 @@ Each event changes one record, the thing it's about. Records come in these kinds
 
 Everything you read comes from the logbook: the tables your agent queries, `byobot review`, and the app's screens. Because nothing is overwritten, every record keeps its full history, and `byobot rebuild` can recompute everything from the start.
 
-## Order and time
+## The order of changes
 
 Phone clocks drift, and people log on planes, so byobot can't order changes by the clock alone. Each event carries a hybrid logical clock: the writer's clock in milliseconds, but never earlier than the newest event that writer has seen. That way every device puts changes in the same order even when their clocks disagree. A workout still shows the time you gave it, in its own time zone.
 
@@ -33,13 +33,13 @@ Each change names the version it started from. If two changes start from the sam
 
 byobot keeps what a source sends exactly as sent, and stores your changes to it as overlays on top. If the source sends the same data again, your changes stay and nothing is imported twice. If several sources have the same workout, byobot shows it once. Each value comes from your own change if you made one, and otherwise from the sources in the order you prefer.
 
-## Phones and servers
+## Sync
 
 A server keeps one logbook per account. Your phone keeps a full copy of yours and syncs with the server over HTTPS. It sends what you logged and receives what your agents and other devices added. You can log offline, and the phone catches up when it's back online.
 
 The server checks every event it receives the same way it checks one logged on the server, and tells the phone about any it refuses. If the server is restored from an older backup, the phone notices and sends everything again, so nothing logged since then is lost.
 
-## One set of commands
+## Command line, MCP and API
 
 Every command is defined once, in byobot's core. The command line, MCP and the HTTP API all call those same commands, so they behave the same. Command line flags use hyphens, as in `--weeks`, and MCP and the API use underscores, as in `effort_history`.
 
@@ -47,6 +47,6 @@ Every command is defined once, in byobot's core. The command line, MCP and the H
 
 A byobot home is a folder: `~/.byobot`, or wherever `BYOBOT_HOME` or `--home` points. It holds a default profile and any number of named profiles, each with its own logbook, chosen with `--profile`. On a server, each named profile is one person's account.
 
-## The contract
+## The data format
 
 The format of every event, record and sync message is written as JSON Schema in [`schema/`](https://github.com/byobot/byobot/tree/main/schema), with test cases that every implementation must pass. The program, the server and the app all follow it, and any other tool can too.

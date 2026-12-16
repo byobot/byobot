@@ -26,7 +26,7 @@ You don't edit what a device sent. You add your own fix on top, and it stays eve
 
 `byobot list source_record` and `byobot list workout` show the ids. `byobot remove overlay ID` or `byobot undo` removes a fix.
 
-## Two changes at once
+## Conflicts
 
 If two devices, or you and your agent, change the same thing before either sees the other's change, byobot keeps both and shows a conflict instead of choosing for you. `byobot conflicts` lists each one with both versions. `byobot resolve` settles it by keeping one version, removing the record, or writing a combined version. The app shows the same conflicts in Settings.
 

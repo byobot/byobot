@@ -577,53 +577,65 @@ blockquote {
     display: none;
 }
 
-.nav-wrapper {
-    display: flex;
-    justify-content: space-between;
-    gap: 24px;
-    margin-block-start: 40px;
-    padding-block-start: 16px;
-    border-block-start: 1px solid var(--border);
-}
-
-.nav-wrapper .nav-chapters {
-    display: contents;
+#mdbook-page-wrapper.page-wrapper .content .nav-wrapper {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    max-width: var(--content-max-width);
+    margin: 48px auto 40px;
 }
 
 .content a.mobile-nav-chapters, .content a.mobile-nav-chapters:visited {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     float: none;
     width: auto;
-    max-width: 46%;
+    max-width: none;
     margin: 0;
-    padding: 0;
-    background: none;
-    color: var(--muted);
-    font-size: 14.5px;
-    font-weight: 500;
+    padding: 16px 18px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 16px;
+    font-weight: 600;
     line-height: 1.4;
     text-align: start;
+    transition: border-color 0.15s, transform 0.15s;
 }
 
 .content a.mobile-nav-chapters:hover {
-    color: var(--fg);
+    border-color: var(--pink);
+    transform: translateY(-2px);
 }
 
 .content a.mobile-nav-chapters.next {
-    margin-inline-start: auto;
+    grid-column: 2;
+    align-items: flex-end;
     text-align: end;
 }
 
-.mobile-nav-chapters.previous span::before {
+.mobile-nav-chapters .direction {
+    color: var(--link);
+    font-family: var(--font-pixel);
+    font-size: 10.5px;
+    font-weight: 400;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.mobile-nav-chapters.previous .direction::before {
     content: "\2190  ";
-    color: var(--pink);
+    font-family: var(--font-body);
 }
 
-.mobile-nav-chapters.next span::after {
+.mobile-nav-chapters.next .direction::after {
     content: "  \2192";
-    color: var(--pink);
+    font-family: var(--font-body);
 }
 
-.mobile-nav-chapters:has(span) .fa-svg {
+.mobile-nav-chapters:has(.direction) .fa-svg {
     display: none;
 }
 
@@ -737,8 +749,12 @@ blockquote {
         display: none;
     }
 
-    .paths {
+    .paths, #mdbook-page-wrapper.page-wrapper .content .nav-wrapper {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .content a.mobile-nav-chapters.next {
+        grid-column: auto;
     }
 
     .content main > .hero + p {
@@ -747,7 +763,7 @@ blockquote {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .content .path {
+    .content .path, .content a.mobile-nav-chapters {
         transition: none;
     }
 }

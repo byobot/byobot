@@ -17,7 +17,8 @@
     };
     for (const a of document.querySelectorAll(".mobile-nav-chapters")) {
         const name = title(a.getAttribute("href"));
-        if (name) a.insertAdjacentHTML("beforeend", `<span>${name}</span>`);
+        const direction = a.classList.contains("next") ? "Next" : "Previous";
+        if (name) a.insertAdjacentHTML("beforeend", `<span class="direction">${direction}</span><span>${name}</span>`);
     }
 
     const active = document.querySelector("#mdbook-sidebar a.active");

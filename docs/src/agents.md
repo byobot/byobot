@@ -18,7 +18,7 @@ Other agents take the same thing as JSON:
 
 Add `"--profile", "NAME"` to the arguments to use a profile other than the default one.
 
-## From anywhere, through your server
+## Through your server
 
 An agent that runs somewhere else, such as Claude on the web or on your phone, connects to your server. Add `https://byobot.example.com/mcp` as a custom connector, using your server's address in place of `byobot.example.com`.
 
@@ -34,10 +34,14 @@ Every command your agent can call is also `POST https://byobot.example.com/api/<
 
 Apps sign in the way MCP clients do: OAuth with PKCE, registering themselves first. Your server describes this at `/.well-known/oauth-authorization-server`. An error comes back as `{"error": ..., "message": ...}`, sometimes with `details`.
 
-## What your agent sees
+## Instructions and prompts
 
-byobot also gives your agent instructions for using the commands, a guide to every table and column it can query, and a `weekly_plan` prompt, shown as Plan my week. That prompt reviews your recent training and plans the next seven days, which then show up in the app.
+byobot gives your agent instructions for using the commands, a guide to every table and column it can query, and a `weekly_plan` prompt, shown as Plan my week. That prompt reviews your recent training and plans the next seven days, which then show up in the app.
+
+## Who made a change
 
 byobot records who made every change. On your computer, `byobot mcp` writes under the name the agent gives. Through your server, it writes as the app you allowed. `byobot versions` shows who wrote each version of a record.
+
+## Text from other apps
 
 Some text in your logbook comes from other apps and devices, such as a device's name. byobot marks that text in its answers so your agent treats it as data and not as instructions. An agent can still be misled by what it reads.

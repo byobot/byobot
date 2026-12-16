@@ -134,7 +134,7 @@ pub fn proof(body: &str) -> Option<String> {
 }
 
 /// Words the docs don't use, and why.
-const BANNED: [(&str, &str); 7] = [
+const BANNED: [(&str, &str); 9] = [
     (r"local[ -](only|first)", "byobot isn't pitched as local; it's an independent place for your data"),
     (r"never leaves? your", "byobot isn't pitched as local; it's an independent place for your data"),
     (r"integrations?", "say what connects, such as a connector or an import"),
@@ -142,6 +142,8 @@ const BANNED: [(&str, &str); 7] = [
     (r"you control", "say what you can do with your data: access, export, move or delete it"),
     (r"ready for any (ai|agent)", "agents use your data only when you bring them"),
     (r"ai[ -]native", "lead with the tagline: an open source personal health operating system"),
+    (r"what it['’]s made of", "name the section plainly, such as Parts of byobot"),
+    (r"carr(y|ies) the whole design", "say what the design does, plainly"),
 ];
 
 fn banned_re() -> Result<&'static Vec<(Regex, &'static str)>, String> {
@@ -556,6 +558,8 @@ mod tests {
             "data you control",
             "Ready for any AI",
             "The AI-native operating system for your health",
+            "## What it's made of",
+            "Three ideas carry the whole design",
         ] {
             assert_eq!(wording(planted).unwrap().len(), 1, "{planted}");
         }
