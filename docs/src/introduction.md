@@ -6,7 +6,7 @@ an open source personal health operating system. you own your data. bring any ag
 <p class="meta"><span class="pill">Pre-alpha</span><span>Nothing is released yet. Docs follow main<span class="commit"></span>.</span></p>
 </div>
 
-byobot brings your workouts, sleep and body measurements together from the devices you already use, into one logbook that belongs to you. Bring any AI agent, and it can read your history, plan your training and coach you from everything you've done. Change your watch, your scale or your AI, and your history comes with you. You can see, export, move or delete your data at any time.
+byobot keeps your workouts, sleep and body measurements in one logbook, whichever watch, scale or app they came from. Any AI agent you connect can read that logbook, plan your training and write the plan to your phone. If you switch devices or agents, your history stays put. You can export, move or delete it whenever you like.
 
 <div class="paths">
 <a class="path" href="get-started.html"><span class="eyebrow">Start</span><strong>Try it on your computer</strong><span>Install byobot and connect your agent in a few minutes.</span></a>
@@ -17,8 +17,8 @@ byobot brings your workouts, sleep and body measurements together from the devic
 
 ## What it's made of
 
-- **The `byobot` program** keeps your logbook. It imports from your devices, and it gives your agent your data through MCP, the protocol AI agents use for tools, and an HTTP API.
-- **A byobot server** is the same program, run as `byobot host` on a machine you choose. Your phone and your agents reach it over HTTPS, and each person signs in to their own account.
-- **The iPhone app** is a workout tracker built around your logbook. Workouts your agent plans show up in it, and every set you log goes straight back.
+- **The `byobot` program** keeps your logbook. It imports from your devices and answers your agent through MCP, the protocol agents use for tools, or an HTTP API.
+- **A byobot server** is the same program, started with `byobot host` on a machine you pick. Your phone and agents reach it over HTTPS, and each person signs in to their own account.
+- **The iPhone app** is a workout tracker. It shows the sessions your agent planned, and each set you log goes back to the server.
 
 The code is at [github.com/byobot/byobot](https://github.com/byobot/byobot), under the Apache-2.0 license.
