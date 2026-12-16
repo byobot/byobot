@@ -27,6 +27,7 @@ exclude_re = [
     # Loops forever, so only a timeout can end it.
     'workouts\.rs:\d+:18: replace == with != in resolve$',
     'replace != with == in root$',
+    'replace limit_time -> rusqlite::Result<\(\)> with Ok\(\(\)\)$',
     # Telling a terminal from none takes a terminal, which tests don't have.
     'replace && with \|\| in typed_name$',
 ]

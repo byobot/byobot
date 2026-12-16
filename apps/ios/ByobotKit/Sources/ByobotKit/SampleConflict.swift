@@ -19,7 +19,7 @@ extension Core {
         let patch = { (name: String) -> [String: JSONValue] in
             ["kind": "location", "id": "example_gym", "patch": .object(["name": .string(name)])]
         }
-        try await run("edit", patch("Example Gym North"))
+        try run("edit", patch("Example Gym North"))
         try await peer.run("edit", patch("Example Gym South"))
         try await pull(from: peer)
     }

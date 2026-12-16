@@ -1,8 +1,9 @@
 //! `cargo xtask rules [<base>]`: the repo's own rules, checked. A correction made once becomes a rule here, with a
 //! test that plants the mistake.
 //!
-//! It checks every tracked file; with a base, each commit since it; and the pull request's title, branch and, for a
-//! person's, body from `PR_TITLE`, `PR_BRANCH`, `PR_AUTHOR` and `PR_BODY`. Plain comments are counted in `comments`.
+//! It checks every tracked file; with a base, each commit since it; and the pull request's title, branch and body
+//! from `PR_TITLE`, `PR_BRANCH`, `PR_AUTHOR`, `PR_DRAFT` and `PR_BODY`, where only a person's pull request that is
+//! ready owes its proof. Plain comments are counted in `comments`.
 
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
@@ -442,13 +443,17 @@ fn pull_request(found: &mut Vec<String>) -> Result<(), String> {
     }
     if let Some(author) = var("PR_AUTHOR") {
         let body = var("PR_BODY").unwrap_or_default();
-        let proof = if author.ends_with("[bot]") { None } else { proof(&body) };
+        let proof = if owes_proof(&author, var("PR_DRAFT").as_deref()) { proof(&body) } else { None };
         proof.into_iter().chain(personal(&body)?).for_each(|w| found.push(format!("the body: {w}")));
     }
     if let Some(branch) = var("PR_BRANCH") {
         personal(&branch)?.into_iter().for_each(|w| found.push(format!("the branch: {w}")));
     }
     Ok(())
+}
+
+fn owes_proof(author: &str, draft: Option<&str>) -> bool {
+    !author.ends_with("[bot]") && draft != Some("true")
 }
 
 pub fn check(base: Option<&str>) -> ExitCode {
@@ -532,6 +537,9 @@ mod tests {
         assert!(proof(&body("")).is_some());
         assert!(proof("## Before\n\nx\n\n## After\n\ny").is_some());
         assert!(proof("## Proof\n\n---\n_footer_").is_some());
+        assert!(owes_proof("someone", Some("false")) && owes_proof("someone", None));
+        assert!(!owes_proof("someone", Some("true")), "a draft");
+        assert!(!owes_proof("dependabot[bot]", Some("false")), "a bot");
     }
 
     #[test]
