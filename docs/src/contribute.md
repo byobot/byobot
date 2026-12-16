@@ -2,7 +2,7 @@
 
 Issues and pull requests are welcome. [`CONTRIBUTING.md`](https://github.com/byobot/byobot/blob/main/CONTRIBUTING.md) says how to send one, and [`AGENTS.md`](https://github.com/byobot/byobot/blob/main/AGENTS.md) has the commands to run and the rules every change follows, for people and coding agents. Report security problems privately, as [`SECURITY.md`](https://github.com/byobot/byobot/blob/main/SECURITY.md) describes.
 
-## Where things are
+## Code layout
 
 byobot is written in Rust, with the iPhone app in Swift.
 

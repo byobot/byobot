@@ -5,7 +5,7 @@
 
 an open source personal health operating system. you own your data. bring any agent. (plus an opinionated workout app)
 
-byobot keeps your workouts, sleep and body measurements in one logbook, whichever watch, scale or app they came from. Any AI agent you connect can read that logbook, plan your training and coach you. If you switch devices or agents, your history stays put. You can export, move or delete it whenever you like.
+byobot keeps your workouts, sleep and body measurements in one logbook, whichever watch, scale or app they came from. Any AI agent you connect can read that logbook, plan your training and coach you. If you switch devices or agents, you keep your history. You can export, move or delete it whenever you like.
 
 The byobot iPhone app is an opinionated workout tracker. Sessions your agent plans show up in it with the agent's notes, and each set you log goes back to your logbook.
 
