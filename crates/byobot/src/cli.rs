@@ -16,7 +16,7 @@ use crate::host::{self, Host};
 use crate::whoop::{self, Whoop};
 use crate::{backup, commands, mascot, mcp};
 
-const ABOUT: &str = "byobot: an open source personal health operating system. You own your data; bring any agent.";
+const ABOUT: &str = "byobot: an open source personal health operating system. you own your data. bring any agent. (plus an opinionated workout app)";
 
 /// `byobot --help` lists the commands in the order someone needs them.
 const SECTIONS: [(&str, &[&str]); 5] = [
