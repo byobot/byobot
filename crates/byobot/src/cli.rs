@@ -129,8 +129,8 @@ fn own() -> Vec<clap::Command> {
             )
             .subcommand(clap::Command::new("list").about("Every account on this machine's server."))
             .subcommand(clap::Command::new("remove").about(
-                "Remove --profile's account and its logbook for good, with the server stopped. Asks you to type the \
-                 account's name.",
+                "Remove --profile's account and its logbook for good, with the server stopped. Asks you to type its \
+                 username.",
             )),
         clap::Command::new("app")
             .about(group_about("app"))
@@ -473,8 +473,7 @@ fn confirm(account: &str, terminal: bool, typed: &mut impl BufRead, asked: &mut 
     if !terminal {
         return Err(Error::Invalid("run `byobot account remove` in a terminal, so it can ask you to confirm".into()));
     }
-    let _ =
-        write!(asked, "This removes the account and its whole logbook for good. Type the account's name to go on: ");
+    let _ = write!(asked, "This removes the account and its whole logbook for good. Type its username to go on: ");
     let mut line = String::new();
     typed.read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
     Ok(line.trim() == account)
@@ -630,7 +629,7 @@ mod tests {
     fn removing_an_account_needs_its_name_typed_in_a_terminal() {
         let mut asked = vec![];
         assert!(confirm("alex", true, &mut "alex\n".as_bytes(), &mut asked).unwrap());
-        assert!(String::from_utf8(asked).unwrap().contains("Type the account's name"));
+        assert!(String::from_utf8(asked).unwrap().contains("Type its username"));
         assert!(!confirm("alex", true, &mut "yes\n".as_bytes(), &mut vec![]).unwrap());
         let e = confirm("alex", false, &mut "alex\n".as_bytes(), &mut vec![]).unwrap_err();
         assert!(e.to_string().contains("terminal"), "{e}");

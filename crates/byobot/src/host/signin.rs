@@ -10,8 +10,8 @@ use tokio::sync::Semaphore;
 
 use super::accounts::now;
 
-const SHORTEST: usize = 10;
-const LONGEST: usize = 200;
+pub const SHORTEST: usize = 10;
+pub const LONGEST: usize = 200;
 /// Wrong passwords an account takes in one window before it refuses more until the window ends.
 const TRIES: u32 = 10;
 const WINDOW_SECONDS: i64 = 15 * 60;

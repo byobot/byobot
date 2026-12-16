@@ -6,7 +6,7 @@ The app isn't on the App Store yet. Until it is, you can build it yourself with 
 
 ## Sign in
 
-The app keeps your logbook on a byobot server, so it needs one to sign in to: [your own](self-host.md), or one someone runs for you. Type the server's address, such as `byobot.example.com`, and sign in with your account's name and password. The phone then takes a copy of your logbook.
+The app keeps your logbook on a byobot server, so it needs one to sign in to: [your own](self-host.md), or one someone runs for you. Type the server's address, such as `byobot.example.com`, and sign in with your username and password. The phone then takes a copy of your logbook.
 
 To look around before you sign in, choose **Look around with sample data**. It opens a sample plan and history kept apart from your own, and **Leave the demo** in Settings closes it.
 

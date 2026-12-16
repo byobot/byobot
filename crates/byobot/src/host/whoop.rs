@@ -114,23 +114,26 @@ pub async fn import(host: Arc<Host>) {
 }
 
 const TITLE: &str = "Connect WHOOP";
-const GONE: &str = "This link was used or has expired. Ask for a new one from the byobot app.";
+const AGAIN: &str = "To try again, tap Connect WHOOP in the byobot app's settings.";
+
+fn gone() -> Response {
+    message(StatusCode::NOT_FOUND, "This link can't be used", &format!("It was already used or it expired. {AGAIN}"))
+}
 
 /// The page a link opens: which account WHOOP is about to connect to, and the way on to WHOOP's sign-in.
 pub async fn ask(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Response {
     let (Some(app), Ok(waiting)) = (&host.whoop, host.lock_sign_ins()) else {
-        return message(StatusCode::NOT_FOUND, TITLE, GONE);
+        return gone();
     };
     let Some(pending) = waiting.get(&code).filter(|p| p.live()) else {
-        return message(StatusCode::NOT_FOUND, TITLE, GONE);
+        return gone();
     };
     let to = host.whoop_at(&pending.account).sign_in_page(app, &pending.sign_in);
     let body = format!(
-        "<p>This connects your WHOOP to the byobot account <strong>{}</strong> on {}, which then imports your \
-         recovery, sleep, strain and workouts each hour.</p><p>If that isn't your account, close this page.</p>\
-         <p><a href=\"{}\">Continue to WHOOP</a></p>",
+        "<p>Your WHOOP recovery, sleep, strain and workouts will come into byobot every hour, for \
+         <strong>{}</strong>.</p><p>Not you? Close this page.</p>\
+         <p><a class=\"button\" href=\"{}\">Continue to WHOOP</a></p>",
         escape(&pending.account),
-        escape(&host.url),
         escape(&to)
     );
     page(StatusCode::OK, TITLE, &body)
@@ -146,12 +149,12 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) 
         Err(e) => return refusal(&e),
     };
     let (Some(pending), Some(app)) = (pending, host.whoop.as_ref()) else {
-        return message(StatusCode::NOT_FOUND, TITLE, GONE);
+        return gone();
     };
     let Some(code) = field("code") else {
         let why = field("error_description").or_else(|| field("error")).unwrap_or_default();
-        let text = format!("WHOOP didn't connect: {}. Ask for a new link to try again.", plain_text(&why, 200));
-        return message(StatusCode::OK, TITLE, &text);
+        tracing::info!(account = %pending.account, "WHOOP sign-in ended: {}", plain_text(&why, 200));
+        return message(StatusCode::OK, "WHOOP isn't connected", &format!("Nothing changed. {AGAIN}"));
     };
     let (account, connecting, app) = (pending.account.clone(), host.clone(), app.clone());
     let done = tokio::task::spawn_blocking(move || {
@@ -161,18 +164,15 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) 
     match done {
         Ok(Ok(_)) => {
             host.queue_import(&account);
-            let text = format!(
-                "WHOOP is connected to {account}. Its data shows in byobot within a few minutes. You can close this \
-                 page."
-            );
-            message(StatusCode::OK, "WHOOP is connected", &text)
+            let text = "Your WHOOP data will show up in byobot within a few minutes. You can close this page.";
+            message(StatusCode::OK, "WHOOP is connected", text)
         }
         Ok(Err(e)) => {
             tracing::warn!(%account, "connecting WHOOP failed: {}", plain_text(&e.to_string(), 300));
             message(
                 StatusCode::BAD_GATEWAY,
-                TITLE,
-                "byobot couldn't finish connecting WHOOP. Ask for a new link to try again.",
+                "WHOOP isn't connected",
+                &format!("byobot couldn't finish connecting WHOOP. {AGAIN}"),
             )
         }
         Err(_) => refusal(&Error::Store("the WHOOP sign-in stopped".into())),
@@ -243,7 +243,7 @@ mod tests {
         let query = RawQuery(Some(format!("code=c1&state={code}")));
         let (status, page) = text(callback(State(t.0.clone()), query).await).await;
         assert_eq!(status, StatusCode::OK, "{page}");
-        assert!(page.contains("WHOOP is connected to guest"), "{page}");
+        assert!(page.contains("WHOOP is connected"), "{page}");
         let posted = &t.2.seen()[0];
         assert!(posted.contains("code=c1") && posted.contains("code_verifier="), "{posted}");
         let kept = Credentials::in_file(&Home::named(&t.1, "guest").dir, "whoop").load().unwrap().unwrap();
@@ -263,7 +263,7 @@ mod tests {
         let query = RawQuery(Some(format!("error=access_denied&error_description=No&state={refused}")));
         let (status, page) = text(callback(State(t.0.clone()), query).await).await;
         assert_eq!(status, StatusCode::OK);
-        assert!(page.contains("connect: No."), "{page}");
+        assert!(page.contains("Nothing changed") && !page.contains("No."), "{page}");
 
         let late = code(&t.0.connect_whoop("guest").unwrap());
         t.0.lock_sign_ins().unwrap().get_mut(&late).unwrap().expires = Instant::now();
