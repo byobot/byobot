@@ -3,9 +3,9 @@
 [[ $- == *i* ]] || return
 
 if [[ -z ${NO_COLOR-} ]]; then
-    PS1='\[\e[38;5;198m\]\u@\h\[\e[0m\] \[\e[1m\]\w\[\e[0m\] \$ '
+    PS1='\[\e[38;5;198m\]\h\[\e[0m\] \[\e[1m\]\w\[\e[0m\]\n\[\e[38;5;198m\]>\[\e[0m\] '
 else
-    PS1='\u@\h \w \$ '
+    PS1='\h \w\n> '
 fi
 
 byobot_welcome() {
