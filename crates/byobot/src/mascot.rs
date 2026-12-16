@@ -37,9 +37,17 @@ fn half_blocks(grid: &Grid, color: impl Fn(char) -> Option<u64>) -> Vec<String> 
     lines
 }
 
-/// The idle turtle with the wordmark beside it and the version under the wordmark, for a terminal; `plain` draws it
-/// all in the terminal's own color.
-pub fn banner(plain: bool) -> String {
+/// How wide stderr's terminal is, or 80 where it doesn't say.
+pub fn columns() -> usize {
+    match rustix::termios::tcgetwinsize(std::io::stderr()) {
+        Ok(w) if w.ws_col > 0 => w.ws_col.into(),
+        _ => 80,
+    }
+}
+
+/// The idle turtle with the wordmark beside it and the version under the wordmark, for a terminal `columns` wide;
+/// where the wordmark doesn't fit, the name is written out. `plain` draws it all in the terminal's own color.
+pub fn banner(plain: bool, columns: usize) -> String {
     let Ok(m) = serde_json::from_str::<Value>(MASCOT) else { return String::new() };
     let mut turtle = grid(&m["grid"]);
     let (x, y) = (m["eyes_at"][0].as_u64().unwrap_or(0) as usize, m["eyes_at"][1].as_u64().unwrap_or(0) as usize);
@@ -53,8 +61,15 @@ pub fn banner(plain: bool) -> String {
         }
     }
     let wordmark = grid(&m["wordmark"]);
+    let beside = turtle[0].len() + GAP.len();
     let mut lines = half_blocks(&turtle, |c| if plain { None } else { m["palette"][c.to_string()]["xterm"].as_u64() });
-    let mut side = half_blocks(&wordmark, |_| None);
+    let mut side = if beside + wordmark[0].len() <= columns {
+        half_blocks(&wordmark, |_| None)
+    } else if plain {
+        vec!["byobot".to_string()]
+    } else {
+        vec!["\x1b[1mbyobot\x1b[0m".to_string()]
+    };
     let version = format!("version {}", env!("CARGO_PKG_VERSION"));
     side.push(if plain { version } else { format!("\x1b[2m{version}\x1b[0m") });
     let top = (lines.len() + 1).saturating_sub(side.len()) / 2;
@@ -77,7 +92,7 @@ mod tests {
         let m: Value = serde_json::from_str(MASCOT).unwrap();
         let (turtle, word) = (grid(&m["grid"]), grid(&m["wordmark"]));
         let wide = turtle[0].len() + GAP.len() + word[0].len();
-        let plain = banner(true);
+        let plain = banner(true, wide);
         let lines: Vec<&str> = plain.lines().collect();
         assert_eq!(lines.len(), turtle.len().div_ceil(2));
         assert!(lines.iter().all(|l| width(l) <= wide));
@@ -85,6 +100,16 @@ mod tests {
         let version = lines.iter().position(|l| l.ends_with(&format!("version {}", env!("CARGO_PKG_VERSION"))));
         let last_word = lines.iter().rposition(|l| width(l) == wide);
         assert_eq!(version, last_word.map(|i| i + 1));
-        assert!(banner(false).contains("\x1b[38;5;"));
+        assert!(banner(false, wide).contains("\x1b[38;5;"));
+    }
+
+    #[test]
+    fn a_narrower_terminal_gets_the_name_written_out() {
+        let m: Value = serde_json::from_str(MASCOT).unwrap();
+        let wide = grid(&m["grid"])[0].len() + GAP.len() + grid(&m["wordmark"])[0].len();
+        let plain = banner(true, wide - 1);
+        assert!(plain.lines().all(|l| width(l) < wide));
+        assert!(plain.lines().any(|l| l.ends_with("   byobot")));
+        assert!(plain.contains(&format!("version {}", env!("CARGO_PKG_VERSION"))));
     }
 }
