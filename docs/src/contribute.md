@@ -1,10 +1,10 @@
 # Contribute
 
-Issues and pull requests are welcome. [`CONTRIBUTING.md`](https://github.com/byobot/byobot/blob/main/CONTRIBUTING.md) says how to send one, and [`AGENTS.md`](https://github.com/byobot/byobot/blob/main/AGENTS.md) has the commands to run and the rules every change follows, for people and coding agents. Report security problems privately, as [`SECURITY.md`](https://github.com/byobot/byobot/blob/main/SECURITY.md) describes.
+Issues and pull requests are welcome. [`CONTRIBUTING.md`](https://github.com/byobot/byobot/blob/main/CONTRIBUTING.md) says how to send one. [`AGENTS.md`](https://github.com/byobot/byobot/blob/main/AGENTS.md) has the commands to run and the rules every change follows for people and coding agents. Report security problems privately as [`SECURITY.md`](https://github.com/byobot/byobot/blob/main/SECURITY.md) describes.
 
 ## Code layout
 
-byobot is written in Rust, with the iPhone app in Swift.
+byobot is written in Rust. The iPhone app is in Swift.
 
 | Folder | What's in it |
 |---|---|
@@ -12,13 +12,13 @@ byobot is written in Rust, with the iPhone app in Swift.
 | `crates/byobot` | The `byobot` program: the command line, MCP, the server and the WHOOP import. |
 | `crates/byobot-ffi` | The core for the iPhone app. |
 | `crates/byobot-model` | A plain reference logbook the core's tests check it against. |
-| `apps/ios` | The iPhone app, a thin layer over the core. |
-| `schema` | The data format, as JSON Schema, with test cases. |
+| `apps/ios` | The iPhone app. It's a thin layer over the core. |
+| `schema` | The data format as JSON Schema with test cases. |
 | `library` | The exercises byobot ships. |
-| `spec` | Models of sync and of who reaches what on a server, checked with [Quint](https://quint-lang.org). |
+| `spec` | Models of sync and of who reaches what on a server. [Quint](https://quint-lang.org) checks them. |
 | `deploy` | The files for running a server. |
 | `docs` | This site. |
-| `xtask` | Developer commands, run as `cargo xtask`. |
+| `xtask` | Developer commands that run as `cargo xtask`. |
 
 ## Build and test
 
