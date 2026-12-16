@@ -38,8 +38,7 @@ final class FirstWorkoutTests: XCTestCase {
         name.typeText(account)
         driver.shot("2 sign in")
         name.typeText("\n")
-        XCTAssertTrue(secret.waitForNonExistence(timeout: 60), "the sign-in page closes after Return")
-        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server; this waits on the app, since the browser can stop answering while it closes")
         driver.shot("3 today")
         driver.tap("today.start")
 

@@ -5,5 +5,8 @@
 }
 
 localhost:8443 {
+	log {
+		output file {$GITHUB_WORKSPACE}/target/requests.log
+	}
 	reverse_proxy 127.0.0.1:8765
 }
