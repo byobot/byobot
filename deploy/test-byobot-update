@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Runs byobot-update against a local origin, with cargo, rustup, curl, systemctl and sleep faked.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+check=$(sed -n 's/^check="\(.*\)"$/\1/p' "$here/byobot-update")
+grep -q "^    name: $check\$" "$here/../.github/workflows/ci.yml" || {
+	echo "byobot-update waits on a check named '$check', which ci.yml no longer has"
+	exit 1
+}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export STATE_DIRECTORY="$tmp/state" PATH="$tmp/bin:$PATH" GIT_AUTHOR_NAME=example GIT_AUTHOR_EMAIL=example@example.com
+export GIT_COMMITTER_NAME=example GIT_COMMITTER_EMAIL=example@example.com
+mkdir -p "$tmp/bin" "$STATE_DIRECTORY"
+
+cat >"$tmp/bin/cargo" <<'EOF'
+#!/usr/bin/env bash
+echo build >>"$FAKE/log"
+mkdir -p target/release && echo "byobot $(git rev-parse HEAD)" >target/release/byobot
+EOF
+cat >"$tmp/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+*api.github.com*) echo "{\"check_runs\": [{\"app\": {\"slug\": \"github-actions\"}, \"conclusion\": \"$(cat "$FAKE/check")\"}]}" ;;
+*127.0.0.1:8765*) grep -q yes "$FAKE/healthy" ;;
+*) exit 1 ;;
+esac
+EOF
+cat >"$tmp/bin/systemctl" <<'EOF'
+#!/bin/sh
+echo "systemctl $*" >>"$FAKE/log"
+EOF
+printf '#!/bin/sh\n' >"$tmp/bin/rustup"
+printf '#!/bin/sh\n' >"$tmp/bin/sleep"
+echo "byobot by hand" >"$tmp/bin/byobot"
+chmod +x "$tmp/bin"/*
+export FAKE=$tmp
+
+git init --quiet -b main "$tmp/origin"
+commit() { git -C "$tmp/origin" commit --quiet --allow-empty -m "$1" && git -C "$tmp/origin" rev-parse HEAD; }
+first=$(commit first)
+git clone --quiet "$tmp/origin" "$STATE_DIRECTORY/source"
+
+update() {
+	: >"$tmp/log"
+	"$here/byobot-update" build && "$here/byobot-update" install
+}
+expect() {
+	[ "$(cat "$1")" = "$2" ] || {
+		echo "$3: $1 holds '$(cat "$1")', not '$2'"
+		exit 1
+	}
+}
+
+echo pending >"$tmp/check" && echo yes >"$tmp/healthy"
+update
+expect "$tmp/bin/byobot" "byobot by hand" "a commit waits until its check passes"
+
+echo success >"$tmp/check"
+update
+expect "$tmp/bin/byobot" "byobot $first" "a commit that passed is built and swapped in"
+expect "$tmp/log" "$(printf 'build\nsystemctl restart byobot')" "the server restarts on the new build"
+expect "$STATE_DIRECTORY/deployed" "$first" "the running commit is kept"
+
+update
+expect "$tmp/log" "" "the running commit isn't built again"
+
+second=$(commit second)
+echo no >"$tmp/healthy"
+if update; then
+	echo "an update that doesn't come up fails"
+	exit 1
+fi
+expect "$tmp/bin/byobot" "byobot $first" "the previous build is put back"
+expect "$STATE_DIRECTORY/failed" "$second" "the commit that didn't come up is kept"
+update
+expect "$tmp/log" "" "a commit that didn't come up isn't tried again"
+
+third=$(commit third)
+echo yes >"$tmp/healthy"
+update
+expect "$tmp/bin/byobot" "byobot $third" "a newer commit is tried after one that didn't come up"
+
+echo "byobot-update: every case passed"
