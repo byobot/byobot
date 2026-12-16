@@ -212,11 +212,36 @@ jobs:
       - name: Advisories, licences, bans and sources
         run: cargo deny --locked check
 
+  # Linux decides whether anything the app or its server is built from changed, so other pull requests never wait for a
+  # Mac. Pushes and manual runs always use the app.
+  app_changed:
+    name: Whether the app changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.changed.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Whether anything the app runs on changed
+        id: changed
+        env:
+          BASE: ${{ github.base_ref }}
+        run: >
+          [ "$GITHUB_EVENT_NAME" = pull_request ]
+          && git diff --quiet "origin/$BASE..." -- apps/ios crates schema library brand xtask
+          Cargo.toml Cargo.lock rust-toolchain.toml .cargo .github/workflows/ci.yml
+          || echo "app=true" >> "$GITHUB_OUTPUT"
+
   # The app as a person uses it on the simulator. One test signs in to a real server, does today's session, sends it
   # and invites someone; the server must then hold the set and the account. The others follow
   # apps/ios/feature_map.json on the sample data. Screenshots from every test are the run's artifact.
   ios:
-    name: ${{ matrix.copy == 1 && 'iPhone app, used on the simulator' || format('iPhone app, copy {0}', matrix.copy) }}
+    name: iPhone app on a Mac
+    needs: app_changed
+    if: needs.app_changed.outputs.app == 'true'
     runs-on: xcode-27
     timeout-minutes: 60
     strategy:
@@ -230,45 +255,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      # A required check, so a pull request that changes nothing the app or its server is built from passes here.
-      - name: Whether anything the app runs on changed
-        id: changed
-        env:
-          BASE: ${{ github.base_ref }}
-        run: >
-          [ "$GITHUB_EVENT_NAME" = pull_request ]
-          && git diff --quiet "origin/$BASE..." -- apps/ios crates schema library brand xtask
-          Cargo.toml Cargo.lock rust-toolchain.toml .cargo .github/workflows/ci.yml
-          || echo "app=true" >> "$GITHUB_OUTPUT"
       - name: Rust, with the toolchain and targets in rust-toolchain.toml
-        if: steps.changed.outputs.app
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           command -v rustup || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
           rustup toolchain install
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.changed.outputs.app
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Versions
-        if: steps.changed.outputs.app
         run: xcodebuild -version && swift --version && cargo --version
       - name: Tools
-        if: steps.changed.outputs.app
         run: brew install xcodegen caddy
       # As the scheme's pre-action builds it, so Xcode finds it built.
       - name: The core for the app
-        if: steps.changed.outputs.app
         run: env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" cargo xtask ios
       - name: ByobotKit tests (against the shared fixtures)
-        if: steps.changed.outputs.app
         working-directory: apps/ios/ByobotKit
         run: swift test -Xswiftc -warnings-as-errors
       - name: The server, with today's session planned
-        if: steps.changed.outputs.app
         run: |
           cargo build --locked -p byobot
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
@@ -294,7 +301,6 @@ jobs:
             "http://127.0.0.1:8765/${link#https://localhost:8443/}"
           byobot account admin
       - name: A simulator that trusts the server
-        if: steps.changed.outputs.app
         run: |
           udid=$(xcrun simctl list devices available --json \
             | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
@@ -314,11 +320,9 @@ jobs:
           xcrun simctl keychain "$udid" add-root-cert "$root"
           echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
       - name: Generate the Xcode project
-        if: steps.changed.outputs.app
         working-directory: apps/ios
         run: xcodegen generate
       - name: Use the app on the simulator
-        if: steps.changed.outputs.app
         working-directory: apps/ios
         env:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443
@@ -334,7 +338,6 @@ jobs:
           CODE_SIGN_STYLE=Manual
           SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
       - name: The app ships its privacy manifest and Apple Health purpose strings under byobot's app id
-        if: steps.changed.outputs.app
         working-directory: apps/ios/build/Build/Products/Debug-iphonesimulator/Byobot.app
         run: |
           plutil -lint PrivacyInfo.xcprivacy
@@ -342,13 +345,12 @@ jobs:
           plutil -extract NSHealthShareUsageDescription raw Info.plist
           plutil -extract NSHealthUpdateUsageDescription raw Info.plist
       - name: The server has the set, the finished session and the invited account
-        if: steps.changed.outputs.app
         run: |
           byobot list effort | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 5)'
           byobot list session | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
           byobot account list | jq -e '.accounts | any(.account == "guest" and .password_set == false)'
       - name: Screenshots
-        if: always() && steps.changed.outputs.app
+        if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/screenshots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
@@ -356,14 +358,29 @@ jobs:
           # Each request the app and its browser made, with how long the server took, without queries.
           jq -r '[.ts, .request.method, (.request.uri | split("?")[0]), .status, .duration] | @tsv' target/requests.log || true
       - name: What the app showed and the server logged
-        if: failure() && steps.changed.outputs.app
+        if: failure()
         working-directory: ${{ runner.temp }}/screenshots
         run: |
           jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("App UI hierarchy")) | .exportedFileName' \
             manifest.json | xargs cat || true
           cat host.log || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.changed.outputs.app
+        if: always()
         with:
           name: iphone-screenshots-${{ matrix.copy }}
           path: ${{ runner.temp }}/screenshots
+
+  # The required check, on Linux: it passes when the app is unchanged, and otherwise only when every Mac run passed.
+  ios_required:
+    name: iPhone app, used on the simulator
+    needs: [app_changed, ios]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The app is unchanged or passed on a Mac
+        env:
+          CHANGED: ${{ needs.app_changed.result }}
+          APP: ${{ needs.app_changed.outputs.app }}
+          MAC: ${{ needs.ios.result }}
+        run: test "$CHANGED" = success && { [ "$APP" != true ] || [ "$MAC" = success ]; }
