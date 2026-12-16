@@ -28,6 +28,7 @@ CI runs all of these. A change is done when they pass and its pull request shows
 - The `events` table, the byobot logbook, is append-only; erase only blanks payloads.
 - Never bump `STORE_VERSION` for a derivation change; raise `RULES`.
 - Library activities follow `library/README.md`.
+- A change people or agents would notice updates the docs in `docs/src`, an mdBook. `docs/src/commands.md` has one row per CLI command, and a test fails when it doesn't.
 - `spec/sync.qnt` models sync, where the phone and the server are replicas of one store, and `spec/access.qnt` who reaches which store on a server. Code follows its model: change the model first, and its rules must hold and still catch every bug planted in `spec/bugs.qnt`.
 - Every version is 1 and no store has been kept yet, so a change edits version 1 in place, with no migration code. Ask first before raising `SCHEMA_VERSION`, `STORE_VERSION` or the sync protocol's version.
 - One logical change per commit, messages as Conventional Commits (see `CONTRIBUTING.md`). Minimal comments: `cargo xtask rules` fails when a Rust or Swift file gains a plain `//` or `/* */` comment. Move the guidance into a name, a type, a test, or a check message.

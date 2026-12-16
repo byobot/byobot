@@ -154,6 +154,30 @@ jobs:
       - name: Check the Swift types and the mascot's images
         run: cargo xtask gen --check
 
+  docs:
+    name: Docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: mdbook@0.5.4
+          fallback: none
+      - name: Build the site
+        run: mdbook build docs
+      - name: Every link and anchor between pages resolves
+        env:
+          LYCHEE: lychee-x86_64-unknown-linux-gnu
+          SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          curl -sSfLO "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/$LYCHEE.tar.gz"
+          echo "$SHA256  $LYCHEE.tar.gz" | sha256sum -c -
+          tar xzf "$LYCHEE.tar.gz"
+          "$LYCHEE/lychee" --offline --include-fragments --no-progress --root-dir "$PWD/docs/book" 'docs/book/**/*.html'
+
   deny:
     name: Dependencies
     runs-on: ubuntu-latest

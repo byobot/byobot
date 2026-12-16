@@ -23,22 +23,9 @@ byobot init
 
 Then give your agent the `byobot mcp` command as a stdio MCP server; for Claude Code, `claude mcp add byobot -- byobot mcp`. `byobot` alone lists every command.
 
-To bring in WHOOP data, create your own app in [WHOOP's developer dashboard](https://developer.whoop.com/docs/developing/getting-started) with the redirect URL `http://localhost:8766/whoop/callback` and the recovery, cycles, sleep and workout scopes, then run `byobot connect whoop` and `byobot import whoop`.
+## Docs
 
-## Run a server
-
-`byobot host` serves each named profile in a byobot home as an account, so phones can sync and assistants can connect from anywhere. It listens on `127.0.0.1:8765`; put HTTPS in front of it, such as [Caddy](https://caddyserver.com) or [Tailscale](https://tailscale.com/kb/1242/tailscale-serve), and tell it where people reach it:
-
-```bash
-byobot host --url https://byobot.example.com
-byobot --profile guest account invite
-```
-
-The invite is a link that lets that person set their password, as `byobot --profile guest account password` does at the server; a new password signs out every app the account approved. An assistant connects to `https://byobot.example.com/mcp` and signs in to an account, which approves it to read, or to make changes too. `byobot --profile guest app list` shows the apps an account approved.
-
-[`docs/self-host.md`](docs/self-host.md) sets one up on a Linux server, with WHOOP imports and hourly encrypted backups.
-
-The default profile isn't served. To bring its logbook into an account before anyone uses it, run `byobot export byobot-export.jsonl`, then `byobot --profile guest restore byobot-export.jsonl`.
+[The docs](docs/src/introduction.md) cover running your own server, the iPhone app, connecting your agent, bringing in your data and every command. To read them as a site, install [mdBook](https://rust-lang.github.io/mdBook/) and run `mdbook serve docs`.
 
 `cargo test` runs the tests. To build the app, see [`apps/ios`](apps/ios).
 

@@ -2,3 +2,4 @@
 target/
 _apalache-out/
 mutants.out*/
+docs/book/
