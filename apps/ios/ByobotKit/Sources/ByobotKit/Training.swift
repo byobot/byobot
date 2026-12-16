@@ -84,6 +84,7 @@ public struct Countdown: Codable, Equatable, Sendable {
 
     public var endsAt: Date { startedAt.addingTimeInterval(seconds) }
     public func remaining(at now: Date) -> TimeInterval { max(0, endsAt.timeIntervalSince(now)) }
+    public func elapsed(at now: Date) -> TimeInterval { min(seconds, max(0, now.timeIntervalSince(startedAt))) }
     public func isDone(at now: Date) -> Bool { remaining(at: now) <= 0 }
     public func adding(_ more: TimeInterval) -> Countdown {
         Countdown(startedAt: startedAt, seconds: max(0, seconds + more))

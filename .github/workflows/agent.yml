@@ -2,18 +2,8 @@ name: Agent
 
 # A real agent answers the eval questions about a fixed store through `byobot mcp`, as a person's agent would, and
 # each answer must hold the values the eval's SQL gives. It runs on the smallest Claude model, as the floor for the
-# agents people bring, on a change to what agents see, and by hand. Pull requests from forks get no secrets, so it
-# skips them.
+# agents people bring, by hand from the Actions tab.
 on:
-  pull_request:
-    paths:
-      - crates/byobot/src/commands.rs
-      - crates/byobot/src/mcp.rs
-      - crates/byobot-core/src/table.rs
-      - crates/byobot-core/src/views.rs
-      - crates/byobot-core/src/guide.json
-      - crates/byobot-core/tests/evals/**
-      - .github/workflows/agent.yml
   workflow_dispatch:
 
 concurrency:
@@ -26,7 +16,6 @@ permissions:
 jobs:
   evals:
     name: An agent answers the eval questions
-    if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

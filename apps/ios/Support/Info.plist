@@ -30,6 +30,8 @@
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
 	<string>byobot reads your body measurements, heart, activity, mobility, vitals, sleep and workouts, to keep them in byobot with your training. It never reads nutrition or cycle tracking.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>byobot never writes to Apple Health. It only reads from it, to keep your measurements, sleep and workouts in byobot with your training.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

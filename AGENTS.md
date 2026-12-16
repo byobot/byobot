@@ -22,7 +22,7 @@ CI runs all of these. A change is done when they pass and its pull request shows
 - `crates/byobot` is the program: the CLI (flags hyphenated) and MCP (names with underscores) over the core's command table.
 - Every data command is one entry in the core's command table (`crates/byobot-core/src/table.rs`), with every check and write rule in the core. The program and the FFI import the core only as `cargo xtask rules` allows.
 - A command reaches `byobot host` only when marked `on_server`, and only if it touches nothing outside its own account's store. Anything the host serves, a route or a served command, ships with an attacker-side test in `crates/byobot/tests/host.rs`: another account, a read-only app, hostile arguments, size and time limits, and many requests at once. `SERVED` and `hostile` there list every served command.
-- A change to how the app is used updates `apps/ios/ByobotUITests`, which CI runs on a simulator against a real `byobot host`.
+- A change to how the app is used updates `apps/ios/ByobotUITests`, which CI runs on a simulator against a real `byobot host`. To chase a flaky simulator test, start one CI run by hand with 3 or 5 copies, not several runs.
 - `schema/v1` is the source of truth. A schema change ships with fixtures in `schema/fixtures/v1`, regenerated Swift, and Rust and Swift tests.
 - Never edit generated files by hand: the paths `.gitattributes` marks `linguist-generated`.
 - The `events` table, the byobot logbook, is append-only; erase only blanks payloads.
@@ -33,8 +33,8 @@ CI runs all of these. A change is done when they pass and its pull request shows
 - One logical change per commit, messages as Conventional Commits (see `CONTRIBUTING.md`). Minimal comments: `cargo xtask rules` fails when a Rust or Swift file gains a plain `//` or `/* */` comment. Move the guidance into a name, a type, a test, or a check message.
 - A pull request body follows its template, short: **Before**, **After**, **How** and **Proof**. Proof shows the change doing what After says, as a person or agent would see it: a CLI or MCP transcript, or simulator screenshots for the app. Passing tests aren't proof.
 - Every correction becomes a check that fails on the mistake, not a line here: a rule in `xtask/src/rules.rs` or a test beside the code it's about, with a test that plants the mistake.
-- Every pull request from a branch here gets a fresh review from a Claude that didn't write it, following `.github/review.md` as it is on main. A pull request from a fork gets none, so a maintainer reviews it by hand.
-- A change to what agents see (the command table, MCP, views, the guide) runs the Agent workflow, where a real agent answers the eval questions through `byobot mcp`. It isn't required; read its misses before merging.
+- Every pull request from a branch here gets a fresh review from a Claude that didn't write it, following `.github/review.md` as it is on main. Open it as a draft until its Proof is in: the review waits until it's marked ready. A pull request from a fork or Dependabot gets none, so a maintainer reviews it by hand.
+- Before merging a change to what agents see (the command table, MCP, views, the guide), run the Agent workflow by hand, where a real agent answers the eval questions through `byobot mcp`, and read its misses.
 - Merging, force-pushing and releases are for maintainers.
 
 ## Versions

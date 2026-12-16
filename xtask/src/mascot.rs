@@ -399,7 +399,7 @@ pub fn outputs() -> Result<Vec<Output>, String> {
                 }]
             }))?,
         ),
-        Output { path: format!("{assets}/AppIcon.appiconset/AppIcon.png"), bytes: m.icon(1024, 30)? },
+        Output { path: format!("{assets}/AppIcon.appiconset/AppIcon.png"), bytes: m.icon(1024, 35)? },
         Output::text(
             &format!("{assets}/AccentColor.colorset/Contents.json"),
             asset(json!({"colors": [srgb(light, false)?, srgb(dark, true)?]}))?,

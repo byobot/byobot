@@ -185,6 +185,9 @@ final class WorkoutTests: XCTestCase {
         XCTAssertFalse(rest.isDone(at: start.addingTimeInterval(89)))
         XCTAssertTrue(rest.isDone(at: start.addingTimeInterval(90)))
         XCTAssertEqual(rest.adding(30).remaining(at: start.addingTimeInterval(90)), 30)
+        XCTAssertEqual(rest.elapsed(at: start.addingTimeInterval(-1)), 0)
+        XCTAssertEqual(rest.elapsed(at: start.addingTimeInterval(30)), 30)
+        XCTAssertEqual(rest.elapsed(at: start.addingTimeInterval(120)), 90)
     }
 
     func testANorwegianFourByFourRunsOnTheIntervalClock() throws {
