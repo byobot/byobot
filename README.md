@@ -5,6 +5,8 @@
 
 **The AI-native operating system for your health.**
 
+an open source personal health operating system. you own your data. bring any agent. (plus an opinionated workout app)
+
 byobot brings together your workouts, sleep and body measurements from the devices you already use. Give any AI agent access, and it can coach you and plan your training from everything you've done. Change your watch, your scale or your AI, and your history comes with you. You own your data, so you can see, export, move or delete it anytime.
 
 The byobot iPhone app is an opinionated workout tracker built around your data. Workouts your AI plans appear in the app automatically, along with its coaching notes, and every set you log flows straight back.
