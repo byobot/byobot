@@ -594,6 +594,8 @@ mod tests {
         for page in [include_str!("../../../README.md"), include_str!("../../../docs/src/introduction.md")] {
             assert!(page.lines().any(|line| line == tagline));
         }
+        let description = format!("description = \"{tagline}\"");
+        assert!(include_str!("../../../docs/book.toml").lines().any(|line| line == description));
     }
 
     #[test]
