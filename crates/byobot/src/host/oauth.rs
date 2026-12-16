@@ -104,7 +104,7 @@ pub async fn register(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         }
     };
     let name = asked.get("client_name").and_then(Value::as_str).map(|n| plain_text(n, 100)).unwrap_or_default();
-    let name = if name.is_empty() { "An app".to_string() } else { name };
+    let name = if name.is_empty() { "an app".to_string() } else { name };
     let app = App { name: name.clone(), redirect_uris: uris.clone(), confidential };
     match host.accounts(|a| a.register(&app)) {
         Ok((id, secret)) => {
@@ -150,9 +150,10 @@ impl Refused {
     fn shown(self) -> Response {
         match self {
             Refused::Page(response) => response,
-            Refused::App { why, .. } => {
-                message(StatusCode::BAD_REQUEST, "Can't sign in", &format!("The app asked wrongly: {why}."))
-            }
+            Refused::App { why, .. } => stopped(&format!(
+                "This app asked to connect in a way byobot doesn't accept, so nothing was shared. Try again from \
+                 the app. If it keeps happening, tell the app's makers: {why}."
+            )),
         }
     }
 
@@ -174,8 +175,7 @@ fn asked(host: &Host, given: &HashMap<String, String>) -> Result<Asked, Refused>
     let app = match host.accounts(|a| a.app(&app_id)) {
         Ok(Some(app)) => app,
         Ok(None) => {
-            let why = "This app isn't registered with this server. Start connecting it again from the app.";
-            return Err(Refused::Page(message(StatusCode::BAD_REQUEST, "Can't sign in", why)));
+            return Err(Refused::Page(stopped("byobot doesn't recognize this app. Start again from the app.")));
         }
         Err(e) => return Err(Refused::Page(refusal(&e))),
     };
@@ -183,8 +183,9 @@ fn asked(host: &Host, given: &HashMap<String, String>) -> Result<Asked, Refused>
         Some(r) if app.redirect_uris.contains(&r) => r,
         None if app.redirect_uris.len() == 1 => app.redirect_uris[0].clone(),
         _ => {
-            let why = "The address this app asked to return to isn't one it registered, so it isn't sent anywhere.";
-            return Err(Refused::Page(message(StatusCode::BAD_REQUEST, "Can't sign in", why)));
+            let why =
+                "This app asked to send you somewhere it didn't set up, so byobot stopped here. Nothing was shared.";
+            return Err(Refused::Page(stopped(why)));
         }
     };
     let state = field("state");
@@ -229,10 +230,10 @@ fn asked(host: &Host, given: &HashMap<String, String>) -> Result<Asked, Refused>
 pub async fn ask(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) -> Response {
     let given = match unique(&query.unwrap_or_default()) {
         Ok(g) => g,
-        Err(why) => return message(StatusCode::BAD_REQUEST, "Can't sign in", &why),
+        Err(why) => return stopped(&format!("The link to this page isn't right: {why}. Start again from the app.")),
     };
     match asked(&host, &given) {
-        Ok(a) => sign_in(&a, StatusCode::OK, "", a.access),
+        Ok(a) => sign_in(&a, StatusCode::OK, "", if a.access == Access::Sync { Access::Sync } else { Access::Read }),
         Err(refused) => refused.shown(),
     }
 }
@@ -241,7 +242,7 @@ pub async fn ask(State(host): State<Arc<Host>>, RawQuery(query): RawQuery) -> Re
 pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     let given = match unique(&String::from_utf8_lossy(&body)) {
         Ok(g) => g,
-        Err(why) => return message(StatusCode::BAD_REQUEST, "Can't sign in", &why),
+        Err(why) => return stopped(&format!("The link to this page isn't right: {why}. Start again from the app.")),
     };
     let a = match asked(&host, &given) {
         Ok(a) => a,
@@ -263,13 +264,13 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         _ => Access::Read,
     };
     if !crate::home::valid_profile(&account) {
-        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", access);
+        return sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access);
     }
     if !host.tries.start(&account) {
         return sign_in(
             &a,
             StatusCode::TOO_MANY_REQUESTS,
-            "Too many wrong passwords for this account. Try again in 15 minutes.",
+            "Too many wrong tries for this username. Wait 15 minutes, then try again.",
             access,
         );
     }
@@ -289,7 +290,7 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     .await
     .unwrap_or(false);
     if !right {
-        return sign_in(&a, StatusCode::UNAUTHORIZED, "That account and password don't match.", access);
+        return sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access);
     }
     host.tries.right(&account);
     match host.accounts(|x| x.approve(&account, &a.app_id, access, &a.challenge, &a.redirect)) {
@@ -313,41 +314,48 @@ fn stand_in() -> Result<&'static str, Error> {
 
 fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Response {
     let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
+    let checked = if access == Access::Write { " checked" } else { "" };
+    let (title, ask, changes, button) = match access {
+        Access::Sync => (
+            "Sign in to byobot".to_string(),
+            format!("<p>Sign in to use your logbook in {}.</p>", escape(&a.app.name)),
+            String::new(),
+            "Sign in",
+        ),
+        _ => (
+            format!("Connect {} to your byobot?", a.app.name),
+            "<p>It will be able to read your logbook.</p>".to_string(),
+            format!(
+                "<p><label><input type=\"checkbox\" name=\"changes\" value=\"on\"{checked}> Also let it make \
+                 changes</label></p>"
+            ),
+            "Allow",
+        ),
+    };
+    let back = website(&a.redirect)
+        .map(|w| format!("<p>Afterwards, you'll go back to <strong>{}</strong>.</p>", escape(w)))
+        .unwrap_or_default();
     let body = format!(
-        "<p>After you sign in, you go back to <strong>{place}</strong>.</p>\
-         <p class=\"note\">The app calls itself {name}. Only allow it if you started connecting it just now.</p>{wrong}\
-         <form method=\"post\" action=\"/oauth/authorize\">{fields}\
-         <label>Account<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required></label>\
-         <label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>\
-         {reach}<p><button name=\"decision\" value=\"allow\">Allow</button>\
-         <button name=\"decision\" value=\"deny\" formnovalidate>Deny</button></p></form>",
-        place = escape(&place(&a.redirect)),
-        name = escape(&a.app.name),
+        "{ask}{back}{wrong}<form method=\"post\" action=\"/oauth/authorize\">{fields}\
+         <label>Username<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required>\
+         </label><label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" \
+         required></label>{changes}<p><button name=\"decision\" value=\"allow\">{button}</button>\
+         <button name=\"decision\" value=\"deny\" formnovalidate>Cancel</button></p></form>",
         fields = hidden(&a.fields),
-        reach = match access {
-            Access::Sync =>
-                "<p>It keeps a whole copy of your logbook and adds to it as you, as the byobot app does.</p>",
-            Access::Write =>
-                "<p><label><input type=\"checkbox\" name=\"changes\" value=\"on\" checked> Let it make \
-                              changes, not only read</label></p>",
-            Access::Read =>
-                "<p><label><input type=\"checkbox\" name=\"changes\" value=\"on\"> Let it make changes, \
-                             not only read</label></p>",
-        },
     );
-    page(status, "Sign in to byobot", &body)
+    page(status, &title, &body)
 }
 
-/// Where a return address leads, as a person would recognize it.
-fn place(redirect: &str) -> String {
-    let (scheme, rest) = redirect.split_once(':').unwrap_or(("", redirect));
-    match scheme {
-        "https" | "http" => {
-            let host = rest.trim_start_matches('/').split(['/', '?']).next().unwrap_or_default();
-            if scheme == "http" { format!("an app on this computer ({host})") } else { host.to_string() }
-        }
-        _ => format!("the app {scheme}"),
-    }
+/// The website an app sends people back to, the one sign that a link came from who it says. Apps on this
+/// computer or with their own scheme have none to show.
+fn website(redirect: &str) -> Option<&str> {
+    let rest = redirect.strip_prefix("https://")?;
+    rest.split(['/', '?']).next().filter(|h| !h.is_empty())
+}
+
+/// A page for a sign-in that can't go on.
+fn stopped(text: &str) -> Response {
+    message(StatusCode::BAD_REQUEST, "Something went wrong", text)
 }
 
 /// Send the person back to the app with `fields`, the request's state and who answered (RFC 9207).
@@ -361,7 +369,7 @@ fn back_to(host: &Host, redirect: &str, state: &Option<String>, fields: &[(&str,
     let to = format!("{redirect}{join}{}", form(&all));
     match HeaderValue::from_str(&to) {
         Ok(location) => (StatusCode::SEE_OTHER, [(header::LOCATION, location)], no_store()).into_response(),
-        Err(_) => message(StatusCode::BAD_REQUEST, "Can't sign in", "The app's return address can't be used."),
+        Err(_) => stopped("byobot couldn't send you back to the app. Nothing was shared."),
     }
 }
 
@@ -453,7 +461,7 @@ fn client(host: &Host, headers: &HeaderMap, given: &HashMap<String, String>) -> 
 pub async fn invite(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Response {
     match host.accounts(|a| a.invited(&code)) {
         Ok(Some(account)) => password_form(&account, ""),
-        Ok(None) => message(StatusCode::NOT_FOUND, "Invite", "This invite was used or has expired. Ask for a new one."),
+        Ok(None) => invite_gone(),
         Err(e) => refusal(&e),
     }
 }
@@ -461,35 +469,46 @@ pub async fn invite(State(host): State<Arc<Host>>, Path(code): Path<String>) -> 
 pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, body: Bytes) -> Response {
     let given = match unique(&String::from_utf8_lossy(&body)) {
         Ok(g) => g,
-        Err(why) => return message(StatusCode::BAD_REQUEST, "Invite", &why),
+        Err(why) => {
+            return message(
+                StatusCode::BAD_REQUEST,
+                "Something went wrong",
+                &format!("This form came back wrong: {why}. Open your invite link again."),
+            );
+        }
     };
     let account = match host.accounts(|a| a.invited(&code)) {
         Ok(Some(account)) => account,
         Ok(None) => {
-            return message(StatusCode::NOT_FOUND, "Invite", "This invite was used or has expired. Ask for a new one.");
+            return invite_gone();
         }
         Err(e) => return refusal(&e),
     };
     let (password, again) = (given.get("password").cloned().unwrap_or_default(), given.get("again"));
     if Some(&password) != again {
-        return password_form(&account, "The two passwords aren't the same.");
+        return password_form(&account, "The two passwords don't match. Type them again.");
     }
     let hashed = match signin::hashing(move || signin::hash(&password)).await {
         Some(Ok(h)) => h,
-        Some(Err(e)) => return password_form(&account, &e.to_string()),
+        Some(Err(Error::Invalid(_))) => {
+            let why = format!("Use a password of {} to {} characters.", signin::SHORTEST, signin::LONGEST);
+            return password_form(&account, &why);
+        }
+        Some(Err(e)) => return refusal(&e),
         None => return refusal(&Error::Store("can't hash the password".into())),
     };
     match host.accounts(|a| a.accept(&code, &hashed)) {
         Ok(account) => {
             let body = format!(
-                "<p>Your password is set. Sign in as <strong>{}</strong> from the byobot app, or connect an assistant \
-                 to <strong>{}/mcp</strong>.</p>",
+                "<p>In the byobot app, enter <strong>{}</strong> as your server and sign in as <strong>{}</strong>.</p>\
+                 <p>To connect an AI assistant, give it this address: <strong>{}/mcp</strong></p>",
+                escape(host.url.trim_start_matches("https://")),
                 escape(&account),
                 escape(&host.url)
             );
-            page(StatusCode::OK, "You're in", &body)
+            page(StatusCode::OK, "You're all set", &body)
         }
-        Err(Error::NotFound(m)) => message(StatusCode::NOT_FOUND, "Invite", &m),
+        Err(Error::NotFound(_)) => invite_gone(),
         Err(e) => refusal(&e),
     }
 }
@@ -497,15 +516,26 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
 fn password_form(account: &str, wrong: &str) -> Response {
     let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
     let body = format!(
-        "<p>Choose a password for <strong>{}</strong>. You'll sign in with it from the byobot app and when you \
-         connect an assistant. This page works once and for {} days.</p>{wrong}<form method=\"post\">\
-         <label>Password<input type=\"password\" name=\"password\" autocomplete=\"new-password\" minlength=\"10\" \
-         required></label><label>Again<input type=\"password\" name=\"again\" autocomplete=\"new-password\" \
-         required></label><p><button>Set password</button></p></form>",
-        escape(account),
-        INVITE_SECONDS / 86400
+        "<p>You're invited to byobot with the username <strong>{account}</strong>. Choose a password to finish. \
+         This link works once, for {} days.</p>{wrong}<form method=\"post\"><input autocomplete=\"username\" \
+         value=\"{account}\" hidden><label>Password, at least {} characters<input type=\"password\" name=\"password\" \
+         autocomplete=\"new-password\" minlength=\"{}\" required></label><label>Password again<input \
+         type=\"password\" name=\"again\" autocomplete=\"new-password\" required></label>\
+         <p><button>Save password</button></p></form>",
+        INVITE_SECONDS / 86400,
+        signin::SHORTEST,
+        signin::SHORTEST,
+        account = escape(account)
     );
-    page(StatusCode::OK, "Set your password", &body)
+    page(StatusCode::OK, "Choose a password", &body)
+}
+
+fn invite_gone() -> Response {
+    message(
+        StatusCode::NOT_FOUND,
+        "This invite can't be used",
+        "It was already used or it expired. Ask the person who invited you for a new one.",
+    )
 }
 
 /// A redirect URI an app may register: https, http to this machine, or the app's own scheme (RFC 8252).
@@ -649,7 +679,7 @@ mod tests {
         let Test(host, _dir) = &host();
         let (status, app) = register_app(host, json!({"redirect_uris": [BACK]})).await;
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(app["client_name"], "An app");
+        assert_eq!(app["client_name"], "an app");
         assert_eq!(app["token_endpoint_auth_method"], "client_secret_basic");
         assert!(app["client_secret"].is_string());
         let asked = json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none",
@@ -688,11 +718,12 @@ mod tests {
 
         let (status, _, page) = read(ask(&[("redirect_uri", "")]).await).await;
         assert_eq!(status, StatusCode::OK, "the one registered address is the default");
-        assert!(page.contains("an app on this computer (127.0.0.1:9)") && page.contains("checked"), "{page}");
+        assert!(page.contains("Connect an app to your byobot?") && !page.contains("checked"), "{page}");
+        assert!(!page.contains("127.0.0.1"), "an app on this computer shows no address: {page}");
         let (_, _, page) = read(ask(&[("scope", "read")]).await).await;
-        assert!(!page.contains("checked") && !page.contains("whole copy"), "{page}");
+        assert!(!page.contains("checked") && page.contains("read your logbook"), "{page}");
         let (_, _, page) = read(ask(&[("resource", &format!("{URL}/mcp/"))]).await).await;
-        assert!(page.contains("Sign in to byobot"), "{page}");
+        assert!(page.contains("Connect an app"), "{page}");
 
         let wrong_length = &challenge()[1..];
         for (changes, error) in [
@@ -707,7 +738,7 @@ mod tests {
         ] {
             let (status, headers, page) = read(ask(changes).await).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{changes:?}");
-            assert!(headers.get(header::LOCATION).is_none() && page.contains("asked wrongly"), "{changes:?}");
+            assert!(headers.get(header::LOCATION).is_none() && page.contains("doesn&#39;t accept"), "{changes:?}");
             let denied = format!("{}&decision=deny", query(id, changes));
             let (status, headers, _) = read(answer(State(host.clone()), Bytes::from(denied)).await).await;
             assert_eq!(status, StatusCode::SEE_OTHER, "{changes:?}");
@@ -741,7 +772,10 @@ mod tests {
             let asked = query(app["client_id"].as_str().unwrap(), &[("redirect_uri", uris[0]), ("scope", "sync")]);
             let (status, headers, page) = read(ask(State(host.clone()), RawQuery(Some(asked.clone()))).await).await;
             if allowed {
-                assert!(status == StatusCode::OK && page.contains("whole copy"), "{page}");
+                assert!(
+                    status == StatusCode::OK && page.contains("Sign in to byobot") && !page.contains("changes"),
+                    "{page}"
+                );
                 let body = format!("{asked}&account=guest&password=correct+horse+battery&decision=allow");
                 host.accounts(|a| a.set_password("guest", &signin::hash("correct horse battery")?)).unwrap();
                 let (_, headers, _) = read(answer(State(host.clone()), Bytes::from(body)).await).await;
@@ -761,6 +795,19 @@ mod tests {
                 assert!(status == StatusCode::BAD_REQUEST && headers.get(header::LOCATION).is_none(), "{uris:?}");
                 assert!(page.contains("may sync"), "{page}");
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_keeps_what_the_person_ticked() {
+        let Test(host, _dir) = &host();
+        let (_, app) = register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
+        let asked = query(app["client_id"].as_str().unwrap(), &[]);
+        for (changes, ticked) in [("&changes=on", true), ("", false)] {
+            let body = format!("{asked}&account=guest&password=wrong+password&decision=allow{changes}");
+            let (status, _, page) = read(answer(State(host.clone()), Bytes::from(body)).await).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+            assert_eq!(page.contains("checked"), ticked, "{page}");
         }
     }
 
@@ -840,18 +887,20 @@ mod tests {
             accept(State(host.clone()), Path(code.to_string()), Bytes::from(form(fields)))
         };
         let (status, _, text) = read(open(&code).await).await;
-        assert!(status == StatusCode::OK && text.contains("for <strong>guest</strong>") && text.contains("7 days"));
+        assert!(
+            status == StatusCode::OK && text.contains("username <strong>guest</strong>") && text.contains("7 days")
+        );
         assert_eq!(read(open("unknown").await).await.0, StatusCode::NOT_FOUND);
 
         let (_, _, text) = read(set(&code, &[("password", "correct horse battery"), ("again", "other")]).await).await;
-        assert!(text.contains("aren&#39;t the same"), "{text}");
+        assert!(text.contains("don&#39;t match"), "{text}");
         let (_, _, text) = read(set(&code, &[("password", "short"), ("again", "short")]).await).await;
-        assert!(text.contains("at least 10 characters"), "{text}");
+        assert!(text.contains("10 to 200 characters"), "{text}");
         assert_eq!(host.accounts(|a| a.password("guest")).unwrap(), None);
 
         let good = [("password", "correct horse battery"), ("again", "correct horse battery")];
         let (status, _, text) = read(set(&code, &good).await).await;
-        assert!(status == StatusCode::OK && text.contains("password is set"), "{text}");
+        assert!(status == StatusCode::OK && text.contains("all set"), "{text}");
         assert!(signin::matches(&host.accounts(|a| a.password("guest")).unwrap().unwrap(), "correct horse battery"));
         assert_eq!(read(set(&code, &good).await).await.0, StatusCode::NOT_FOUND, "used once");
     }
@@ -897,9 +946,9 @@ mod tests {
     }
 
     #[test]
-    fn a_return_address_is_shown_as_a_person_would_know_it() {
-        assert_eq!(place("https://assistant.example.com/cb?x=1"), "assistant.example.com");
-        assert_eq!(place("http://127.0.0.1:5000/cb"), "an app on this computer (127.0.0.1:5000)");
-        assert_eq!(place("com.example.app:/oauth"), "the app com.example.app");
+    fn only_a_website_is_shown_as_where_people_go_back() {
+        assert_eq!(website("https://assistant.example.com/cb?x=1"), Some("assistant.example.com"));
+        assert_eq!(website("http://127.0.0.1:5000/cb"), None);
+        assert_eq!(website("com.example.app:/oauth"), None);
     }
 }

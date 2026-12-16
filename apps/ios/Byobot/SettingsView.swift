@@ -217,7 +217,7 @@ private struct InviteSheet: View {
                     }
                 } else {
                     Section {
-                        TextField("name", text: $name)
+                        TextField("username", text: $name)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .identifier(.inviteName)
@@ -228,7 +228,7 @@ private struct InviteSheet: View {
                             Text(problem).foregroundStyle(Style.danger).identifier(.inviteProblem)
                         }
                     } footer: {
-                        Text("The account's name, in lowercase letters, digits and underscores. You get a link to send them.")
+                        Text("Their username, in lowercase letters, digits and underscores. You get a link to send them.")
                     }
                 }
             }

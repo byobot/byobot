@@ -272,9 +272,13 @@ async fn openapi(State(host): State<Arc<Host>>) -> Json<Value> {
 }
 
 async fn front(State(host): State<Arc<Host>>) -> Response {
-    let text =
-        format!("This is a byobot server. Connect an assistant to {}/mcp, or sign in from the byobot app.", host.url);
-    super::pages::message(StatusCode::OK, "byobot", &text)
+    let body = format!(
+        "<p>To use it, enter <strong>{}</strong> as your server in the byobot app.</p>\
+         <p>To connect an AI assistant, give it this address: <strong>{}/mcp</strong></p>",
+        super::pages::escape(host.url.trim_start_matches("https://")),
+        super::pages::escape(&host.url)
+    );
+    super::pages::page(StatusCode::OK, "This is a byobot server", &body)
 }
 
 /// A signed-in request's body. Read before any refusal, so the client can reuse the connection.
@@ -426,5 +430,14 @@ mod tests {
         let body = refusal(&Error::Store("a secret path".into())).into_body();
         let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
         assert!(!String::from_utf8_lossy(&body).contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn the_front_page_says_what_to_enter_in_the_app_and_give_an_assistant() {
+        let (test, _) = signed_in(Access::Read);
+        let body = axum::body::to_bytes(front(State(test.0.clone())).await.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("<strong>byobot.example.com</strong> as your server"), "{text}");
+        assert!(text.contains("<strong>https://byobot.example.com/mcp</strong>"), "{text}");
     }
 }
