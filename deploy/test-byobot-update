@@ -8,6 +8,10 @@ grep -q "^    name: $check\$" "$here/../.github/workflows/ci.yml" || {
 	echo "byobot-update waits on a check named '$check', which ci.yml no longer has"
 	exit 1
 }
+if grep -q '^DynamicUser=' "$here/byobot-update.service"; then
+	echo "byobot-update.service can't use DynamicUser: newer systemd mounts its folders noexec, so the Rust it installs can't run"
+	exit 1
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
