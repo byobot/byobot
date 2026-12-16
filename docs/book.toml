@@ -9,7 +9,7 @@ additional-css = ["theme/byobot.css"]
 default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/byobot/byobot"
-edit-url-template = "https://github.com/byobot/byobot/edit/main/docs/src/{path}"
+edit-url-template = "https://github.com/byobot/byobot/edit/main/docs/{path}"
 no-section-label = true
 site-url = "/"
 
