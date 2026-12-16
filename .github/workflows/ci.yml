@@ -178,6 +178,23 @@ jobs:
           tar xzf "$LYCHEE.tar.gz"
           "$LYCHEE/lychee" --offline --include-fragments --no-progress --root-dir "$PWD/docs/book" 'docs/book/**/*.html'
 
+  update:
+    name: Server updates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: shellcheck deploy/byobot-update deploy/test-byobot-update
+      - name: The timer and service are valid
+        run: |
+          sudo install -m 0755 deploy/byobot-update /usr/local/bin/byobot-update
+          systemd-analyze verify deploy/byobot-update.service deploy/byobot-update.timer
+      - name: It builds what passed, leaves what runs and puts back what doesn't come up
+        run: deploy/test-byobot-update
+
   deny:
     name: Dependencies
     runs-on: ubuntu-latest
