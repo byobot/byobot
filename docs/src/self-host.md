@@ -27,7 +27,7 @@ Ubuntu installs security updates every day after that.
 Install what the build and the server need, then Rust:
 
 ```bash
-sudo apt update && sudo apt install -y build-essential git caddy restic curl
+sudo apt update && sudo apt install -y build-essential git caddy restic curl jq
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 . "$HOME/.cargo/env"
 ```
@@ -136,6 +136,17 @@ sudo systemctl start byobot
 Then have each person connect WHOOP again, and remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once all is well. Try a restore once before you rely on the backups.
 
 ## Update
+
+The server can keep itself up to date. Every 15 minutes it looks at byobot's main branch. Once the Rust tests have passed on a new commit, it builds it, swaps it in and restarts. If the server doesn't come back within a minute, it puts the previous version back and skips that commit. Builds run as their own user at the lowest priority, and the first one takes a while because it installs Rust for that user. To turn it on:
+
+```bash
+sudo install -m 0755 deploy/byobot-update /usr/local/bin/byobot-update
+sudo systemctl enable --now byobot-update.timer
+```
+
+`journalctl -u byobot-update` shows what it did. It updates the byobot program only, so when the files in `deploy/` change, copy them in again. To follow another branch or your own fork, set `BYOBOT_UPDATE_BRANCH` or `BYOBOT_UPDATE_REPO` with `sudo systemctl edit byobot-update`.
+
+To update by hand instead:
 
 ```bash
 cd byobot && git pull

@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for a byobot update every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
