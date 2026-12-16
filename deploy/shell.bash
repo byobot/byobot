@@ -40,20 +40,13 @@ byobot_welcome() {
     # byobot alone greets a terminal with its turtle and version on stderr; drop the help.
     command -v byobot >/dev/null && byobot >/dev/null
 
-    local load state result at url
+    local load state result at
     unit byobot.service
     if [[ $load == loaded ]]; then
-        url=$(sed -n 's/^BYOBOT_URL=//p' /etc/byobot/host.env 2>/dev/null)
-        if [[ $state == active ]]; then line server "$ok running  $url"; else line server "$bad $state  $url"; fi
+        if [[ $state == active ]]; then line server "$ok running"; else line server "$bad $state"; fi
     fi
 
-    if [[ -x /usr/local/bin/byobot ]]; then
-        local updated
-        updated="$(ago "$(stat -c %Y /usr/local/bin/byobot)")"
-        unit byobot-update.service
-        [[ $load == loaded && $result != success ]] && updated+="  $bad last update failed $(ago "$at")"
-        line updated "$updated"
-    fi
+    [[ -x /usr/local/bin/byobot ]] && line updated "$(ago "$(stat -c %Y /usr/local/bin/byobot)")"
 
     unit byobot-backup.service
     if [[ $load == loaded ]]; then
