@@ -6,8 +6,7 @@ use serde_json::{Value, json};
 use crate::{Output, banner, read_json};
 
 const APP: &str = "apps/ios/Byobot";
-/// 21 turtle rows span the 11 wordmark rows, so the turtle reaches from b to y.
-const TURTLE_CELL: usize = 11;
+/// The turtle's pixel is sized so the turtle spans the wordmark's rows, b to y.
 const WORD_CELL: usize = 21;
 const GAP: usize = 66;
 /// The pages' mark sits smaller on screen, so its turtle stands further from the wordmark.
@@ -243,10 +242,15 @@ impl Mascot {
     fn lockup(&self, word: &str, x0: usize, y0: usize, gap: usize) -> Result<(usize, usize, Vec<String>), String> {
         let turtle = self.turtle()?;
         let wordmark = grid(&self.0["wordmark"])?;
-        let word_x = x0 + turtle[0].len() * TURTLE_CELL + gap;
-        let mut paths = svg_paths(&turtle, x0, y0, TURTLE_CELL, &self.palette()?)?;
+        let height = wordmark.len() * WORD_CELL;
+        if !height.is_multiple_of(turtle.len()) {
+            return Err(format!("{} turtle rows don't evenly span the wordmark's {height}", turtle.len()));
+        }
+        let cell = height / turtle.len();
+        let word_x = x0 + turtle[0].len() * cell + gap;
+        let mut paths = svg_paths(&turtle, x0, y0, cell, &self.palette()?)?;
         paths.extend(svg_paths(&wordmark, word_x, y0, WORD_CELL, &[('#', word.into())])?);
-        Ok((word_x + wordmark[0].len() * WORD_CELL - x0, wordmark.len() * WORD_CELL, paths))
+        Ok((word_x + wordmark[0].len() * WORD_CELL - x0, height, paths))
     }
 
     fn banner(&self, word: &str) -> Result<String, String> {
@@ -409,4 +413,21 @@ pub fn outputs() -> Result<Vec<Output>, String> {
             asset(json!({"colors": [srgb(light, false)?]}))?,
         ),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_turtle_spans_the_wordmark_or_the_lockup_is_refused() {
+        let mut m = Mascot(read_json("brand/mascot.json").unwrap());
+        let (_, height, _) = m.lockup("#000", 0, 0, 0).unwrap();
+        assert_eq!(height, grid(&m.0["wordmark"]).unwrap().len() * WORD_CELL);
+        assert_eq!(height % m.turtle().unwrap().len(), 0);
+        let rows = m.0["grid"].as_array_mut().unwrap();
+        let foot = rows.iter().rev().find(|r| r.as_str().unwrap().contains(|c| c != '.')).unwrap().clone();
+        rows.push(foot);
+        assert!(m.lockup("#000", 0, 0, 0).is_err());
+    }
 }
