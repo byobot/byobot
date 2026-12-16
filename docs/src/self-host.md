@@ -135,6 +135,16 @@ sudo systemctl start byobot
 
 Then have each person connect WHOOP again, and remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once all is well. Try a restore once before you rely on the backups.
 
+## Shell
+
+`deploy/shell.bash` colors the server's prompt and greets you at sign-in with the turtle and the server's status: whether byobot is running, when it was last updated, how the last backup went and how much disk is free. To use it, and turn off Ubuntu's own sign-in messages (the last sign-in among them):
+
+```bash
+sudo install -m 0644 deploy/shell.bash /etc/byobot/shell.bash
+echo '. /etc/byobot/shell.bash' >> ~/.bashrc
+touch ~/.hushlogin
+```
+
 ## Update
 
 The server can keep itself up to date. Every 15 minutes it looks at byobot's main branch. Once the Rust tests have passed on a new commit, it builds it, swaps it in and restarts. If the server doesn't come back within a minute, it puts the previous version back and skips that commit. Builds run as their own user at the lowest priority, and the first one takes a while because it installs Rust for that user. To turn it on:
