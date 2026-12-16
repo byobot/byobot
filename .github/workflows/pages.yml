@@ -27,6 +27,8 @@ jobs:
           tool: mdbook@0.5.4
           fallback: none
       - run: mdbook build docs
+      - name: Show the commit the docs follow
+        run: sed -i "s|<span class=\"commit\"></span>| at <a href=\"https://github.com/byobot/byobot/commit/$GITHUB_SHA\"><code>${GITHUB_SHA::7}</code></a>|" docs/book/index.html
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: docs/book
