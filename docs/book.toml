@@ -6,11 +6,13 @@ src = "src"
 
 [output.html]
 additional-css = ["theme/byobot.css"]
+additional-js = ["theme/byobot.js"]
 default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/byobot/byobot"
 edit-url-template = "https://github.com/byobot/byobot/edit/main/docs/{path}"
 no-section-label = true
+sidebar-header-nav = false
 site-url = "/"
 
 [output.html.fold]
