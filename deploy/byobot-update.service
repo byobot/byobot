@@ -1,0 +1,18 @@
+[Unit]
+Description=Update byobot from GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=BYOBOT_UPDATE_REPO=byobot/byobot
+Environment=BYOBOT_UPDATE_BRANCH=main
+Environment=HOME=%S/byobot-update
+ExecStart=byobot-update build
+ExecStartPost=+byobot-update install
+TimeoutStartSec=2h
+DynamicUser=yes
+StateDirectory=byobot-update
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
