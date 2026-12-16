@@ -150,6 +150,7 @@ touch ~/.hushlogin
 The server can keep itself up to date. Every 15 minutes it looks at byobot's main branch. Once the Rust tests have passed on a new commit, it builds it, swaps it in and restarts. If the server doesn't come back within a minute, it puts the previous version back and skips that commit. Builds run as their own user at the lowest priority, and the first one takes a while because it installs Rust for that user. To turn it on:
 
 ```bash
+sudo useradd --system --home-dir /var/lib/byobot-update --shell /usr/sbin/nologin byobot-update
 sudo install -m 0755 deploy/byobot-update /usr/local/bin/byobot-update
 sudo systemctl enable --now byobot-update.timer
 ```
