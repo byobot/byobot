@@ -1,0 +1,19 @@
+@font-face {
+    font-family: "IBM Plex Sans";
+    font-weight: 100 700;
+    font-display: swap;
+    src: url("../assets/fonts/ibm-plex-sans.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "JetBrains Mono";
+    font-weight: 100 800;
+    font-display: swap;
+    src: url("../assets/fonts/jetbrains-mono.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Silkscreen";
+    font-display: swap;
+    src: url("../assets/fonts/silkscreen.woff2") format("woff2");
+}
