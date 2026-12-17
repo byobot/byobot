@@ -266,7 +266,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Versions
-        run: xcodebuild -version && swift --version && cargo --version
+        run: |
+          echo "::notice title=Runner image::$ImageVersion"
+          xcodebuild -version && swift --version && cargo --version
       - name: Tools
         run: brew install xcodegen caddy
       # As the scheme's pre-action builds it, so Xcode finds it built.
@@ -329,6 +331,7 @@ jobs:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443
           TEST_RUNNER_BYOBOT_ACCOUNT: example
         run: >
+          set -o pipefail;
           xcodebuild test
           -project Byobot.xcodeproj
           -scheme Byobot
@@ -340,6 +343,12 @@ jobs:
           CODE_SIGN_IDENTITY=-
           CODE_SIGN_STYLE=Manual
           SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+          2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
+      - name: Where the test stopped
+        if: failure()
+        run: >
+          tail -n 60 "$RUNNER_TEMP/xcodebuild.log" | cut -c 1-200
+          | awk '{ gsub(/%/, "%25"); gsub(/\r/, ""); line = line $0 "%0A" } END { print "::warning title=Where the test stopped::" line }'
       - name: The app ships its privacy manifest and Apple Health purpose strings under byobot's app id
         working-directory: apps/ios/build/Build/Products/Debug-iphonesimulator/Byobot.app
         run: |
