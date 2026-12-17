@@ -34,24 +34,24 @@
 }
 
 .coal, .navy, .ayu {
-    --bg: #120D16;
-    --surface: #19131F;
-    --border: #30263A;
-    --border-strong: #43364E;
-    --fg: #F3EDF6;
-    --muted: #AFA2B8;
-    --faint: #85788E;
+    --bg: #18191E;
+    --surface: #1F2026;
+    --border: #33353D;
+    --border-strong: #484B55;
+    --fg: #F2F3F6;
+    --muted: #AAAEB9;
+    --faint: #868A96;
     --pink-soft: rgba(255, 46, 136, 0.16);
     --link: #FF6BAE;
-    --code-bg: #1A1420;
-    --code-inline: #251C2C;
-    --code-fg: #EDE4F2;
+    --code-bg: #1E1F25;
+    --code-inline: #2A2C33;
+    --code-fg: #ECEDF1;
     --t-key: #C4A5FF;
     --t-str: #FF8DBE;
     --t-num: #67D5E8;
     --t-bool: #F5B65B;
     --t-cmd: #FF6BAE;
-    --note-bg: #1F1830;
+    --note-bg: #22212E;
     --note-line: #9B7FE6;
     --note-fg: #DCCFFF;
     --banner-light: none;
