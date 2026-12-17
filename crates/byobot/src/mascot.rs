@@ -131,6 +131,15 @@ mod tests {
     }
 
     #[test]
+    fn the_server_prompt_is_in_the_turtle_s_lighter_pink() {
+        let m: Value = serde_json::from_str(MASCOT).unwrap();
+        let pink = m["palette"]["h"]["xterm"].as_u64().unwrap();
+        let prompt = include_str!("../../../deploy/shell.bash").lines().find(|l| l.contains("PS1='\\[")).unwrap();
+        assert_eq!(prompt.matches(&format!("\\e[38;5;{pink}m")).count(), 2);
+        assert_eq!(prompt.matches("\\e[38;5;").count(), 2);
+    }
+
+    #[test]
     fn a_narrower_terminal_gets_the_name_written_out() {
         assert_eq!(drawn(true, 68), expected(NARROW));
     }
