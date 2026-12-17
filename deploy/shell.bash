@@ -3,7 +3,7 @@
 [[ $- == *i* ]] || return
 
 if [[ -z ${NO_COLOR-} ]]; then
-    PS1='\[\e[38;5;198m\]\h\[\e[0m\] \[\e[1m\]\w\[\e[0m\]\n\[\e[38;5;198m\]›\[\e[0m\] '
+    PS1='\[\e[38;5;205m\]\h\[\e[0m\] \[\e[1m\]\w\[\e[0m\]\n\[\e[38;5;205m\]›\[\e[0m\] '
 else
     PS1='\h \w\n› '
 fi
@@ -37,7 +37,7 @@ byobot_welcome() {
         done < <(systemctl show "$1" --timestamp=unix -p LoadState -p ActiveState -p Result -p StateChangeTimestamp)
     }
 
-    # byobot alone greets a terminal with its turtle and version on stderr; drop the help.
+    # byobot alone greets a terminal with its turtle, wordmark and version on stderr; drop the help.
     command -v byobot >/dev/null && byobot >/dev/null
 
     local load state result at
