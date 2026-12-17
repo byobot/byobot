@@ -175,6 +175,10 @@ body {
     height: 100%;
 }
 
+html:has(.hero) .menu-title {
+    visibility: hidden;
+}
+
 #mdbook-menu-bar #mdbook-search-toggle {
     order: 3;
     display: flex;
