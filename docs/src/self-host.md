@@ -137,7 +137,7 @@ Then have each person connect WHOOP again. Remove `/var/lib/byobot-before-restor
 
 ## Shell
 
-`deploy/shell.bash` colors the server's prompt. It also greets you at sign-in with the turtle and the server's status: whether byobot is running, when it was last updated, how the last backup went and how much disk is free. To use it and turn off Ubuntu's own sign-in messages (the last sign-in among them):
+`deploy/shell.bash` colors the server's prompt. It also greets you at sign-in with the turtle and the byobot wordmark and version. Under them it shows the server's status: whether byobot is running, when it was last updated, how the last backup went and how much disk is free. To use it and turn off Ubuntu's own sign-in messages (the last sign-in among them):
 
 ```bash
 sudo install -m 0644 deploy/shell.bash /etc/byobot/shell.bash
@@ -147,7 +147,7 @@ touch ~/.hushlogin
 
 ## Update
 
-The server can keep itself up to date. Every 15 minutes it looks at byobot's main branch. It builds a new commit once the Rust tests have passed on it. Then it swaps it in and restarts. It puts the previous version back and skips that commit if the server doesn't come back within a minute. Builds run as their own user at the lowest priority. The first one takes a while because it installs Rust for that user. To turn it on:
+The server can keep itself up to date. Every 15 minutes it looks at byobot's main branch. It builds a new commit once the Rust tests have passed on it. Then it swaps it in and restarts. It puts the previous version back and skips that commit if the server doesn't come back within a minute. Builds run as their own user at the lowest priority. Each one starts from scratch and takes a few minutes, so no build files pile up on disk. The first also installs Rust for that user. To turn it on:
 
 ```bash
 sudo useradd --system --home-dir /var/lib/byobot-update --shell /usr/sbin/nologin byobot-update
@@ -164,4 +164,11 @@ cd byobot && git pull
 cargo build --release --locked -p byobot
 sudo install -m 0755 target/release/byobot /usr/local/bin/byobot
 sudo systemctl restart byobot
+```
+
+When the server updates itself, the Rust and the build folder from your first build are no longer used. To free their space:
+
+```bash
+rm -rf ~/byobot/target
+rustup self uninstall -y
 ```

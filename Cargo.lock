@@ -299,6 +299,7 @@ dependencies = [
  "rmcp",
  "rpassword",
  "rusqlite",
+ "rustix",
  "serde_json",
  "sha2",
  "tokio",
