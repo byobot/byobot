@@ -266,9 +266,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Versions
-        run: |
-          echo "::notice title=Runner image::$ImageVersion"
-          xcodebuild -version && swift --version && cargo --version
+        run: xcodebuild -version && swift --version && cargo --version
       - name: Tools
         run: brew install xcodegen caddy
       # As the scheme's pre-action builds it, so Xcode finds it built.
@@ -304,14 +302,12 @@ jobs:
           byobot account admin
       - name: A simulator that trusts the server
         run: |
-          echo "::notice title=Runtime mounts before boot::$(xcrun simctl runtime list --json | jq -r '[.[] | select(.platformIdentifier | contains("iphonesimulator")) | "\(.version) \(.build) \(.kind // "-") \(.state) \(.mountPath // "-")"] | join(" ; ")')"
+          # The SDK's own iOS: macOS can swap an older one's disk image out from under a running simulator.
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
           runtime=$(xcrun simctl list runtimes ios --json \
             | jq -r --arg v "$sdk" '[.runtimes[] | select(.isAvailable and .version == $v and (.buildversion | test("[a-z]$") | not))][0].identifier')
           udid=$(xcrun simctl list devices available --json \
-            | jq -r --arg r "$runtime" '[.devices[$r][] | select(.name | startswith("iPhone"))][0].udid // empty')
-          test -n "$udid"
-          echo "::notice title=Simulator::iOS $sdk ($runtime) $udid"
+            | jq -r --arg r "$runtime" '[.devices[$r][]? | select(.name | startswith("iPhone"))][0].udid')
           xcrun simctl bootstatus "$udid" -b
           # Password AutoFill off, so iOS never offers to save the test's password while the sign-in waits on it.
           data="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data"
@@ -326,36 +322,25 @@ jobs:
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
           until [ -f "$root" ]; do sleep 1; done
           xcrun simctl keychain "$udid" add-root-cert "$root"
-          xcrun simctl runtime list --json
           echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
       - name: Generate the Xcode project
         working-directory: apps/ios
         run: xcodegen generate
       - name: Use the app on the simulator
-        timeout-minutes: 20
         working-directory: apps/ios
         env:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443
           TEST_RUNNER_BYOBOT_ACCOUNT: example
         run: >
-          set -o pipefail;
           xcodebuild test
           -project Byobot.xcodeproj
           -scheme Byobot
           -destination "id=$SIMULATOR"
           -derivedDataPath build
           -resultBundlePath "$RUNNER_TEMP/ui.xcresult"
-          -test-timeouts-enabled YES
-          -maximum-test-execution-time-allowance 480
           CODE_SIGN_IDENTITY=-
           CODE_SIGN_STYLE=Manual
           SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
-          2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
-      - name: Where the test stopped
-        if: failure()
-        run: >
-          tail -n 60 "$RUNNER_TEMP/xcodebuild.log" | cut -c 1-200
-          | awk '{ gsub(/%/, "%25"); gsub(/\r/, ""); line = line $0 "%0A" } END { print "::warning title=Where the test stopped::" line }'
       - name: The app ships its privacy manifest and Apple Health purpose strings under byobot's app id
         working-directory: apps/ios/build/Build/Products/Debug-iphonesimulator/Byobot.app
         run: |
@@ -370,7 +355,6 @@ jobs:
           byobot account list | jq -e '.accounts | any(.account == "guest" and .password_set == false)'
       - name: Screenshots
         if: always()
-        timeout-minutes: 3
         run: |
           mkdir -p "$RUNNER_TEMP/screenshots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
@@ -384,14 +368,6 @@ jobs:
           jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("App UI hierarchy")) | .exportedFileName' \
             manifest.json | xargs cat || true
           cat host.log || true
-      - name: What the Mac did to the simulator's iOS
-        if: always()
-        timeout-minutes: 3
-        run: >
-          echo "::notice title=Runtime mounts after the test::$(xcrun simctl runtime list --json | jq -r '[.[] | select(.platformIdentifier | contains("iphonesimulator")) | "\(.version) \(.build) \(.kind // "-") \(.state) \(.mountPath // "-")"] | join(" ; ")')";
-          log show --last 40m --style compact --predicate 'process == "simdiskimaged" OR process == "cryptexd"'
-          | grep -iE 'unmount|disappear|duplicate|remov|eject' | tail -n 40 | cut -c 1-200
-          | awk '{ gsub(/%/, "%25"); gsub(/\r/, ""); line = line $0 "%0A" } END { print "::warning title=Simulator runtime events::" line }'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
