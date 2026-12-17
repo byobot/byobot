@@ -6,6 +6,7 @@ mod comments;
 mod contrast;
 #[cfg(test)]
 mod features;
+mod frozen;
 mod ios;
 mod mascot;
 #[cfg(test)]
