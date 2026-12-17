@@ -239,7 +239,8 @@ jobs:
   # and invites someone; the server must then hold the set and the account. The others follow
   # apps/ios/feature_map.json on the sample data. Screenshots from every test are the run's artifact.
   ios:
-    name: iPhone app on a Mac
+    # Naming the copy keeps GitHub from adding it, so a normal run reads just "iPhone app tests".
+    name: iPhone app tests${{ inputs.copies > 1 && format(' ({0})', matrix.copy) || '' }}
     needs: app_changed
     if: needs.app_changed.outputs.app == 'true'
     runs-on: xcode-27
@@ -376,7 +377,7 @@ jobs:
 
   # The required check, on Linux: it passes when the app is unchanged, and otherwise only when every Mac run passed.
   ios_required:
-    name: iPhone app, used on the simulator
+    name: iPhone app tests, required
     needs: [app_changed, ios]
     if: always()
     runs-on: ubuntu-latest
