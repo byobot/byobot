@@ -323,7 +323,7 @@ jobs:
         working-directory: apps/ios
         run: xcodegen generate
       - name: Use the app on the simulator
-        timeout-minutes: 25
+        timeout-minutes: 20
         working-directory: apps/ios
         env:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443
@@ -335,6 +335,8 @@ jobs:
           -destination "id=$SIMULATOR"
           -derivedDataPath build
           -resultBundlePath "$RUNNER_TEMP/ui.xcresult"
+          -test-timeouts-enabled YES
+          -maximum-test-execution-time-allowance 480
           CODE_SIGN_IDENTITY=-
           CODE_SIGN_STYLE=Manual
           SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
@@ -352,6 +354,7 @@ jobs:
           byobot account list | jq -e '.accounts | any(.account == "guest" and .password_set == false)'
       - name: Screenshots
         if: always()
+        timeout-minutes: 3
         run: |
           mkdir -p "$RUNNER_TEMP/screenshots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
@@ -367,6 +370,7 @@ jobs:
           cat host.log || true
       - name: What the browser logged
         if: failure()
+        timeout-minutes: 3
         run: >
           xcrun simctl spawn "$SIMULATOR" log show --last 30m --style compact
           --predicate 'process == "SafariViewService" OR process BEGINSWITH "com.apple.WebKit"' | tail -n 400
