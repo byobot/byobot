@@ -320,6 +320,8 @@ jobs:
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
           until [ -f "$root" ]; do sleep 1; done
           xcrun simctl keychain "$udid" add-root-cert "$root"
+          echo "::notice title=Simulator runtimes::$(xcrun simctl runtime list | grep -c 'iOS') iOS runtime images"
+          xcrun simctl runtime list
           echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
       - name: Generate the Xcode project
         working-directory: apps/ios
@@ -377,12 +379,13 @@ jobs:
           jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("App UI hierarchy")) | .exportedFileName' \
             manifest.json | xargs cat || true
           cat host.log || true
-      - name: What the browser logged
+      - name: What the Mac did to the simulator's iOS
         if: failure()
         timeout-minutes: 3
         run: >
-          xcrun simctl spawn "$SIMULATOR" log show --last 30m --style compact
-          --predicate 'process == "SafariViewService" OR process BEGINSWITH "com.apple.WebKit"' | tail -n 400
+          log show --last 40m --style compact --predicate 'process == "simdiskimaged" OR process == "cryptexd"'
+          | grep -iE 'unmount|disappear|duplicate|remov|eject' | tail -n 40 | cut -c 1-200
+          | awk '{ gsub(/%/, "%25"); gsub(/\r/, ""); line = line $0 "%0A" } END { print "::warning title=Simulator runtime events::" line }'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
