@@ -34,24 +34,24 @@
 }
 
 .coal, .navy, .ayu {
-    --bg: #120D16;
-    --surface: #19131F;
-    --border: #30263A;
-    --border-strong: #43364E;
-    --fg: #F3EDF6;
-    --muted: #AFA2B8;
-    --faint: #85788E;
+    --bg: #18191E;
+    --surface: #1F2026;
+    --border: #33353D;
+    --border-strong: #484B55;
+    --fg: #F2F3F6;
+    --muted: #AAAEB9;
+    --faint: #868A96;
     --pink-soft: rgba(255, 46, 136, 0.16);
     --link: #FF6BAE;
-    --code-bg: #1A1420;
-    --code-inline: #251C2C;
-    --code-fg: #EDE4F2;
+    --code-bg: #1E1F25;
+    --code-inline: #2A2C33;
+    --code-fg: #ECEDF1;
     --t-key: #C4A5FF;
     --t-str: #FF8DBE;
     --t-num: #67D5E8;
     --t-bool: #F5B65B;
     --t-cmd: #FF6BAE;
-    --note-bg: #1F1830;
+    --note-bg: #22212E;
     --note-line: #9B7FE6;
     --note-fg: #DCCFFF;
     --banner-light: none;
@@ -304,16 +304,15 @@ html:not(.js) #mdbook-theme-toggle, #mdbook-theme-list {
 }
 
 .chapter li.part-title, .eyebrow {
-    font-family: var(--font-pixel);
-    font-size: 11px;
-    font-weight: 400;
-    letter-spacing: 0.1em;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
 .chapter li.part-title {
     margin: 22px 0 6px 12px;
-    color: var(--faint);
+    color: var(--muted);
 }
 
 .content {
@@ -622,21 +621,17 @@ blockquote {
 
 .mobile-nav-chapters .direction {
     color: var(--link);
-    font-family: var(--font-pixel);
-    font-size: 10.5px;
-    font-weight: 400;
-    letter-spacing: 0.1em;
+    font-size: 12px;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
 .mobile-nav-chapters.previous .direction::before {
     content: "\2190  ";
-    font-family: var(--font-body);
 }
 
 .mobile-nav-chapters.next .direction::after {
     content: "  \2192";
-    font-family: var(--font-body);
 }
 
 .mobile-nav-chapters:has(.direction) .fa-svg {
@@ -724,7 +719,6 @@ blockquote {
 
 .path .eyebrow {
     margin: 0;
-    font-size: 10.5px;
 }
 
 .path strong {
