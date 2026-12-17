@@ -700,7 +700,7 @@ blockquote {
     margin-block-end: 44px;
 }
 
-.content .path {
+.content a.path, .content a.path:visited {
     display: flex;
     flex-direction: column;
     gap: 6px;
