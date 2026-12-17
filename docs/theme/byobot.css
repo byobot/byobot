@@ -304,16 +304,15 @@ html:not(.js) #mdbook-theme-toggle, #mdbook-theme-list {
 }
 
 .chapter li.part-title, .eyebrow {
-    font-family: var(--font-pixel);
-    font-size: 11px;
-    font-weight: 400;
-    letter-spacing: 0.1em;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
 .chapter li.part-title {
     margin: 22px 0 6px 12px;
-    color: var(--faint);
+    color: var(--muted);
 }
 
 .content {
@@ -622,21 +621,17 @@ blockquote {
 
 .mobile-nav-chapters .direction {
     color: var(--link);
-    font-family: var(--font-pixel);
-    font-size: 10.5px;
-    font-weight: 400;
-    letter-spacing: 0.1em;
+    font-size: 12px;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
 }
 
 .mobile-nav-chapters.previous .direction::before {
     content: "\2190  ";
-    font-family: var(--font-body);
 }
 
 .mobile-nav-chapters.next .direction::after {
     content: "  \2192";
-    font-family: var(--font-body);
 }
 
 .mobile-nav-chapters:has(.direction) .fa-svg {
@@ -724,7 +719,6 @@ blockquote {
 
 .path .eyebrow {
     margin: 0;
-    font-size: 10.5px;
 }
 
 .path strong {
