@@ -35,6 +35,7 @@ build() {
 	rustup toolchain list | awk -v keep="$RUSTUP_TOOLCHAIN-" 'index($1, keep) != 1 { print $1 }' | xargs -r rustup toolchain uninstall
 	cargo build --quiet --release --locked -p byobot
 	cp target/release/byobot "$state/next"
+	rm -rf target
 	echo "$sha" >"$state/next.sha"
 }
 

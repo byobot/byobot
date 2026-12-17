@@ -75,6 +75,10 @@ update
 expect "$tmp/bin/byobot" "byobot $first" "a commit that passed is built and swapped in"
 expect "$tmp/log" "$(printf 'rustup toolchain install --profile minimal 1.0.0\nrustup toolchain uninstall 0.9.0-x86_64-unknown-linux-gnu\nbuild with 1.0.0\nsystemctl restart byobot')" "only the pinned Rust is installed and kept, and the server restarts on the new build"
 expect "$STATE_DIRECTORY/deployed" "$first" "the running commit is kept"
+[ ! -e "$STATE_DIRECTORY/source/target" ] || {
+	echo "the build folder is removed once the build is copied out"
+	exit 1
+}
 
 update
 expect "$tmp/log" "" "the running commit isn't built again"
