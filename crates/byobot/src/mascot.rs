@@ -37,9 +37,9 @@ fn half_blocks(grid: &Grid, color: impl Fn(char) -> Option<u64>) -> Vec<String> 
     lines
 }
 
-/// How wide stderr's terminal is, or 80 where it doesn't say.
-pub fn columns() -> usize {
-    match rustix::termios::tcgetwinsize(std::io::stderr()) {
+/// How wide `terminal` is, or 80 where it doesn't say.
+pub fn columns(terminal: impl std::os::fd::AsFd) -> usize {
+    match rustix::termios::tcgetwinsize(terminal) {
         Ok(w) if w.ws_col > 0 => w.ws_col.into(),
         _ => 80,
     }
@@ -83,33 +83,99 @@ pub fn banner(plain: bool, columns: usize) -> String {
 mod tests {
     use super::*;
 
-    fn width(line: &str) -> usize {
-        line.chars().count()
+    const WIDE: &str = "
+      ▄███████▄▄
+    ▄████████████▄▄▄▄▄▄▄
+  ▄██████████████████████▄
+ ▄████████████████████████   ██                   ██             ▄▄
+ █████████████████████████   ██▀▀█▄ ██  ██ ▄█▀▀█▄ ██▀▀█▄ ▄█▀▀█▄ ▀██▀
+ █████████████████████████   ██  ██ ▀█▄▄██ ██  ██ ██  ██ ██  ██  ██
+█████████████████████████▀   ▀▀▀▀▀   ▄▄▄█▀  ▀▀▀▀  ▀▀▀▀▀   ▀▀▀▀    ▀▀▀
+▀█████████████████████▀▀     version {VERSION}
+ ██████████████████████
+ ██████████████████████
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀";
+
+    const NARROW: &str = "
+      ▄███████▄▄
+    ▄████████████▄▄▄▄▄▄▄
+  ▄██████████████████████▄
+ ▄████████████████████████
+ █████████████████████████   byobot
+ █████████████████████████   version {VERSION}
+█████████████████████████▀
+▀█████████████████████▀▀
+ ██████████████████████
+ ██████████████████████
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀";
+
+    fn drawn(plain: bool, columns: usize) -> String {
+        banner(plain, columns).lines().map(str::trim_end).collect::<Vec<_>>().join("\n")
+    }
+
+    fn expected(art: &str) -> String {
+        art.replace("{VERSION}", env!("CARGO_PKG_VERSION"))
     }
 
     #[test]
     fn the_wordmark_sits_beside_the_turtle_with_the_version_under_it() {
-        let m: Value = serde_json::from_str(MASCOT).unwrap();
-        let (turtle, word) = (grid(&m["grid"]), grid(&m["wordmark"]));
-        let wide = turtle[0].len() + GAP.len() + word[0].len();
-        let plain = banner(true, wide);
-        let lines: Vec<&str> = plain.lines().collect();
-        assert_eq!(lines.len(), turtle.len().div_ceil(2));
-        assert!(lines.iter().all(|l| width(l) <= wide));
-        assert_eq!(lines.iter().filter(|l| width(l) == wide).count(), word.len().div_ceil(2));
-        let version = lines.iter().position(|l| l.ends_with(&format!("version {}", env!("CARGO_PKG_VERSION"))));
-        let last_word = lines.iter().rposition(|l| width(l) == wide);
-        assert_eq!(version, last_word.map(|i| i + 1));
-        assert!(banner(false, wide).contains("\x1b[38;5;"));
+        assert_eq!(drawn(true, 69), expected(WIDE));
+        assert_eq!(drawn(true, 200), expected(WIDE));
     }
 
     #[test]
     fn a_narrower_terminal_gets_the_name_written_out() {
-        let m: Value = serde_json::from_str(MASCOT).unwrap();
-        let wide = grid(&m["grid"])[0].len() + GAP.len() + grid(&m["wordmark"])[0].len();
-        let plain = banner(true, wide - 1);
-        assert!(plain.lines().all(|l| width(l) < wide));
-        assert!(plain.lines().any(|l| l.ends_with("   byobot")));
-        assert!(plain.contains(&format!("version {}", env!("CARGO_PKG_VERSION"))));
+        assert_eq!(drawn(true, 68), expected(NARROW));
+    }
+
+    /// Each cell of a colored line: its block and its foreground and background colors.
+    fn cells(line: &str) -> Vec<(char, Option<u64>, Option<u64>)> {
+        let (mut cells, mut fg, mut bg, mut rest) = (vec![], None, None, line);
+        while let Some(c) = rest.chars().next() {
+            if let Some(code) = rest.strip_prefix("\x1b[") {
+                let (code, after) = code.split_once('m').unwrap();
+                match code.split(';').collect::<Vec<_>>()[..] {
+                    ["0"] => (fg, bg) = (None, None),
+                    ["38", "5", n] => fg = n.parse().ok(),
+                    ["48", "5", n] => bg = n.parse().ok(),
+                    _ => {}
+                }
+                rest = after;
+            } else {
+                cells.push((c, fg, bg));
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+        cells
+    }
+
+    #[test]
+    fn the_turtle_is_drawn_in_its_palette_with_its_idle_eyes() {
+        let colored = banner(false, 80);
+        let lines: Vec<_> = colored.lines().map(cells).collect();
+        let (ink, pink) = (Some(234), Some(198));
+        assert_eq!(lines[5][18], ('█', pink, None));
+        assert_eq!(lines[5][19], ('█', ink, None));
+        assert_eq!(lines[5][21], ('█', pink, None));
+        assert_eq!(lines[4][18], ('▀', ink, pink));
+        for (block, fg, bg) in lines.iter().flatten() {
+            assert!(bg.is_none() || (*block == '▀' && fg != bg));
+        }
+    }
+
+    #[test]
+    fn columns_come_from_the_terminal_or_are_80() {
+        use rustix::{pty, termios};
+        let main = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
+        pty::grantpt(&main).unwrap();
+        pty::unlockpt(&main).unwrap();
+        let path = pty::ptsname(&main, Vec::new()).unwrap();
+        let terminal = std::fs::OpenOptions::new().read(true).write(true).open(path.to_str().unwrap()).unwrap();
+        let size = |ws_col| termios::Winsize { ws_row: 24, ws_col, ws_xpixel: 0, ws_ypixel: 0 };
+        termios::tcsetwinsize(&terminal, size(50)).unwrap();
+        assert_eq!(columns(&terminal), 50);
+        termios::tcsetwinsize(&terminal, size(0)).unwrap();
+        assert_eq!(columns(&terminal), 80);
+        assert_eq!(columns(std::fs::File::open("/dev/null").unwrap()), 80);
     }
 }

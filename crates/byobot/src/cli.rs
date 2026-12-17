@@ -348,7 +348,10 @@ pub fn main() -> ExitCode {
         if std::io::stderr().is_terminal() {
             eprintln!(
                 "{}\n",
-                mascot::banner(std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()), mascot::columns())
+                mascot::banner(
+                    std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
+                    mascot::columns(std::io::stderr())
+                )
             );
         }
         return help(&mut root);
