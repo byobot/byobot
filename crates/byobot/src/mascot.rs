@@ -124,6 +124,13 @@ mod tests {
     }
 
     #[test]
+    fn the_version_is_dimmed_where_there_is_color() {
+        let version = format!("version {}", env!("CARGO_PKG_VERSION"));
+        assert!(banner(false, 80).contains(&format!("{GAP}\x1b[2m{version}\x1b[0m")));
+        assert!(banner(false, 68).contains(&format!("{GAP}\x1b[1mbyobot\x1b[0m")));
+    }
+
+    #[test]
     fn a_narrower_terminal_gets_the_name_written_out() {
         assert_eq!(drawn(true, 68), expected(NARROW));
     }
