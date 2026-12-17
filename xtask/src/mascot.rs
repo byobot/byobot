@@ -425,7 +425,31 @@ pub fn outputs() -> Result<Vec<Output>, String> {
 
 #[cfg(test)]
 mod tests {
+    use regex::Regex;
+
     use super::*;
+
+    /// The dark background in the docs' theme or the server pages' style.
+    fn dark_background(text: &str) -> Option<String> {
+        let re = Regex::new(
+            r"(?s)(?:\.coal, \.navy, \.ayu \{[^}]*?--bg: |prefers-color-scheme:dark\)\{:root\{--bg:)(#[0-9A-Fa-f]{6})",
+        )
+        .unwrap();
+        re.captures(text).map(|c| c[1].to_uppercase())
+    }
+
+    #[test]
+    fn dark_pages_sit_on_the_turtles_ink() {
+        let ink = Mascot(read_json("brand/mascot.json").unwrap()).color('#').unwrap();
+        for path in ["docs/theme/byobot.css", "crates/byobot/src/host/pages.rs"] {
+            let text = std::fs::read_to_string(crate::root().unwrap().join(path)).unwrap();
+            assert_eq!(dark_background(&text), Some(ink.clone()), "{path}");
+        }
+        assert_eq!(
+            dark_background(".coal, .navy, .ayu {\n    --surface: #1F2026;\n    --bg: #120d16;"),
+            Some("#120D16".into())
+        );
+    }
 
     #[test]
     fn the_turtle_spans_the_wordmark_or_the_lockup_is_refused() {
