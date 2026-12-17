@@ -15,7 +15,7 @@ Then create your logbook:
 byobot init
 ```
 
-byobot keeps everything in one folder, the byobot home. It's `~/.byobot` unless you set `BYOBOT_HOME`. Run `byobot` alone to list the commands, and `byobot <command> --help` for details on one.
+byobot keeps everything in one folder called the byobot home. It's `~/.byobot` unless you set `BYOBOT_HOME`. Run `byobot` alone to list the commands. Run `byobot <command> --help` for details on one.
 
 ## Connect your agent
 
@@ -31,7 +31,7 @@ Most other agents take the same thing as JSON:
 { "mcpServers": { "byobot": { "command": "byobot", "args": ["mcp"] } } }
 ```
 
-Then ask it something, such as "What did I train this week?" or "Plan my next four weeks of lifting." Your logbook starts empty, so try asking it to log a workout you just did.
+Then ask it something like "What did I train this week?" or "Plan my next four weeks of lifting." Your logbook starts empty. A good first ask is to log a workout you just did.
 
 ## Log something yourself
 
@@ -41,7 +41,7 @@ You can run every command your agent can. To log a weigh-in:
 byobot log observation '{"code": "body_mass", "value": 80, "unit": "kg"}'
 ```
 
-`byobot list observation` shows it, and `byobot review` sums up your last few weeks. byobot notes who made each change, yours or your agent's, and `byobot undo` reverses one. See [Fix a mistake](fix.md).
+`byobot list observation` shows it. `byobot review` sums up your last few weeks. byobot notes whether you or your agent made each change. `byobot undo` reverses one. See [Fix a mistake](fix.md).
 
 ## Next
 
