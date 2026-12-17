@@ -70,9 +70,9 @@ pub fn banner(plain: bool, columns: usize) -> String {
     } else {
         vec!["\x1b[1mbyobot\x1b[0m".to_string()]
     };
+    let top = lines.len().saturating_sub(side.len()) / 2;
     let version = format!("version {}", env!("CARGO_PKG_VERSION"));
-    side.push(if plain { version } else { format!("\x1b[2m{version}\x1b[0m") });
-    let top = (lines.len() + 1).saturating_sub(side.len()) / 2;
+    side.extend([String::new(), if plain { version } else { format!("\x1b[2m{version}\x1b[0m") }]);
     for (line, text) in lines.iter_mut().skip(top).zip(side) {
         *line = format!("{line}{GAP}{text}");
     }
@@ -91,8 +91,8 @@ mod tests {
  █████████████████████████   ██▀▀█▄ ██  ██ ▄█▀▀█▄ ██▀▀█▄ ▄█▀▀█▄ ▀██▀
  █████████████████████████   ██  ██ ▀█▄▄██ ██  ██ ██  ██ ██  ██  ██
 █████████████████████████▀   ▀▀▀▀▀   ▄▄▄█▀  ▀▀▀▀  ▀▀▀▀▀   ▀▀▀▀    ▀▀▀
-▀█████████████████████▀▀     version {VERSION}
- ██████████████████████
+▀█████████████████████▀▀
+ ██████████████████████      version {VERSION}
  ██████████████████████
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀";
 
@@ -102,8 +102,8 @@ mod tests {
   ▄██████████████████████▄
  ▄████████████████████████
  █████████████████████████   byobot
- █████████████████████████   version {VERSION}
-█████████████████████████▀
+ █████████████████████████
+█████████████████████████▀   version {VERSION}
 ▀█████████████████████▀▀
  ██████████████████████
  ██████████████████████
