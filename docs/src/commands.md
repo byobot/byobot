@@ -1,8 +1,8 @@
 # Commands
 
-Every command works the same from the command line and, if it has a name in the last column, from your agent over MCP or the HTTP API. Run `byobot <command> --help` to see a command's arguments.
+Every command works the same from the command line and from your agent. Your agent can call a command over MCP or the HTTP API if it has a name in the last column. Run `byobot <command> --help` to see a command's arguments.
 
-Every command takes `--profile NAME` to use a named profile and `--home DIR` to use another byobot home. `--actor` sets who is writing, such as `agent:coach`. It defaults to you.
+Every command takes `--profile NAME` to use a named profile and `--home DIR` to use another byobot home. `--actor` sets who is writing (such as `agent:coach`) and defaults to you.
 
 ## Start
 
@@ -10,7 +10,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 |---|---|---|
 | `byobot init` | Create your logbook. Safe to run again. | — |
 | `byobot status` | Show how much your logbook holds. | `status` |
-| `byobot mcp` | Give an agent the commands over MCP, on standard input and output. | — |
+| `byobot mcp` | Give an agent the commands over MCP on standard input and output. | — |
 | `byobot connect whoop` | Sign in to WHOOP with your own WHOOP developer app. | — |
 | `byobot import whoop` | Import recovery, sleep, strain and workouts from WHOOP. | `import_whoop`, not on a server |
 | `byobot import activities` | Add your own exercises, with the muscles they work and how they're loaded. | `import_activities` |
@@ -25,8 +25,8 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot review` | Sum up your recent weeks of training, recovery and sleep. | `review` |
 | `byobot describe` | Show what tables there are and what each one holds. | `describe` |
 | `byobot query` | Run one read-only SQL query. | `query` |
-| `byobot effort history` | Show the sets you did of an exercise the last few times, and where. | `effort_history` |
-| `byobot swap list` | Show exercises that can stand in for one, ranked as the app ranks them. | `swap_list` |
+| `byobot effort history` | Show the sets you did of an exercise the last few times and where. | `effort_history` |
+| `byobot swap list` | Show exercises that can stand in for one in the order the app ranks them. | `swap_list` |
 
 ## Fixing
 
@@ -40,7 +40,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot correct` | Use your values over what a source imported. | `correct` |
 | `byobot exclude` | Leave something a source imported out of everything you read. | `exclude` |
 | `byobot same_as` | Say an imported workout is the same as another one. | `same_as` |
-| `byobot versions` | Show every version of something, with who wrote it. | `versions` |
+| `byobot versions` | Show every version of something with who wrote it. | `versions` |
 | `byobot erase` | Destroy something's content for good. | — |
 
 ## Setup
@@ -52,7 +52,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot backup` | Copy every profile's logbook. Safe while a server runs. | — |
 | `byobot rebuild` | Recompute every table from the logbook. | — |
 | `byobot schema` | Show byobot's data format, its SQL tables and the guide to them. | `schema` |
-| `byobot validate` | Check something you would write, without writing it. | `validate` |
+| `byobot validate` | Check something you would write without writing it. | `validate` |
 | `byobot disconnect whoop` | End byobot's access at WHOOP. What was imported stays. | — |
 
 ## Server
@@ -61,12 +61,12 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 |---|---|---|
 | `byobot host` | Serve each named profile as an account. | — |
 | `byobot account invite` | Make a link for a person to set their password. | — |
-| `byobot account password` | Set an account's password, which signs out its apps. | — |
+| `byobot account password` | Set an account's password. This signs out its apps. | — |
 | `byobot account admin` | Make an account the admin, who can invite people from the app. | — |
 | `byobot account list` | List every account. | — |
-| `byobot account remove` | Delete an account and its logbook for good, with the server stopped. | — |
+| `byobot account remove` | Delete an account and its logbook for good. The server must be stopped. | — |
 | `byobot app list` | List the apps an account allowed. | — |
 | `byobot app remove` | Remove an app's access. | — |
-| `byobot sync refused` | List what a phone's server refused, and why. Only a phone's logbook has any. | `sync_refused`, not on a server |
+| `byobot sync refused` | List what a phone's server refused and why. Only a phone's logbook has any. | `sync_refused`, not on a server |
 
-On a server, agents also get `connect_whoop`, which gives you a link to connect your WHOOP.
+On a server agents also get `connect_whoop`. It gives you a link to connect your WHOOP.
