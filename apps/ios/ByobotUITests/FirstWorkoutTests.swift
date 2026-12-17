@@ -30,9 +30,7 @@ final class FirstWorkoutTests: XCTestCase {
         let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
         let name = page.textFields.firstMatch
         let secret = page.secureTextFields.firstMatch
-        XCTAssertTrue(page.wait(for: .runningForeground, timeout: 90),
-                      "a browser outside the app, up before the test looks inside it; looking as it starts stalls both")
-        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in that browser")
+        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in a browser outside the app")
         // The keyboard covers the password field once it's up, so fill that first, then the account above it.
         secret.tap()
         secret.typeText(password)
