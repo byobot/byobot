@@ -1,9 +1,9 @@
 //! `cargo xtask rules [<base>]`: the repo's own rules, checked. A correction made once becomes a rule here, with a
 //! test that plants the mistake.
 //!
-//! It checks every tracked file; with a base, each commit since it; and the pull request's title, branch and body
-//! from `PR_TITLE`, `PR_BRANCH`, `PR_AUTHOR`, `PR_DRAFT` and `PR_BODY`, where only a person's pull request that is
-//! ready owes its proof. Plain comments are counted in `comments`.
+//! It checks every tracked file; with a base, each commit since it and the frozen versions (`frozen`); and the pull
+//! request's title, branch and body from `PR_TITLE`, `PR_BRANCH`, `PR_AUTHOR`, `PR_DRAFT` and `PR_BODY`, where only a
+//! person's pull request that is ready owes its proof. Plain comments are counted in `comments`.
 
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
@@ -371,7 +371,7 @@ fn markdown_ok(path: &str) -> bool {
         )
 }
 
-fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git").args(args).current_dir(repo).output().map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
         return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr)));
@@ -480,6 +480,7 @@ fn gather(repo: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
     found.extend(crate::comments::check(repo));
     if let Some(base) = base {
         commits(repo, base, &mut found)?;
+        found.extend(crate::frozen::check(repo, base)?);
     }
     pull_request(&mut found)?;
     Ok(found)
