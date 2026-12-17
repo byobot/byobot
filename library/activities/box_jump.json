@@ -1,0 +1,21 @@
+{
+  "name": "Box Jump",
+  "load_type": "bodyweight",
+  "movement_type": "compound",
+  "fatigue": 2,
+  "resistance_curve": {
+    "stretch": 2,
+    "middle": 3,
+    "contract": 2
+  },
+  "targets": {
+    "main": [
+      "calves",
+      "glutes",
+      "quads"
+    ],
+    "synergists": [
+      "hamstrings"
+    ]
+  }
+}

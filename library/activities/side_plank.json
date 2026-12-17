@@ -1,0 +1,23 @@
+{
+  "name": "Side Plank",
+  "load_type": "bodyweight",
+  "movement_type": "isolation",
+  "default_metrics": [
+    "duration"
+  ],
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 2,
+    "middle": 3,
+    "contract": 2
+  },
+  "targets": {
+    "main": [
+      "obliques"
+    ],
+    "synergists": [
+      "abductors",
+      "abs"
+    ]
+  }
+}
