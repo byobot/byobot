@@ -392,7 +392,7 @@ html:not(.js) #mdbook-theme-toggle, #mdbook-theme-list {
     text-decoration-thickness: 2px;
 }
 
-.content a.header, .content .path, .content a.mobile-nav-chapters {
+.content a.header, .content a.path, .content a.mobile-nav-chapters {
     text-decoration: none;
 }
 
@@ -712,7 +712,7 @@ blockquote {
     transition: border-color 0.15s, transform 0.15s;
 }
 
-.content .path:hover {
+.content a.path:hover {
     border-color: var(--pink);
     transform: translateY(-2px);
 }
@@ -761,7 +761,7 @@ blockquote {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .content .path, .content a.mobile-nav-chapters {
+    .content a.path, .content a.mobile-nav-chapters {
         transition: none;
     }
 }
