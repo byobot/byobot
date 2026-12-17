@@ -28,7 +28,11 @@ build() {
 	fi
 	git checkout --quiet --detach "$sha"
 	echo "building ${sha:0:12}"
-	rustup toolchain install
+	# Only the server's own Rust: rust-toolchain.toml also lists the iPhone targets and lint tools.
+	RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+	export RUSTUP_TOOLCHAIN
+	rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+	rustup toolchain list | awk -v keep="$RUSTUP_TOOLCHAIN-" 'index($1, keep) != 1 { print $1 }' | xargs -r rustup toolchain uninstall
 	cargo build --quiet --release --locked -p byobot
 	cp target/release/byobot "$state/next"
 	echo "$sha" >"$state/next.sha"

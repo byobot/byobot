@@ -21,7 +21,7 @@ mkdir -p "$tmp/bin" "$STATE_DIRECTORY"
 
 cat >"$tmp/bin/cargo" <<'EOF'
 #!/usr/bin/env bash
-echo build >>"$FAKE/log"
+echo "build with $RUSTUP_TOOLCHAIN" >>"$FAKE/log"
 mkdir -p target/release && echo "byobot $(git rev-parse HEAD)" >target/release/byobot
 EOF
 cat >"$tmp/bin/curl" <<'EOF'
@@ -36,13 +36,21 @@ cat >"$tmp/bin/systemctl" <<'EOF'
 #!/bin/sh
 echo "systemctl $*" >>"$FAKE/log"
 EOF
-printf '#!/bin/sh\n' >"$tmp/bin/rustup"
+cat >"$tmp/bin/rustup" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+"toolchain list") printf '0.9.0-x86_64-unknown-linux-gnu (default)\n%s-x86_64-unknown-linux-gnu (active)\n' "$RUSTUP_TOOLCHAIN" ;;
+*) echo "rustup $*" >>"$FAKE/log" ;;
+esac
+EOF
 printf '#!/bin/sh\n' >"$tmp/bin/sleep"
 echo "byobot by hand" >"$tmp/bin/byobot"
 chmod +x "$tmp/bin"/*
 export FAKE=$tmp
 
 git init --quiet -b main "$tmp/origin"
+printf '[toolchain]\nchannel = "1.0.0"\ntargets = ["aarch64-apple-ios"]\n' >"$tmp/origin/rust-toolchain.toml"
+git -C "$tmp/origin" add rust-toolchain.toml
 commit() { git -C "$tmp/origin" commit --quiet --allow-empty -m "$1" && git -C "$tmp/origin" rev-parse HEAD; }
 first=$(commit first)
 git clone --quiet "$tmp/origin" "$STATE_DIRECTORY/source"
@@ -65,7 +73,7 @@ expect "$tmp/bin/byobot" "byobot by hand" "a commit waits until its check passes
 echo success >"$tmp/check"
 update
 expect "$tmp/bin/byobot" "byobot $first" "a commit that passed is built and swapped in"
-expect "$tmp/log" "$(printf 'build\nsystemctl restart byobot')" "the server restarts on the new build"
+expect "$tmp/log" "$(printf 'rustup toolchain install --profile minimal 1.0.0\nrustup toolchain uninstall 0.9.0-x86_64-unknown-linux-gnu\nbuild with 1.0.0\nsystemctl restart byobot')" "only the pinned Rust is installed and kept, and the server restarts on the new build"
 expect "$STATE_DIRECTORY/deployed" "$first" "the running commit is kept"
 
 update
