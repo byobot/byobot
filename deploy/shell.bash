@@ -1,4 +1,5 @@
-# byobot's prompt, and on sign-in its turtle and the server's status. Sourced from ~/.bashrc.
+# byobot's prompt, and on sign-in its turtle and the server's status, which byobot-status shows again. Sourced from
+# ~/.bashrc.
 
 [[ $- == *i* ]] || return
 
@@ -8,7 +9,7 @@ else
     PS1='\h \w\n› '
 fi
 
-byobot_welcome() {
+byobot-status() {
     local now dim='' off='' ok='' bad='' warn=''
     now=$(date +%s)
     if [[ -z ${NO_COLOR-} ]]; then
@@ -66,5 +67,4 @@ byobot_welcome() {
     unset -f ago line unit
 }
 
-shopt -q login_shell && byobot_welcome
-unset -f byobot_welcome
+shopt -q login_shell && byobot-status
