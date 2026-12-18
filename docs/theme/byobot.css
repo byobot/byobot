@@ -743,6 +743,15 @@ blockquote {
         display: none;
     }
 
+    /* Equal visible gaps from the menu icon to the turtle and from the turtle to the search bar. */
+    .menu-title {
+        margin-inline: -2px 10px;
+    }
+
+    html:has(.hero) .menu-title {
+        display: none;
+    }
+
     #mdbook-menu-bar .right-buttons a {
         display: none;
     }
