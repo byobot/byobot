@@ -62,17 +62,16 @@ pub fn banner(plain: bool, columns: usize) -> String {
     }
     let wordmark = grid(&m["wordmark"]);
     let beside = turtle[0].len() + GAP.len();
-    let mut lines = half_blocks(&turtle, |c| if plain { None } else { m["palette"][c.to_string()]["xterm"].as_u64() });
+    let color = |c: char| if plain { None } else { m["palette"][c.to_string()]["xterm"].as_u64() };
+    let mut lines = half_blocks(&turtle, color);
     let mut side = if beside + wordmark[0].len() <= columns {
-        half_blocks(&wordmark, |_| None)
-    } else if plain {
-        vec!["byobot".to_string()]
+        half_blocks(&wordmark, |_| color('w'))
     } else {
-        vec!["\x1b[1mbyobot\x1b[0m".to_string()]
+        vec![color('w').map_or("byobot".to_string(), |white| format!("\x1b[1;38;5;{white}mbyobot\x1b[0m"))]
     };
+    let top = lines.len().saturating_sub(side.len()) / 2;
     let version = format!("version {}", env!("CARGO_PKG_VERSION"));
-    side.push(if plain { version } else { format!("\x1b[2m{version}\x1b[0m") });
-    let top = (lines.len() + 1).saturating_sub(side.len()) / 2;
+    side.extend([String::new(), if plain { version } else { format!("\x1b[2m{version}\x1b[0m") }]);
     for (line, text) in lines.iter_mut().skip(top).zip(side) {
         *line = format!("{line}{GAP}{text}");
     }
@@ -91,8 +90,8 @@ mod tests {
  █████████████████████████   ██▀▀█▄ ██  ██ ▄█▀▀█▄ ██▀▀█▄ ▄█▀▀█▄ ▀██▀
  █████████████████████████   ██  ██ ▀█▄▄██ ██  ██ ██  ██ ██  ██  ██
 █████████████████████████▀   ▀▀▀▀▀   ▄▄▄█▀  ▀▀▀▀  ▀▀▀▀▀   ▀▀▀▀    ▀▀▀
-▀█████████████████████▀▀     version {VERSION}
- ██████████████████████
+▀█████████████████████▀▀
+ ██████████████████████      version {VERSION}
  ██████████████████████
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀";
 
@@ -102,8 +101,8 @@ mod tests {
   ▄██████████████████████▄
  ▄████████████████████████
  █████████████████████████   byobot
- █████████████████████████   version {VERSION}
-█████████████████████████▀
+ █████████████████████████
+█████████████████████████▀   version {VERSION}
 ▀█████████████████████▀▀
  ██████████████████████
  ██████████████████████
@@ -124,10 +123,13 @@ mod tests {
     }
 
     #[test]
-    fn the_version_is_dimmed_where_there_is_color() {
+    fn the_name_is_white_and_the_version_dimmed_where_there_is_color() {
         let version = format!("version {}", env!("CARGO_PKG_VERSION"));
         assert!(banner(false, 80).contains(&format!("{GAP}\x1b[2m{version}\x1b[0m")));
-        assert!(banner(false, 68).contains(&format!("{GAP}\x1b[1mbyobot\x1b[0m")));
+        assert!(banner(false, 68).contains(&format!("{GAP}\x1b[1;38;5;231mbyobot\x1b[0m")));
+        let wordmark = cells(banner(false, 80).lines().nth(4).unwrap()).split_off(29);
+        assert!(wordmark.iter().any(|&(block, ..)| block != ' '));
+        assert!(wordmark.iter().all(|&(block, fg, _)| block == ' ' || fg == Some(231)));
     }
 
     #[test]
