@@ -31,10 +31,12 @@ enum AccessibilityId: String {
     case weekSession = "week.session"
     case weekUnplanned = "week.unplanned"
 
-    case historyEmpty = "history.empty"
-    case historySession = "history.session"
-    case historyEffort = "history.effort"
-    case historyNotes = "history.notes"
+    case progressMode = "progress.mode"
+    case progressEmpty = "progress.empty"
+    case progressSession = "progress.session"
+    case progressEffort = "progress.effort"
+    case progressNotes = "progress.notes"
+    case progressCardioEmpty = "progress.cardio_empty"
 
     case sessionLogged = "session.logged"
     case sessionUndo = "session.undo"
