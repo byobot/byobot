@@ -21,7 +21,7 @@ const ABOUT: &str = "byobot: an open source personal health operating system. yo
 /// `byobot --help` lists the commands in the order someone needs them.
 const SECTIONS: [(&str, &[&str]); 5] = [
     ("start", &["init", "status", "mcp", "connect", "import"]),
-    ("training data", &["log", "list", "review", "describe", "query", "effort", "swap"]),
+    ("training data", &["log", "list", "review", "describe", "query", "effort", "swap", "workout"]),
     (
         "fixing",
         &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],
@@ -30,7 +30,7 @@ const SECTIONS: [(&str, &[&str]); 5] = [
     ("server", &["host", "account", "app", "sync"]),
 ];
 
-const GROUPS: [(&str, &str); 8] = [
+const GROUPS: [(&str, &str); 9] = [
     ("account", "A profile as an account on this machine's server"),
     ("app", "Apps an account approved on this machine's server"),
     ("connect", "Sign in to a service to import from, such as WHOOP"),
@@ -39,6 +39,7 @@ const GROUPS: [(&str, &str); 8] = [
     ("import", "Bring in data from elsewhere"),
     ("swap", "Activities that can stand in for one another"),
     ("sync", "What this phone's server refused"),
+    ("workout", "The workout you're doing now"),
 ];
 
 /// The program's own commands, which only people at a terminal run.
