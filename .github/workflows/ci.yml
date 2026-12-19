@@ -1,6 +1,6 @@
 name: CI
 
-# deep.yml soaks the referee and checks every state of the sync model.
+# deep.yml soaks the referee and tries every mutant of the core.
 on:
   push:
     branches: [main]
