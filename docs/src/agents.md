@@ -38,6 +38,10 @@ Apps sign in the way MCP clients do. They register themselves first and then use
 
 byobot gives your agent instructions for using the commands and a guide to every table and column it can query. It also gives a `weekly_plan` prompt that your agent lists as Plan my week. That prompt reviews your recent training and plans the next seven days. The plan then shows up in the app.
 
+## During a workout
+
+You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. Sets you already did stay as you did them. The app shows the change once it syncs.
+
 ## Who made a change
 
 byobot records who made every change. On your computer `byobot mcp` writes under the name the agent gives. Through your server it writes as the app you allowed. `byobot versions` shows who wrote each version of a record.
