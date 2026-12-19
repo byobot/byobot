@@ -40,7 +40,7 @@ byobot gives your agent instructions for using the commands and a guide to every
 
 ## During a workout
 
-You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. Sets you already did stay as you did them. The app shows the change once it syncs.
+You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds.
 
 ## Who made a change
 
