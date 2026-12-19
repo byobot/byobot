@@ -7,6 +7,7 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
         Group {
@@ -32,6 +33,7 @@ struct RootView: View {
         } message: {
             Text(model.message ?? "").identifier(.alertMessage)
         }
+        .preferredColorScheme(appearance.scheme)
     }
 }
 
