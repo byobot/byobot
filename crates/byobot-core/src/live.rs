@@ -18,7 +18,7 @@ const NONE: &str = "no workout is in progress";
 struct Live {
     session: Map<String, Value>,
     plan_id: Option<String>,
-    started: Reading,
+    started: (Reading, String),
 }
 
 fn live(store: &Store) -> Result<Live> {
@@ -28,12 +28,14 @@ fn live(store: &Store) -> Result<Live> {
     let Some(mut session) = found.pop() else { return Err(Error::NotFound(NONE.into())) };
     let plan_id = session.remove("planned_session_id").filter(truthy).map(|p| text(&p));
     let id = text(&session["id"]);
-    let started = store.history("session", &id)?.first().map(hlc).unwrap_or(Reading::new(0, 0));
+    let started = store.history("session", &id)?.first().map(order_key).unwrap_or((Reading::new(0, 0), id));
     Ok(Live { session, plan_id, started })
 }
 
-fn hlc(event: &Value) -> Reading {
-    Reading::parse(event["hlc"].as_str().unwrap_or_default()).unwrap_or(Reading::new(0, 0))
+/// Where an event falls in clock order: its hlc, ties broken on its id.
+fn order_key(event: &Value) -> (Reading, String) {
+    let hlc = Reading::parse(event["hlc"].as_str().unwrap_or_default()).unwrap_or(Reading::new(0, 0));
+    (hlc, text(&event["id"]))
 }
 
 fn plan_of(store: &Store, live: &Live) -> Result<(String, Value)> {
@@ -48,8 +50,8 @@ fn plan_of(store: &Store, live: &Live) -> Result<(String, Value)> {
 /// The plan's events in clock order: the version the workout started from, then each change since.
 fn changes(store: &Store, live: &Live, rid: &str) -> Result<(Option<Value>, Vec<Value>)> {
     let mut history = store.history("planned_session", rid)?;
-    history.sort_by_key(|e| (hlc(e), text(&e["id"])));
-    let (before, after): (Vec<Value>, Vec<Value>) = history.into_iter().partition(|e| hlc(e) < live.started);
+    history.sort_by_key(order_key);
+    let (before, after): (Vec<Value>, Vec<Value>) = history.into_iter().partition(|e| order_key(e) < live.started);
     let base = before.into_iter().last().or_else(|| after.first().cloned());
     Ok((base, after))
 }
