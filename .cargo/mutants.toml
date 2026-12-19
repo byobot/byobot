@@ -28,6 +28,8 @@ exclude_re = [
     'workouts\.rs:\d+:18: replace == with != in resolve$',
     'replace != with == in root$',
     'replace limit_time -> rusqlite::Result<\(\)> with Ok\(\(\)\)$',
+    # A plan's event is never the session's own, so its order key never equals the session's.
+    'live\.rs:\d+:\d+: replace < with <= in changes$',
     # Telling a terminal from none takes a terminal, which tests don't have.
     'replace && with \|\| in typed_name$',
 ]

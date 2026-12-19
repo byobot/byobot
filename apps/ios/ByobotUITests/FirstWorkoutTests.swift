@@ -1,5 +1,5 @@
-// The app as a person first uses it: sign in, do today's session, send it, connect WHOOP and invite someone. CI starts
-// the server, plans the session and checks afterwards that the server has the set and the new account.
+// The app as a person first uses it: sign in, do today's session as their agent swaps in it, send it, connect WHOOP
+// and invite someone. CI starts the server, plans the session, plays the agent and checks the server has it all.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -43,7 +43,9 @@ final class FirstWorkoutTests: XCTestCase {
         driver.tap("today.start")
 
         XCTAssertTrue(driver.find("workout.log_set").waitForExistence(timeout: 10))
-        driver.shot("4 workout")
+        let swapped = driver.app.staticTexts["Barbell Front Squat"]
+        XCTAssertTrue(swapped.waitForExistence(timeout: 60), "the agent's swap, made on the server while the workout is open")
+        driver.shot("4 workout swapped")
         driver.tap("workout.log_set")
 
         XCTAssertTrue(driver.find("workout.finish").waitForExistence(timeout: 10))

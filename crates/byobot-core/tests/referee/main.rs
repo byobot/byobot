@@ -19,6 +19,7 @@ mod durability;
 mod exchange;
 mod fixtures;
 mod library;
+mod live;
 mod machine;
 mod model;
 mod sources;
