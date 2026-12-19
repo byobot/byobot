@@ -69,7 +69,7 @@ extension ScreenHeader where Trailing == EmptyView {
     }
 }
 
-/// A 40-point round button on a card's color: Settings, search.
+/// A 40-point round button on a card's color, like Settings.
 struct RoundButton: View {
     let symbol: String
     let label: String

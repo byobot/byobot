@@ -104,9 +104,8 @@ enum Space {
     static let xl: CGFloat = 24
 }
 
-/// Corner radii, from a small tag to a card.
+/// Corner radii, from a control to a card.
 enum Radius {
-    static let tag: CGFloat = 8
     static let control: CGFloat = 13
     static let tile: CGFloat = 16
     static let button: CGFloat = 18
