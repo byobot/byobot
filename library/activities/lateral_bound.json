@@ -1,0 +1,22 @@
+{
+  "name": "Lateral Bound",
+  "load_type": "bodyweight",
+  "movement_type": "compound",
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 2,
+    "middle": 2,
+    "contract": 2
+  },
+  "targets": {
+    "main": [
+      "abductors",
+      "glutes",
+      "quads"
+    ],
+    "synergists": [
+      "adductors",
+      "calves"
+    ]
+  }
+}
