@@ -1,0 +1,294 @@
+// The pieces every screen is built from: the page, its header, cards, tiles, tags, buttons and exercise rows.
+//
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import SwiftUI
+
+/// Opens Settings from the gear at the top right of each tab.
+private struct ShowSettingsKey: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var showSettings: () -> Void {
+        get { self[ShowSettingsKey.self] }
+        set { self[ShowSettingsKey.self] = newValue }
+    }
+}
+
+/// A tab's page: its header, then cards down a scrolling column on the page color.
+struct Screen<Header: View, Content: View>: View {
+    @ViewBuilder var header: Header
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.m) {
+                header.padding(.bottom, Space.xs)
+                content
+            }
+            .padding(.horizontal, Space.page)
+            .padding(.bottom, Space.xl)
+        }
+        .background(Style.background)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// A tab's header: a pink line above the title, an optional line under it, and Settings at the top right.
+struct ScreenHeader<Trailing: View>: View {
+    let eyebrow: String
+    let title: String
+    var subtitle: String?
+    var turtle = false
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.showSettings) private var showSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(alignment: .center, spacing: Space.s) {
+                if turtle { Turtle(cell: 2) }
+                Text(eyebrow).label().foregroundStyle(Style.accent)
+                Spacer(minLength: Space.s)
+                trailing
+                RoundButton(symbol: "gearshape", label: "Settings", action: showSettings)
+                    .identifier(.settingsOpen)
+            }
+            Text(title).font(.screenTitle).foregroundStyle(Style.text)
+                .padding(.top, Space.xs)
+                .accessibilityAddTraits(.isHeader)
+            if let subtitle {
+                Text(subtitle).font(.subheadline).foregroundStyle(Style.secondary)
+            }
+        }
+        .padding(.top, Space.s)
+    }
+}
+
+extension ScreenHeader where Trailing == EmptyView {
+    init(eyebrow: String, title: String, subtitle: String? = nil, turtle: Bool = false) {
+        self.init(eyebrow: eyebrow, title: title, subtitle: subtitle, turtle: turtle) { EmptyView() }
+    }
+}
+
+/// A 40-point round button on a card's color: Settings, search.
+struct RoundButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Style.secondary)
+                .frame(width: 40, height: 40)
+                .background(Style.surface, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A rounded card on the page.
+struct Card<Content: View>: View {
+    var padding: CGFloat = 18
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+}
+
+/// A card's small label and an optional action at its right, like Edit.
+struct CardLabel: View {
+    let text: String
+    var action: (title: String, run: () -> Void)?
+
+    var body: some View {
+        HStack {
+            Text(text).label().foregroundStyle(Style.tertiary)
+            Spacer()
+            if let action {
+                Button(action.title, action: action.run)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Style.accent)
+            }
+        }
+    }
+}
+
+/// A number that counts toward a target, like sets this week.
+struct StatTile: View {
+    let label: String
+    let value: String
+    var of: String?
+    var note: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).label().foregroundStyle(Style.tertiary)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value).font(.stat).foregroundStyle(Style.text)
+                if let of {
+                    Text("/ \(of)").font(.footnote.weight(.medium).monospacedDigit()).foregroundStyle(Style.secondary)
+                }
+            }
+            if let note {
+                Text(note).font(.caption).foregroundStyle(Style.tertiary)
+            }
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small rounded tag: a zone, a range, a gym. The highlighted one is pink.
+struct Tag: View {
+    let text: String
+    var highlighted = false
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(highlighted ? Style.accent : Style.secondary)
+            .padding(.horizontal, Space.s)
+            .padding(.vertical, 5)
+            .background(highlighted ? Style.tint : Style.raised,
+                        in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
+    }
+}
+
+/// The one big pink action on a screen.
+struct PrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(Style.accentFill, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+/// A quieter action: pink text on a card's color.
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(Style.accent)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PrimaryButtonStyle {
+    static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+}
+
+extension ButtonStyle where Self == SecondaryButtonStyle {
+    static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+}
+
+/// A screen's main action, pinned above the tab bar with the page fading in behind it.
+struct BottomAction<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(.horizontal, Space.page)
+            .padding(.top, Space.xl)
+            .padding(.bottom, Space.s)
+            .background(LinearGradient(stops: [.init(color: Style.background.opacity(0), location: 0),
+                                               .init(color: Style.background, location: 0.34)],
+                                       startPoint: .top, endPoint: .bottom))
+    }
+}
+
+/// Two or three choices side by side, like Strength and Cardio.
+struct Switcher<Value: Hashable>: View {
+    let options: [(value: Value, title: String)]
+    @Binding var selection: Value
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options.indices, id: \.self) { index in
+                let option = options[index]
+                let on = option.value == selection
+                Button {
+                    withAnimation(Motion.change) { selection = option.value }
+                } label: {
+                    Text(option.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(on ? Style.text : Style.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background {
+                            if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Style.raised) }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+}
+
+/// One exercise in a list: its number, name, sets and load. In a superset the numbers sit on a pink wash.
+struct ExerciseRow: View {
+    let number: Int
+    let name: String
+    var sets: String = ""
+    var load: String = ""
+    var grouped = false
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Text(String(format: "%02d", number))
+                .font(.caption.weight(grouped ? .semibold : .regular).monospacedDigit())
+                .foregroundStyle(grouped ? Style.accent : Style.tertiary)
+                .frame(width: 30)
+            Text(name).font(.body.weight(.medium)).foregroundStyle(Style.text).lineLimit(1)
+            Spacer(minLength: Space.s)
+            HStack(spacing: Space.s) {
+                Text(sets).foregroundStyle(Style.secondary)
+                Text(load).foregroundStyle(Style.text)
+            }
+            .font(.footnote.monospacedDigit())
+            .lineLimit(1)
+        }
+        .frame(minHeight: 40)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Rows done together: a capsule of pink behind their numbers says they're one superset.
+struct SupersetGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(alignment: .leading) {
+                Capsule().fill(Style.tint).frame(width: 30).padding(.vertical, 7)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Superset")
+    }
+}
+
+/// A hairline between rows inside a card.
+struct RowDivider: View {
+    var body: some View {
+        Rectangle().fill(Style.line).frame(height: 1)
+    }
+}
