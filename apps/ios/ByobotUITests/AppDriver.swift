@@ -63,6 +63,11 @@ final class AppDriver: NSObject {
         tap("settings.open", timeout: timeout, file: file, line: line)
     }
 
+    /// Settings' back button, to the tab it opened from.
+    func closeSettings() {
+        app.navigationBars["Settings"].buttons.firstMatch.tap()
+    }
+
     func shot(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name

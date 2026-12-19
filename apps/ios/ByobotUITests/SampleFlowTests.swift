@@ -74,7 +74,7 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("settings.leave_demo").waitForExistence(timeout: 10))
         driver.shot("08 settings")
         driver.app.buttons["Dark"].tap()
-        driver.tap("settings.done")
+        driver.closeSettings()
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 10))
         driver.shot("08 today, dark")
         driver.openSettings()

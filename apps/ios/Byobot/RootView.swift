@@ -8,7 +8,6 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage(Appearance.key) private var appearance = Appearance.system
-    @State private var settings = false
 
     var body: some View {
         Group {
@@ -24,11 +23,6 @@ struct RootView: View {
                         .tabItem { AppTab.week.label }
                     NavigationStack { ProgressScreen() }
                         .tabItem { AppTab.progress.label }
-                }
-                .environment(\.showSettings, { settings = true })
-                .sheet(isPresented: $settings) {
-                    NavigationStack { SettingsView() }
-                        .byobotStyle()
                 }
             }
         }

@@ -2,18 +2,6 @@
 
 import SwiftUI
 
-/// Opens Settings from the gear at the top right of each tab.
-private struct ShowSettingsKey: EnvironmentKey {
-    static let defaultValue: () -> Void = {}
-}
-
-extension EnvironmentValues {
-    var showSettings: () -> Void {
-        get { self[ShowSettingsKey.self] }
-        set { self[ShowSettingsKey.self] = newValue }
-    }
-}
-
 /// A tab's page: its header, then cards down a scrolling column on the page color.
 struct Screen<Header: View, Content: View>: View {
     @ViewBuilder var header: Header
@@ -40,7 +28,6 @@ struct ScreenHeader<Trailing: View>: View {
     var subtitle: String?
     var turtle = false
     @ViewBuilder var trailing: Trailing
-    @Environment(\.showSettings) private var showSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
@@ -49,8 +36,7 @@ struct ScreenHeader<Trailing: View>: View {
                 Text(eyebrow).label().foregroundStyle(Style.accent)
                 Spacer(minLength: Space.s)
                 trailing
-                RoundButton(symbol: "gearshape", label: "Settings", action: showSettings)
-                    .identifier(.settingsOpen)
+                SettingsGear()
             }
             Text(title).font(.screenTitle).foregroundStyle(Style.text)
                 .padding(.top, Space.xs)
@@ -69,22 +55,21 @@ extension ScreenHeader where Trailing == EmptyView {
     }
 }
 
-/// A 40-point round button on a card's color, like Settings.
-struct RoundButton: View {
-    let symbol: String
-    let label: String
-    let action: () -> Void
-
+/// The round gear at the top right of each tab, which opens Settings.
+private struct SettingsGear: View {
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
+        NavigationLink {
+            SettingsView()
+        } label: {
+            Image(systemName: "gearshape")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Style.secondary)
                 .frame(width: 40, height: 40)
                 .background(Style.surface, in: Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .accessibilityLabel("Settings")
+        .identifier(.settingsOpen)
     }
 }
 
