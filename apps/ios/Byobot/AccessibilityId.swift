@@ -24,7 +24,6 @@ enum AccessibilityId: String {
     case todaySample = "today.sample"
     case todayEmpty = "today.empty"
     case todayPlanLine = "today.plan_line"
-    case todayMore = "today.more"
 
     case weekContinue = "week.continue"
     case weekEmpty = "week.empty"
