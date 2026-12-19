@@ -369,6 +369,20 @@ pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Re
     Ok(one(store.write(actor, &[change])?))
 }
 
+/// A planned session's next version, written over `current` (an event) for `reason`.
+pub(crate) fn replan_from(
+    store: &mut Store,
+    actor: &Value,
+    rid: &str,
+    current: &Value,
+    payload: Value,
+    reason: Option<&str>,
+) -> Result<Value> {
+    let mut change = planned(store, rid, payload, Some(current))?;
+    change.reason = reason.map(String::from);
+    Ok(one(store.write(actor, &[change])?))
+}
+
 /// A planned session's version made from `current` (an event): parts keep their ids, and only what it names that
 /// `current` didn't must exist.
 fn planned(store: &mut Store, rid: &str, payload: Value, current: Option<&Value>) -> Result<Change> {

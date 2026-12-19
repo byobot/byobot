@@ -10,6 +10,7 @@ mod hlc;
 pub mod ids;
 mod index;
 pub mod library;
+mod live;
 mod mappers;
 pub mod query;
 pub mod reads;

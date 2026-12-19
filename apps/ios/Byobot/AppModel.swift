@@ -352,6 +352,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// While a workout is on screen, take in what your agent changed in it every few seconds, until cancelled. Each
+    /// sync runs on its own, so cancelling this never cuts one short.
+    func followWorkout() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, server != nil else { continue }
+            await Task { await sync() }.value
+        }
+    }
+
     /// A sync a moment after a write, so a burst of sets goes in one.
     private func syncShortly() {
         guard server != nil else { return }

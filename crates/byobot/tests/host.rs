@@ -460,7 +460,7 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
 }
 
 /// Every command the server offers. A new one is added here and to `hostile`.
-const SERVED: [&str; 21] = [
+const SERVED: [&str; 24] = [
     "conflicts",
     "connect_whoop",
     "correct",
@@ -482,6 +482,9 @@ const SERVED: [&str; 21] = [
     "undo",
     "validate",
     "versions",
+    "workout_move",
+    "workout_now",
+    "workout_swap",
 ];
 
 #[test]
@@ -534,6 +537,9 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         "status" => json!({}),
         "undo" => json!({"event_id": event["id"]}),
         "validate" => json!({"kind": "event", "document": event}),
+        "workout_move" => json!({"id": record, "to": 200}),
+        "workout_now" => json!({}),
+        "workout_swap" => json!({"effort": record, "to": "barbell_back_squat", "reason": "taken"}),
         _ => panic!("{tool} is served: give it hostile arguments here"),
     }
 }

@@ -17,6 +17,9 @@ struct ByobotApp: App {
             RootView()
                 .environmentObject(model)
                 .byobotStyle()
+                .task(id: phase == .active && model.book.activeSession != nil) {
+                    if phase == .active, model.book.activeSession != nil { await model.followWorkout() }
+                }
         }
         .onChange(of: phase) { _, now in
             switch now {
