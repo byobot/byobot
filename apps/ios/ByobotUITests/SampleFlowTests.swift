@@ -62,6 +62,9 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(past.waitForExistence(timeout: 10))
         XCTAssertTrue(past.label.contains("Lower body"))
         driver.shot("07 progress")
+        driver.app.buttons["Cardio"].tap()
+        XCTAssertTrue(driver.find("progress.cardio_empty").waitForExistence(timeout: 10))
+        driver.shot("07 cardio")
     }
 
     func testSettingsLeavesTheSample() {
@@ -70,6 +73,12 @@ final class SampleFlowTests: XCTestCase {
         driver.openSettings()
         XCTAssertTrue(driver.find("settings.leave_demo").waitForExistence(timeout: 10))
         driver.shot("08 settings")
+        driver.app.buttons["Dark"].tap()
+        driver.tap("settings.done")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 10))
+        driver.shot("08 today, dark")
+        driver.openSettings()
+        driver.app.buttons["Automatic"].tap()
         driver.tap("settings.leave_demo")
         XCTAssertTrue(driver.find("welcome.sample").waitForExistence(timeout: 10))
         driver.shot("09 welcome")
