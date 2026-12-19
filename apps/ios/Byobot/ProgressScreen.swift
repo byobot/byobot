@@ -33,7 +33,7 @@ struct ProgressScreen: View {
             StatTile(label: "Sessions", value: "\(recent.count)", note: "\(Self.perWeek(recent.count)) a week")
             StatTile(label: "Sets", value: "\(sets)", note: "\(Self.perWeek(sets)) a week")
         }
-        Text("Sessions").label().foregroundStyle(Style.tertiary).padding(.top, Space.s)
+        Text("All sessions").label().foregroundStyle(Style.tertiary).padding(.top, Space.s)
         Card(padding: 6) {
             if model.book.finishedSessions.isEmpty {
                 DozeNote(text: "Sessions you finish show up here.", identifier: .progressEmpty)

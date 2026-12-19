@@ -146,22 +146,6 @@ struct StatTile: View {
     }
 }
 
-/// A small rounded tag: a zone, a range, a gym. The highlighted one is pink.
-struct Tag: View {
-    let text: String
-    var highlighted = false
-
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold).monospacedDigit())
-            .foregroundStyle(highlighted ? Style.accent : Style.secondary)
-            .padding(.horizontal, Space.s)
-            .padding(.vertical, 5)
-            .background(highlighted ? Style.tint : Style.raised,
-                        in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
-    }
-}
-
 /// The one big pink action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -243,7 +227,7 @@ struct Switcher<Value: Hashable>: View {
 }
 
 /// One exercise in a list: its number, name, sets and load. In a superset the numbers sit on a pink wash.
-struct ExerciseRow: View {
+struct PlanRow: View {
     let number: Int
     let name: String
     var sets: String = ""

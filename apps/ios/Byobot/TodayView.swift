@@ -137,7 +137,7 @@ private struct SessionCard: View {
 
     private func row(_ workout: Workout, _ exercise: Exercise, _ number: Int, grouped: Bool) -> some View {
         let line = Format.setsAndLoad(exercise)
-        return ExerciseRow(number: number, name: workout.name(exercise.activityId), sets: line.sets, load: line.load,
+        return PlanRow(number: number, name: workout.name(exercise.activityId), sets: line.sets, load: line.load,
                            grouped: grouped)
             .identifier(AccessibilityId.child(.todayPlanLine, exercise.activityId))
     }
