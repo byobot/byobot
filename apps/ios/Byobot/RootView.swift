@@ -1,4 +1,5 @@
-// Four tabs: today's session first, then the week, history and settings, once this phone holds your logbook.
+// Three tabs once this phone holds your logbook: today's training, this week from Monday, and your progress. Settings
+// opens from the gear at the top right of each.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -8,6 +9,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @State private var settings = false
 
     var body: some View {
         Group {
@@ -19,15 +21,19 @@ struct RootView: View {
                 TabView {
                     TodayView()
                         .tabItem { AppTab.today.label }
-                    NavigationStack { PlanView() }
+                    NavigationStack { WeekView() }
                         .tabItem { AppTab.week.label }
-                    NavigationStack { HistoryView() }
-                        .tabItem { AppTab.history.label }
+                    NavigationStack { ProgressScreen() }
+                        .tabItem { AppTab.progress.label }
+                }
+                .environment(\.showSettings, { settings = true })
+                .sheet(isPresented: $settings) {
                     NavigationStack { SettingsView() }
-                        .tabItem { AppTab.settings.label }
+                        .byobotStyle()
                 }
             }
         }
+        .background(Style.background)
         .alert("byobot", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}.identifier(.alertOk)
         } message: {
@@ -38,16 +44,23 @@ struct RootView: View {
 }
 
 private enum AppTab: String {
-    case today, week, history, settings
+    case today, week, progress
 
-    var label: some View { Label(rawValue, systemImage: symbol) }
+    var label: some View { Label(title, systemImage: symbol) }
+
+    private var title: String {
+        switch self {
+        case .today: "Today"
+        case .week: "This Week"
+        case .progress: "Progress"
+        }
+    }
 
     private var symbol: String {
         switch self {
-        case .today: "figure.strengthtraining.traditional"
+        case .today: "dumbbell"
         case .week: "calendar"
-        case .history: "clock.arrow.circlepath"
-        case .settings: "gearshape"
+        case .progress: "chart.line.uptrend.xyaxis"
         }
     }
 }

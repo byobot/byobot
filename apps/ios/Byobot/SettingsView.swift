@@ -9,6 +9,7 @@ import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var export: URL?
     @State private var leaving: UInt64?
     @State private var inviting = false
@@ -69,7 +70,15 @@ struct SettingsView: View {
                 ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
             }
         }
-        .navigationTitle("settings")
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden)
+        .background(Style.background)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }.identifier(.settingsDone)
+            }
+        }
         .confirmationDialog("Sign out?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
                             titleVisibility: .visible) {
             if leaving ?? 0 > 0 {

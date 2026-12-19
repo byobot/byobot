@@ -54,7 +54,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("6 finished")
         driver.tap("summary.close")
 
-        driver.openTab("settings")
+        driver.openSettings()
         let sync = driver.find("settings.sync")
         driver.tap("settings.sync")
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
