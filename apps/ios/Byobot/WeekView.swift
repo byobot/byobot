@@ -1,10 +1,9 @@
-// This week from Monday: how far along you are, then each day with what's planned and what's done.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import ByobotKit
 import SwiftUI
 
+/// This week from Monday: how far along you are, then each day with what's planned and what's done.
 struct WeekView: View {
     @EnvironmentObject var model: AppModel
 

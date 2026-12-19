@@ -1,5 +1,3 @@
-// The pieces every screen is built from: the page, its header, cards, tiles, tags, buttons and exercise rows.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import SwiftUI

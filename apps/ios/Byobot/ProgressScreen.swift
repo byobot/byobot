@@ -1,11 +1,10 @@
-// Progress for strength and cardio. Strength shows the last four weeks and every session you finished; cardio
-// fills in as runs, rides and swims come in.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import ByobotKit
 import SwiftUI
 
+/// Progress for strength and cardio. Strength shows the last four weeks and every session you finished; cardio
+/// fills in as runs, rides and swims come in.
 struct ProgressScreen: View {
     @EnvironmentObject var model: AppModel
     @State private var mode = Mode.strength

@@ -1,5 +1,4 @@
-// Three tabs once this phone holds your logbook: today's training, this week from Monday, and your progress. Settings
-// opens from the gear at the top right of each.
+// Today, This Week and Progress once this phone holds your logbook, with Settings behind each tab's gear.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 

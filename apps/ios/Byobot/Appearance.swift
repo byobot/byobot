@@ -1,9 +1,8 @@
-// Light, dark, or the phone's own setting, chosen in Settings.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import SwiftUI
 
+/// Light, dark, or the phone's own setting, chosen in Settings.
 enum Appearance: String, CaseIterable, Identifiable {
     case system, light, dark
 
