@@ -1,0 +1,19 @@
+{
+  "name": "Hack Machine Bulgarian Split Squat",
+  "load_type": "plate_loaded_machine",
+  "movement_type": "compound",
+  "fatigue": 3,
+  "resistance_curve": {
+    "stretch": 3,
+    "middle": 3,
+    "contract": 1
+  },
+  "targets": {
+    "main": [
+      "quads"
+    ],
+    "synergists": [
+      "glutes"
+    ]
+  }
+}
