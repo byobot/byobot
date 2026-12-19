@@ -14,7 +14,7 @@ struct TodayView: View {
         NavigationStack(path: $path) {
             Screen {
                 ScreenHeader(eyebrow: Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-                             title: "Today", subtitle: WeekProgress(model.book).line, turtle: true)
+                             title: "Today", subtitle: WeekProgress(model.book, days: LocalDate.week()).line, turtle: true)
             } content: {
                 if let active = model.book.activeSession {
                     current(active)
@@ -123,7 +123,7 @@ private struct SessionCard: View {
                 .foregroundStyle(Style.secondary)
                 .padding(.top, 2)
             RowDivider().padding(.top, Space.m)
-            ForEach(Array(runs(exercises).enumerated()), id: \.offset) { _, run in
+            ForEach(Array(numbered(workout.groups).enumerated()), id: \.offset) { _, run in
                 if run.count > 1 {
                     SupersetGroup {
                         ForEach(run) { row(workout, $0.exercise, $0.number, grouped: true) }
@@ -136,9 +136,8 @@ private struct SessionCard: View {
     }
 
     private func row(_ workout: Workout, _ exercise: Exercise, _ number: Int, grouped: Bool) -> some View {
-        let line = Format.setsAndLoad(exercise)
-        return PlanRow(number: number, name: workout.name(exercise.activityId), sets: line.sets, load: line.load,
-                           grouped: grouped)
+        PlanRow(number: number, name: workout.name(exercise.activityId), sets: exercise.sets,
+                load: exercise.load ?? "", grouped: grouped)
             .identifier(AccessibilityId.child(.todayPlanLine, exercise.activityId))
     }
 
@@ -147,18 +146,15 @@ private struct SessionCard: View {
         return "\(count) exercise\(count == 1 ? "" : "s") · \(total) set\(total == 1 ? "" : "s")"
     }
 
-    /// Exercises numbered from 1, in runs that share a block: a run of two or more is a superset.
-    private func runs(_ exercises: [Exercise]) -> [[Numbered]] {
-        var out: [[Numbered]] = []
-        for (index, exercise) in exercises.enumerated() {
-            let item = Numbered(exercise: exercise, number: index + 1)
-            if let last = out.last?.last, last.exercise.block.id == exercise.block.id, exercise.block.efforts.count > 1 {
-                out[out.count - 1].append(item)
-            } else {
-                out.append([item])
+    /// The groups with each exercise numbered from 1 in order.
+    private func numbered(_ groups: [[Exercise]]) -> [[Numbered]] {
+        var next = 0
+        return groups.map { group in
+            group.map { exercise in
+                next += 1
+                return Numbered(exercise: exercise, number: next)
             }
         }
-        return out
     }
 }
 
@@ -168,23 +164,7 @@ private struct Numbered: Identifiable {
     var id: String { exercise.id }
 }
 
-/// Where this week stands, from Monday.
-struct WeekProgress {
-    let sessionsPlanned: Int
-    let sessionsDone: Int
-    let setsPlanned: Int
-    let setsDone: Int
-
-    init(_ book: Book) {
-        let finished = Set(book.finishedSessions.compactMap(\.plannedSessionId))
-        sessionsPlanned = book.plannedSessions.count
-        sessionsDone = book.plannedSessions.filter { finished.contains($0.id) }.count
-        setsPlanned = book.plannedSessions.reduce(0) { $0 + $1.plannedCount }
-        setsDone = book.plannedSessions.reduce(0) { sum, session in
-            sum + min(session.plannedCount, book.logged(for: session).values.reduce(0) { $0 + $1.count })
-        }
-    }
-
+extension WeekProgress {
     /// `2 of 4 sessions done this week`, or nil with nothing planned.
     var line: String? {
         sessionsPlanned == 0 ? nil : "\(sessionsDone) of \(sessionsPlanned) sessions done this week"

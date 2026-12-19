@@ -19,14 +19,6 @@ enum Format {
         (exercise.total > 1 ? "\(exercise.total) × " : "") + metrics(exercise.effort.metrics)
     }
 
-    /// `4 × 6` and `185 lb`: sets with reps or time, and the load, for an exercise row.
-    static func setsAndLoad(_ exercise: Exercise) -> (sets: String, load: String) {
-        let metrics = exercise.effort.metrics ?? [:]
-        let each = metrics["reps"]?.display ?? metrics["duration"]?.display ?? metrics["distance"]?.display
-        let sets = each.map { "\(exercise.total) × \($0)" } ?? "\(exercise.total) set\(exercise.total == 1 ? "" : "s")"
-        return (sets, metrics["load"]?.display ?? "")
-    }
-
     /// `free_weights` as `Free Weights`.
     static func words(_ name: String) -> String {
         name.replacingOccurrences(of: "_", with: " ").capitalized

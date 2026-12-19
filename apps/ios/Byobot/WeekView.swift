@@ -8,8 +8,8 @@ struct WeekView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        let progress = WeekProgress(model.book)
-        let days = Self.days()
+        let days = LocalDate.week()
+        let progress = WeekProgress(model.book, days: days)
         Screen {
             ScreenHeader(eyebrow: Self.range(days), title: "This Week")
         } content: {
@@ -31,13 +31,13 @@ struct WeekView: View {
                 .identifier(.weekContinue)
             }
             Card(padding: 6) {
-                if model.book.plannedSessions.isEmpty {
+                if model.book.plannedSessions(on: days).isEmpty {
                     Text("Nothing planned this week.").font(.subheadline).foregroundStyle(Style.secondary)
                         .padding(Space.m)
                         .identifier(.weekEmpty)
                 }
                 ForEach(days, id: \.self) { day in
-                    DayRow(date: day, sessions: model.book.plannedSessions.filter { $0.day == day })
+                    DayRow(date: day, sessions: model.book.plannedSessions(on: [day]))
                 }
             }
             if model.book.activeSession == nil {
@@ -50,13 +50,6 @@ struct WeekView: View {
                 .identifier(.weekUnplanned)
             }
         }
-    }
-
-    /// Monday to Sunday of this week, as `YYYY-MM-DD`.
-    static func days(calendar: Calendar = .contract) -> [String] {
-        let weekday = calendar.component(.weekday, from: Date())
-        let sinceMonday = (weekday + 5) % 7
-        return (0..<7).map { LocalDate.adding(days: $0 - sinceMonday, calendar: calendar) }
     }
 
     /// `Dec 14 – 20`, or `Dec 28 – Jan 3`.
