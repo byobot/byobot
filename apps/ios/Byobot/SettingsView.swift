@@ -10,8 +10,10 @@ import UIKit
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var export: URL?
     @State private var leaving: UInt64?
     @State private var inviting = false
+    @State private var whoop: URL?
 
     var body: some View {
         Form {
@@ -65,7 +67,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts. It never reads nutrition or cycle tracking. Where byobot connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
                 }
-                ServerSection(leaving: $leaving, inviting: $inviting)
+                ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
             }
         }
         .navigationTitle("Settings")
@@ -80,7 +82,7 @@ struct SettingsView: View {
         .confirmationDialog("Sign out?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
                             titleVisibility: .visible) {
             if leaving ?? 0 > 0 {
-                Button("Export logbook") { Task { if let file = await model.exportLogbook() { share(file) } } }
+                Button("Export logbook") { Task { export = await model.exportLogbook() } }
                     .identifier(.settingsExportUnsent)
             }
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
@@ -90,16 +92,30 @@ struct SettingsView: View {
                  ? "\(leaving ?? 0) changes haven't reached your server, and signing out removes them from this phone. Export the logbook first to keep them."
                  : "This phone's copy of your logbook goes. Your server keeps it.")
         }
+        .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { done() } })) {
+            if let export { ShareSheet(file: export, finished: done) }
+        }
         .sheet(isPresented: $inviting) { InviteSheet() }
+        .sheet(isPresented: Binding(get: { whoop != nil }, set: { if !$0 { whoop = nil } }),
+               onDismiss: { Task { await model.readAccount() } }) {
+            if let whoop { WebPage(url: whoop) { self.whoop = nil } }
+        }
+    }
+
+    /// The export leaves the phone only through the share sheet.
+    private func done() {
+        if let folder = export?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
+        export = nil
     }
 }
 
 /// Your byobot server: this phone keeps in step with it.
 private struct ServerSection: View {
     @EnvironmentObject var model: AppModel
+    @Binding var export: URL?
     @Binding var leaving: UInt64?
     @Binding var inviting: Bool
-    @State private var page = ServerPage()
+    @Binding var whoop: URL?
 
     var body: some View {
         Section {
@@ -116,12 +132,7 @@ private struct ServerSection: View {
                 }
                 switch model.serverAccount?.whoop {
                 case .notConnected:
-                    Button("Connect WHOOP") {
-                        Task {
-                            guard let link = await model.whoopLink() else { return }
-                            page.open(link) { Task { await model.readAccount() } }
-                        }
-                    }
+                    Button("Connect WHOOP") { Task { whoop = await model.whoopLink() } }
                         .identifier(.settingsWhoop)
                 case .connected:
                     LabeledContent("WHOOP", value: "Connected").identifier(.settingsWhoopConnected)
@@ -135,7 +146,7 @@ private struct ServerSection: View {
             } else {
                 SignInForm()
             }
-            Button("Export logbook") { Task { if let file = await model.exportLogbook() { share(file) } } }
+            Button("Export logbook") { Task { export = await model.exportLogbook() } }
                 .identifier(.settingsExport)
             Button("Sign out", role: .destructive) { Task { leaving = await model.unsent() } }
                 .tint(Style.danger)
@@ -149,36 +160,42 @@ private struct ServerSection: View {
     }
 }
 
-/// Puts a UIKit screen that closes itself, such as Safari or the share sheet, over whatever is showing.
-@MainActor private func present(_ screen: UIViewController) {
-    let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-    guard var top = window?.rootViewController else { return }
-    while let next = top.presentedViewController { top = next }
-    top.present(screen, animated: true)
-}
+private struct ShareSheet: UIViewControllerRepresentable {
+    let file: URL
+    let finished: @MainActor () -> Void
 
-/// The export leaves the phone only through the share sheet, and its folder goes once the sheet closes.
-@MainActor private func share(_ file: URL) {
-    let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-    sheet.completionWithItemsHandler = { _, _, _, _ in
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in finished() }
+        return controller
     }
-    present(sheet)
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// A page of your server's, such as its WHOOP sign-in, in Safari inside the app.
-private final class ServerPage: NSObject, SFSafariViewControllerDelegate {
-    private var closed: @MainActor () -> Void = {}
+/// A page of your server's, such as its WHOOP sign-in, in a browser inside the app.
+private struct WebPage: UIViewControllerRepresentable {
+    let url: URL
+    let finished: @MainActor () -> Void
 
-    @MainActor func open(_ url: URL, closed: @escaping @MainActor () -> Void) {
-        self.closed = closed
+    func makeUIViewController(context: Context) -> SFSafariViewController {
         let page = SFSafariViewController(url: url)
-        page.delegate = self
-        present(page)
+        page.delegate = context.coordinator
+        return page
     }
 
-    func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
-        MainActor.assumeIsolated { closed() }
+    func updateUIViewController(_ page: SFSafariViewController, context: Context) {}
+
+    func makeCoordinator() -> Done { Done(finished) }
+
+    final class Done: NSObject, SFSafariViewControllerDelegate {
+        let finished: @MainActor () -> Void
+
+        init(_ finished: @escaping @MainActor () -> Void) { self.finished = finished }
+
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+            MainActor.assumeIsolated { finished() }
+        }
     }
 }
 
