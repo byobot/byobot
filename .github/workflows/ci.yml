@@ -375,9 +375,10 @@ jobs:
           name: iphone-screenshots-${{ matrix.copy }}
           path: ${{ runner.temp }}/screenshots
 
-  # The required check, on Linux: it passes when the app is unchanged, and otherwise only when every Mac run passed.
+  # The check the merge rules require, so a skipped or failed Mac run never reads as a pass:
+  # it passes when the app is unchanged, and otherwise only when every Mac run passed.
   ios_required:
-    name: iPhone app tests, required
+    name: iPhone app
     needs: [app_changed, ios]
     if: always()
     runs-on: ubuntu-latest
