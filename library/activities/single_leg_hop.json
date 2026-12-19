@@ -1,0 +1,21 @@
+{
+  "name": "Single Leg Hop",
+  "load_type": "bodyweight",
+  "movement_type": "compound",
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 2,
+    "middle": 2,
+    "contract": 2
+  },
+  "targets": {
+    "main": [
+      "calves",
+      "glutes",
+      "quads"
+    ],
+    "synergists": [
+      "abductors"
+    ]
+  }
+}
