@@ -746,7 +746,7 @@ fn describe_shows_each_columns_nulls_range_and_commonest_values() {
             (m.as_str(), h),
             ("no table or view named \"location\"", json!({"table": "location", "did_you_mean": ["locations"]}))
         ),
-        other => panic!("{other:?}"),
+        other => panic!("the time limit didn't stop a query that runs for minutes: {other:?}"),
     }
 }
 
@@ -785,9 +785,12 @@ fn a_query_is_held_to_its_size_and_time() {
     );
     let cross_join_of_the_counter = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) \
          SELECT sum((a.i * b.i) % (a.i + b.i)) FROM n a, n b";
-    let started = std::time::Instant::now();
-    assert_eq!(refused(cross_join_of_the_counter, 0.2), "query stopped after 0.2 s; narrow it or add a LIMIT");
-    assert!(started.elapsed().as_secs_f64() < 2.0, "{:?}", started.elapsed());
+    let (sent, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sent.send(query::query(&path, cross_join_of_the_counter, 1000, 0.2)));
+    match answer.recv_timeout(std::time::Duration::from_secs(2)) {
+        Ok(Err(Error::Invalid(m))) => assert_eq!(m, "query stopped after 0.2 s; narrow it or add a LIMIT"),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
