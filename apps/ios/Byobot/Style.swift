@@ -1,5 +1,5 @@
-// The app's look, the CLI's: monospaced type, square edges, pink as the accent.
-// Success, warning and error keep their own colors. Each pair clears WCAG AA.
+// The app's look, Ink: cool neutrals on the turtle's ink, pink as the one accent, the system font with even-width
+// digits, rounded cards. Every color has a light and a dark value, and each text pair clears WCAG AA.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -9,43 +9,137 @@ import UIKit
 extension View {
     /// Applied at the root and on each sheet.
     func byobotStyle() -> some View {
-        fontDesign(.monospaced)
-            .buttonBorderShape(.roundedRectangle(radius: 0))
+        tint(Style.accent)
+            .buttonBorderShape(.roundedRectangle(radius: Radius.control))
     }
 }
 
 enum Style {
+    /// The page behind everything: ink in dark mode, a cool off-white in light.
+    static let background = Color(uiColor: Bars.background)
+    /// Cards and grouped rows.
+    static let surface = adaptive(0xFFFFFF, 0x212329)
+    /// Inside a card: the selected day, a track behind a bar.
+    static let raised = adaptive(0xE6E7ED, 0x2A2D35)
+    /// Hairlines between rows.
+    static let line = Color(uiColor: Bars.line)
+
+    static let text = Color(uiColor: Bars.text)
+    static let secondary = adaptive(0x565A66, 0xAAAEB9)
+    static let tertiary = Color(uiColor: Bars.tertiary)
+
+    /// Pink as text and icons.
+    static let accent = Color(uiColor: Bars.accent)
     /// Pink fill behind a white label. The darker pink in both modes, so the label clears AA.
     static let accentFill = Color("AccentFill")
-    /// Success, warning and error as text. Light hex, then dark.
+    /// A light wash of pink, behind a superset's numbers.
+    static let tint = adaptive(0xC4126A, 0xF25FA4, lightAlpha: 0.12, darkAlpha: 0.18)
+
+    /// Success, warning and error as text.
     static let success = adaptive(0x23863C, 0x2CAA4C)
     static let warning = adaptive(0xAB6400, 0xD87F00)
-    static let danger = adaptive(0xEA0C00, 0xFF5D53)
+    static let danger = adaptive(0xD20B00, 0xFF5D53)
     /// Destructive fills, white label. The darker red in both modes.
     static let dangerFill = adaptive(0xEA0C00, 0xEA0C00)
 
-    /// Navigation and tab bars are UIKit's, so they take the type here.
+    /// Sets per muscle from none to the most: gray through soft pink to full pink.
+    static let heat = [adaptive(0xD5D8DF, 0x41434C), adaptive(0xF4C2D9, 0x7A2A52), adaptive(0xEE8DB9, 0xA82766),
+                       adaptive(0xF0509A, 0xD92A7B), adaptive(0xE0006F, 0xFF2E88)]
+
+    /// The heat step for a week's sets: none, under 4, under 7, under 10, 10 and up.
+    static func heat(sets: Double) -> Color {
+        heat[sets <= 0 ? 0 : sets < 4 ? 1 : sets < 7 ? 2 : sets < 10 ? 3 : 4]
+    }
+
+    /// Navigation and tab bars are UIKit's, so they take their colors here.
     static func setUpBars() {
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: mono(.largeTitle, .bold)]
-        UINavigationBar.appearance().titleTextAttributes = [.font: mono(.headline, .semibold)]
-        UITabBarItem.appearance().setTitleTextAttributes([.font: mono(.caption2, .medium)], for: .normal)
+        let bar = UITabBarAppearance()
+        bar.configureWithOpaqueBackground()
+        bar.backgroundColor = Bars.background
+        bar.shadowColor = Bars.line
+        let off = Bars.tertiary, on = Bars.accent
+        for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
+            item.normal.iconColor = off
+            item.normal.titleTextAttributes = [.foregroundColor: off]
+            item.selected.iconColor = on
+            item.selected.titleTextAttributes = [.foregroundColor: on]
+        }
+        UITabBar.appearance().standardAppearance = bar
+        UITabBar.appearance().scrollEdgeAppearance = bar
+
+        let nav = UINavigationBarAppearance()
+        nav.configureWithTransparentBackground()
+        let title = Bars.text
+        nav.titleTextAttributes = [.foregroundColor: title]
+        nav.largeTitleTextAttributes = [.foregroundColor: title]
+        UINavigationBar.appearance().standardAppearance = nav
+        UINavigationBar.appearance().scrollEdgeAppearance = nav
     }
 
-    /// SF Mono at a text style's size, scaled with Dynamic Type.
-    private static func mono(_ style: UIFont.TextStyle, _ weight: UIFont.Weight) -> UIFont {
-        let size = UIFont.preferredFont(forTextStyle: style,
-                                        compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
-        return UIFontMetrics(forTextStyle: style).scaledFont(for: .monospacedSystemFont(ofSize: size, weight: weight))
+    private static func adaptive(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
+        Color(uiColor: ui(light, dark, lightAlpha: lightAlpha, darkAlpha: darkAlpha))
     }
 
-    /// One sRGB color for light mode and one for dark, each meeting AA on that mode's background.
-    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
+    /// One sRGB color for light mode and one for dark.
+    fileprivate static func ui(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> UIColor {
+        UIColor { traits in
+            let isDark = traits.userInterfaceStyle == .dark
+            let hex = isDark ? dark : light
             return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255,
-                            green: CGFloat((hex >> 8) & 0xFF) / 255,
-                            blue: CGFloat(hex & 0xFF) / 255,
-                            alpha: 1)
-        })
+                           green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255,
+                           alpha: isDark ? darkAlpha : lightAlpha)
+        }
+    }
+}
+
+/// The colors UIKit's bars need too, as UIKit colors.
+private enum Bars {
+    static let background = Style.ui(0xF2F3F7, 0x18191E)
+    static let line = Style.ui(0xE3E5EA, 0x2E3038)
+    static let text = Style.ui(0x18191E, 0xF2F3F6)
+    static let tertiary = Style.ui(0x676B77, 0x868A96)
+    static let accent = Style.ui(0xC4126A, 0xF25FA4)
+}
+
+/// Spacing, on a 4-point grid.
+enum Space {
+    static let xs: CGFloat = 4
+    static let s: CGFloat = 8
+    static let m: CGFloat = 12
+    static let l: CGFloat = 16
+    /// The page's side margin.
+    static let page: CGFloat = 20
+    static let xl: CGFloat = 24
+}
+
+/// Corner radii, from a small tag to a card.
+enum Radius {
+    static let tag: CGFloat = 8
+    static let control: CGFloat = 13
+    static let tile: CGFloat = 16
+    static let button: CGFloat = 18
+    static let card: CGFloat = 22
+}
+
+/// How things move: quick for a press, smooth for a change of state. Both follow Reduce Motion.
+enum Motion {
+    static let press = Animation.snappy(duration: 0.18)
+    static let change = Animation.smooth(duration: 0.3)
+}
+
+extension Font {
+    /// A screen's title: Today, This Week, Progress.
+    static let screenTitle = Font.largeTitle.bold()
+    /// A card's title: the session's name.
+    static let cardTitle = Font.title2.bold()
+    /// A big number in a tile.
+    static let stat = Font.title2.weight(.bold).monospacedDigit()
+}
+
+extension Text {
+    /// The small capitals above a card or a section.
+    func label() -> some View {
+        font(.caption.weight(.semibold)).textCase(.uppercase).tracking(0.7)
     }
 }
