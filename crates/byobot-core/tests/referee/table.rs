@@ -96,7 +96,7 @@ fn names_are_lowercase_and_unique() {
     assert_eq!(named(|c| c.destructive), ["remove", "erase", "undo", "resolve"]);
     assert_eq!(
         named(|c| c.writes && !c.destructive),
-        ["log", "edit", "correct", "exclude", "same_as", "import activities"]
+        ["log", "edit", "correct", "exclude", "same_as", "import activities", "workout swap", "workout move"]
     );
     assert_eq!(named(|c| !c.agents), ["erase"]);
     assert_eq!(named(|c| c.agents && !c.server), ["sync refused"], "a server keeps no refusals");

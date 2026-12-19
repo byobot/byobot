@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::error::{Error, Result, invalid};
+use crate::live;
 use crate::query;
 use crate::reads::{self, Detail};
 use crate::review;
@@ -770,6 +771,58 @@ fn table() -> Vec<Command> {
                 synergist, 0.5 for each shared synergist, less 1.5 for each main muscle the original doesn't work and \
                 1 for each it leaves out.",
         )
+        .on_server(),
+        command(
+            "workout now",
+            "The workout in progress: its plan in order, with each exercise's sets logged so far, and every change \
+             made to the plan since it started, with who made it and when.",
+            vec![],
+            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "planned_session", "changes"])),
+        )
+        .about(
+            "An exercise swapped since the start has planned_activity_id, the activity it started as. Change the \
+             workout with `workout swap` and `workout move`; the app shows each change as it syncs.",
+        )
+        .on_server(),
+        command(
+            "workout swap",
+            "Do another activity in place of an exercise in the workout in progress. Sets already logged keep the \
+             activity they were done with; the rest are done as the new one.",
+            vec![
+                param("effort", Text, "The planned effort's id, from `workout now`.").required().positional(),
+                param("to", Text, "The activity to do instead.").required().positional(),
+                param("targets", Json, "New targets as metrics. Left out, swapping back to the activity it \
+                       started as brings back its targets, and any other swap keeps them but load.")
+                .types(&["object"]),
+                param("reason", Text, "Why, in a few words. The app shows it."),
+            ],
+            |store, actor, args| {
+                let (effort, to) = (args.need("effort"), args.need("to"));
+                let targets = Some(args.json("targets")).filter(|t| !t.is_null());
+                Ok(events(vec![live::swap(store, actor, effort, to, targets, args.text("reason"))?]))
+            },
+        )
+        .about("For a swap, take one from `swap list`.")
+        .writes()
+        .on_server(),
+        command(
+            "workout move",
+            "Move a block, with every exercise in it such as a superset, to another place in the workout in \
+             progress; or move an exercise within its superset.",
+            vec![
+                param("id", Text, "The block's or planned effort's id, from `workout now`. An exercise alone in \
+                       its block moves with it.")
+                .required()
+                .positional(),
+                param("to", Integer, "Where it goes, counting from 1.").required().positional().bounds(1, 200),
+                param("reason", Text, "Why, in a few words. The app shows it."),
+            ],
+            |store, actor, args| {
+                let moved = live::move_to(store, actor, args.need("id"), args.number("to"), args.text("reason"))?;
+                Ok(events(vec![moved]))
+            },
+        )
+        .writes()
         .on_server(),
         command(
             "effort history",
