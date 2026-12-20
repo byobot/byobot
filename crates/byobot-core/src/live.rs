@@ -72,7 +72,7 @@ fn activities(payload: &Value) -> BTreeMap<String, String> {
 }
 
 /// What one change did: the exercises it swapped, whether it moved any, and whether it changed anything else.
-fn change(store: &Store, event: &Value) -> Result<Value> {
+fn summary(store: &Store, event: &Value) -> Result<Value> {
     let prev = event["prev"].as_array().and_then(|p| p.first()).map(text);
     let before = match prev {
         Some(p) => store.event(&p)?.map(|e| e["payload"].clone()).unwrap_or(Value::Null),
@@ -126,6 +126,14 @@ fn without_order(payload: &Value) -> Value {
     out
 }
 
+/// How many sets of each planned effort the session `session_id` has logged.
+fn logged(store: &Store, session_id: String) -> Result<BTreeMap<String, i64>> {
+    let sql = "SELECT planned_effort_id, count(*) AS sets FROM efforts \
+               WHERE session_id = ? AND planned_effort_id IS NOT NULL GROUP BY planned_effort_id";
+    let rows = objects(store, sql, &[SqlValue::Text(session_id)])?;
+    Ok(rows.into_iter().map(|r| (text(&r["planned_effort_id"]), r["sets"].as_i64().unwrap_or_default())).collect())
+}
+
 /// The workout in progress, its plan in order with what's done, and every change made since it started.
 pub fn now(store: &Store) -> Result<Value> {
     let live = live(store)?;
@@ -135,12 +143,7 @@ pub fn now(store: &Store) -> Result<Value> {
     let Some(current) = store.current("planned_session", &rid)? else { return Ok(out) };
     let (base, after) = changes(store, &live, &rid)?;
     let planned = base.as_ref().map(|b| activities(&b["payload"])).unwrap_or_default();
-    let sql = "SELECT planned_effort_id, count(*) AS sets FROM efforts \
-               WHERE session_id = ? AND planned_effort_id IS NOT NULL GROUP BY planned_effort_id";
-    let logged: BTreeMap<String, Value> = objects(store, sql, &[SqlValue::Text(session_id)])?
-        .into_iter()
-        .map(|r| (text(&r["planned_effort_id"]), r["sets"].clone()))
-        .collect();
+    let logged = logged(store, session_id)?;
     let names: BTreeMap<String, Value> = objects(store, "SELECT id, name FROM activities", &[])?
         .into_iter()
         .map(|r| (text(&r["id"]), r["name"].clone()))
@@ -149,12 +152,12 @@ pub fn now(store: &Store) -> Result<Value> {
     for e in efforts_mut(&mut plan) {
         let (id, activity) = (text(&e["id"]), text(&e["activity_id"]));
         e["name"] = names.get(&activity).cloned().unwrap_or(Value::Null);
-        e["sets_logged"] = logged.get(&id).cloned().unwrap_or_else(|| 0.into());
+        e["sets_logged"] = logged.get(&id).copied().unwrap_or_default().into();
         if let Some(own) = planned.get(&id).filter(|own| **own != activity) {
             e["planned_activity_id"] = own.clone().into();
         }
     }
-    let changes = after.iter().map(|e| change(store, e)).collect::<Result<Vec<_>>>()?;
+    let changes = after.iter().map(|e| summary(store, e)).collect::<Result<Vec<_>>>()?;
     out["planned_session"] = json!({"id": rid, "name": plan["name"], "blocks": plan["blocks"]});
     out["changes"] = changes.into();
     if store.record("planned_session", &rid)?.is_some_and(|r| r.conflict) {
@@ -237,3 +240,4 @@ pub fn move_to(store: &mut Store, actor: &Value, id: &str, position: i64, reason
     list.insert(to, moved);
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }
+
