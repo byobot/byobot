@@ -784,8 +784,9 @@ fn table() -> Vec<Command> {
             |store, _, _| Ok(untrusted(live::now(store)?, &["session", "planned_session", "changes"])),
         )
         .about(
-            "An exercise swapped since the start has planned_activity_id, the activity it started as. Change the \
-             workout with `workout swap`, `workout change` and `workout move`; the app shows each change as it syncs.",
+            "An exercise swapped since the start has planned_activity_id, the activity it started as. A change's \
+             targeted lists the targets and rounds it changed, each from and to. Change the workout with `workout \
+             swap`, `workout change` and `workout move`; the app shows each change as it syncs.",
         )
         .on_server(),
         command(

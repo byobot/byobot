@@ -220,6 +220,16 @@ fn an_agent_lightens_the_next_sets_and_the_workout_shows_what_changed() {
     assert_eq!(block(&now, "squat")["rounds"], 2, "an exercise alone in its block stands for it");
     let change = &now["changes"][0];
     assert_eq!((change["by"].clone(), change["reason"].clone()), (coach(), json!("Bar speed is slow")));
+    assert_eq!(
+        change["targeted"],
+        json!([
+            {"id": "squat", "rounds": {"from": 3, "to": 2}},
+            {"id": "squat_1", "targets": {"load": {"from": {"value": 100, "unit": "kg"}, "to": {"value": 90, "unit": "kg"}},
+                "rir": {"from": null, "to": {"value": 2}}}}
+        ])
+    );
+    let unchanged = (change["swapped"].clone(), change["moved"].clone(), change["edited"].clone());
+    assert_eq!(unchanged, (json!([]), json!(false), json!(false)));
 
     let sets = gym.run(&me(), "list", json!({"kind": "effort"}));
     assert_eq!(sets["items"][0]["metrics"], json!({"reps": {"value": 5}}), "a logged set stays as it was done");
@@ -244,6 +254,11 @@ fn an_agent_changes_a_run_s_pace_heart_rate_and_intervals() {
         (repeats["rounds"].clone(), repeats["metrics"].clone()),
         (json!(8), rest),
         "a block's targets are per round"
+    );
+    assert_eq!(
+        now["changes"][1]["targeted"],
+        json!([{"id": "repeats", "targets": {"rest": {"from": {"value": 90, "unit": "s"}, "to": {"value": 2, "unit": "min"}}},
+            "rounds": {"from": 6, "to": 8}}])
     );
 }
 
@@ -287,4 +302,18 @@ fn a_change_that_says_nothing_new_or_names_nothing_is_refused() {
         gym.refused("workout change", json!({"id": "squat_1", "targets": {"load": {"value": 90, "unit": "parsec"}}}));
     assert!(why.contains("parsec"), "{why}");
     assert_eq!(gym.now()["changes"], json!([]));
+}
+
+#[test]
+fn a_swap_then_a_change_reads_as_one_swap_and_one_change() {
+    let mut gym = Gym::new();
+    gym.start();
+    gym.run(&coach(), "workout swap", json!({"effort": "squat_1", "to": "barbell_front_squat"}));
+    let load = json!({"load": {"value": 70, "unit": "kg"}});
+    gym.run(&coach(), "workout change", json!({"id": "squat_1", "targets": load}));
+    let now = gym.now();
+    assert_eq!(effort(&now, "squat_1")["activity_id"], "barbell_front_squat");
+    assert_eq!(now["changes"][0]["targeted"], json!([]), "a swap's own targets are part of the swap");
+    let targeted = &now["changes"][1]["targeted"];
+    assert_eq!(*targeted, json!([{"id": "squat_1", "targets": {"load": {"from": null, "to": load["load"]}}}]));
 }

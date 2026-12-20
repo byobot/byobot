@@ -71,7 +71,8 @@ fn activities(payload: &Value) -> BTreeMap<String, String> {
     efforts(payload).map(|e| (text(&e["id"]), text(&e["activity_id"]))).collect()
 }
 
-/// What one change did: the exercises it swapped, whether it moved any, and whether it changed anything else.
+/// What one change did: the exercises it swapped, the targets it changed, whether it moved any, and whether it
+/// changed anything else.
 fn summary(store: &Store, event: &Value) -> Result<Value> {
     let prev = event["prev"].as_array().and_then(|p| p.first()).map(text);
     let before = match prev {
@@ -86,9 +87,11 @@ fn summary(store: &Store, event: &Value) -> Result<Value> {
         .map(|(id, from, to)| json!({"effort": id, "from": from, "to": to}))
         .collect();
     let moved = was.keys().eq(now.keys()) && order(&before) != order(after);
-    let edited = without_order(&swaps_taken(&before, after)) != without_order(after);
+    let swaps = swaps_taken(&before, after);
+    let targeted = targeted(&swaps, after);
+    let edited = without_order(&targets_taken(&swaps, after)) != without_order(after);
     let mut out = json!({"event_id": event["id"], "at": event["ts"], "by": event["actor"],
-        "device_id": event["device_id"], "swapped": swapped, "moved": moved, "edited": edited});
+        "device_id": event["device_id"], "swapped": swapped, "targeted": targeted, "moved": moved, "edited": edited});
     if let Some(reason) = event.get("reason").filter(|r| truthy(r)) {
         out["reason"] = reason.clone();
     }
@@ -107,6 +110,70 @@ fn swaps_taken(before: &Value, after: &Value) -> Value {
     for e in efforts_mut(&mut out) {
         if let Some(new) = swapped.get(&text(&e["id"])).filter(|n| n["activity_id"] != e["activity_id"]) {
             *e = (*new).clone();
+        }
+    }
+    out
+}
+
+fn rounds(block: &Value) -> i64 {
+    block["rounds"].as_i64().unwrap_or(1)
+}
+
+/// Every block and planned effort by id.
+fn parts(payload: &Value) -> BTreeMap<String, &Value> {
+    let blocks = payload["blocks"].as_array().into_iter().flatten();
+    blocks.chain(efforts(payload)).map(|p| (text(&p["id"]), p)).collect()
+}
+
+/// Each block and effort in `after` whose targets or rounds differ from `before`, with each one's from and to.
+fn targeted(before: &Value, after: &Value) -> Vec<Value> {
+    let was = parts(before);
+    let blocks = after["blocks"].as_array().into_iter().flatten();
+    let in_order = blocks.flat_map(|b| std::iter::once(b).chain(b["efforts"].as_array().into_iter().flatten()));
+    let mut out = vec![];
+    for now in in_order {
+        let id = text(&now["id"]);
+        let Some(then) = was.get(&id) else { continue };
+        let mut part = json!({"id": id});
+        let (from, to) = (&then["metrics"], &now["metrics"]);
+        let codes = [from, to].into_iter().filter_map(Value::as_object).flat_map(Map::keys);
+        let diff: Map<String, Value> = codes
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter(|code| from.get(*code) != to.get(*code))
+            .map(|code| (code.clone(), json!({"from": from.get(code), "to": to.get(code)})))
+            .collect();
+        if !diff.is_empty() {
+            part["targets"] = diff.into();
+        }
+        if rounds(then) != rounds(now) {
+            part["rounds"] = json!({"from": rounds(then), "to": rounds(now)});
+        }
+        if part.as_object().is_some_and(|p| p.len() > 1) {
+            out.push(part);
+        }
+    }
+    out
+}
+
+/// `before` with the targets and rounds of each block and effort as `after` has them.
+fn targets_taken(before: &Value, after: &Value) -> Value {
+    let now = parts(after);
+    let mut out = before.clone();
+    let take = |part: &mut Value, keys: &[&str]| {
+        let Some(new) = now.get(&text(&part["id"])) else { return };
+        let Some(part) = part.as_object_mut() else { return };
+        for key in keys {
+            match new.get(*key) {
+                Some(v) => part.insert((*key).into(), v.clone()),
+                None => part.remove(*key),
+            };
+        }
+    };
+    for b in out.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten() {
+        take(b, &["rounds", "metrics"]);
+        for e in b.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten() {
+            take(e, &["metrics"]);
         }
     }
     out
