@@ -103,6 +103,7 @@ fn names_are_lowercase_and_unique() {
             "exclude",
             "same_as",
             "import activities",
+            "equipment change",
             "workout swap",
             "workout change",
             "workout move"
@@ -423,6 +424,24 @@ fn a_location_has_the_equipment_its_exercises_need() {
     assert_eq!(gym["equipment"], json!(["barbell", "bench", "cable", "dumbbell", "rack"]));
     let swaps = s.run("swap list", json!({"activity": "barbell_back_squat", "location": "example_gym"}));
     assert_eq!(swaps["equipment"], gym["equipment"], "swaps rank by the same equipment");
+
+    s.run("equipment change", json!({"location": "example_gym", "has": ["band"], "lacks": ["barbell", "cable"]}));
+    let gym = listed(&mut s, "example_gym");
+    assert_eq!((gym["by_hand"].clone(), gym["lacks"].clone()), (json!(["band"]), json!(["barbell", "cable"])));
+    assert_eq!(gym["equipment"], json!(["band", "bench", "dumbbell", "rack"]), "a lack stays off though planned");
+    let swaps = s.run("swap list", json!({"activity": "barbell_back_squat", "location": "example_gym"}));
+    assert_eq!(swaps["equipment"], gym["equipment"]);
+    s.run("equipment change", json!({"location": "example_gym", "has": ["barbell"]}));
+    let gym = listed(&mut s, "example_gym");
+    assert_eq!((gym["by_hand"].clone(), gym["lacks"].clone()), (json!(["band", "barbell"]), json!(["cable"])));
+    let why = s.refused("equipment change", json!({"location": "example_gym", "has": ["band"], "lacks": ["band"]}));
+    assert_eq!(why, "band is in both has and lacks");
+
+    s.run("equipment change", json!({"location": "home", "lacks": ["barbell"]}));
+    let home = listed(&mut s, "home")["equipment"].clone();
+    let home: Vec<&str> = home.as_array().unwrap().iter().map(|i| i.as_str().unwrap()).collect();
+    assert!(!home.contains(&"barbell") && home.contains(&"dumbbell"), "everything but what it lacks: {home:?}");
+    s.run("edit", json!({"kind": "location", "id": "home", "patch": {"lacks": null}}));
 
     s.log("setting", Some("equipment"), json!({"value": ["band"]}));
     assert_eq!(s.run("equipment list", json!({}))["equipment"], json!(["band"]));

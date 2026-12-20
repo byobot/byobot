@@ -329,20 +329,26 @@ pub(crate) fn workout_items(store: &Store, workout: &str) -> Result<Vec<Value>> 
     Ok(objects(store, sql, &[text(workout)])?.into_iter().map(Value::Object).collect())
 }
 
-/// The equipment at a location: the list you set by hand (the location's, else your default) and the kit the
-/// exercises planned or done there need, each with the activities that need it.
+/// The equipment at a location: the list you set by hand (the location's, else your default), the kit the
+/// exercises planned or done there need, each with the activities that need it, and what you said it lacks.
 pub(crate) struct Kit {
     pub by_hand: Option<BTreeSet<String>>,
     pub inferred: BTreeMap<String, BTreeSet<String>>,
+    pub lacks: BTreeSet<String>,
 }
 
 impl Kit {
-    /// What counts as there; None, with nothing set or inferred, means everything counts.
-    pub fn counted(&self) -> Option<BTreeSet<String>> {
-        if self.by_hand.is_none() && self.inferred.is_empty() {
-            return None;
-        }
-        Some(self.by_hand.iter().flatten().chain(self.inferred.keys()).cloned().collect())
+    /// What counts as there; None, with nothing known, means everything counts.
+    fn counted(&self, store: &Store) -> Result<Option<BTreeSet<String>>> {
+        let have: BTreeSet<String> = if self.by_hand.is_none() && self.inferred.is_empty() {
+            if self.lacks.is_empty() {
+                return Ok(None);
+            }
+            every_need(store)?
+        } else {
+            self.by_hand.iter().flatten().chain(self.inferred.keys()).cloned().collect()
+        };
+        Ok(Some(have.difference(&self.lacks).cloned().collect()))
     }
 }
 
@@ -353,36 +359,53 @@ const DONE_OR_PLANNED_AT: &str = "SELECT id, load_type, equipment FROM activitie
     UNION SELECT p.activity_id FROM planned_efforts p JOIN planned_sessions ps ON ps.id = p.planned_session_id \
     WHERE ps.location_id = ?1 AND ps.status IS NOT 'skipped' AND ps.status IS NOT 'cancelled')";
 
+/// Each activity's id and what it needs, from rows of id, load_type and equipment.
+fn needed(rows: Vec<Map<String, Value>>) -> impl Iterator<Item = (String, Vec<String>)> {
+    rows.into_iter().map(|mut a| {
+        a["equipment"] = parsed(&a["equipment"]);
+        let id = a["id"].as_str().unwrap_or_default().to_string();
+        (id, needs(&Value::Object(a)))
+    })
+}
+
+/// Everything any activity needs.
+fn every_need(store: &Store) -> Result<BTreeSet<String>> {
+    let rows = objects(store, "SELECT id, load_type, equipment FROM activities", &[])?;
+    Ok(needed(rows).flat_map(|(_, n)| n).collect())
+}
+
+fn strings(v: &Value) -> Option<BTreeSet<String>> {
+    v.as_array().map(|a| a.iter().filter_map(|e| e.as_str().map(String::from)).collect())
+}
+
 pub(crate) fn kit(store: &Store, location: Option<&str>) -> Result<Kit> {
-    let list = |v: &Value| v.as_array().map(|a| a.iter().filter_map(|e| e.as_str().map(String::from)).collect());
-    let mut by_hand = None;
-    let mut inferred: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut kit = Kit { by_hand: None, inferred: BTreeMap::new(), lacks: BTreeSet::new() };
     if let Some(location) = location {
         let found =
             store.current("location", location)?.ok_or_else(|| Error::NotFound(format!("no location {location}")))?;
-        by_hand = list(&found["payload"]["equipment"]);
-        for mut activity in objects(store, DONE_OR_PLANNED_AT, &[text(location)])? {
-            activity["equipment"] = parsed(&activity["equipment"]);
-            let id = activity["id"].as_str().unwrap_or_default().to_string();
-            for item in needs(&Value::Object(activity)) {
-                inferred.entry(item).or_default().insert(id.clone());
+        kit.by_hand = strings(&found["payload"]["equipment"]);
+        kit.lacks = strings(&found["payload"]["lacks"]).unwrap_or_default();
+        for (id, needs) in needed(objects(store, DONE_OR_PLANNED_AT, &[text(location)])?) {
+            for item in needs {
+                kit.inferred.entry(item).or_default().insert(id.clone());
             }
         }
     }
-    if by_hand.is_none() {
+    if kit.by_hand.is_none() {
         let rows = objects(store, "SELECT value FROM settings WHERE id = 'equipment'", &[])?;
-        by_hand = rows.first().and_then(|r| list(&parsed(&r["value"])));
+        kit.by_hand = rows.first().and_then(|r| strings(&parsed(&r["value"])));
     }
-    Ok(Kit { by_hand, inferred })
+    Ok(kit)
 }
 
-/// The equipment at `location`, else your default: what counts, what you set by hand and what the exercises
-/// planned or done there need.
+/// The equipment at `location`, else your default: what counts, what you set by hand, what the exercises planned or
+/// done there need and what you said it lacks.
 pub fn equipment_list(store: &Store, location: Option<&str>) -> Result<Value> {
     let kit = kit(store, location)?;
     let inferred: Vec<Value> =
         kit.inferred.iter().map(|(item, from)| json!({"equipment": item, "activities": from})).collect();
-    Ok(json!({"location_id": location, "equipment": kit.counted(), "by_hand": kit.by_hand, "inferred": inferred}))
+    Ok(json!({"location_id": location, "equipment": kit.counted(store)?, "by_hand": kit.by_hand,
+        "inferred": inferred, "lacks": kit.lacks}))
 }
 
 /// Swaps for `activity`, ranked by the equipment at `location`, else your default.
@@ -400,7 +423,7 @@ pub fn swap_list(store: &Store, activity: &str, location: Option<&str>, limit: u
     if !library.iter().any(|(id, _)| id == activity) {
         return Err(Error::NotFound(format!("no activity {activity}")));
     }
-    let have = kit(store, location)?.counted();
+    let have = kit(store, location)?.counted(store)?;
     let items: Vec<Value> = alternatives(activity, &library, have.as_ref(), limit)
         .into_iter()
         .map(|s| {
