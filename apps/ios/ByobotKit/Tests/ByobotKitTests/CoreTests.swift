@@ -37,6 +37,8 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(book.finishedSessions.count, 1)
         XCTAssertEqual(book.efforts.count, 3)
         XCTAssertEqual(book.location("example_gym")?.name, "Example Gym")
+        XCTAssertEqual(book.currentLocationId, "example_gym")
+        XCTAssertEqual(book.gym?.equipment, ["barbell", "rack"], "what the sample's squats and deadlifts there need")
         let named = book.efforts.map { $0.activityId } + book.plannedSessions.flatMap { $0.blocks.flatMap(\.efforts) }.map(\.activityId)
         XCTAssertEqual(named.filter { book.activity($0) == nil }, [], "every activity is in the library")
     }
