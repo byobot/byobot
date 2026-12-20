@@ -88,10 +88,7 @@ final class SampleFlowTests: XCTestCase {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openSettings()
-        driver.tap("gym.menu")
-        let gym = driver.app.buttons["Example Gym"]
-        XCTAssertTrue(gym.waitForExistence(timeout: 10))
-        gym.tap()
+        XCTAssertEqual(driver.find("gym.menu").label, "Example Gym")
         let barbell = driver.find("settings.equipment.barbell")
         XCTAssertTrue(barbell.waitForExistence(timeout: 15))
         XCTAssertEqual(barbell.value as? String, "1", "the sample's squats there need a barbell")
