@@ -241,3 +241,67 @@ pub fn move_to(store: &mut Store, actor: &Value, id: &str, position: i64, reason
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }
 
+/// Change the targets of `id`, a block or planned effort, or its block's rounds. Each target given replaces that one,
+/// a null removes it, and the rest stay; a block's targets are per round. Rounds belong to the block: name it, or an
+/// exercise alone in it. They never go below the sets already logged.
+pub fn change(
+    store: &mut Store,
+    actor: &Value,
+    id: &str,
+    targets: Option<&Map<String, Value>>,
+    rounds: Option<i64>,
+    reason: Option<&str>,
+) -> Result<Value> {
+    if targets.is_none() && rounds.is_none() {
+        return Err(invalid("give targets, rounds or both"));
+    }
+    let live = live(store)?;
+    let (rid, current) = plan_of(store, &live)?;
+    let done = logged(store, text(&live.session["id"]))?;
+    let mut payload = current["payload"].clone();
+    let mut blocks = payload.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten();
+    let holds = |b: &Value| b["efforts"].as_array().is_some_and(|e| e.iter().any(|e| text(&e["id"]) == id));
+    let Some(block) = blocks.find(|b| text(&b["id"]) == id || holds(b)) else {
+        return Err(Error::NotFound(format!("the workout in progress has no block or exercise {id}")));
+    };
+    let block_id = text(&block["id"]);
+    let members: Vec<String> = block["efforts"].as_array().into_iter().flatten().map(|e| text(&e["id"])).collect();
+    if let Some(rounds) = rounds {
+        if block_id != id && members.len() > 1 {
+            return Err(invalid(format!("{id} is in a superset: change {block_id} to set the rounds of all of it")));
+        }
+        let most = members.iter().filter_map(|m| done.get(m)).copied().max().unwrap_or_default();
+        if rounds < most {
+            return Err(invalid(format!("{most} sets of {block_id} are done, so it needs at least {most} rounds")));
+        }
+        block["rounds"] = rounds.into();
+    }
+    if let Some(targets) = targets {
+        let part = if block_id == id {
+            Some(block)
+        } else {
+            let mut efforts = block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten();
+            efforts.find(|e| text(&e["id"]) == id)
+        };
+        let Some(part) = part.and_then(Value::as_object_mut) else {
+            return Err(invalid(format!("{id} has no targets")));
+        };
+        let mut metrics = part.get("metrics").and_then(Value::as_object).cloned().unwrap_or_default();
+        for (code, target) in targets {
+            if target.is_null() {
+                metrics.remove(code);
+            } else {
+                metrics.insert(code.clone(), target.clone());
+            }
+        }
+        if metrics.is_empty() {
+            part.remove("metrics");
+        } else {
+            part.insert("metrics".into(), metrics.into());
+        }
+    }
+    if payload == current["payload"] {
+        return Err(invalid(format!("that changes nothing in {id}")));
+    }
+    writes::replan_from(store, actor, &rid, &current, payload, reason)
+}

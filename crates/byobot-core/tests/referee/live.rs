@@ -1,4 +1,5 @@
-//! The workout in progress: what `workout now` shows and how `workout swap` and `workout move` change it.
+//! The workout in progress: what `workout now` shows and how `workout swap`, `workout change` and `workout move`
+//! change it.
 
 use byobot_core::error::Error;
 use byobot_core::store::Store;
@@ -26,15 +27,28 @@ fn coach() -> Value {
 
 impl Gym {
     fn new() -> Gym {
-        let dir = Scratch::new();
-        let mut gym = Gym { store: dir.open("a", at(NOW, -300)), _dir: dir };
         let squat = json!({"id": "squat", "rounds": 3, "efforts": [{"id": "squat_1",
             "activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 5}, "load": {"value": 100, "unit": "kg"}}}]});
         let superset = json!({"id": "superset", "rounds": 3, "efforts": [
             {"id": "press", "activity_id": "barbell_bench_press", "metrics": {"reps": {"value": 8}}},
             {"id": "row", "activity_id": "barbell_bent_over_row", "metrics": {"reps": {"value": 8}}}]});
+        Gym::planned(json!([squat, superset]))
+    }
+
+    /// Six 400 m repeats at a pace and heart rate range, with 90 s rest after each.
+    fn intervals() -> Gym {
+        let run = json!({"id": "repeat", "activity_id": "x.run", "metrics": {"distance": {"value": 400, "unit": "m"},
+            "pace": {"value": 240, "unit": "s/km"}, "heart_rate": {"min": 160, "max": 175, "unit": "/min"}}});
+        Gym::planned(json!([{"id": "repeats", "rounds": 6, "metrics": {"rest": {"value": 90, "unit": "s"}},
+            "efforts": [run]}]))
+    }
+
+    fn planned(blocks: Value) -> Gym {
+        let dir = Scratch::new();
+        let mut gym = Gym { store: dir.open("a", at(NOW, -300)), _dir: dir };
+        gym.run(&me(), "log", json!({"kind": "activity", "id": "x.run", "payload": {"name": "Run"}}));
         let plan = json!({"time": {"start": "2026-05-23T00:00:00-05:00", "end": "2026-05-24T00:00:00-05:00"},
-            "name": "Lower and upper", "blocks": [squat, superset]});
+            "name": "Lower and upper", "blocks": blocks});
         gym.run(&me(), "log", json!({"kind": "planned_session", "id": PLAN, "payload": plan}));
         gym
     }
@@ -76,6 +90,10 @@ impl Gym {
 fn effort<'a>(now: &'a Value, id: &str) -> &'a Value {
     let blocks = now["planned_session"]["blocks"].as_array().unwrap();
     blocks.iter().flat_map(|b| b["efforts"].as_array().unwrap()).find(|e| e["id"] == id).unwrap()
+}
+
+fn block<'a>(now: &'a Value, id: &str) -> &'a Value {
+    now["planned_session"]["blocks"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap()
 }
 
 fn order(now: &Value) -> Vec<Vec<String>> {
@@ -182,4 +200,91 @@ fn a_plan_edited_before_the_start_is_what_the_workout_starts_from() {
     let now = gym.now();
     assert_eq!(now["changes"][0]["edited"], true);
     assert_eq!(now["changes"][0]["swapped"], json!([]));
+}
+
+#[test]
+fn an_agent_lightens_the_next_sets_and_the_workout_shows_what_changed() {
+    let mut gym = Gym::new();
+    gym.start();
+    gym.set("barbell_back_squat", "squat_1");
+    let targets = json!({"load": {"value": 90, "unit": "kg"}, "rir": {"value": 2}});
+    let args = json!({"id": "squat_1", "targets": targets, "rounds": 2, "reason": "Bar speed is slow"});
+    let out = gym.run(&coach(), "workout change", args);
+    assert_eq!(out["events"][0]["reason"], "Bar speed is slow");
+
+    let now = gym.now();
+    let squat = effort(&now, "squat_1");
+    let want = json!({"reps": {"value": 5}, "load": {"value": 90, "unit": "kg"}, "rir": {"value": 2}});
+    assert_eq!(squat["metrics"], want, "targets left out stay");
+    assert_eq!(squat["activity_id"], "barbell_back_squat");
+    assert_eq!(block(&now, "squat")["rounds"], 2, "an exercise alone in its block stands for it");
+    let change = &now["changes"][0];
+    assert_eq!((change["by"].clone(), change["reason"].clone()), (coach(), json!("Bar speed is slow")));
+
+    let sets = gym.run(&me(), "list", json!({"kind": "effort"}));
+    assert_eq!(sets["items"][0]["metrics"], json!({"reps": {"value": 5}}), "a logged set stays as it was done");
+}
+
+#[test]
+fn an_agent_changes_a_run_s_pace_heart_rate_and_intervals() {
+    let mut gym = Gym::intervals();
+    gym.start();
+    let targets =
+        json!({"pace": {"value": 255, "unit": "s/km"}, "heart_rate": {"min": 150, "max": 165, "unit": "/min"}});
+    gym.run(&coach(), "workout change", json!({"id": "repeat", "targets": targets}));
+    let rest = json!({"rest": {"value": 2, "unit": "min"}});
+    gym.run(&coach(), "workout change", json!({"id": "repeats", "targets": rest, "rounds": 8}));
+
+    let now = gym.now();
+    let run = &effort(&now, "repeat")["metrics"];
+    assert_eq!((run["pace"]["value"].clone(), run["heart_rate"]["max"].clone()), (json!(255), json!(165)));
+    assert_eq!(run["distance"]["value"], 400);
+    let repeats = block(&now, "repeats");
+    assert_eq!(
+        (repeats["rounds"].clone(), repeats["metrics"].clone()),
+        (json!(8), rest),
+        "a block's targets are per round"
+    );
+}
+
+#[test]
+fn a_null_removes_a_target_and_a_superset_s_rounds_are_set_on_its_block() {
+    let mut gym = Gym::new();
+    gym.start();
+    gym.run(&coach(), "workout change", json!({"id": "press", "targets": {"reps": null}}));
+    assert!(effort(&gym.now(), "press").get("metrics").is_none(), "no targets left");
+
+    let why = gym.refused("workout change", json!({"id": "press", "rounds": 2}));
+    assert_eq!(why, "press is in a superset: change superset to set the rounds of all of it");
+    gym.run(&coach(), "workout change", json!({"id": "superset", "rounds": 2}));
+    assert_eq!(block(&gym.now(), "superset")["rounds"], 2);
+}
+
+#[test]
+fn a_change_never_undoes_sets_already_done() {
+    let mut gym = Gym::new();
+    gym.start();
+    gym.set("barbell_bench_press", "press");
+    gym.set("barbell_bench_press", "press");
+    let why = gym.refused("workout change", json!({"id": "superset", "rounds": 1}));
+    assert_eq!(why, "2 sets of superset are done, so it needs at least 2 rounds");
+    gym.run(&coach(), "workout change", json!({"id": "superset", "rounds": 2}));
+    assert_eq!(block(&gym.now(), "superset")["rounds"], 2);
+}
+
+#[test]
+fn a_change_that_says_nothing_new_or_names_nothing_is_refused() {
+    let mut gym = Gym::new();
+    assert_eq!(gym.refused("workout change", json!({"id": "squat", "rounds": 2})), "no workout is in progress");
+    gym.start();
+    assert_eq!(gym.refused("workout change", json!({"id": "squat"})), "give targets, rounds or both");
+    assert_eq!(gym.refused("workout change", json!({"id": "squat", "rounds": 3})), "that changes nothing in squat");
+    let same = json!({"id": "squat_1", "targets": {"reps": {"value": 5}}});
+    assert_eq!(gym.refused("workout change", same), "that changes nothing in squat_1");
+    let why = gym.refused("workout change", json!({"id": "lunge", "rounds": 2}));
+    assert_eq!(why, "the workout in progress has no block or exercise lunge");
+    let why =
+        gym.refused("workout change", json!({"id": "squat_1", "targets": {"load": {"value": 90, "unit": "parsec"}}}));
+    assert!(why.contains("parsec"), "{why}");
+    assert_eq!(gym.now()["changes"], json!([]));
 }

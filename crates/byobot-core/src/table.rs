@@ -215,7 +215,11 @@ impl Args {
     }
 
     pub fn number(&self, name: &str) -> i64 {
-        self.0.get(name).and_then(Value::as_i64).unwrap_or_default()
+        self.whole(name).unwrap_or_default()
+    }
+
+    pub(crate) fn whole(&self, name: &str) -> Option<i64> {
+        self.0.get(name).and_then(Value::as_i64)
     }
 
     pub(crate) fn flag(&self, name: &str) -> bool {
@@ -781,7 +785,7 @@ fn table() -> Vec<Command> {
         )
         .about(
             "An exercise swapped since the start has planned_activity_id, the activity it started as. Change the \
-             workout with `workout swap` and `workout move`; the app shows each change as it syncs.",
+             workout with `workout swap`, `workout change` and `workout move`; the app shows each change as it syncs.",
         )
         .on_server(),
         command(
@@ -803,6 +807,32 @@ fn table() -> Vec<Command> {
             },
         )
         .about("For a swap, take one from `swap list`.")
+        .writes()
+        .on_server(),
+        command(
+            "workout change",
+            "Change the targets of an exercise or block in the workout in progress, such as reps, load, pace or a \
+             heart rate range, or how many rounds a block has. Sets already logged stay as they were done.",
+            vec![
+                param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
+                param("targets", Json, "Targets to change, as metrics. Each one given replaces that target and a \
+                       null removes it. The rest stay. A block's targets are per round, such as rest between rounds.")
+                .types(&["object"]),
+                param("rounds", Integer, "How many rounds the block has: its sets, or the rounds of a superset or \
+                       intervals. An exercise alone in its block stands for the block.")
+                .bounds(1, 1000),
+                param("reason", Text, "Why, in a few words. The app shows it."),
+            ],
+            |store, actor, args| {
+                let targets = args.json("targets").as_object();
+                let (id, rounds, reason) = (args.need("id"), args.whole("rounds"), args.text("reason"));
+                Ok(events(vec![live::change(store, actor, id, targets, rounds, reason)?]))
+            },
+        )
+        .about(
+            "A heart rate zone is `heart_rate` with `min` and `max`. Fewer sets or more intervals is a change to \
+             `rounds`.",
+        )
         .writes()
         .on_server(),
         command(
