@@ -1,4 +1,4 @@
-// The app as a person first uses it: sign in, do today's session as their agent swaps in it, send it, connect WHOOP
+// The app as a person first uses it: sign in, do today's session as their agent changes it, send it, connect WHOOP
 // and invite someone. CI starts the server, plans the session, plays the agent and checks the server has it all.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
@@ -45,7 +45,13 @@ final class FirstWorkoutTests: XCTestCase {
         XCTAssertTrue(driver.find("workout.log_set").waitForExistence(timeout: 10))
         let swapped = driver.app.staticTexts["Barbell Front Squat"]
         XCTAssertTrue(swapped.waitForExistence(timeout: 60), "the agent's swap, made on the server while the workout is open")
-        driver.shot("4 workout swapped")
+        let lightened = [
+            expectation(for: NSPredicate(format: "label == '3'"), evaluatedWith: driver.find("workout.metric.reps")),
+            expectation(for: NSPredicate(format: "label BEGINSWITH 'Set 1 of 2'"),
+                        evaluatedWith: driver.find("workout.set_caption")),
+        ]
+        wait(for: lightened, timeout: 60)
+        driver.shot("4 workout changed by the agent")
         driver.tap("workout.log_set")
 
         XCTAssertTrue(driver.find("workout.finish").waitForExistence(timeout: 10))
