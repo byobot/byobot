@@ -24,17 +24,18 @@ enum AccessibilityId: String {
     case todaySample = "today.sample"
     case todayEmpty = "today.empty"
     case todayPlanLine = "today.plan_line"
-    case todayMore = "today.more"
 
     case weekContinue = "week.continue"
     case weekEmpty = "week.empty"
     case weekSession = "week.session"
     case weekUnplanned = "week.unplanned"
 
-    case historyEmpty = "history.empty"
-    case historySession = "history.session"
-    case historyEffort = "history.effort"
-    case historyNotes = "history.notes"
+    case progressMode = "progress.mode"
+    case progressEmpty = "progress.empty"
+    case progressSession = "progress.session"
+    case progressEffort = "progress.effort"
+    case progressNotes = "progress.notes"
+    case progressCardioEmpty = "progress.cardio_empty"
 
     case sessionLogged = "session.logged"
     case sessionUndo = "session.undo"
@@ -112,6 +113,8 @@ enum AccessibilityId: String {
     case summarySkipped = "summary.skipped"
     case summaryExercise = "summary.exercise"
 
+    case settingsOpen = "settings.open"
+    case settingsAppearance = "settings.appearance"
     case settingsSample = "settings.sample"
     case settingsLeaveDemo = "settings.leave_demo"
     case settingsConflict = "settings.conflict"

@@ -2,9 +2,10 @@
 
 import XCTest
 
-/// `feature_map.json`, for the launch arguments the debug app accepts.
+/// `feature_map.json`, for the launch arguments the debug app accepts and each tab's title.
 struct FeatureMap: Decodable {
     var launch: [String: String]
+    var tabs: [String: String]
 
     static func load() throws -> FeatureMap {
         let bundle = Bundle(for: AppDriver.self)
@@ -49,10 +50,22 @@ final class AppDriver: NSObject {
         element.tap()
     }
 
-    func openTab(_ title: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
+    /// `name` is a key of the map's `tabs` object: today, week or progress.
+    func openTab(_ name: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
+        let title = map.tabs[name] ?? name
         let element = app.tabBars.buttons[title]
         XCTAssertTrue(element.waitForExistence(timeout: timeout), title, file: file, line: line)
         element.tap()
+    }
+
+    /// The gear at the top right of the tab that's showing.
+    func openSettings(timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
+        tap("settings.open", timeout: timeout, file: file, line: line)
+    }
+
+    /// Settings' back button, to the tab it opened from.
+    func closeSettings() {
+        app.navigationBars["Settings"].buttons.firstMatch.tap()
     }
 
     func shot(_ name: String) {

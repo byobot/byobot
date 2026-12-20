@@ -10,6 +10,16 @@ The app keeps your logbook on a byobot server. You sign in to [your own](self-ho
 
 To try the app before you sign in, choose **Look around with sample data**. It opens a sample plan and history that are kept separate from your own. **Leave the demo** in Settings closes it.
 
+## Tabs
+
+**Today** shows the session you're in or the next one planned. Each exercise is numbered. Exercises done as a superset share a pink band behind their numbers. **Start** at the bottom begins it.
+
+**This Week** runs from Monday to Sunday. It counts the sessions and sets you've done against the plan and lists each day with what's planned.
+
+**Progress** has a switch for strength and cardio. Strength shows your sessions and sets over the last four weeks and every session you've finished. Cardio will show runs, rides and swims once they reach the app.
+
+Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone.
+
 ## Logging and sync
 
 Once you're signed in you can log offline. The app syncs over HTTPS when you open it and a few seconds after you log something. It also syncs from time to time in the background. **Sync now** in Settings syncs right away.

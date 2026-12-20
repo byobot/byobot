@@ -16,6 +16,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            AppearanceSection()
             Section {
                 if model.demo {
                     Button("Leave the demo", role: .destructive) { model.leaveDemo() }
@@ -45,14 +46,7 @@ struct SettingsView: View {
                     Text("Two devices or your coach changed these at once. Pick the version to keep.")
                 }
             }
-            Section {
-                GymMenu()
-            } header: {
-                Text("Gym")
-            } footer: {
-                Text("Loads compare only with sets at the same gym.")
-            }
-            EquipmentSection()
+            GymSection()
             if !model.demo {
                 Section {
                     if model.healthEnabled {
@@ -75,7 +69,10 @@ struct SettingsView: View {
                 ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
             }
         }
-        .navigationTitle("settings")
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden)
+        .background(Style.background)
         .confirmationDialog("Sign out?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
                             titleVisibility: .visible) {
             if leaving ?? 0 > 0 {
@@ -254,13 +251,14 @@ private struct InviteSheet: View {
     }
 }
 
-/// The equipment you have where you are, or by default, so swaps you can do come first.
-private struct EquipmentSection: View {
+/// Where you train and the equipment it has, so loads compare within a gym and swaps you can do come first.
+private struct GymSection: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
         let all = model.book.allEquipment
         Section {
+            GymMenu()
             if all.isEmpty {
                 Text("Your activities don't list any equipment yet.").foregroundStyle(.secondary)
                     .identifier(.settingsEquipmentEmpty)
@@ -276,9 +274,9 @@ private struct EquipmentSection: View {
                     .identifier(AccessibilityId.child(.settingsEquipment, item))
             }
         } header: {
-            Text(model.book.location(model.book.currentLocationId).map { "Equipment at \($0.name)" } ?? "Your equipment")
+            Text("Gym")
         } footer: {
-            Text("Swaps you have the equipment for come first. A location without its own list uses your default.")
+            Text("Loads compare only with sets at the same gym, and swaps you have the equipment for come first. A gym without its own equipment uses your default.")
         }
     }
 }
