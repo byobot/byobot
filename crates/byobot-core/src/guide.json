@@ -100,7 +100,7 @@
    }
   },
   "locations": {
-   "about": "Places training happens, such as a gym or home.",
+   "about": "Places training happens, such as a gym or home. Their equipment is in `equipment list`, not here.",
    "columns": {
     "id": "Its id.",
     "name": "Its name."
