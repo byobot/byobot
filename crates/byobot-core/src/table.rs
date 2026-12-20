@@ -775,7 +775,8 @@ fn table() -> Vec<Command> {
             |store, actor, args| {
                 let names = |key: &str| -> Result<Vec<String>> {
                     let items = args.json(key).as_array().cloned().unwrap_or_default();
-                    items.iter().map(|i| i.as_str().map(String::from).ok_or_else(|| invalid(format!("{key} is a list of names")))).collect()
+                    let name = |i: &Value| i.as_str().map(String::from);
+                    items.iter().map(|i| name(i).ok_or_else(|| invalid(format!("{key} is a list of names")))).collect()
                 };
                 let (has, lacks) = (names("has")?, names("lacks")?);
                 Ok(events(vec![writes::equipment_change(store, actor, args.need("location"), &has, &lacks)?]))
