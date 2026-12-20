@@ -212,19 +212,23 @@ public struct ActivityPayload: Codable, Equatable, Hashable, Sendable {
 /// Where you train. Loads compare within one location.
 public struct LocationPayload: Codable, Equatable, Hashable, Sendable {
     public var name: String
-    /// Load types and kit you have here. Without it, the `equipment` setting counts.
+    /// Load types and kit you have here, beside what the exercises planned or done here need. Without it, the `equipment` setting counts.
     public var equipment: [String]?
+    /// Load types and kit you don't have here, even where an exercise planned or done here needs them.
+    public var lacks: [String]?
     public var notes: String?
 
-    public init(name: String, equipment: [String]? = nil, notes: String? = nil) {
+    public init(name: String, equipment: [String]? = nil, lacks: [String]? = nil, notes: String? = nil) {
         self.name = name
         self.equipment = equipment
+        self.lacks = lacks
         self.notes = notes
     }
 
     enum CodingKeys: String, CodingKey {
         case name
         case equipment
+        case lacks
         case notes
     }
 }

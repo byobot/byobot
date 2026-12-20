@@ -5,7 +5,7 @@ Schema 1: the byobot logbook, one append-only log of events, each writing one re
 | File | Defines |
 |---|---|
 | `event.schema.json` | The envelope, its three ops, and which payload each known kind carries |
-| `records.schema.json` | The header and each kind's payload at kind version 1 |
+| `records.schema.json` | The header and each kind's payload at its kind version in `registry.json`, and `location_1` for a location as kind version 1 wrote it |
 | `common.schema.json` | Ids, times, refs, measures |
 | `registry.schema.json`, `registry.json` | Kinds, settings, derived-id namespaces and codes |
 | `health.schema.json` | Samples as an app reads them from a health store |
