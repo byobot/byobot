@@ -747,6 +747,23 @@ fn table() -> Vec<Command> {
         )
         .on_server(),
         command(
+            "equipment list",
+            "The equipment at a location: what you set by hand, the kit the exercises planned or done there need, \
+             and both together, which is what swaps are ranked by.",
+            vec![param(
+                "location",
+                Text,
+                "The location. Left out, your default (the equipment setting) alone.",
+            )],
+            |store, _, args| reads::equipment_list(store, args.text("location")),
+        )
+        .about(
+            "by_hand is the location's equipment list, else your default; set it with `edit` on the location, \
+             such as {\"equipment\": [\"barbell\", \"bench\"]}, which replaces the list. inferred names each \
+             activity that needs an item. equipment null means nothing is known, so every swap counts.",
+        )
+        .on_server(),
+        command(
             "swap list",
             "Swaps for an activity, ranked as the app ranks them: activities that work the same muscles, the ones you \
              have the equipment for first.",
