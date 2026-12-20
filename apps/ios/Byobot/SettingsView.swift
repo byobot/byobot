@@ -256,27 +256,29 @@ private struct GymSection: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        let all = model.book.allEquipment
         Section {
             GymMenu()
-            if all.isEmpty {
-                Text("Your activities don't list any equipment yet.").foregroundStyle(.secondary)
-                    .identifier(.settingsEquipmentEmpty)
-            }
-            ForEach(all, id: \.self) { item in
-                Toggle(Format.words(item), isOn: Binding(
-                    get: { model.book.equipment?.contains(item) ?? true },
-                    set: { on in
-                        var have = model.book.equipment ?? Set(all)
-                        if on { have.insert(item) } else { have.remove(item) }
-                        model.setEquipment(have == Set(all) && model.book.location(model.book.currentLocationId) == nil ? nil : have)
-                    }))
+            if let gym = model.book.gym {
+                let items = gym.items(model.book)
+                if items.isEmpty {
+                    Text("Your activities don't list any equipment yet.").foregroundStyle(.secondary)
+                        .identifier(.settingsEquipmentEmpty)
+                }
+                ForEach(items, id: \.self) { item in
+                    Toggle(isOn: Binding(get: { gym.has(item) }, set: { model.setEquipment(item, has: $0) })) {
+                        HStack(spacing: Space.s) {
+                            Text(Format.words(item))
+                            if gym.has(item) && gym.inferred(item) {
+                                Image(systemName: "sparkle").font(.caption2).foregroundStyle(Style.tertiary)
+                                    .accessibilityLabel("From your exercises")
+                            }
+                        }
+                    }
                     .identifier(AccessibilityId.child(.settingsEquipment, item))
+                }
             }
         } header: {
             Text("Gym")
-        } footer: {
-            Text("Loads compare only with sets at the same gym, and swaps you have the equipment for come first. A gym without its own equipment uses your default.")
         }
     }
 }

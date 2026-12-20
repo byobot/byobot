@@ -103,6 +103,9 @@ public actor Core {
             plannedSessions: planned, sessions: sessions, efforts: try list("effort", ["since": day(-30)]),
             conflicts: try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items,
             changes: prefs.workouts, health: prefs.health)
+        if let here = book.location(book.currentLocationId) {
+            book.gym = try equipment(at: here.id)
+        }
         if let active = book.activeSession, let planned = book.plannedSession(active.plannedSessionId) {
             for id in Set(book.workout(planned).slots.map(\.activityId)) {
                 book.lastTimes[id] = try lastTime(id, at: book.currentLocationId, before: active.startedAt)
@@ -123,6 +126,11 @@ public actor Core {
         } catch let refusal as Refusal where refusal.code == "not_found" {
             return LastTime()
         }
+    }
+
+    /// The equipment at `location`: what you said it has or lacks, and what the exercises there need.
+    public func equipment(at location: String) throws -> GymEquipment {
+        try JSONDecoder().decode(GymEquipment.self, from: run("equipment list", ["location": .string(location)]))
     }
 
     /// Swaps for `activityId`, ranked by the muscles they share and the equipment at `location`.
@@ -255,14 +263,10 @@ public actor Core {
         }
     }
 
-    /// The equipment you have where you are, or by default; nil means everything counts.
-    public func setEquipment(_ items: Set<String>?, in book: Book) throws {
-        guard let here = book.location(book.currentLocationId) else {
-            return try setSetting(.equipment, items.map { .array($0.sorted().map(JSONValue.string)) })
-        }
-        var changed = here.payload
-        changed.equipment = items?.sorted()
-        try update("location", here.id, from: here.payload, to: changed)
+    /// Say `location` has or lacks `item`. What it lacks stays off even where an exercise there needs it.
+    public func setEquipment(_ item: String, has: Bool, at location: String) throws {
+        let list = has ? "has" : "lacks"
+        try run("equipment change", ["location": .string(location), list: .array([.string(item)])])
     }
 
     // MARK: Kept beside the store

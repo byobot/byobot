@@ -102,17 +102,21 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(book.location("home_gym")?.name, "Home Gym")
         XCTAssertEqual(book.pickedLocationId, "home_gym_2", "where you are from now on")
 
-        try await core.setEquipment(["cable"], in: book)
+        XCTAssertEqual(book.gym?.equipment, nil, "nothing known, so everything counts")
+        XCTAssertTrue(book.gym?.has("barbell") ?? false)
+
+        try await core.setEquipment("cable", has: true, at: "home_gym_2")
+        try await core.setEquipment("barbell", has: false, at: "home_gym_2")
         book = try await core.book()
-        XCTAssertEqual(book.location("home_gym_2")?.equipment, ["cable"])
+        XCTAssertEqual(book.location("home_gym_2")?.payload.equipment, ["cable"])
+        XCTAssertEqual(book.gym?.lacks, ["barbell"])
+        XCTAssertEqual(book.gym?.has("cable"), true)
+        XCTAssertEqual(book.gym?.has("barbell"), false)
+        XCTAssertTrue(book.gym?.items(book).contains("barbell") ?? false, "what it lacks stays listed")
+
         try await core.setLocation(nil, in: book)
-        try await core.setEquipment(["band", "bench"], in: try await core.book())
         book = try await core.book()
-        XCTAssertNil(book.pickedLocationId)
-        XCTAssertEqual(book.equipment, ["band", "bench"])
-        try await core.setEquipment(nil, in: book)
-        book = try await core.book()
-        XCTAssertNil(book.equipment)
+        XCTAssertNil(book.gym)
     }
 
     func testYourOrderSwapsAndHealthOutlastReopening() async throws {
