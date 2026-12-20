@@ -117,6 +117,19 @@
       "required": ["name"],
       "properties": {
         "name": { "$ref": "common.schema.json#/$defs/name" },
+        "equipment": { "description": "Load types and kit you have here, beside what the exercises planned or done here need. Without it, the `equipment` setting counts.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
+        "lacks": { "description": "Load types and kit you don't have here, even where an exercise planned or done here needs them.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
+        "notes": { "$ref": "common.schema.json#/$defs/text" }
+      },
+      "unevaluatedProperties": false
+    },
+    "location_1": {
+      "description": "A location as kind version 1 wrote it, without lacks.",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/header" }, { "$ref": "#/$defs/no_header" }],
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/name" },
         "equipment": { "description": "Load types and kit you have here. Without it, the `equipment` setting counts.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
         "notes": { "$ref": "common.schema.json#/$defs/text" }
       },

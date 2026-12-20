@@ -65,7 +65,7 @@
     },
     {
       "id": "settings",
-      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the sample's Leave the demo. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin.",
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the sample's Leave the demo. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin. Once gym.menu has a gym, each piece of equipment is a switch, settings.equipment.<id>.",
       "identifiers": ["settings.open", "settings.appearance", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_connected", "settings.invite", "gym.menu"]
     },
     {
@@ -168,6 +168,17 @@
         "welcome.sample is back."
       ],
       "identifiers": ["settings.open", "settings.leave_demo", "welcome.sample"]
+    },
+    {
+      "id": "gym_equipment",
+      "summary": "See the equipment the sample's exercises at its gym need, and turn one off.",
+      "steps": [
+        "Launch sample.",
+        "Tap settings.open. gym.menu shows Example Gym.",
+        "settings.equipment.barbell is on, from the sample's squats there, and settings.equipment.dumbbell is off.",
+        "Turn settings.equipment.barbell off. It stays off after Settings is closed and opened again."
+      ],
+      "identifiers": ["settings.open", "gym.menu", "settings.equipment"]
     },
     {
       "id": "sync_conflict",

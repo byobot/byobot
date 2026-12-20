@@ -201,6 +201,67 @@
    }
   },
   {
+   "name": "location/lacks",
+   "outcome": "accepted",
+   "description": "Kind version 2 says what you don't have there, whatever its exercises need.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000009",
+    "schema_version": 1,
+    "record": {
+     "kind": "location",
+     "id": "example_gym"
+    },
+    "op": "put",
+    "kind_version": 2,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Example Gym",
+     "equipment": [
+      "cable"
+     ],
+     "lacks": [
+      "barbell"
+     ]
+    }
+   }
+  },
+  {
+   "name": "location/lacks_at_version_1",
+   "outcome": "rejected",
+   "description": "Kind version 1 has no lacks.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-00000000000a",
+    "schema_version": 1,
+    "record": {
+     "kind": "location",
+     "id": "example_gym"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Example Gym",
+     "lacks": [
+      "barbell"
+     ]
+    }
+   }
+  },
+  {
    "name": "location/dashed_id",
    "outcome": "rejected",
    "description": "Ids are lowercase letters, digits and underscores only.",

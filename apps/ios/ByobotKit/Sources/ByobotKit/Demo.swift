@@ -61,6 +61,7 @@ public enum Demo {
         ]
         var records = [
             record("location", "example_gym", ["name": "Example Gym"]),
+            record("setting", "current_location", ["value": "example_gym"]),
             record("plan", plan, ["name": "Example strength block", "starts_on": .string(day(-7)),
                                          "ends_on": .string(day(49))]),
             record("planned_session", lowerId, ["time": wholeDay(0), "name": "Lower body",

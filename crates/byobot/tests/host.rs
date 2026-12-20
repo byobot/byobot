@@ -460,13 +460,15 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
 }
 
 /// Every command the server offers. A new one is added here and to `hostile`.
-const SERVED: [&str; 25] = [
+const SERVED: [&str; 27] = [
     "conflicts",
     "connect_whoop",
     "correct",
     "describe",
     "edit",
     "effort_history",
+    "equipment_change",
+    "equipment_list",
     "exclude",
     "import_activities",
     "list",
@@ -525,6 +527,8 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         "effort_history" | "swap_list" => {
             json!({"activity": "barbell_back_squat", "location": "example_gym", "limit": 1_000_000})
         }
+        "equipment_change" => json!({"location": "example_gym", "lacks": ["barbell"]}),
+        "equipment_list" => json!({"location": "example_gym"}),
         "exclude" => json!({"id": record, "reason": "taken"}),
         "import_activities" => json!({"activities": [{"id": "barbell_back_squat"}], "existing": "replace"}),
         "list" => json!({"kind": "event", "limit": 1_000_000}),

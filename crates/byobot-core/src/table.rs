@@ -747,6 +747,45 @@ fn table() -> Vec<Command> {
         )
         .on_server(),
         command(
+            "equipment list",
+            "The equipment at a location: what you set by hand, the kit the exercises planned or done there need, \
+             what you said it lacks, and what counts, which is what swaps are ranked by.",
+            vec![param(
+                "location",
+                Text,
+                "The location. Left out, your default (the equipment setting) alone.",
+            )],
+            |store, _, args| reads::equipment_list(store, args.text("location")),
+        )
+        .about(
+            "by_hand is the location's equipment list, else your default. inferred names each activity that needs \
+             an item. lacks is what you said it doesn't have, which never counts. Change them with `equipment \
+             change`. equipment null means nothing is known, so every swap counts.",
+        )
+        .on_server(),
+        command(
+            "equipment change",
+            "Say what a location has or lacks. What it lacks stays off even where an exercise planned or done there \
+             needs it.",
+            vec![
+                param("location", Text, "The location.").required(),
+                param("has", Json, "Load types and kit it has, such as [\"barbell\", \"bench\"].").types(&["array"]),
+                param("lacks", Json, "Load types and kit it doesn't have.").types(&["array"]),
+            ],
+            |store, actor, args| {
+                let names = |key: &str| -> Result<Vec<String>> {
+                    let items = args.json(key).as_array().cloned().unwrap_or_default();
+                    let name = |i: &Value| i.as_str().map(String::from);
+                    items.iter().map(|i| name(i).ok_or_else(|| invalid(format!("{key} is a list of names")))).collect()
+                };
+                let (has, lacks) = (names("has")?, names("lacks")?);
+                Ok(events(vec![writes::equipment_change(store, actor, args.need("location"), &has, &lacks)?]))
+            },
+        )
+        .about("Names are in `schema vocabulary`. See the result with `equipment list`.")
+        .writes()
+        .on_server(),
+        command(
             "swap list",
             "Swaps for an activity, ranked as the app ranks them: activities that work the same muscles, the ones you \
              have the equipment for first.",

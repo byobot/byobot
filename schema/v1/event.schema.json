@@ -472,6 +472,40 @@
       "then": {
         "properties": {
           "payload": {
+            "$ref": "records.schema.json#/$defs/location_1"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "put"
+          },
+          "kind_version": {
+            "const": 2
+          },
+          "record": {
+            "properties": {
+              "kind": {
+                "const": "location"
+              }
+            }
+          }
+        },
+        "required": [
+          "kind_version"
+        ],
+        "not": {
+          "required": [
+            "erased_by"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
             "$ref": "records.schema.json#/$defs/location"
           }
         }

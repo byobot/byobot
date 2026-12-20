@@ -23,6 +23,8 @@ public struct Book: Sendable {
     public var changes: [String: WorkoutChanges]
     /// The last time you did each activity of the session you're in, before it started.
     public var lastTimes: [String: LastTime]
+    /// The equipment where you are; nil until you pick a gym.
+    public var gym: GymEquipment?
     public var health: HealthState
     private var byId: [String: Activity]
 
@@ -30,7 +32,7 @@ public struct Book: Sendable {
                 settings: [String: JSONValue] = [:], plannedSessions: [PlannedSession] = [],
                 sessions: [PerformedSession] = [], efforts: [PerformedEffort] = [], conflicts: [Conflict] = [],
                 changes: [String: WorkoutChanges] = [:], lastTimes: [String: LastTime] = [:],
-                health: HealthState = HealthState()) {
+                gym: GymEquipment? = nil, health: HealthState = HealthState()) {
         self.generation = generation
         self.activities = activities
         self.locations = locations
@@ -43,6 +45,7 @@ public struct Book: Sendable {
         self.conflicts = conflicts
         self.changes = changes
         self.lastTimes = lastTimes
+        self.gym = gym
         self.health = health
         byId = Dictionary(activities.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -141,11 +144,28 @@ public struct Book: Sendable {
         return plannedAt != here
     }
 
-    /// The equipment you have where you are: the location's, else your default; nil means everything counts.
-    public var equipment: Set<String>? {
-        if let own = location(currentLocationId)?.equipment { return Set(own) }
-        guard let items = settings[SettingId.equipment.rawValue] else { return nil }
-        return Set(items.array.compactMap(\.string))
+}
+
+/// The equipment at a gym, as `equipment list` counts it from what you said and the exercises planned or done there.
+public struct GymEquipment: Decodable, Equatable, Sendable {
+    /// What counts as there; nil means nothing is known, so everything counts.
+    public var equipment: [String]?
+    public var inferred: [Inferred]
+    public var lacks: [String]
+
+    public struct Inferred: Decodable, Equatable, Sendable {
+        public var equipment: String
+        public var activities: [String]
+    }
+
+    public func has(_ item: String) -> Bool { equipment?.contains(item) ?? true }
+
+    /// It counts because an exercise there needs it.
+    public func inferred(_ item: String) -> Bool { inferred.contains { $0.equipment == item } }
+
+    /// Every item to show: what the activities need, and what the gym has or lacks.
+    public func items(_ book: Book) -> [String] {
+        Set(book.allEquipment).union(equipment ?? []).union(lacks).sorted()
     }
 }
 

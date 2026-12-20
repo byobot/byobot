@@ -12,7 +12,7 @@
       "description": "What you do: an exercise, a run, a stretch, a sport."
     },
     "location": {
-      "version": 1,
+      "version": 2,
       "description": "Where you train."
     },
     "setting": {

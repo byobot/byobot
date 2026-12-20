@@ -148,30 +148,24 @@ final class WorkoutTests: XCTestCase {
 
     // MARK: Where you train
 
-    func testWhereYouAreAndWhatYouHaveThere() throws {
-        let home = Location(id: "home", payload: LocationPayload(name: "Home", equipment: ["dumbbell"]))
+    func testWhereYouAre() throws {
+        let home = Location(id: "home", payload: LocationPayload(name: "Home"))
         let hotel = Location(id: "hotel", payload: LocationPayload(name: "Hotel"))
-        func settings(_ picked: JSONValue) -> [String: JSONValue] {
-            ["current_location": picked, "equipment": .array(["cable"])]
-        }
+        func settings(_ picked: JSONValue) -> [String: JSONValue] { ["current_location": picked] }
         var book = try Fixtures.book(locations: [home, hotel], settings: settings("gone"))
         XCTAssertNil(book.pickedLocationId, "a place you no longer have")
-        XCTAssertEqual(book.equipment, ["cable"])
 
         book = try Fixtures.book(locations: [home, hotel], settings: settings("home"))
         XCTAssertEqual(book.currentLocationId, "home")
-        XCTAssertEqual(book.equipment, ["dumbbell"])
 
         let atHotel = PerformedSession(id: "s", startedAt: "2026-11-23T08:00:00Z", locationId: "hotel")
         book = try Fixtures.book(sessions: [atHotel], locations: [home, hotel], settings: settings("home"))
         XCTAssertEqual(book.currentLocationId, "hotel", "the session you're in")
-        XCTAssertEqual(book.equipment, ["cable"], "a location without its own list uses your default")
         var lower = try session("sess_lower_a")
         XCTAssertFalse(book.plannedElsewhere(lower))
         lower.payload.locationId = "home"
         XCTAssertTrue(book.plannedElsewhere(lower))
 
-        XCTAssertNil(try Fixtures.book().equipment, "with no list, everything counts")
         XCTAssertEqual(book.activity("pull_up")?.needs, ["pull_up_bar"], "your own body you always have")
         XCTAssertEqual(book.allEquipment, ["barbell", "cable", "pull_up_bar", "rack"])
     }

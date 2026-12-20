@@ -472,8 +472,9 @@ final class AppModel: ObservableObject {
         write { core, _ in try await core.swap(effortId, to: swap, for: planned.id) }
     }
 
-    func setEquipment(_ items: Set<String>?) {
-        write { core, book in try await core.setEquipment(items, in: book) }
+    func setEquipment(_ item: String, has: Bool) {
+        guard let here = book.location(book.currentLocationId)?.id else { return }
+        write { core, _ in try await core.setEquipment(item, has: has, at: here) }
     }
 
     func setLocation(_ id: String?) {

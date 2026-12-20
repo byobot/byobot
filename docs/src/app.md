@@ -24,7 +24,7 @@ Settings opens from the gear at the top right of each tab. **Appearance** at the
 
 Once you're signed in you can log offline. The app syncs over HTTPS when you open it and a few seconds after you log something. It also syncs from time to time in the background. **Sync now** in Settings syncs right away.
 
-The app compares a load only with sets at the same gym because the same weight can feel different on different equipment. Pick your gym and its equipment in Settings. Swaps that use equipment you have are then listed first.
+The app compares a load only with sets at the same gym because the same weight can feel different on different equipment. Pick your gym in Settings. Its equipment fills in from the exercises you plan and do there. You can also turn items on or off by hand. An item you turn off stays off. Swaps that use equipment you have are then listed first.
 
 When two devices change the same thing at once (or you and your agent do) the app shows both versions under **Conflicts** in Settings. You pick the one to keep.
 
