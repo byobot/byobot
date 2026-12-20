@@ -29,6 +29,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot swap list` | Show exercises that can stand in for one in the order the app ranks them. | `swap_list` |
 | `byobot workout now` | Show the workout you're doing now and what changed in it since you started. | `workout_now` |
 | `byobot workout swap` | Do another exercise in place of one in the workout you're doing now. | `workout_swap` |
+| `byobot workout change` | Change the targets or rounds of an exercise in the workout you're doing now. | `workout_change` |
 | `byobot workout move` | Move an exercise or a superset to another place in the workout you're doing now. | `workout_move` |
 
 ## Fixing
