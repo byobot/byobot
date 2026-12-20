@@ -301,9 +301,12 @@ jobs:
           curl -fsS -o /dev/null --data-urlencode "password=$password" --data-urlencode "again=$password" \
             "http://127.0.0.1:8765/${link#https://localhost:8443/}"
           byobot account admin
-          # An agent that swaps the squat once the workout starts, as someone asking their AI mid-session would.
+          # An agent that swaps the squat once the workout starts, then lightens it, as someone asking their AI
+          # mid-session would.
           nohup sh -c 'until byobot workout now > /dev/null 2>&1; do sleep 1; done
-            byobot --actor agent:Example-coach workout swap e1 barbell_front_squat --reason "The rack is taken"' \
+            byobot --actor agent:Example-coach workout swap e1 barbell_front_squat --reason "The rack is taken"
+            byobot --actor agent:Example-coach workout change e1 --rounds 2 --reason "Go lighter today" \
+              --targets "{\"reps\": {\"value\": 3}, \"load\": {\"value\": 50, \"unit\": \"kg\"}}"' \
             > target/agent.log 2>&1 &
       - name: A simulator that trusts the server
         run: |
@@ -355,8 +358,8 @@ jobs:
           plutil -extract NSHealthUpdateUsageDescription raw Info.plist
       - name: The server has the set, the finished session and the invited account
         run: |
-          byobot list effort | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 5
-            and .activity_id == "barbell_front_squat")'
+          byobot list effort | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 3
+            and .metrics.load.value == 50 and .activity_id == "barbell_front_squat")'
           byobot list session | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
           byobot account list | jq -e '.accounts | any(.account == "guest" and .password_set == false)'
       - name: Screenshots

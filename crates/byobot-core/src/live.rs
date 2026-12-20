@@ -71,8 +71,9 @@ fn activities(payload: &Value) -> BTreeMap<String, String> {
     efforts(payload).map(|e| (text(&e["id"]), text(&e["activity_id"]))).collect()
 }
 
-/// What one change did: the exercises it swapped, whether it moved any, and whether it changed anything else.
-fn change(store: &Store, event: &Value) -> Result<Value> {
+/// What one change did: the exercises it swapped, the targets it changed, whether it moved any, and whether it
+/// changed anything else.
+fn summary(store: &Store, event: &Value) -> Result<Value> {
     let prev = event["prev"].as_array().and_then(|p| p.first()).map(text);
     let before = match prev {
         Some(p) => store.event(&p)?.map(|e| e["payload"].clone()).unwrap_or(Value::Null),
@@ -86,9 +87,11 @@ fn change(store: &Store, event: &Value) -> Result<Value> {
         .map(|(id, from, to)| json!({"effort": id, "from": from, "to": to}))
         .collect();
     let moved = was.keys().eq(now.keys()) && order(&before) != order(after);
-    let edited = without_order(&swaps_taken(&before, after)) != without_order(after);
+    let swaps = swaps_taken(&before, after);
+    let targeted = targeted(&swaps, after);
+    let edited = without_order(&targets_taken(&swaps, after)) != without_order(after);
     let mut out = json!({"event_id": event["id"], "at": event["ts"], "by": event["actor"],
-        "device_id": event["device_id"], "swapped": swapped, "moved": moved, "edited": edited});
+        "device_id": event["device_id"], "swapped": swapped, "targeted": targeted, "moved": moved, "edited": edited});
     if let Some(reason) = event.get("reason").filter(|r| truthy(r)) {
         out["reason"] = reason.clone();
     }
@@ -112,6 +115,70 @@ fn swaps_taken(before: &Value, after: &Value) -> Value {
     out
 }
 
+fn rounds(block: &Value) -> i64 {
+    block["rounds"].as_i64().unwrap_or(1)
+}
+
+/// Every block and planned effort by id.
+fn parts(payload: &Value) -> BTreeMap<String, &Value> {
+    let blocks = payload["blocks"].as_array().into_iter().flatten();
+    blocks.chain(efforts(payload)).map(|p| (text(&p["id"]), p)).collect()
+}
+
+/// Each block and effort in `after` whose targets or rounds differ from `before`, with each one's from and to.
+fn targeted(before: &Value, after: &Value) -> Vec<Value> {
+    let was = parts(before);
+    let blocks = after["blocks"].as_array().into_iter().flatten();
+    let in_order = blocks.flat_map(|b| std::iter::once(b).chain(b["efforts"].as_array().into_iter().flatten()));
+    let mut out = vec![];
+    for now in in_order {
+        let id = text(&now["id"]);
+        let Some(then) = was.get(&id) else { continue };
+        let mut part = json!({"id": id});
+        let (from, to) = (&then["metrics"], &now["metrics"]);
+        let codes = [from, to].into_iter().filter_map(Value::as_object).flat_map(Map::keys);
+        let diff: Map<String, Value> = codes
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter(|code| from.get(*code) != to.get(*code))
+            .map(|code| (code.clone(), json!({"from": from.get(code), "to": to.get(code)})))
+            .collect();
+        if !diff.is_empty() {
+            part["targets"] = diff.into();
+        }
+        if rounds(then) != rounds(now) {
+            part["rounds"] = json!({"from": rounds(then), "to": rounds(now)});
+        }
+        if part.as_object().is_some_and(|p| p.len() > 1) {
+            out.push(part);
+        }
+    }
+    out
+}
+
+/// `before` with the targets and rounds of each block and effort as `after` has them.
+fn targets_taken(before: &Value, after: &Value) -> Value {
+    let now = parts(after);
+    let mut out = before.clone();
+    let take = |part: &mut Value, keys: &[&str]| {
+        let Some(new) = now.get(&text(&part["id"])) else { return };
+        let Some(part) = part.as_object_mut() else { return };
+        for key in keys {
+            match new.get(*key) {
+                Some(v) => part.insert((*key).into(), v.clone()),
+                None => part.remove(*key),
+            };
+        }
+    };
+    for b in out.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten() {
+        take(b, &["rounds", "metrics"]);
+        for e in b.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten() {
+            take(e, &["metrics"]);
+        }
+    }
+    out
+}
+
 /// Blocks and efforts sorted by id, so two payloads that differ only in order compare equal.
 fn without_order(payload: &Value) -> Value {
     let mut out = payload.clone();
@@ -126,6 +193,14 @@ fn without_order(payload: &Value) -> Value {
     out
 }
 
+/// How many sets of each planned effort the session `session_id` has logged.
+fn logged(store: &Store, session_id: String) -> Result<BTreeMap<String, i64>> {
+    let sql = "SELECT planned_effort_id, count(*) AS sets FROM efforts \
+               WHERE session_id = ? AND planned_effort_id IS NOT NULL GROUP BY planned_effort_id";
+    let rows = objects(store, sql, &[SqlValue::Text(session_id)])?;
+    Ok(rows.into_iter().map(|r| (text(&r["planned_effort_id"]), r["sets"].as_i64().unwrap_or_default())).collect())
+}
+
 /// The workout in progress, its plan in order with what's done, and every change made since it started.
 pub fn now(store: &Store) -> Result<Value> {
     let live = live(store)?;
@@ -135,12 +210,7 @@ pub fn now(store: &Store) -> Result<Value> {
     let Some(current) = store.current("planned_session", &rid)? else { return Ok(out) };
     let (base, after) = changes(store, &live, &rid)?;
     let planned = base.as_ref().map(|b| activities(&b["payload"])).unwrap_or_default();
-    let sql = "SELECT planned_effort_id, count(*) AS sets FROM efforts \
-               WHERE session_id = ? AND planned_effort_id IS NOT NULL GROUP BY planned_effort_id";
-    let logged: BTreeMap<String, Value> = objects(store, sql, &[SqlValue::Text(session_id)])?
-        .into_iter()
-        .map(|r| (text(&r["planned_effort_id"]), r["sets"].clone()))
-        .collect();
+    let logged = logged(store, session_id)?;
     let names: BTreeMap<String, Value> = objects(store, "SELECT id, name FROM activities", &[])?
         .into_iter()
         .map(|r| (text(&r["id"]), r["name"].clone()))
@@ -149,12 +219,12 @@ pub fn now(store: &Store) -> Result<Value> {
     for e in efforts_mut(&mut plan) {
         let (id, activity) = (text(&e["id"]), text(&e["activity_id"]));
         e["name"] = names.get(&activity).cloned().unwrap_or(Value::Null);
-        e["sets_logged"] = logged.get(&id).cloned().unwrap_or_else(|| 0.into());
+        e["sets_logged"] = logged.get(&id).copied().unwrap_or_default().into();
         if let Some(own) = planned.get(&id).filter(|own| **own != activity) {
             e["planned_activity_id"] = own.clone().into();
         }
     }
-    let changes = after.iter().map(|e| change(store, e)).collect::<Result<Vec<_>>>()?;
+    let changes = after.iter().map(|e| summary(store, e)).collect::<Result<Vec<_>>>()?;
     out["planned_session"] = json!({"id": rid, "name": plan["name"], "blocks": plan["blocks"]});
     out["changes"] = changes.into();
     if store.record("planned_session", &rid)?.is_some_and(|r| r.conflict) {
@@ -235,5 +305,70 @@ pub fn move_to(store: &mut Store, actor: &Value, id: &str, position: i64, reason
     }
     let moved = list.remove(at);
     list.insert(to, moved);
+    writes::replan_from(store, actor, &rid, &current, payload, reason)
+}
+
+/// Change the targets of `id`, a block or planned effort, or its block's rounds. Each target given replaces that one,
+/// a null removes it, and the rest stay; a block's targets are per round. Rounds belong to the block: name it, or an
+/// exercise alone in it. They never go below the sets already logged.
+pub fn change(
+    store: &mut Store,
+    actor: &Value,
+    id: &str,
+    targets: Option<&Map<String, Value>>,
+    rounds: Option<i64>,
+    reason: Option<&str>,
+) -> Result<Value> {
+    if targets.is_none() && rounds.is_none() {
+        return Err(invalid("give targets, rounds or both"));
+    }
+    let live = live(store)?;
+    let (rid, current) = plan_of(store, &live)?;
+    let done = logged(store, text(&live.session["id"]))?;
+    let mut payload = current["payload"].clone();
+    let mut blocks = payload.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten();
+    let holds = |b: &Value| b["efforts"].as_array().is_some_and(|e| e.iter().any(|e| text(&e["id"]) == id));
+    let Some(block) = blocks.find(|b| text(&b["id"]) == id || holds(b)) else {
+        return Err(Error::NotFound(format!("the workout in progress has no block or exercise {id}")));
+    };
+    let block_id = text(&block["id"]);
+    let members: Vec<String> = block["efforts"].as_array().into_iter().flatten().map(|e| text(&e["id"])).collect();
+    if let Some(rounds) = rounds {
+        if block_id != id && members.len() > 1 {
+            return Err(invalid(format!("{id} is in a superset: change {block_id} to set the rounds of all of it")));
+        }
+        let most = members.iter().filter_map(|m| done.get(m)).copied().max().unwrap_or_default();
+        if rounds < most {
+            return Err(invalid(format!("{most} sets of {block_id} are done, so it needs at least {most} rounds")));
+        }
+        block["rounds"] = rounds.into();
+    }
+    if let Some(targets) = targets {
+        let part = if block_id == id {
+            Some(block)
+        } else {
+            let mut efforts = block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten();
+            efforts.find(|e| text(&e["id"]) == id)
+        };
+        let Some(part) = part.and_then(Value::as_object_mut) else {
+            return Err(invalid(format!("{id} has no targets")));
+        };
+        let mut metrics = part.get("metrics").and_then(Value::as_object).cloned().unwrap_or_default();
+        for (code, target) in targets {
+            if target.is_null() {
+                metrics.remove(code);
+            } else {
+                metrics.insert(code.clone(), target.clone());
+            }
+        }
+        if metrics.is_empty() {
+            part.remove("metrics");
+        } else {
+            part.insert("metrics".into(), metrics.into());
+        }
+    }
+    if payload == current["payload"] {
+        return Err(invalid(format!("that changes nothing in {id}")));
+    }
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }
