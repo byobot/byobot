@@ -46,7 +46,7 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("summary.close")
     }
 
-    func testTheWeekAndHistoryShowTheSample() {
+    func testTheWeekAndProgressShowTheSample() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
@@ -57,19 +57,28 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(upper.exists)
         XCTAssertTrue(upper.label.contains("Upper body"))
         driver.shot("06 week")
-        driver.openTab("history")
-        let past = driver.find("history.session.lower_body")
+        driver.openTab("progress")
+        let past = driver.find("progress.session.lower_body")
         XCTAssertTrue(past.waitForExistence(timeout: 10))
         XCTAssertTrue(past.label.contains("Lower body"))
-        driver.shot("07 history")
+        driver.shot("07 progress")
+        driver.app.buttons["Cardio"].tap()
+        XCTAssertTrue(driver.find("progress.cardio_empty").waitForExistence(timeout: 10))
+        driver.shot("07 cardio")
     }
 
     func testSettingsLeavesTheSample() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
-        driver.openTab("settings")
+        driver.openSettings()
         XCTAssertTrue(driver.find("settings.leave_demo").waitForExistence(timeout: 10))
         driver.shot("08 settings")
+        driver.app.buttons["Dark"].tap()
+        driver.closeSettings()
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 10))
+        driver.shot("08 today, dark")
+        driver.openSettings()
+        driver.app.buttons["Automatic"].tap()
         driver.tap("settings.leave_demo")
         XCTAssertTrue(driver.find("welcome.sample").waitForExistence(timeout: 10))
         driver.shot("09 welcome")
@@ -77,7 +86,7 @@ final class SampleFlowTests: XCTestCase {
 
     func testAConflictCanBeSettled() {
         driver.launch("conflict")
-        driver.openTab("settings")
+        driver.openSettings()
         driver.tap("settings.conflict")
         XCTAssertTrue(driver.find("conflict.keep").waitForExistence(timeout: 15))
         let names = driver.app.descendants(matching: .any)

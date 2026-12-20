@@ -30,7 +30,10 @@ final class CoreTests: XCTestCase {
         let today = LocalDate.today()
         let book = try await demo(today: today).book(today: today)
         XCTAssertEqual(book.upNext(today: today)?.name, "Lower body")
-        XCTAssertEqual(book.plannedSessions.map { $0.day }, [today, LocalDate.adding(days: 2)])
+        let days = book.plannedSessions.map { $0.day }
+        XCTAssertEqual(days.count, 2)
+        XCTAssertTrue(days.contains(today))
+        XCTAssertTrue(Set(days).isSubset(of: LocalDate.week()), "both sessions are this week")
         XCTAssertEqual(book.finishedSessions.count, 1)
         XCTAssertEqual(book.efforts.count, 3)
         XCTAssertEqual(book.location("example_gym")?.name, "Example Gym")

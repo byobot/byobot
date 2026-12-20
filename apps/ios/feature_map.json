@@ -4,6 +4,11 @@
     "sample": "-byobot-sample",
     "conflict": "-byobot-sample-conflict"
   },
+  "tabs": {
+    "today": "Today",
+    "week": "This Week",
+    "progress": "Progress"
+  },
   "screens": [
     {
       "id": "loading",
@@ -17,13 +22,13 @@
     },
     {
       "id": "today",
-      "entry": "The today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan.",
+      "entry": "The Today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan.",
       "tab": "today",
       "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "today.see_first", "today.continue", "today.continue_unplanned", "today.unplanned", "today.sample", "today.empty"]
     },
     {
       "id": "workout",
-      "entry": "Today's Start, or See it first, or a session on the week tab.",
+      "entry": "Today's Start, or See it first, or a session on the This Week tab.",
       "identifiers": ["workout.start", "workout.log_set", "workout.edit", "workout.finish", "workout.finish_confirm", "workout.focus_name", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.reorder", "workout.log_else", "workout.done", "workout.done_finish"]
     },
     {
@@ -43,26 +48,25 @@
     },
     {
       "id": "session",
-      "entry": "Something unplanned, from Today or the week tab.",
+      "entry": "Log something unplanned, from Today or This Week.",
       "identifiers": ["session.start", "session.log_else", "session.finish", "session.finish_confirm"]
     },
     {
       "id": "week",
-      "entry": "The week tab.",
+      "entry": "The This Week tab: this week from Monday.",
       "tab": "week",
       "identifiers": ["week.session", "week.continue", "week.unplanned", "week.empty"]
     },
     {
-      "id": "history",
-      "entry": "The history tab.",
-      "tab": "history",
-      "identifiers": ["history.session", "history.empty"]
+      "id": "progress",
+      "entry": "The Progress tab. Strength lists the sessions you finished; Cardio waits for runs, rides and swims.",
+      "tab": "progress",
+      "identifiers": ["progress.mode", "progress.session", "progress.empty", "progress.cardio_empty"]
     },
     {
       "id": "settings",
-      "entry": "The settings tab. The sample's Leave the demo is at the top. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin.",
-      "tab": "settings",
-      "identifiers": ["settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_connected", "settings.invite", "gym.menu"]
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the sample's Leave the demo. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin.",
+      "identifiers": ["settings.open", "settings.appearance", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_connected", "settings.invite", "gym.menu"]
     },
     {
       "id": "invite",
@@ -71,15 +75,15 @@
     },
     {
       "id": "conflict",
-      "entry": "A row under Conflicts in Settings. Debug launch conflict opens Settings with one to settle.",
+      "entry": "A row under Conflicts in Settings. Debug launch conflict opens with one to settle.",
       "identifiers": ["settings.conflict", "conflict.keep", "conflict.field"]
     }
   ],
   "patterns": [
     {"prefix": "today.plan_line", "suffix": "the activity id"},
     {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
-    {"prefix": "history.session", "suffix": "the session name, lowercase, other characters as underscores"},
-    {"prefix": "history.effort", "suffix": "the effort id"},
+    {"prefix": "progress.session", "suffix": "the session name, lowercase, other characters as underscores"},
+    {"prefix": "progress.effort", "suffix": "the effort id"},
     {"prefix": "workout.exercise", "suffix": "the planned effort id"},
     {"prefix": "workout.metric", "suffix": "the metric name"},
     {"prefix": "workout.nudge.minus", "suffix": "the metric name"},
@@ -137,47 +141,45 @@
       "summary": "The sample week lists both sessions.",
       "steps": [
         "Launch sample.",
-        "Open the week tab.",
+        "Open the This Week tab.",
         "week.session.lower_body and week.session.upper_body are listed."
       ],
       "tab": "week",
       "identifiers": ["week.session"]
     },
     {
-      "id": "history",
-      "summary": "History lists the sample session from a few days ago.",
+      "id": "progress",
+      "summary": "Progress lists the sample session from a few days ago.",
       "steps": [
         "Launch sample.",
-        "Open the history tab.",
-        "history.session.lower_body is listed."
+        "Open the Progress tab.",
+        "progress.session.lower_body is listed."
       ],
-      "tab": "history",
-      "identifiers": ["history.session"]
+      "tab": "progress",
+      "identifiers": ["progress.session"]
     },
     {
       "id": "settings",
       "summary": "Leave the sample and return to the signed-out screen.",
       "steps": [
         "Launch sample.",
-        "Open the settings tab.",
+        "Tap settings.open.",
         "Tap settings.leave_demo.",
         "welcome.sample is back."
       ],
-      "tab": "settings",
-      "identifiers": ["settings.leave_demo", "welcome.sample"]
+      "identifiers": ["settings.open", "settings.leave_demo", "welcome.sample"]
     },
     {
       "id": "sync_conflict",
       "summary": "Settle a record two writers changed.",
       "steps": [
         "Launch conflict.",
-        "Open the settings tab and tap settings.conflict.",
+        "Tap settings.open, then settings.conflict.",
         "Both names of example_gym are on the screen.",
         "Tap conflict.keep.",
         "settings.conflict is gone."
       ],
-      "tab": "settings",
-      "identifiers": ["settings.conflict", "conflict.keep", "conflict.field"]
+      "identifiers": ["settings.open", "settings.conflict", "conflict.keep", "conflict.field"]
     },
     {
       "id": "sign_in",
@@ -187,12 +189,11 @@
         "Type the address into sign_in.address and tap sign_in.button.",
         "Sign in on the server's page.",
         "Tap today.start, workout.log_set, workout.finish and workout.finish_confirm.",
-        "Open the settings tab and tap settings.sync.",
+        "Tap settings.open, then settings.sync.",
         "Tap settings.whoop: the server's WHOOP page opens in Safari. Come back to the app.",
         "Tap settings.invite, type guest into invite.name and tap invite.send: invite.link shows the link."
       ],
-      "tab": "settings",
-      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.log_set", "workout.finish", "workout.finish_confirm", "summary.close", "settings.sync", "settings.whoop", "settings.invite", "invite.name", "invite.send", "invite.link"]
+      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.log_set", "workout.finish", "workout.finish_confirm", "summary.close", "settings.open", "settings.sync", "settings.whoop", "settings.invite", "invite.name", "invite.send", "invite.link"]
     }
   ]
 }

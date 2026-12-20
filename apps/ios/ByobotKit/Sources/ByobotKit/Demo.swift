@@ -5,8 +5,8 @@
 import Foundation
 
 public enum Demo {
-    /// What a demo store starts with, as one `log batch`: a plan with a session `today` (`YYYY-MM-DD`) and one in
-    /// two days, and a session three days ago at `example_gym` for history and last time.
+    /// What a demo store starts with, as one `log batch`: a plan with a session `today` (`YYYY-MM-DD`) and another
+    /// later the same Monday-to-Sunday week (earlier on a Sunday), and a session three days ago at `example_gym`.
     public static func records(today: String, calendar: Calendar = .contract) -> JSONValue {
         let noon = LocalDate.date(today, calendar: calendar) ?? Date()
         func day(_ offset: Int) -> String { LocalDate.adding(days: offset, to: noon, calendar: calendar) }
@@ -26,6 +26,8 @@ public enum Demo {
             return .object(record)
         }
         let (plan, lowerId, upperId, done) = (uuid(), uuid(), uuid(), uuid())
+        let left = 6 - (LocalDate.week(containing: noon, calendar: calendar).firstIndex(of: day(0)) ?? 0)
+        let upperDay = left > 0 ? min(2, left) : -2
         func measure(_ value: Double, _ unit: String? = nil) -> JSONValue {
             var measure: [String: JSONValue] = ["value": .number(value)]
             if let unit { measure["unit"] = .string(unit) }
@@ -63,7 +65,7 @@ public enum Demo {
                                          "ends_on": .string(day(49))]),
             record("planned_session", lowerId, ["time": wholeDay(0), "name": "Lower body",
                                                      "links": link("plan", plan), "blocks": .array(lower)]),
-            record("planned_session", upperId, ["time": wholeDay(2), "name": "Upper body",
+            record("planned_session", upperId, ["time": wholeDay(upperDay), "name": "Upper body",
                                                      "links": link("plan", plan), "blocks": .array(upper)]),
             record("session", done, ["name": "Lower body", "location_id": "example_gym",
                                                   "status": "completed",
