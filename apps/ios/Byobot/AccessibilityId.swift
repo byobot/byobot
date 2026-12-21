@@ -115,6 +115,7 @@ enum AccessibilityId: String {
 
     case settingsOpen = "settings.open"
     case settingsAppearance = "settings.appearance"
+    case settingsFigure = "settings.figure"
     case settingsSample = "settings.sample"
     case settingsLeaveDemo = "settings.leave_demo"
     case settingsConflict = "settings.conflict"

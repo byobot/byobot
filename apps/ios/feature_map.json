@@ -65,8 +65,8 @@
     },
     {
       "id": "settings",
-      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the sample's Leave the demo. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin. Once gym.menu has a gym, each piece of equipment is a switch, settings.equipment.<id>.",
-      "identifiers": ["settings.open", "settings.appearance", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_connected", "settings.invite", "gym.menu"]
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the body map's figure, Man or Woman, then the sample's Leave the demo. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin. Once gym.menu has a gym, each piece of equipment is a switch, settings.equipment.<id>.",
+      "identifiers": ["settings.open", "settings.appearance", "settings.figure", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_connected", "settings.invite", "gym.menu"]
     },
     {
       "id": "invite",

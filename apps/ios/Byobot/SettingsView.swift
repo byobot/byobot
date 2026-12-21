@@ -1,4 +1,4 @@
-// The demo, conflicts to settle, your gym and equipment, Apple Health, your server and who's on it.
+// The look and body map, the demo, conflicts, your gym and equipment, Apple Health, your server and who's on it.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -17,6 +17,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             AppearanceSection()
+            FigureSection()
             Section {
                 if model.demo {
                     Button("Leave the demo", role: .destructive) { model.leaveDemo() }

@@ -12,6 +12,22 @@ enum Figure: String, CaseIterable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
+struct FigureSection: View {
+    @AppStorage(Figure.key) private var figure = Figure.man
+
+    var body: some View {
+        Section("Body map") {
+            Picker("Body map", selection: $figure) {
+                ForEach(Figure.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            .identifier(.settingsFigure)
+        }
+    }
+}
+
 enum BodySide: String, CaseIterable {
     case front, back
 
