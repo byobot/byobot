@@ -40,7 +40,7 @@ byobot gives your agent instructions for using the commands and a guide to every
 
 ## During a workout
 
-You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. It changes the numbers with `workout change`: reps, load, sets, a pace, a heart rate range or how many intervals. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds.
+You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. It changes the numbers with `workout change`: reps, load, sets, a pace, a heart rate range or how many intervals. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds. Swaps and moves you make in the app show up in `workout now` the same way.
 
 ## Who made a change
 
