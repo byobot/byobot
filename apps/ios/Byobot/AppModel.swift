@@ -21,6 +21,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var rest: Countdown?
     /// What you typed or nudged for each set not done yet, by slot id.
     @Published var drafts: [String: Metrics] = [:]
+    /// Counts each set and drill finished, so the page can cheer it.
+    @Published private(set) var finishes = 0
     /// Something just taken out, with the change to take back to bring it back.
     @Published var undoable: Undoable?
     /// When the set you do next began: the end of the last rest or set, or when you came to its page if later.
@@ -460,6 +462,7 @@ final class AppModel: ObservableObject {
         let began = [setBegan, arrived].compactMap { $0 }.max()
         logSlot(slot, metrics: metrics, notes: notes, startedAt: began, in: planned)
         drafts[slot.id] = nil
+        finishes += 1
         setBegan = Date()
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }
         let seconds = seconds ?? (slot.isWarmUp ? nil : slot.restSeconds)
@@ -560,15 +563,6 @@ final class AppModel: ObservableObject {
     func move(_ moves: [(id: String, position: Int)]) {
         write { core, _ in
             for move in moves { try await core.move(move.id, to: move.position) }
-        }
-    }
-
-    /// Move the exercise at `from` to `to` in the workout in progress, as its list reports a drag.
-    func move(from: Int, to: Int, in planned: PlannedSession) {
-        write { core, book in
-            guard let now = book.plannedSession(planned.id), let move = book.workout(now).move(from: from, to: to)
-            else { return }
-            try await core.move(move.id, to: move.position)
         }
     }
 

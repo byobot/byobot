@@ -18,6 +18,7 @@ struct SettingsView: View {
         Form {
             AppearanceSection()
             FigureSection()
+            EffortScaleSection()
             Section {
                 if model.demo {
                     Button("Leave the demo", role: .destructive) { model.leaveDemo() }
