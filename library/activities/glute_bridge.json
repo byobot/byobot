@@ -1,0 +1,25 @@
+{
+  "name": "Glute Bridge",
+  "tags": [
+    "mobility"
+  ],
+  "load_type": "bodyweight",
+  "movement_type": "compound",
+  "default_metrics": [
+    "reps"
+  ],
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 1,
+    "middle": 2,
+    "contract": 3
+  },
+  "targets": {
+    "main": [
+      "glutes"
+    ],
+    "synergists": [
+      "hamstrings"
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "Dead Hang",
+  "tags": [
+    "mobility"
+  ],
+  "load_type": "bodyweight",
+  "equipment": [
+    "pull_up_bar"
+  ],
+  "movement_type": "isolation",
+  "default_metrics": [
+    "duration"
+  ],
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 3,
+    "middle": 1,
+    "contract": 1
+  },
+  "targets": {
+    "main": [
+      "forearms",
+      "lats"
+    ]
+  }
+}
