@@ -121,11 +121,10 @@ public struct Book: Sendable {
         efforts(inSession: id).filter { $0.plannedEffortId == nil }
     }
 
-    /// Sets per muscle from `since` on: one for each muscle a set mainly works and a half for each it helps.
-    /// Warm-ups and sets you skipped don't count.
+    /// Working sets per muscle from `since` on: one for each muscle a set mainly works and a half for each it helps.
     public func setsPerMuscle(since: Date) -> [String: Double] {
         var out: [String: Double] = [:]
-        for effort in efforts where effort.warmup != true && effort.status != .skipped && effort.status != .cancelled {
+        for effort in efforts where effort.isWorkingSet {
             guard (Timestamp.date(effort.performedAt) ?? .distantPast) >= since,
                   let targets = activity(effort.activityId)?.targets else { continue }
             for muscle in targets.main ?? [] { out[muscle, default: 0] += 1 }

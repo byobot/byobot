@@ -30,7 +30,7 @@ struct ProgressScreen: View {
     private var strength: some View {
         let since = Date().addingTimeInterval(-28 * 86_400)
         let recent = model.book.finishedSessions.filter { (Timestamp.date($0.startedAt) ?? .distantPast) >= since }
-        let sets = recent.reduce(0) { $0 + model.book.efforts(inSession: $1.id).count }
+        let sets = recent.reduce(0) { $0 + model.book.efforts(inSession: $1.id).filter(\.isWorkingSet).count }
         HStack(spacing: Space.m) {
             StatTile(label: "Sessions", value: "\(recent.count)", note: "\(Self.perWeek(recent.count)) a week")
             StatTile(label: "Sets", value: "\(sets)", note: "\(Self.perWeek(sets)) a week")
