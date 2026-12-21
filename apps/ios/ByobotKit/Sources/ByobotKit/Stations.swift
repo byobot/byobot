@@ -151,15 +151,21 @@ extension Workout {
     /// counting stations from 0 as `stations` lists them.
     public func moves(_ station: Station, to index: Int) -> [(id: String, position: Int)] {
         let all = stations
-        guard let from = all.firstIndex(where: { $0.id == station.id }), index != from, all.indices.contains(index)
-        else { return [] }
-        var order = all.map(\.blocks)
+        guard let from = all.firstIndex(where: { $0.id == station.id }) else { return [] }
+        return moves(all.map { $0.blocks.map(\.id) }, from: from, to: index)
+    }
+
+    /// The `workout move`s that take the run of blocks at `from` in `groups` to where the run at `to` now begins.
+    /// `groups` holds every block of the session once, in order, in the runs that move together.
+    public func moves(_ groups: [[String]], from: Int, to index: Int) -> [(id: String, position: Int)] {
+        guard index != from, groups.indices.contains(from), groups.indices.contains(index) else { return [] }
+        var order = groups
         order.insert(order.remove(at: from), at: index)
-        let goal = order.flatMap { $0.map(\.id) }
+        let goal = order.flatMap { $0 }
         var now = session.blocks.map(\.id)
+        guard Set(goal) == Set(now), goal.count == now.count else { return [] }
         var out: [(id: String, position: Int)] = []
-        let moving = station.blocks.map(\.id)
-        for id in index > from ? moving.reversed() : moving {
+        for id in index > from ? groups[from].reversed() : groups[from] {
             guard let at = now.firstIndex(of: id), let to = goal.firstIndex(of: id), at != to else { continue }
             now.insert(now.remove(at: at), at: to)
             out.append((id, to + 1))

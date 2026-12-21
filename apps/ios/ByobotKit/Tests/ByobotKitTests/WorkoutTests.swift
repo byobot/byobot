@@ -31,17 +31,23 @@ final class WorkoutTests: XCTestCase {
         XCTAssertEqual(upper.slots[1].restSeconds, 90)
     }
 
-    func testADragBecomesOneWorkoutMove() throws {
-        let lower = try Fixtures.book().workout(session("sess_lower_a"))
-        XCTAssertEqual(lower.exercises.map(\.id), ["e_warm", "e_squat", "e_amrap"])
-        XCTAssertEqual(lower.move(from: 2, to: 0)?.id, lower.exercises[2].block.id)
-        XCTAssertEqual(lower.move(from: 2, to: 0)?.position, 1)
-        XCTAssertEqual(lower.move(from: 0, to: 3)?.position, 3, "a list reports the drop past the end")
-        XCTAssertNil(lower.move(from: 1, to: 1))
+    func testADragBecomesWorkoutMoves() throws {
+        var plan = try session("sess_lower_a")
+        plan.payload.blocks[2].efforts[0].activityId = "romanian_deadlift"
+        let lower = Workout(session: plan)
+        let stations = lower.stations
+        XCTAssertEqual(stations.map { $0.blocks.map(\.id) }, [["b_warmup", "b_main"], ["b_amrap"]])
+        var order = lower.session.blocks.map(\.id)
+        for move in lower.moves(stations[0], to: 1) {
+            order.insert(order.remove(at: try XCTUnwrap(order.firstIndex(of: move.id))), at: move.position - 1)
+        }
+        XCTAssertEqual(order, ["b_amrap", "b_warmup", "b_main"], "a squat's warm-up sets move with it")
+        XCTAssertTrue(lower.moves(stations[0], to: 0).isEmpty)
 
-        let upper = try Fixtures.book().workout(session("sess_upper"))
-        XCTAssertEqual(upper.move(from: 1, to: 0)?.id, "e_dip", "within its superset")
-        XCTAssertEqual(upper.move(from: 1, to: 0)?.position, 1)
+        let blocks = lower.session.blocks.map { [$0.id] }
+        XCTAssertEqual(lower.moves(blocks, from: 2, to: 0).map(\.position), [1])
+        XCTAssertEqual(lower.moves(blocks, from: 0, to: 2).map(\.position), [3])
+        XCTAssertTrue(lower.moves(Array(blocks.prefix(2)), from: 0, to: 1).isEmpty, "every block must be there")
     }
 
     func testASwapWithoutALoadTakesTheLastOne() throws {

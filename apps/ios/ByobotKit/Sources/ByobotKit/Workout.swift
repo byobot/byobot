@@ -90,27 +90,6 @@ public struct Workout: Sendable {
         return out
     }
 
-    /// The `workout move` for dragging the exercise at `from` in `exercises` to `to`, as a list's move reports it:
-    /// its block among the blocks when that changes, else the exercise within its superset. Nil when nothing moves.
-    public func move(from: Int, to: Int) -> (id: String, position: Int)? {
-        let before = exercises
-        guard before.indices.contains(from) else { return nil }
-        var after = before
-        after.insert(after.remove(at: from), at: to > from ? to - 1 : to)
-        let moved = before[from]
-        let blocks = Self.blockOrder(after)
-        if blocks != Self.blockOrder(before), let at = blocks.firstIndex(of: moved.block.id) {
-            return (moved.block.id, at + 1)
-        }
-        let superset = after.filter { $0.block.id == moved.block.id }.map(\.id)
-        guard let at = superset.firstIndex(of: moved.id), superset != moved.block.efforts.map(\.id) else { return nil }
-        return (moved.id, at + 1)
-    }
-
-    private static func blockOrder(_ exercises: [Exercise]) -> [String] {
-        exercises.reduce(into: []) { if !$0.contains($1.block.id) { $0.append($1.block.id) } }
-    }
-
     /// What you logged for the same effort in the round before.
     public func previous(_ slot: Slot) -> PerformedEffort? { logged[slot.effort.id]?[slot.round - 1] }
 
