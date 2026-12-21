@@ -42,6 +42,12 @@ enum Style {
     /// Destructive fills, white label. The darker red in both modes.
     static let dangerFill = adaptive(0xEA0C00, 0xEA0C00)
 
+    /// The body map's figure where no muscle is drawn.
+    static let bodyNeutral = adaptive(0xEEF0F4, 0x2D2F36)
+    /// The body map's steps of sets per week, from none to ten or more.
+    static let heat = [adaptive(0xD5D8DF, 0x41434C), adaptive(0xF4C2D9, 0x7A2A52), adaptive(0xEE8DB9, 0xA82766),
+                       adaptive(0xF0509A, 0xD92A7B), adaptive(0xE0006F, 0xFF2E88)]
+
     /// Navigation and tab bars are UIKit's, so they take their colors here.
     static func setUpBars() {
         let bar = UITabBarAppearance()
