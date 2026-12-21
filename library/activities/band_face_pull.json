@@ -1,0 +1,26 @@
+{
+  "name": "Band Face Pull",
+  "tags": [
+    "mobility"
+  ],
+  "load_type": "band",
+  "movement_type": "isolation",
+  "default_metrics": [
+    "reps"
+  ],
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 1,
+    "middle": 2,
+    "contract": 3
+  },
+  "targets": {
+    "main": [
+      "rear_delts"
+    ],
+    "synergists": [
+      "side_delts",
+      "traps"
+    ]
+  }
+}

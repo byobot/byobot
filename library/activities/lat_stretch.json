@@ -1,0 +1,23 @@
+{
+  "name": "Lat Stretch",
+  "tags": [
+    "mobility",
+    "unilateral"
+  ],
+  "load_type": "bodyweight",
+  "movement_type": "isolation",
+  "default_metrics": [
+    "duration"
+  ],
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 3,
+    "middle": 1,
+    "contract": 1
+  },
+  "targets": {
+    "main": [
+      "lats"
+    ]
+  }
+}

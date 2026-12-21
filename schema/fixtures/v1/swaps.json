@@ -1,5 +1,5 @@
 {
- "description": "Swaps for an activity, ranked by the muscles they share and the equipment you have, as the core ranks them. equipment null means you have everything; limit defaults to 8.",
+ "description": "Swaps for an activity, ranked by the muscles they share and the equipment you have, as the core ranks them. equipment null means you have everything; limit defaults to 8. A swap stays the kind of the original, and an activity with no kind is strength.",
  "library": [
   {
    "id": "barbell_back_squat",
@@ -254,6 +254,59 @@
     }
    },
    "prev": []
+  },
+  {
+   "id": "cable_fly",
+   "payload": {
+    "name": "Cable Fly",
+    "targets": {
+     "main": [
+      "pecs"
+     ],
+     "synergists": [
+      "front_delts"
+     ]
+    },
+    "load_type": "cable"
+   },
+   "prev": []
+  },
+  {
+   "id": "push_up",
+   "payload": {
+    "name": "Push-Up",
+    "tags": [
+     "strength"
+    ],
+    "targets": {
+     "main": [
+      "pecs"
+     ],
+     "synergists": [
+      "triceps",
+      "front_delts"
+     ]
+    },
+    "load_type": "bodyweight"
+   },
+   "prev": []
+  },
+  {
+   "id": "doorway_pec_stretch",
+   "payload": {
+    "name": "Doorway Pec Stretch",
+    "tags": [
+     "mobility"
+    ],
+    "targets": {
+     "main": [
+      "pecs"
+     ],
+     "synergists": []
+    },
+    "load_type": "bodyweight"
+   },
+   "prev": []
   }
  ],
  "cases": [
@@ -392,6 +445,24 @@
   {
    "name": "no muscles, no guesses",
    "activity_id": "run",
+   "equipment": null,
+   "expect": []
+  },
+  {
+   "name": "an exercise with no kind is strength",
+   "activity_id": "cable_fly",
+   "equipment": null,
+   "expect": [
+    {
+     "id": "push_up",
+     "score": 3.5,
+     "missing_equipment": []
+    }
+   ]
+  },
+  {
+   "name": "a stretch is no fly",
+   "activity_id": "doorway_pec_stretch",
    "equipment": null,
    "expect": []
   }
