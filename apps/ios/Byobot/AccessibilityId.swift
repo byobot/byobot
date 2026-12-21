@@ -82,6 +82,12 @@ enum AccessibilityId: String {
     case workoutElsewhere = "workout.elsewhere"
     case workoutMissing = "workout.missing"
 
+    case addItem = "add.item"
+    case addCancel = "add.cancel"
+    case saveChangesQuestion = "save_changes.question"
+    case saveChangesOnce = "save_changes.once"
+    case saveChangesSave = "save_changes.save"
+
     case exercisePlan = "exercise.plan"
     case exerciseInstead = "exercise.instead"
     case exerciseWorks = "exercise.works"

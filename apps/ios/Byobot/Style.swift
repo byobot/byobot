@@ -21,6 +21,8 @@ enum Style {
     static let surface = adaptive(0xFFFFFF, 0x212329)
     /// Inside a card: the selected day, a track behind a bar.
     static let raised = adaptive(0xE6E7ED, 0x2A2D35)
+    /// What's left of a timer, on a card: the rest pill's bar and a timed drill's.
+    static let drain = adaptive(0xEEF0F4, 0x33363F)
     /// Hairlines between rows.
     static let line = Color(uiColor: Bars.line)
 
