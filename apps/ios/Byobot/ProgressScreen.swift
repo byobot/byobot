@@ -3,11 +3,13 @@
 import ByobotKit
 import SwiftUI
 
-/// Progress for strength and cardio. Strength shows the last four weeks and every session you finished; cardio
-/// fills in as runs, rides and swims come in.
+/// Progress for strength and cardio. Strength shows the last four weeks, the sets each muscle got a week, and every
+/// session you finished; cardio fills in as runs, rides and swims come in.
 struct ProgressScreen: View {
     @EnvironmentObject var model: AppModel
     @State private var mode = Mode.strength
+    @State private var side = BodySide.front
+    @AppStorage(Figure.key) private var figure = Figure.man
 
     enum Mode: Hashable { case strength, cardio }
 
@@ -28,10 +30,22 @@ struct ProgressScreen: View {
     private var strength: some View {
         let since = Date().addingTimeInterval(-28 * 86_400)
         let recent = model.book.finishedSessions.filter { (Timestamp.date($0.startedAt) ?? .distantPast) >= since }
-        let sets = recent.reduce(0) { $0 + model.book.efforts(inSession: $1.id).count }
+        let sets = recent.reduce(0) { $0 + model.book.efforts(inSession: $1.id).filter(\.isWorkingSet).count }
         HStack(spacing: Space.m) {
             StatTile(label: "Sessions", value: "\(recent.count)", note: "\(Self.perWeek(recent.count)) a week")
             StatTile(label: "Sets", value: "\(sets)", note: "\(Self.perWeek(sets)) a week")
+        }
+        Card {
+            VStack(spacing: Space.m) {
+                CardLabel(text: "Sets per week")
+                Switcher(options: BodySide.allCases.map { (value: $0, title: $0.title) }, selection: $side)
+                    .identifier(.progressSide)
+                BodyMap(figure: figure, side: side,
+                        setsPerWeek: model.book.setsPerMuscle(since: since).mapValues { $0 / 4 })
+                    .frame(height: 380)
+                    .identifier(.progressBodyMap)
+                HeatLegend()
+            }
         }
         Text("All sessions").label().foregroundStyle(Style.tertiary).padding(.top, Space.s)
         Card(padding: 6) {
