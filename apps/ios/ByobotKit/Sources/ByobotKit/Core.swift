@@ -5,9 +5,8 @@
 import ByobotCore
 import Foundation
 
-/// What the app keeps beside the store: your order and swaps for each workout, and how far Apple Health was read.
+/// What the app keeps beside the store: how far Apple Health was read.
 public struct Prefs: Codable, Equatable, Sendable {
-    public var workouts: [String: WorkoutChanges] = [:]
     public var health = HealthState()
 
     public init() {}
@@ -102,16 +101,25 @@ public actor Core {
             settings: Dictionary(settings.map { ($0.id, $0.value) }, uniquingKeysWith: { a, _ in a }),
             plannedSessions: planned, sessions: sessions, efforts: try list("effort", ["since": day(-30)]),
             conflicts: try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items,
-            changes: prefs.workouts, health: prefs.health)
+            health: prefs.health)
         if let here = book.location(book.currentLocationId) {
             book.gym = try equipment(at: here.id)
         }
         if let active = book.activeSession, let planned = book.plannedSession(active.plannedSessionId) {
+            book.swappedFrom = try swappedFrom()
             for id in Set(book.workout(planned).slots.map(\.activityId)) {
                 book.lastTimes[id] = try lastTime(id, at: book.currentLocationId, before: active.startedAt)
             }
         }
         return book
+    }
+
+    /// Each planned effort of the workout in progress swapped since it started, to the activity it started with.
+    private func swappedFrom() throws -> [String: String] {
+        let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
+        let efforts = (now.plannedSession?.blocks ?? []).flatMap(\.efforts)
+        return Dictionary(efforts.compactMap { e in e.plannedActivityId.map { (e.id, $0) } },
+                          uniquingKeysWith: { a, _ in a })
     }
 
     /// The sets of the last time you did `activityId` before `until`, at `location` where it has any.
@@ -178,11 +186,10 @@ public actor Core {
         try run("log", ["kind": "effort", "payload": .of(effort)])
     }
 
-    /// Log a planned set, swap and all: a planned warm-up logs as a warm-up.
+    /// Log a planned set: a planned warm-up logs as a warm-up.
     public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in workout: Workout, book: Book) throws {
         try log(activityId: slot.activityId, metrics: metrics, planned: (workout.session.id, slot.effort.id),
-                round: slot.round, side: slot.effort.side, warmup: slot.effort.warmup,
-                notes: workout.notes(for: slot, notes), in: book)
+                round: slot.round, side: slot.effort.side, warmup: slot.effort.warmup, notes: notes, in: book)
     }
 
     /// Finish the session you're in, with any note you typed; its id.
@@ -225,6 +232,18 @@ public actor Core {
     public func resolve(_ conflict: Conflict, keeping version: Conflict.Version) throws {
         try run("resolve", ["kind": .string(conflict.kind), "id": .string(conflict.recordId),
                             "choice": .string(version.id), "seen": .array(conflict.versions.map { .string($0.id) })])
+    }
+
+    /// Do `activityId` in place of a planned effort; the activity it started with takes it back.
+    public func swap(_ effortId: String, to activityId: String, reason: String? = nil) throws {
+        var args: [String: JSONValue] = ["effort": .string(effortId), "to": .string(activityId)]
+        if let reason, !reason.isEmpty { args["reason"] = .string(reason) }
+        try run("workout swap", args)
+    }
+
+    /// Move a block, or an exercise within its superset, to `position`, counting from 1.
+    public func move(_ id: String, to position: Int) throws {
+        try run("workout move", ["id": .string(id), "to": .number(Double(position))])
     }
 
     // MARK: Where you train
@@ -273,26 +292,6 @@ public actor Core {
     }
 
     // MARK: Kept beside the store
-
-    public func setOrder(_ effortIds: [String], for plannedSessionId: String) throws {
-        try change(plannedSessionId) { $0.order = effortIds.isEmpty ? nil : effortIds }
-    }
-
-    /// Do another activity in place of a planned effort; nil goes back to the plan.
-    public func swap(_ effortId: String, to swap: Swap?, for plannedSessionId: String) throws {
-        try change(plannedSessionId) { changes in
-            var swaps = changes.swaps ?? [:]
-            swaps[effortId] = swap
-            changes.swaps = swaps.isEmpty ? nil : swaps
-        }
-    }
-
-    private func change(_ plannedSessionId: String, _ body: (inout WorkoutChanges) -> Void) throws {
-        var changes = prefs.workouts[plannedSessionId] ?? WorkoutChanges()
-        body(&changes)
-        prefs.workouts[plannedSessionId] = changes.order == nil && changes.swaps == nil ? nil : changes
-        try savePrefs()
-    }
 
     public func setHealth(_ health: HealthState) throws {
         prefs.health = health
@@ -378,6 +377,21 @@ private struct Items<T: Decodable>: Decodable {
 private struct Versions: Decodable {
     struct Record: Decodable { var current: String? }
     var record: Record?
+}
+
+private struct WorkoutNow: Decodable {
+    struct Plan: Decodable { var blocks: [Efforts] }
+    struct Efforts: Decodable { var efforts: [Effort] }
+    struct Effort: Decodable {
+        var id: String
+        var plannedActivityId: String?
+        enum CodingKeys: String, CodingKey {
+            case id
+            case plannedActivityId = "planned_activity_id"
+        }
+    }
+    var plannedSession: Plan?
+    enum CodingKeys: String, CodingKey { case plannedSession = "planned_session" }
 }
 
 private struct History: Decodable {

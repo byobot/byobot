@@ -25,13 +25,13 @@ struct ExerciseSheet: View {
                 if let exercise {
                     about(exercise, workout)
                     done(workout)
-                    swaps(exercise, workout)
+                    if model.book.activeSession?.plannedSessionId == planned.id { swaps(exercise, workout) }
                 }
             }
             .navigationTitle(exercise.map { workout.name($0.activityId) } ?? "exercise")
-            .task(id: "\(exercise?.effort.activityId ?? "")@\(model.book.currentLocationId ?? "")") {
+            .task(id: "\(exercise.map(Self.original) ?? "")@\(model.book.currentLocationId ?? "")") {
                 guard let exercise else { return }
-                alternatives = await model.alternatives(to: exercise.effort.activityId)
+                alternatives = await model.alternatives(to: Self.original(exercise))
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -54,8 +54,8 @@ struct ExerciseSheet: View {
     private func about(_ exercise: Exercise, _ workout: Workout) -> some View {
         Section {
             LabeledContent("Plan", value: Format.plan(exercise)).identifier(.exercisePlan)
-            if exercise.swap != nil {
-                LabeledContent("In place of", value: workout.name(exercise.effort.activityId))
+            if let original = exercise.plannedActivityId {
+                LabeledContent("In place of", value: workout.name(original))
                     .identifier(.exerciseInstead)
             }
             if let targets = workout.activity(exercise.activityId)?.targets {
@@ -116,9 +116,10 @@ struct ExerciseSheet: View {
                 }
                 ForEach(alternatives) { alternative in
                     Button {
-                        let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
-                        model.swap(effortId, to: Swap(activityId: alternative.id, reason: why.isEmpty ? nil : why),
-                                   for: planned)
+                        if alternative.id != exercise.activityId {
+                            model.swap(effortId, to: alternative.id,
+                                       reason: reason.trimmingCharacters(in: .whitespacesAndNewlines))
+                        }
                         dismiss()
                     } label: {
                         AlternativeRow(alternative: alternative, current: alternative.id == exercise.activityId)
@@ -130,18 +131,23 @@ struct ExerciseSheet: View {
             Text("Swap for")
         } footer: {
             if !alternatives.isEmpty {
-                Text("Ranked by the muscles they share with \(workout.name(exercise.effort.activityId)), ones you have the equipment for first. Your coach sees the swap and why.")
+                Text("Ranked by the muscles they share with \(workout.name(Self.original(exercise))), ones you have the equipment for first. Your coach sees the swap and why.")
             }
         }
-        if exercise.swap != nil {
+        if let original = exercise.plannedActivityId {
             Section {
-                Button("Back to \(workout.name(exercise.effort.activityId))") {
-                    model.swap(effortId, to: nil, for: planned)
+                Button("Back to \(workout.name(original))") {
+                    model.swap(effortId, to: original)
                     dismiss()
                 }
                 .identifier(.exerciseBack)
             }
         }
+    }
+
+    /// The activity the workout started with, which swaps are ranked against.
+    private static func original(_ exercise: Exercise) -> String {
+        exercise.plannedActivityId ?? exercise.activityId
     }
 
     static func describe(_ targets: Targets) -> String {

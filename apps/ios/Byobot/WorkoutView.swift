@@ -111,27 +111,29 @@ struct WorkoutView: View {
                     Button { exercise = item } label: { ExerciseRow(exercise: item, workout: workout) }
                         .identifier(AccessibilityId.child(.workoutExercise, item.id))
                         .swipeActions {
-                            Button("Swap") { exercise = item }
-                                .tint(Style.accentFill)
-                                .identifier(.workoutSwap)
+                            if running {
+                                Button("Swap") { exercise = item }
+                                    .tint(Style.accentFill)
+                                    .identifier(.workoutSwap)
+                            }
                         }
                 }
-                .onMove { from, to in
-                    var ids = workout.exercises.map(\.id)
-                    ids.move(fromOffsets: from, toOffset: to)
-                    model.setOrder(ids, for: planned)
-                }
+                .onMove(perform: running ? { (from: IndexSet, to: Int) in
+                    if let index = from.first { model.move(from: index, to: to, in: planned) }
+                } : nil)
             } header: {
                 HStack {
                     Text("Exercises")
                     Spacer()
-                    Button(reordering ? "Done" : "Reorder") { withAnimation { reordering.toggle() } }
-                        .font(.subheadline)
-                        .textCase(nil)
-                        .identifier(.workoutReorder)
+                    if running {
+                        Button(reordering ? "Done" : "Reorder") { withAnimation { reordering.toggle() } }
+                            .font(.subheadline)
+                            .textCase(nil)
+                            .identifier(.workoutReorder)
+                    }
                 }
             } footer: {
-                Text("Tap an exercise to see its sets or swap it.")
+                Text(running ? "Tap an exercise to see its sets or swap it." : "Tap an exercise to see its sets.")
             }
             if running, let active {
                 let extras = model.book.extras(inSession: active.id)
@@ -157,7 +159,7 @@ struct WorkoutView: View {
                 }
             }
         }
-        .environment(\.editMode, .constant(reordering ? .active : .inactive))
+        .environment(\.editMode, .constant(running && reordering ? .active : .inactive))
     }
 
     // MARK: The card on top
@@ -266,8 +268,8 @@ private struct FocusCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(caption).font(.subheadline).foregroundStyle(.secondary).identifier(.workoutSetCaption)
                 Text(workout.name(slot.activityId)).font(.largeTitle.bold()).identifier(.workoutFocusName)
-                if slot.swap != nil {
-                    Text("In place of \(workout.name(slot.effort.activityId))")
+                if let original = slot.plannedActivityId {
+                    Text("In place of \(workout.name(original))")
                         .font(.subheadline).foregroundStyle(.tint)
                         .identifier(.workoutSwapNote)
                 }
@@ -460,8 +462,8 @@ private struct ExerciseRow: View {
                 .foregroundStyle(exercise.done >= exercise.total ? Style.success : Color.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(workout.name(exercise.activityId)).foregroundStyle(.primary)
-                if exercise.swap != nil {
-                    Text("In place of \(workout.name(exercise.effort.activityId))")
+                if let original = exercise.plannedActivityId {
+                    Text("In place of \(workout.name(original))")
                         .font(.caption).foregroundStyle(.tint)
                 }
                 Text(Format.plan(exercise))

@@ -443,7 +443,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Working through a plan
 
-    /// Log a planned set, swap and all, then start the rest that follows it.
+    /// Log a planned set, then start the rest that follows it.
     func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in planned: PlannedSession) {
         logSlot(slot, metrics: metrics, notes: notes, in: planned)
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }
@@ -464,12 +464,17 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func setOrder(_ effortIds: [String], for planned: PlannedSession) {
-        write { core, _ in try await core.setOrder(effortIds, for: planned.id) }
+    /// Move the exercise at `from` to `to` in the workout in progress, as its list reports a drag.
+    func move(from: Int, to: Int, in planned: PlannedSession) {
+        write { core, book in
+            guard let now = book.plannedSession(planned.id), let move = book.workout(now).move(from: from, to: to)
+            else { return }
+            try await core.move(move.id, to: move.position)
+        }
     }
 
-    func swap(_ effortId: String, to swap: Swap?, for planned: PlannedSession) {
-        write { core, _ in try await core.swap(effortId, to: swap, for: planned.id) }
+    func swap(_ effortId: String, to activityId: String, reason: String? = nil) {
+        write { core, _ in try await core.swap(effortId, to: activityId, reason: reason) }
     }
 
     func setEquipment(_ item: String, has: Bool) {

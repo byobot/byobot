@@ -19,8 +19,8 @@ public struct Book: Sendable {
     /// Sets from the last month, in the order done.
     public var efforts: [PerformedEffort]
     public var conflicts: [Conflict]
-    /// Your order and swaps for each planned session.
-    public var changes: [String: WorkoutChanges]
+    /// Each planned effort of the workout in progress swapped since it started, to the activity it started with.
+    public var swappedFrom: [String: String]
     /// The last time you did each activity of the session you're in, before it started.
     public var lastTimes: [String: LastTime]
     /// The equipment where you are; nil until you pick a gym.
@@ -31,7 +31,7 @@ public struct Book: Sendable {
     public init(generation: UInt64 = 0, activities: [Activity] = [], locations: [Location] = [],
                 settings: [String: JSONValue] = [:], plannedSessions: [PlannedSession] = [],
                 sessions: [PerformedSession] = [], efforts: [PerformedEffort] = [], conflicts: [Conflict] = [],
-                changes: [String: WorkoutChanges] = [:], lastTimes: [String: LastTime] = [:],
+                swappedFrom: [String: String] = [:], lastTimes: [String: LastTime] = [:],
                 gym: GymEquipment? = nil, health: HealthState = HealthState()) {
         self.generation = generation
         self.activities = activities
@@ -43,7 +43,7 @@ public struct Book: Sendable {
         self.sessions = sessions
         self.efforts = efforts.sorted { (Timestamp.micros($0.performedAt) ?? 0) < (Timestamp.micros($1.performedAt) ?? 0) }
         self.conflicts = conflicts
-        self.changes = changes
+        self.swappedFrom = swappedFrom
         self.lastTimes = lastTimes
         self.gym = gym
         self.health = health
@@ -73,8 +73,9 @@ public struct Book: Sendable {
     }
 
     public func workout(_ planned: PlannedSession) -> Workout {
-        Workout(session: planned, changes: changes[planned.id] ?? WorkoutChanges(), logged: logged(for: planned),
-                library: activities)
+        let live = activeSession?.plannedSessionId == planned.id
+        return Workout(session: planned, swappedFrom: live ? swappedFrom : [:], logged: logged(for: planned),
+                       library: activities)
     }
 
     /// What has been logged against each planned effort and round.
