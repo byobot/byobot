@@ -1,0 +1,26 @@
+{
+  "name": "Hip 90/90",
+  "tags": [
+    "mobility"
+  ],
+  "load_type": "bodyweight",
+  "movement_type": "isolation",
+  "default_metrics": [
+    "reps"
+  ],
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 3,
+    "middle": 2,
+    "contract": 1
+  },
+  "targets": {
+    "main": [
+      "glutes"
+    ],
+    "synergists": [
+      "abductors",
+      "adductors"
+    ]
+  }
+}
