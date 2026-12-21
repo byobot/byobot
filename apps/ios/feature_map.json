@@ -149,14 +149,15 @@
     },
     {
       "id": "progress",
-      "summary": "Progress lists the sample session from a few days ago.",
+      "summary": "Progress shows the sample's sets per week on the body map and lists the session from a few days ago.",
       "steps": [
         "Launch sample.",
         "Open the Progress tab.",
+        "progress.body_map's label starts with Front and names muscles with sets.",
         "progress.session.lower_body is listed."
       ],
       "tab": "progress",
-      "identifiers": ["progress.session"]
+      "identifiers": ["progress.body_map", "progress.session"]
     },
     {
       "id": "settings",
