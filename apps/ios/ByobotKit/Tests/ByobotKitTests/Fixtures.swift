@@ -49,11 +49,11 @@ enum Fixtures {
 
     /// A book of the plan, with what the store would add to it.
     static func book(sessions: [PerformedSession] = [], efforts: [PerformedEffort] = [],
-                     changes: [String: WorkoutChanges] = [:], lastTimes: [String: LastTime] = [:],
+                     swappedFrom: [String: String] = [:], lastTimes: [String: LastTime] = [:],
                      locations: [Location] = [], settings: [String: JSONValue] = [:]) throws -> Book {
         let plan = try plan()
         return Book(activities: plan.activities, locations: locations, settings: settings,
-                    plannedSessions: plan.plannedSessions, sessions: sessions, efforts: efforts, changes: changes,
+                    plannedSessions: plan.plannedSessions, sessions: sessions, efforts: efforts, swappedFrom: swappedFrom,
                     lastTimes: lastTimes)
     }
 }

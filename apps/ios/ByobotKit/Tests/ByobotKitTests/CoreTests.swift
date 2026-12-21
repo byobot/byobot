@@ -121,11 +121,36 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(book.gym)
     }
 
-    func testYourOrderSwapsAndHealthOutlastReopening() async throws {
+    func testASwapAndAMoveInTheWorkoutGoInTheLogbook() async throws {
+        let today = LocalDate.today()
+        let core = try await demo(today: today)
+        var book = try await core.book(today: today)
+        let planned = try XCTUnwrap(book.upNext(today: today))
+        try await core.start(planned, in: book)
+
+        try await core.swap("demo_lower_squat", to: "barbell_front_squat", reason: "rack taken")
+        try await core.move("demo_lower_more", to: 1)
+        book = try await core.book(today: today)
+        var workout = book.workout(try XCTUnwrap(book.plannedSession(planned.id)))
+        let squat = try XCTUnwrap(workout.exercises.first { $0.id == "demo_lower_squat" })
+        XCTAssertEqual(squat.activityId, "barbell_front_squat")
+        XCTAssertEqual(squat.plannedActivityId, "barbell_back_squat")
+        XCTAssertNil(squat.effort.metrics?["load"], "the back squat's load was for the back squat")
+        XCTAssertEqual(workout.exercises.first?.block.id, "demo_lower_more")
+        let now = String(decoding: try await core.run("workout now"), as: UTF8.self)
+        XCTAssertTrue(now.contains("rack taken"), "your agent sees the swap and why")
+
+        try await core.swap("demo_lower_squat", to: "barbell_back_squat")
+        book = try await core.book(today: today)
+        workout = book.workout(try XCTUnwrap(book.plannedSession(planned.id)))
+        let back = try XCTUnwrap(workout.exercises.first { $0.id == "demo_lower_squat" })
+        XCTAssertNil(back.plannedActivityId)
+        XCTAssertEqual(back.effort.metrics?["load"], .exact(80, unit: "kg"))
+    }
+
+    func testHowFarHealthWasReadOutlastsReopening() async throws {
         let core = try open()
         let before = await core.generation
-        try await core.setOrder(["e_dip", "e_pullup"], for: "sess_upper")
-        try await core.swap("e_pullup", to: Swap(activityId: "lat_pulldown", reason: "bar taken"), for: "sess_upper")
         let sample = Sample(source: "apple_health", sourceId: "a1", type: "HKQuantityTypeIdentifierBodyMass",
                             start: "2026-03-01T07:00:00Z", end: "2026-03-01T07:00:00Z", value: .number(80.5), unit: "kg")
         var health = HealthState()
@@ -134,15 +159,8 @@ final class CoreTests: XCTestCase {
         try await core.ingest(samples: [sample], deleted: [], health: health)
         let after = await core.generation
         XCTAssertGreaterThan(after, before)
-
-        let book = try await open().book()
-        XCTAssertEqual(book.changes["sess_upper"], WorkoutChanges(order: ["e_dip", "e_pullup"], swaps: [
-            "e_pullup": Swap(activityId: "lat_pulldown", reason: "bar taken"),
-        ]))
-        XCTAssertEqual(book.health, health)
-        try await open().swap("e_pullup", to: nil, for: "sess_upper")
         let reopened = try await open().book()
-        XCTAssertEqual(reopened.changes["sess_upper"], WorkoutChanges(order: ["e_dip", "e_pullup"]))
+        XCTAssertEqual(reopened.health, health)
     }
 
     func testTheCoreSaysWhyItRefused() async throws {

@@ -9,14 +9,13 @@ public enum Prefill {
     static let measured: Set<String> = ["rest", "heart_rate"]
 
     /// What "done as planned" logs: an exact target as is, a range's bottom unless the last round already
-    /// fell inside it. A swap keeps the plan's reps and time but not its load, which may not carry over; nor
-    /// does a load planned for another gym, so there the last round or last time here wins over the plan.
+    /// fell inside it. A swap with no load target, and a load planned for another gym, take the last round's or
+    /// last time's load here instead.
     public static func asPlanned(_ slot: Slot, previous: PerformedEffort?, lastTime: Metrics?,
                                  atAnotherGym: Bool = false) -> Metrics {
         let previous = previous?.activityId == slot.activityId ? previous : nil
         var out: Metrics = [:]
         for (name, target) in slot.effort.metrics ?? [:] where !measured.contains(name) {
-            if slot.swap != nil, name == "load" { continue }
             if let last = previous?.metrics?[name], fits(last, target) {
                 out[name] = last
             } else if let value = target.value {
@@ -25,7 +24,8 @@ public enum Prefill {
                 out[name] = Measure(value: .number(n), unit: target.unit)
             }
         }
-        if slot.swap != nil || atAnotherGym, let load = previous?.metrics?["load"] ?? lastTime?["load"] {
+        let swappedWithoutLoad = slot.plannedActivityId != nil && out["load"] == nil
+        if swappedWithoutLoad || atAnotherGym, let load = previous?.metrics?["load"] ?? lastTime?["load"] {
             out["load"] = load
         }
         return out
