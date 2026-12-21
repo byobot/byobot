@@ -172,7 +172,7 @@ struct WorkoutView: View {
             }
         } else if let rest = model.rest {
             RestCard(rest: rest, now: now, next: workout.next, workout: workout,
-                     onAdd: { model.rest = rest.adding(30) }, onSkip: { model.rest = nil })
+                     onAdd: { model.addRest() }, onSkip: { model.endRest() })
         } else if let slot = workout.next {
             let prefill = model.book.asPlanned(slot, in: workout)
             let values = draftFor == slot.id ? draft : prefill
