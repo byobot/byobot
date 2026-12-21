@@ -20,7 +20,7 @@ struct WeekView: View {
             if let active = model.book.activeSession {
                 NavigationLink {
                     if let id = active.plannedSessionId {
-                        WorkoutView(plannedId: id)
+                        WorkoutScreen(plannedId: id)
                     } else {
                         SessionView(plannedId: nil)
                     }
@@ -77,7 +77,7 @@ private struct DayRow: View {
         } else {
             ForEach(sessions) { session in
                 NavigationLink {
-                    WorkoutView(plannedId: session.id)
+                    WorkoutScreen(plannedId: session.id)
                 } label: {
                     row(today: today) {
                         VStack(alignment: .leading, spacing: 2) {
