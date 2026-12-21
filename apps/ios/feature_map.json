@@ -37,6 +37,11 @@
       "identifiers": ["swap.back", "swap.none", "swap.cancel"]
     },
     {
+      "id": "cardio",
+      "entry": "A session whose every effort is cardio, such as the sample's Track 800s on the This Week tab. Before Start it shows the overview; once started, the step on its clock, with cardio.overview at the top right switching between the two.",
+      "identifiers": ["cardio.start", "cardio.caption", "cardio.clock", "cardio.target_time", "cardio.end", "cardio.pause", "cardio.resume", "cardio.finish", "cardio.done", "cardio.overview", "cardio.add", "cardio.delete", "workout.rest", "workout.rest_add", "workout.rest_skip", "cardio.summary_heading", "cardio.summary_done"]
+    },
+    {
       "id": "log",
       "entry": "Edit on the set card, or Log something else.",
       "identifiers": ["log.cancel", "log.save", "log.activity_field", "log.notes", "log.add_measure"]
@@ -97,9 +102,30 @@
     {"prefix": "log.field", "suffix": "the metric name"},
     {"prefix": "summary.exercise", "suffix": "the activity id"},
     {"prefix": "settings.equipment", "suffix": "the equipment id"},
+    {"prefix": "cardio.part", "suffix": "the block id"},
+    {"prefix": "cardio.swap", "suffix": "the block id"},
+    {"prefix": "cardio.target", "suffix": "the metric name"},
+    {"prefix": "cardio.finished", "suffix": "the step id, the planned effort id and its round"},
+    {"prefix": "cardio.upcoming", "suffix": "the step id, the planned effort id and its round"},
+    {"prefix": "cardio.summary_row", "suffix": "the step id, the planned effort id and its round"},
     {"prefix": "conflict.field", "suffix": "the field name"}
   ],
   "flows": [
+    {
+      "id": "cardio_workout",
+      "summary": "Run the sample's Track 800s: skip the warm-up, end an interval, add 30 s to its rest and skip it, add, swap and delete a step, and finish.",
+      "steps": [
+        "Launch sample, open the This Week tab and tap week.session.track_800s.",
+        "Tap cardio.start. cardio.caption reads WARM-UP over cardio.clock.",
+        "Tap cardio.end to skip the warm-up. cardio.caption reads INTERVAL 1 OF 6 · 800 M, with cardio.target_time under the clock.",
+        "Tap cardio.end to end the interval. workout.rest shows; tap workout.rest_add, then workout.rest_skip.",
+        "Tap cardio.overview. Tap cardio.add, then add.item.steady: a fourth cardio.part.<id> appears.",
+        "Tap its cardio.swap.<id>, then add.item.outdoor_walk: the step reads Outdoor Walk.",
+        "Swipe that step left and tap cardio.delete; workout.undo shows. Tap cardio.overview to go back.",
+        "Tap cardio.pause, then cardio.finish, then save_changes.once. cardio.summary_heading shows; tap cardio.summary_done."
+      ],
+      "identifiers": ["cardio.start", "cardio.caption", "cardio.end", "workout.rest_add", "workout.rest_skip", "cardio.overview", "cardio.add", "add.item", "cardio.swap", "cardio.delete", "workout.undo", "cardio.pause", "cardio.finish", "save_changes.once", "cardio.summary_heading", "cardio.summary_done"]
+    },
     {
       "id": "today",
       "summary": "Look around with the sample and see today's session.",
