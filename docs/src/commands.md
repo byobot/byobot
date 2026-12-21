@@ -35,6 +35,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot workout move` | Move an exercise or a superset to another place in the workout you're doing now. | `workout_move` |
 | `byobot workout add` | Add an exercise, a set or a warm-up drill to the workout you're doing now. | `workout_add` |
 | `byobot workout remove` | Take an exercise or a set you haven't done out of the workout you're doing now. | `workout_remove` |
+| `byobot workout keep` | Keep the changes to the workout you're doing now for the coming sessions of its name. | `workout_keep` |
 
 ## Fixing
 

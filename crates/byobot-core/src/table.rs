@@ -950,6 +950,15 @@ fn table() -> Vec<Command> {
         .writes()
         .on_server(),
         command(
+            "workout keep",
+            "Keep the workout in progress as it now stands for the coming sessions of the same name in its plan, \
+             so swaps, added exercises and new targets carry on.",
+            vec![param("reason", Text, "Why, in a few words. The app shows it.")],
+            |store, actor, args| Ok(events(live::keep(store, actor, args.text("reason"))?)),
+        )
+        .writes()
+        .on_server(),
+        command(
             "effort history",
             "The sets you did of an activity, the last times you did it, newest first, each time with where it was.",
             vec![

@@ -480,3 +480,43 @@ pub fn remove(store: &mut Store, actor: &Value, id: &str, reason: Option<&str>) 
     }
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }
+
+/// Copy the workout in progress, as it stands, onto the sessions of the same name still to come in its plan.
+pub fn keep(store: &mut Store, actor: &Value, reason: Option<&str>) -> Result<Vec<Value>> {
+    let live = live(store)?;
+    let (rid, current) = plan_of(store, &live)?;
+    let sql = "SELECT plan_id, name, local_date FROM planned_sessions WHERE id = ?";
+    let Some(this) = objects(store, sql, &[SqlValue::Text(rid.clone())])?.pop() else {
+        return Err(Error::NotFound(format!("no plan {rid}")));
+    };
+    let name = text(&this["name"]);
+    let Some(plan) = this.get("plan_id").filter(|p| truthy(p)).map(text) else {
+        return Err(invalid(format!("{name} isn't part of a plan, so there are no coming sessions to keep it for")));
+    };
+    let sql = "SELECT id FROM planned_sessions WHERE plan_id = ? AND name = ? AND local_date > ? AND id != ? \
+               AND (status IS NULL OR status = 'planned') ORDER BY start_ms, id";
+    let args = [plan, name.clone(), text(&this["local_date"]), rid.clone()].map(SqlValue::Text);
+    let coming: Vec<String> = objects(store, sql, &args)?.iter().map(|r| text(&r["id"])).collect();
+    if coming.is_empty() {
+        return Err(invalid(format!("there are no coming {name} sessions in its plan to keep the changes for")));
+    }
+    let mut blocks = current["payload"]["blocks"].clone();
+    for block in blocks.as_array_mut().into_iter().flatten() {
+        if let Some(b) = block.as_object_mut() {
+            b.remove("id");
+        }
+        for effort in block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(e) = effort.as_object_mut() {
+                e.remove("id");
+            }
+        }
+    }
+    let mut out = vec![];
+    for id in coming {
+        let Some(then) = store.current("planned_session", &id)? else { continue };
+        let mut payload = then["payload"].clone();
+        payload["blocks"] = blocks.clone();
+        out.push(writes::replan_from(store, actor, &id, &then, payload, reason)?);
+    }
+    Ok(out)
+}

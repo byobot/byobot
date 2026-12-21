@@ -370,3 +370,40 @@ fn only_what_isn_t_done_comes_out() {
     let why = gym.refused("workout remove", json!({"id": "lunge"}));
     assert_eq!(why, "the workout in progress has no block or exercise lunge");
 }
+
+#[test]
+fn a_changed_workout_is_kept_for_the_coming_sessions_of_its_name() {
+    let mut gym = Gym::new();
+    let plan = "01a2147e-0000-7000-8000-0000000000b1";
+    let (next, other) = ("01a2147e-0000-7000-8000-0000000000b2", "01a2147e-0000-7000-8000-0000000000b3");
+    gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": {"name": "Block", "starts_on": "2026-05-18"}}));
+    let part_of = json!({"part_of": {"kind": "plan", "id": plan}});
+    gym.run(&me(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": {"links": part_of}}));
+    let why = gym.refused("workout keep", json!({}));
+    assert_eq!(why, "no workout is in progress");
+    gym.start();
+    assert_eq!(
+        gym.refused("workout keep", json!({})),
+        "there are no coming Lower and upper sessions in its plan to keep the changes for"
+    );
+    for (id, name, day) in [(next, "Lower and upper", "2026-05-30"), (other, "Run", "2026-05-31")] {
+        let session = json!({"time": {"start": format!("{day}T00:00:00-05:00"), "end": format!("{day}T23:00:00-05:00")},
+            "name": name, "links": part_of, "blocks": [{"id": "only", "efforts": [{"id": "lunge",
+            "activity_id": "walking_lunge"}]}]});
+        gym.run(&me(), "log", json!({"kind": "planned_session", "id": id, "payload": session}));
+    }
+    gym.run(&me(), "workout swap", json!({"effort": "squat_1", "to": "barbell_front_squat"}));
+    let out = gym.run(&me(), "workout keep", json!({"reason": "Front squats from now on"}));
+    assert_eq!(out["events"].as_array().unwrap().len(), 1);
+    let read = |gym: &mut Gym, id: &str| {
+        let found = gym.run(&me(), "list", json!({"kind": "planned_session", "id": id, "detail": "payload"}));
+        found["items"][0]["payload"].clone()
+    };
+    let kept = read(&mut gym, next);
+    let blocks = &kept["blocks"];
+    assert_eq!(blocks[0]["efforts"][0]["activity_id"], "barbell_front_squat");
+    assert_eq!(blocks[1]["efforts"].as_array().unwrap().len(), 2);
+    assert_eq!(blocks[0]["id"], "only", "a kept block takes the id at its place");
+    let untouched = read(&mut gym, other);
+    assert_eq!(untouched["blocks"][0]["efforts"][0]["activity_id"], "walking_lunge");
+}
