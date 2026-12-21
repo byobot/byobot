@@ -411,7 +411,7 @@ final class AppModel: ObservableObject {
         write { core, book in
             let answers = planned.flatMap { p in book.activeSession?.plannedSessionId.map { ($0, p.id) } }
             try await core.log(activityId: activityId, metrics: metrics, planned: answers, round: round,
-                               side: side ?? planned?.side, notes: notes, in: book)
+                               side: side ?? planned?.side, warmup: planned?.warmup, notes: notes, in: book)
         }
     }
 

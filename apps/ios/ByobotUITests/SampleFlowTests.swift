@@ -44,6 +44,11 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertEqual(sets.label, "1/10")
         driver.shot("05 summary")
         driver.tap("summary.close")
+        driver.openTab("progress")
+        let map = driver.find("progress.body_map")
+        XCTAssertTrue(map.waitForExistence(timeout: 10))
+        XCTAssertTrue(map.label.contains("quads 0.5 sets"), "the goblet squat warm-up adds nothing: \(map.label)")
+        driver.shot("05 progress, warm-up left out")
     }
 
     func testASwapShowsWhatItTookThePlaceOf() {

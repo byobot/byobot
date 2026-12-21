@@ -441,7 +441,7 @@ pub fn swap_list(store: &Store, activity: &str, location: Option<&str>, limit: u
         "items": items}))
 }
 
-/// Swaps of a kind tagged on the original stay that kind.
+/// Swaps stay the kind of the original; an activity with no kind tagged is strength.
 const SWAP_KINDS: [&str; 5] = ["strength", "cardio", "conditioning", "mobility", "core"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -454,6 +454,11 @@ pub struct Swap<'a> {
 
 fn names<'a>(v: &'a Value, key: &str) -> BTreeSet<&'a str> {
     v[key].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+fn kinds(activity: &Value) -> BTreeSet<&str> {
+    let kinds: BTreeSet<&str> = names(activity, "tags").into_iter().filter(|t| SWAP_KINDS.contains(t)).collect();
+    if kinds.is_empty() { BTreeSet::from(["strength"]) } else { kinds }
 }
 
 /// Its load type and the kit it needs; your own body you always have.
@@ -474,11 +479,11 @@ pub fn alternatives<'a>(
 ) -> Vec<Swap<'a>> {
     let Some((_, o)) = library.iter().find(|(id, _)| id == original) else { return vec![] };
     let (p, s) = (names(&o["targets"], "main"), names(&o["targets"], "synergists"));
-    let kinds: BTreeSet<&str> = names(o, "tags").into_iter().filter(|t| SWAP_KINDS.contains(t)).collect();
+    let kind = kinds(o);
     let mut out = vec![];
     for (id, c) in library {
         let (cp, cs) = (names(&c["targets"], "main"), names(&c["targets"], "synergists"));
-        if id == original || p.is_disjoint(&cp) || !kinds.is_empty() && kinds.is_disjoint(&names(c, "tags")) {
+        if id == original || p.is_disjoint(&cp) || kind.is_disjoint(&kinds(c)) {
             continue;
         }
         let shared = 3 * p.intersection(&cp).count();

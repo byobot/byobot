@@ -1,0 +1,25 @@
+{
+  "name": "Cat-Cow",
+  "tags": [
+    "mobility"
+  ],
+  "load_type": "bodyweight",
+  "movement_type": "isolation",
+  "default_metrics": [
+    "reps"
+  ],
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 2,
+    "middle": 1,
+    "contract": 2
+  },
+  "targets": {
+    "main": [
+      "erector_spinae"
+    ],
+    "synergists": [
+      "abs"
+    ]
+  }
+}

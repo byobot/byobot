@@ -1,0 +1,28 @@
+{
+  "name": "World's Greatest Stretch",
+  "tags": [
+    "mobility",
+    "unilateral"
+  ],
+  "load_type": "bodyweight",
+  "movement_type": "compound",
+  "default_metrics": [
+    "reps"
+  ],
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 3,
+    "middle": 1,
+    "contract": 1
+  },
+  "targets": {
+    "main": [
+      "hamstrings",
+      "hip_flexors"
+    ],
+    "synergists": [
+      "glutes",
+      "obliques"
+    ]
+  }
+}

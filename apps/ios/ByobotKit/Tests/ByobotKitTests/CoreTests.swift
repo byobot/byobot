@@ -95,6 +95,24 @@ final class CoreTests: XCTestCase {
         XCTAssertNotNil(finished.duration)
     }
 
+    func testAPlannedWarmUpLogsAsAWarmUpAndCountsForNoMuscle() async throws {
+        let today = LocalDate.today()
+        let core = try await demo(today: today)
+        var book = try await core.book(today: today)
+        let planned = try XCTUnwrap(book.upNext(today: today))
+        try await core.start(planned, in: book)
+        book = try await core.book(today: today)
+        let workout = book.workout(planned)
+        let goblet = try XCTUnwrap(workout.slots.first { $0.activityId == "goblet_squat" })
+        XCTAssertEqual(goblet.effort.warmup, true)
+        try await core.log(goblet, metrics: book.asPlanned(goblet, in: workout), in: workout, book: book)
+        book = try await core.book(today: today)
+        let set = try XCTUnwrap(book.workout(planned).slots.first { $0.id == goblet.id }?.logged)
+        XCTAssertEqual(set.payload.warmup, true)
+        XCTAssertFalse(set.isWorkingSet)
+        XCTAssertNil(book.setsPerMuscle(since: Date().addingTimeInterval(-3600))["quads"])
+    }
+
     func testLocationsAndTheirEquipment() async throws {
         let core = try open()
         try await core.addLocation(name: " Home Gym ", in: try await core.book())

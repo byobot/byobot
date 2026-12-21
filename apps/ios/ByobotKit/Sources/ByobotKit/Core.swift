@@ -174,20 +174,22 @@ public actor Core {
 
     /// Log one effort in the session you're in, or a planned one when `planned` names it.
     public func log(activityId: String, metrics: Metrics, planned: (session: String, effort: String)? = nil,
-                    round: Int? = nil, side: Side? = nil, notes: String? = nil, in book: Book) throws {
+                    round: Int? = nil, side: Side? = nil, warmup: Bool? = nil, notes: String? = nil,
+                    in book: Book) throws {
         let partOf = book.activeSession.map { Ref(kind: "session", id: $0.id) }
         let answers = planned.map { Ref(kind: "planned_session", id: $0.session, part: $0.effort) }
         let links = partOf == nil && answers == nil ? nil : Links(partOf: partOf, answers: answers)
         let effort = EffortPayload(time: now(), origin: origin, status: .completed, links: links, activityId: activityId,
-                                   round: round, side: side, metrics: metrics.isEmpty ? nil : metrics,
+                                   round: round, side: side, warmup: warmup == true ? true : nil,
+                                   metrics: metrics.isEmpty ? nil : metrics,
                                    notes: notes?.isEmpty == true ? nil : notes)
         try run("log", ["kind": "effort", "payload": .of(effort)])
     }
 
-    /// Log a planned set.
+    /// Log a planned set: a planned warm-up logs as a warm-up.
     public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in workout: Workout, book: Book) throws {
         try log(activityId: slot.activityId, metrics: metrics, planned: (workout.session.id, slot.effort.id),
-                round: slot.round, side: slot.effort.side, notes: notes, in: book)
+                round: slot.round, side: slot.effort.side, warmup: slot.effort.warmup, notes: notes, in: book)
     }
 
     /// Finish the session you're in, with any note you typed; its id.
