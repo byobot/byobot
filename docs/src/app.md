@@ -18,7 +18,19 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 **Progress** has a switch for strength and cardio. Strength shows your sessions and sets over the last four weeks. A body map below them colors each muscle by its sets per week, front or back. A set counts in full for the muscles it mainly works and as half for the ones that help. Warm-ups don't count. Every session you've finished is listed after the map. Cardio will show runs, rides and swims once they reach the app.
 
-Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone. **Body map** below it picks a man's or a woman's figure.
+Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone. **Body map** below it picks a man's or a woman's figure. **Effort** picks how you rate a set when you log it.
+
+## Lifting
+
+**Start** opens the workout's overview. The warm-up drills come first, then each exercise. Drag an exercise to move it or swipe it to delete it. **Add exercise** and **Add drill** add more. The clock at the top starts with the warm-up.
+
+**Continue** opens a page for each exercise. Swipe up for the next one and down for the one before. The grid button at the top goes back to the overview. A superset shares one page with a row for each round.
+
+The set to do sits on a card. Tap the weight or the reps to type them, or use the buttons under them. A change carries to the sets after it. **Log set** then asks how the set felt: **Easy**, **Solid** or **Failure**. These save reps in reserve. Settings can switch them to RIR or RPE numbers. The rest starts by itself above the card. **+30s** moves the timer and **Skip rest** ends it. The app saves the rest you actually took.
+
+Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warm-up set** adds one before the working sets.
+
+The last page finishes the workout. If you changed it the app asks whether to keep the changes for the coming sessions of the same name.
 
 ## Logging and sync
 
