@@ -33,10 +33,13 @@ public enum Demo {
             if let unit { measure["unit"] = .string(unit) }
             return .object(measure)
         }
-        func target(_ id: String, _ activity: String, reps: Double, load: Double?) -> JSONValue {
+        func target(_ id: String, _ activity: String, reps: Double, load: Double?, warmup: Bool = false) -> JSONValue {
             var metrics = ["reps": measure(reps)]
             if let load { metrics["load"] = measure(load, "kg") }
-            return .object(["id": .string(id), "activity_id": .string(activity), "metrics": .object(metrics)])
+            var effort: [String: JSONValue] = ["id": .string(id), "activity_id": .string(activity),
+                                               "metrics": .object(metrics)]
+            if warmup { effort["warmup"] = .bool(true) }
+            return .object(effort)
         }
         func block(_ id: String, rounds: Int, _ efforts: [JSONValue]) -> JSONValue {
             .object(["id": .string(id), "rounds": .number(Double(rounds)),
@@ -46,7 +49,8 @@ public enum Demo {
             .object(["part_of": .object(["kind": .string(kind), "id": .string(id)])])
         }
         let lower = [
-            block("demo_lower_warmup", rounds: 1, [target("demo_lower_goblet", "goblet_squat", reps: 10, load: 16)]),
+            block("demo_lower_warmup", rounds: 1,
+                  [target("demo_lower_goblet", "goblet_squat", reps: 10, load: 16, warmup: true)]),
             block("demo_lower_main", rounds: 3, [target("demo_lower_squat", "barbell_back_squat", reps: 5, load: 80)]),
             block("demo_lower_more", rounds: 3, [
                 target("demo_lower_rdl", "barbell_romanian_deadlift", reps: 8, load: 60),
