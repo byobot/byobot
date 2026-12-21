@@ -23,6 +23,8 @@ enum Style {
     static let raised = adaptive(0xE6E7ED, 0x2A2D35)
     /// What's left of a timer, on a card: the rest pill's bar and a timed drill's.
     static let drain = adaptive(0xEEF0F4, 0x33363F)
+    /// The bar that offers Undo, white text on it in both modes.
+    static let toast = adaptive(0x2A2D35, 0x3A3D46)
     /// Hairlines between rows.
     static let line = Color(uiColor: Bars.line)
 
