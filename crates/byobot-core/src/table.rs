@@ -825,7 +825,8 @@ fn table() -> Vec<Command> {
         .about(
             "An exercise swapped since the start has planned_activity_id, the activity it started as. A change's \
              targeted lists the targets and rounds it changed, each from and to. Change the workout with `workout \
-             swap`, `workout change` and `workout move`; the app shows each change as it syncs.",
+             swap`, `workout change`, `workout move`, `workout add` and `workout remove`; the app shows each change as it \
+             syncs.",
         )
         .on_server(),
         command(
@@ -892,6 +893,60 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![moved]))
             },
         )
+        .writes()
+        .on_server(),
+        command(
+            "workout add",
+            "Add an exercise to the workout in progress, in a block of its own, or add a set to one of its blocks, \
+             such as a warm-up set or a warm-up drill.",
+            vec![
+                param("activity", Text, "The activity to add.").required().positional(),
+                param("to", Text, "The block, from `workout now`, to add a set to. Left out, the activity is a new \
+                       exercise in a block of its own.")
+                .positional(),
+                param("at", Integer, "Where it goes among the blocks, or among the block's sets, counting from 1. \
+                       Left out, at the end.")
+                .bounds(1, 200),
+                param("targets", Json, "Its targets, as metrics.").types(&["object"]),
+                param("warmup", Boolean, "A warm-up, left out of training totals.").default(false.into()),
+                param("rounds", Integer, "How many sets a new exercise has.").bounds(1, 1000),
+                param("reason", Text, "Why, in a few words. The app shows it."),
+            ],
+            |store, actor, args| {
+                let targets = Some(args.json("targets")).filter(|t| !t.is_null());
+                let added = live::add(
+                    store,
+                    actor,
+                    args.need("activity"),
+                    args.text("to"),
+                    args.whole("at"),
+                    targets,
+                    args.flag("warmup"),
+                    args.whole("rounds"),
+                    args.text("reason"),
+                )?;
+                Ok(events(vec![added]))
+            },
+        )
+        .about(
+            "A warm-up drill goes in the workout's first block when all of its efforts are warm-ups; else add it as \
+             a new exercise at 1 with warmup. More sets of a whole block is `workout change` with `rounds`.",
+        )
+        .writes()
+        .on_server(),
+        command(
+            "workout remove",
+            "Take an exercise, a set or a whole block out of the workout in progress. Only what isn't done yet \
+             comes out.",
+            vec![
+                param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
+                param("reason", Text, "Why, in a few words. The app shows it."),
+            ],
+            |store, actor, args| {
+                Ok(events(vec![live::remove(store, actor, args.need("id"), args.text("reason"))?]))
+            },
+        )
+        .about("Fewer sets of a whole block is `workout change` with `rounds`.")
         .writes()
         .on_server(),
         command(

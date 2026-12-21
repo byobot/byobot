@@ -86,12 +86,24 @@ fn summary(store: &Store, event: &Value) -> Result<Value> {
         .filter_map(|(id, to)| was.get(id).filter(|from| *from != to).map(|from| (id, from, to)))
         .map(|(id, from, to)| json!({"effort": id, "from": from, "to": to}))
         .collect();
-    let moved = was.keys().eq(now.keys()) && order(&before) != order(after);
+    let added: Vec<Value> = now
+        .iter()
+        .filter(|(id, _)| !was.contains_key(*id))
+        .map(|(id, activity)| json!({"effort": id, "activity_id": activity}))
+        .collect();
+    let removed: Vec<Value> = was
+        .iter()
+        .filter(|(id, _)| !now.contains_key(*id))
+        .map(|(id, activity)| json!({"effort": id, "activity_id": activity}))
+        .collect();
+    let same = added.is_empty() && removed.is_empty();
+    let moved = same && order(&before) != order(after);
     let swaps = swaps_taken(&before, after);
     let targeted = targeted(&swaps, after);
-    let edited = without_order(&targets_taken(&swaps, after)) != without_order(after);
+    let edited = same && without_order(&targets_taken(&swaps, after)) != without_order(after);
     let mut out = json!({"event_id": event["id"], "at": event["ts"], "by": event["actor"],
-        "device_id": event["device_id"], "swapped": swapped, "targeted": targeted, "moved": moved, "edited": edited});
+        "device_id": event["device_id"], "swapped": swapped, "targeted": targeted, "added": added,
+        "removed": removed, "moved": moved, "edited": edited});
     if let Some(reason) = event.get("reason").filter(|r| truthy(r)) {
         out["reason"] = reason.clone();
     }
@@ -369,6 +381,102 @@ pub fn change(
     }
     if payload == current["payload"] {
         return Err(invalid(format!("that changes nothing in {id}")));
+    }
+    writes::replan_from(store, actor, &rid, &current, payload, reason)
+}
+
+/// Add `activity` to the workout in progress: as a set at `at` among the efforts of block `to`, or as an exercise in
+/// a block of its own at `at` among the blocks, with `rounds` sets. Left out, `at` is the end.
+#[allow(clippy::too_many_arguments)]
+pub fn add(
+    store: &mut Store,
+    actor: &Value,
+    activity: &str,
+    to: Option<&str>,
+    at: Option<i64>,
+    targets: Option<&Value>,
+    warmup: bool,
+    rounds: Option<i64>,
+    reason: Option<&str>,
+) -> Result<Value> {
+    let live = live(store)?;
+    let (rid, current) = plan_of(store, &live)?;
+    let mut effort = json!({"id": crate::ids::uuid7(), "activity_id": activity});
+    if let Some(t) = targets.filter(|t| t.as_object().is_some_and(|m| !m.is_empty())) {
+        effort["metrics"] = t.clone();
+    }
+    if warmup {
+        effort["warmup"] = true.into();
+    }
+    let mut payload = current["payload"].clone();
+    let Some(blocks) = payload.get_mut("blocks").and_then(Value::as_array_mut) else {
+        return Err(invalid("the plan has no blocks"));
+    };
+    let (list, item) = match to {
+        Some(to) => {
+            if rounds.is_some() {
+                return Err(invalid(format!("a set added to {to} takes its rounds; change {to} for more")));
+            }
+            let block = blocks.iter_mut().find(|b| text(&b["id"]) == to);
+            let Some(block) = block else {
+                return Err(Error::NotFound(format!("the workout in progress has no block {to}")));
+            };
+            (
+                block
+                    .get_mut("efforts")
+                    .and_then(Value::as_array_mut)
+                    .ok_or_else(|| invalid("a block with no efforts"))?,
+                effort,
+            )
+        }
+        None => {
+            let mut block = json!({"id": crate::ids::uuid7(), "efforts": [effort]});
+            if let Some(rounds) = rounds.filter(|r| *r > 1) {
+                block["rounds"] = rounds.into();
+            }
+            (blocks, block)
+        }
+    };
+    let at = match at {
+        None => list.len(),
+        Some(at) => usize::try_from(at - 1)
+            .ok()
+            .filter(|at| *at <= list.len())
+            .ok_or_else(|| invalid(format!("position runs from 1 to {}", list.len() + 1)))?,
+    };
+    list.insert(at, item);
+    writes::replan_from(store, actor, &rid, &current, payload, reason)
+}
+
+/// Take `id`, a block or a planned effort with no sets logged, out of the workout in progress. A block left with no
+/// efforts goes too.
+pub fn remove(store: &mut Store, actor: &Value, id: &str, reason: Option<&str>) -> Result<Value> {
+    let live = live(store)?;
+    let (rid, current) = plan_of(store, &live)?;
+    let done = logged(store, text(&live.session["id"]))?;
+    let mut payload = current["payload"].clone();
+    let Some(blocks) = payload.get_mut("blocks").and_then(Value::as_array_mut) else {
+        return Err(invalid("the plan has no blocks"));
+    };
+    let holds = |b: &Value| b["efforts"].as_array().is_some_and(|e| e.iter().any(|e| text(&e["id"]) == id));
+    let Some(at) = blocks.iter().position(|b| text(&b["id"]) == id || holds(b)) else {
+        return Err(Error::NotFound(format!("the workout in progress has no block or exercise {id}")));
+    };
+    let whole = text(&blocks[at]["id"]) == id;
+    let efforts = blocks[at].get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten();
+    let going: Vec<String> = efforts.filter(|e| whole || text(&e["id"]) == id).map(|e| text(&e["id"])).collect();
+    if let Some(sets) = going.iter().find_map(|e| done.get(e)) {
+        let sets = if *sets == 1 { "a set".to_string() } else { format!("{sets} sets") };
+        return Err(invalid(format!("{id} has {sets} logged; only what isn't done yet comes out")));
+    }
+    if let Some(list) = blocks[at].get_mut("efforts").and_then(Value::as_array_mut) {
+        list.retain(|e| !going.contains(&text(&e["id"])));
+    }
+    if blocks[at]["efforts"].as_array().is_none_or(Vec::is_empty) {
+        blocks.remove(at);
+    }
+    if blocks.is_empty() {
+        return Err(invalid("a workout keeps at least one exercise"));
     }
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }

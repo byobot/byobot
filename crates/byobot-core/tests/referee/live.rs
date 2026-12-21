@@ -317,3 +317,56 @@ fn a_swap_then_a_change_reads_as_one_swap_and_one_change() {
     let targeted = &now["changes"][1]["targeted"];
     assert_eq!(*targeted, json!([{"id": "squat_1", "targets": {"load": {"from": null, "to": load["load"]}}}]));
 }
+
+#[test]
+fn an_exercise_a_set_and_a_warm_up_drill_can_be_added() {
+    let mut gym = Gym::new();
+    gym.start();
+    let targets = json!({"reps": {"value": 12}});
+    let args = json!({"activity": "dumbbell_lateral_raise", "at": 2, "rounds": 3, "targets": targets});
+    gym.run(&coach(), "workout add", args);
+    let now = gym.now();
+    let added = &now["planned_session"]["blocks"][1];
+    assert_eq!(added["rounds"], 3);
+    assert_eq!(added["efforts"][0]["activity_id"], "dumbbell_lateral_raise");
+    assert_eq!(added["efforts"][0]["metrics"], targets);
+    assert_eq!(order(&now).len(), 3);
+    assert_eq!(now["changes"][0]["added"][0]["activity_id"], "dumbbell_lateral_raise");
+    assert_eq!((now["changes"][0]["moved"].clone(), now["changes"][0]["edited"].clone()), (json!(false), json!(false)));
+
+    let warm = json!({"activity": "barbell_back_squat", "to": "squat", "at": 1, "warmup": true,
+        "targets": {"reps": {"value": 10}}});
+    gym.run(&me(), "workout add", warm);
+    let now = gym.now();
+    let squat = block(&now, "squat")["efforts"].as_array().unwrap().clone();
+    assert_eq!(squat.len(), 2);
+    assert_eq!((squat[0]["warmup"].clone(), squat[1]["id"].clone()), (json!(true), json!("squat_1")));
+
+    gym.run(&me(), "workout add", json!({"activity": "cat_cow", "at": 1, "warmup": true}));
+    assert_eq!(gym.now()["planned_session"]["blocks"][0]["efforts"][0]["activity_id"], "cat_cow");
+
+    let why = gym.refused("workout add", json!({"activity": "cat_cow", "to": "squat", "rounds": 2}));
+    assert_eq!(why, "a set added to squat takes its rounds; change squat for more");
+    let why = gym.refused("workout add", json!({"activity": "cat_cow", "to": "lunges"}));
+    assert_eq!(why, "the workout in progress has no block lunges");
+    assert_eq!(gym.refused("workout add", json!({"activity": "cat_cow", "at": 9})), "position runs from 1 to 5");
+    assert!(gym.refused("workout add", json!({"activity": "no_such_lift"})).contains("no_such_lift"));
+}
+
+#[test]
+fn only_what_isn_t_done_comes_out() {
+    let mut gym = Gym::new();
+    gym.start();
+    gym.set("barbell_bench_press", "press");
+    let why = gym.refused("workout remove", json!({"id": "superset"}));
+    assert_eq!(why, "superset has a set logged; only what isn't done yet comes out");
+    assert_eq!(gym.refused("workout remove", json!({"id": "press"})), why.replace("superset", "press"));
+    gym.run(&coach(), "workout remove", json!({"id": "row", "reason": "No bar free"}));
+    let now = gym.now();
+    assert_eq!(order(&now), [vec!["squat_1"], vec!["press"]]);
+    assert_eq!(now["changes"][0]["removed"], json!([{"effort": "row", "activity_id": "barbell_bent_over_row"}]));
+    gym.run(&me(), "workout remove", json!({"id": "squat_1"}));
+    assert_eq!(order(&gym.now()), [vec!["press"]], "a block left empty goes too");
+    let why = gym.refused("workout remove", json!({"id": "lunge"}));
+    assert_eq!(why, "the workout in progress has no block or exercise lunge");
+}
