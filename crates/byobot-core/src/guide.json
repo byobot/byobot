@@ -80,7 +80,9 @@
     "target_load_kg_max": "Target load in kg, high end.",
     "actual_reps": "Reps done.",
     "actual_load_kg": "Load done, in kg.",
-    "actual_rir": "Reps in reserve."
+    "actual_rir": "Reps in reserve.",
+    "target_rest_s": "Planned rest after it in s: the planned effort's own, else its block's.",
+    "actual_rest_s": "Rest taken after it in s, from logging it to starting the next."
    }
   },
   "activities": {
