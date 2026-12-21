@@ -106,20 +106,14 @@ public actor Core {
             book.gym = try equipment(at: here.id)
         }
         if let active = book.activeSession, let planned = book.plannedSession(active.plannedSessionId) {
-            book.swappedFrom = try swappedFrom()
+            let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
+            book.swappedFrom = now.swappedFrom
+            book.changedSinceStart = !(now.changes ?? []).isEmpty
             for id in Set(book.workout(planned).slots.map(\.activityId)) {
                 book.lastTimes[id] = try lastTime(id, at: book.currentLocationId, before: active.startedAt)
             }
         }
         return book
-    }
-
-    /// Each planned effort of the workout in progress swapped since it started, to the activity it started with.
-    private func swappedFrom() throws -> [String: String] {
-        let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
-        let efforts = (now.plannedSession?.blocks ?? []).flatMap(\.efforts)
-        return Dictionary(efforts.compactMap { e in e.plannedActivityId.map { (e.id, $0) } },
-                          uniquingKeysWith: { a, _ in a })
     }
 
     /// The sets of the last time you did `activityId` before `until`, at `location` where it has any.
@@ -129,8 +123,8 @@ public actor Core {
         do {
             let history = try JSONDecoder().decode(History.self, from: run("effort history", args))
             guard let last = history.times.first else { return LastTime() }
-            return LastTime(sets: last.sets.map { $0.metrics ?? [:] }, locationId: last.locationId,
-                            elsewhere: history.elsewhere)
+            return LastTime(sets: last.sets.filter { $0.warmup != true }.map { $0.metrics ?? [:] },
+                            locationId: last.locationId, elsewhere: history.elsewhere, date: last.date)
         } catch let refusal as Refusal where refusal.code == "not_found" {
             return LastTime()
         }
@@ -172,24 +166,55 @@ public actor Core {
         if location != book.pickedLocationId { try setSetting(.currentLocation, location.map(JSONValue.string)) }
     }
 
-    /// Log one effort in the session you're in, or a planned one when `planned` names it.
+    /// Log one effort in the session you're in, or a planned one when `planned` names it. Given `startedAt`, it ran
+    /// from then until now.
     public func log(activityId: String, metrics: Metrics, planned: (session: String, effort: String)? = nil,
                     round: Int? = nil, side: Side? = nil, warmup: Bool? = nil, notes: String? = nil,
-                    in book: Book) throws {
+                    startedAt: Date? = nil, in book: Book) throws {
         let partOf = book.activeSession.map { Ref(kind: "session", id: $0.id) }
         let answers = planned.map { Ref(kind: "planned_session", id: $0.session, part: $0.effort) }
         let links = partOf == nil && answers == nil ? nil : Links(partOf: partOf, answers: answers)
-        let effort = EffortPayload(time: now(), origin: origin, status: .completed, links: links, activityId: activityId,
+        var time = now()
+        if let startedAt {
+            time.end = time.start
+            time.start = Timestamp.string(min(startedAt, Date()))
+        }
+        let effort = EffortPayload(time: time, origin: origin, status: .completed, links: links, activityId: activityId,
                                    round: round, side: side, warmup: warmup == true ? true : nil,
                                    metrics: metrics.isEmpty ? nil : metrics,
                                    notes: notes?.isEmpty == true ? nil : notes)
         try run("log", ["kind": "effort", "payload": .of(effort)])
     }
 
-    /// Log a planned set: a planned warm-up logs as a warm-up.
-    public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in workout: Workout, book: Book) throws {
+    /// Log a planned set, done from `startedAt` until now: a planned warm-up logs as a warm-up.
+    public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil, in workout: Workout,
+                    book: Book) throws {
         try log(activityId: slot.activityId, metrics: metrics, planned: (workout.session.id, slot.effort.id),
-                round: slot.round, side: slot.effort.side, warmup: slot.effort.warmup, notes: notes, in: book)
+                round: slot.round, side: slot.effort.side, warmup: slot.effort.warmup, notes: notes,
+                startedAt: startedAt, in: book)
+    }
+
+    /// Save the rest taken after a set, in whole seconds.
+    public func setRest(_ seconds: TimeInterval, after effort: PerformedEffort) throws {
+        var new = effort.payload
+        var metrics = new.metrics ?? [:]
+        metrics["rest"] = .exact(seconds.rounded(), unit: "s")
+        new.metrics = metrics
+        try update("effort", effort.id, from: effort.payload, to: new)
+    }
+
+    /// Take a logged set back out of the logbook; the event that did it, to undo.
+    public func remove(_ effort: PerformedEffort) throws -> String? {
+        try eventId(run("remove", ["kind": "effort", "id": .string(effort.id)]))
+    }
+
+    /// Take back one change by its event.
+    public func undo(event id: String) throws {
+        try run("undo", ["event_id": .string(id)])
+    }
+
+    private func eventId(_ data: Data) throws -> String? {
+        try JSONDecoder().decode(Events.self, from: data).events.last?.id
     }
 
     /// Finish the session you're in, with any note you typed; its id.
@@ -244,6 +269,37 @@ public actor Core {
     /// Move a block, or an exercise within its superset, to `position`, counting from 1.
     public func move(_ id: String, to position: Int) throws {
         try run("workout move", ["id": .string(id), "to": .number(Double(position))])
+    }
+
+    /// Add `activityId` to the workout in progress: a set in the block `to`, else an exercise with `rounds` sets in a
+    /// block of its own; at `at` counting from 1, else at the end. The event that did it, to undo.
+    @discardableResult
+    public func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
+                    warmup: Bool = false, rounds: Int? = nil) throws -> String? {
+        var args: [String: JSONValue] = ["activity": .string(activityId)]
+        if let block { args["to"] = .string(block) }
+        if let position { args["at"] = .number(Double(position)) }
+        if let targets, !targets.isEmpty { args["targets"] = try .of(targets) }
+        if warmup { args["warmup"] = .bool(true) }
+        if let rounds { args["rounds"] = .number(Double(rounds)) }
+        return try eventId(run("workout add", args))
+    }
+
+    /// Take an exercise, set or block not done yet out of the workout in progress. The event that did it, to undo.
+    @discardableResult
+    public func remove(_ id: String) throws -> String? {
+        try eventId(run("workout remove", ["id": .string(id)]))
+    }
+
+    /// Change the number of sets of a block in the workout in progress. The event that did it, to undo.
+    @discardableResult
+    public func setRounds(_ rounds: Int, of block: String) throws -> String? {
+        try eventId(run("workout change", ["id": .string(block), "rounds": .number(Double(rounds))]))
+    }
+
+    /// Keep the workout in progress, as it now stands, for the coming sessions of its name in its plan.
+    public func keep() throws {
+        try run("workout keep")
     }
 
     // MARK: Where you train
@@ -390,20 +446,41 @@ private struct WorkoutNow: Decodable {
             case plannedActivityId = "planned_activity_id"
         }
     }
+    struct Change: Decodable {}
     var plannedSession: Plan?
-    enum CodingKeys: String, CodingKey { case plannedSession = "planned_session" }
+    var changes: [Change]?
+    enum CodingKeys: String, CodingKey {
+        case plannedSession = "planned_session"
+        case changes
+    }
+
+    /// Each planned effort swapped since the workout started, to the activity it started with.
+    var swappedFrom: [String: String] {
+        let efforts = (plannedSession?.blocks ?? []).flatMap(\.efforts)
+        return Dictionary(efforts.compactMap { e in e.plannedActivityId.map { (e.id, $0) } },
+                          uniquingKeysWith: { a, _ in a })
+    }
+}
+
+private struct Events: Decodable {
+    struct Event: Decodable { var id: String }
+    var events: [Event]
 }
 
 private struct History: Decodable {
     struct Time: Decodable {
+        var date: String?
         var locationId: String?
         var sets: [Effort]
         enum CodingKeys: String, CodingKey {
-            case sets
+            case date, sets
             case locationId = "location_id"
         }
     }
-    struct Effort: Decodable { var metrics: Metrics? }
+    struct Effort: Decodable {
+        var metrics: Metrics?
+        var warmup: Bool?
+    }
     var elsewhere: Bool
     var times: [Time]
 }
