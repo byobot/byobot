@@ -1,0 +1,14 @@
+{
+  "name": "Elliptical",
+  "tags": [
+    "cardio"
+  ],
+  "load_type": "bodyweight",
+  "equipment": [
+    "elliptical"
+  ],
+  "default_metrics": [
+    "duration",
+    "heart_rate"
+  ]
+}

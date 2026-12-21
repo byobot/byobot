@@ -1,0 +1,17 @@
+{
+  "name": "Rower",
+  "tags": [
+    "cardio"
+  ],
+  "load_type": "bodyweight",
+  "equipment": [
+    "rower"
+  ],
+  "default_metrics": [
+    "duration",
+    "distance",
+    "pace",
+    "power",
+    "heart_rate"
+  ]
+}
