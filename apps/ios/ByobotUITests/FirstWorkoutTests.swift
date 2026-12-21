@@ -42,22 +42,22 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("3 today")
         driver.tap("today.start")
 
-        XCTAssertTrue(driver.find("workout.log_set").waitForExistence(timeout: 10))
-        let swapped = driver.app.staticTexts["Barbell Front Squat"]
-        XCTAssertTrue(swapped.waitForExistence(timeout: 60), "the agent's swap, made on the server while the workout is open")
+        driver.tap("workout.continue")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Front Squat", timeout: 60),
+                        "the agent's swap, made on the server while the workout is open")
         let lightened = [
-            expectation(for: NSPredicate(format: "label == '3'"), evaluatedWith: driver.find("workout.metric.reps")),
-            expectation(for: NSPredicate(format: "label BEGINSWITH 'Set 1 of 2'"),
-                        evaluatedWith: driver.find("workout.set_caption")),
+            expectation(for: NSPredicate(format: "value == '3'"), evaluatedWith: driver.find("workout.reps")),
+            expectation(for: NSPredicate(format: "label ==[c] 'Set 1 of 2'"), evaluatedWith: driver.find("workout.set_label")),
         ]
         wait(for: lightened, timeout: 60)
         driver.shot("4 workout changed by the agent")
-        driver.tap("workout.log_set")
-
-        XCTAssertTrue(driver.find("workout.finish").waitForExistence(timeout: 10))
+        driver.tapShowing("workout.log_set")
+        driver.tapShowing("workout.effort.solid")
         driver.shot("5 set logged")
-        driver.tap("workout.finish")
-        driver.tap("workout.finish_confirm")
+        if driver.find("workout.rest_skip").waitForExistence(timeout: 10) { driver.tap("workout.rest_skip") }
+        driver.page(to: "workout.finish")
+        driver.tapShowing("workout.finish")
+        driver.tap("save_changes.once")
         XCTAssertTrue(driver.find("summary.close").waitForExistence(timeout: 10), "the session's summary")
         driver.shot("6 finished")
         driver.tap("summary.close")
