@@ -245,9 +245,10 @@ pub fn now(store: &Store) -> Result<Value> {
     Ok(out)
 }
 
-/// Do `to` in place of the planned effort `effort`. Sets already logged keep the activity they were done with; the
-/// rest are done as `to`. Targets are `targets` if given; else swapping back to the activity the workout started
-/// with brings back its targets, and any other swap keeps them but load, which belongs to the activity.
+/// Do `to` in place of the planned effort `effort`, or of every effort in the block `effort` names when they are all
+/// one activity. Sets already logged keep the activity they were done with; the rest are done as `to`. Targets are
+/// `targets` if given; else swapping back to the activity the workout started with brings back its targets, and any
+/// other swap keeps them but load, which belongs to the activity.
 pub fn swap(
     store: &mut Store,
     actor: &Value,
@@ -259,31 +260,48 @@ pub fn swap(
     let live = live(store)?;
     let (rid, current) = plan_of(store, &live)?;
     let (base, _) = changes(store, &live, &rid)?;
-    let original = base.as_ref().and_then(|b| efforts(&b["payload"]).find(|e| text(&e["id"]) == effort).cloned());
+    let originals: BTreeMap<String, Value> = base
+        .as_ref()
+        .map(|b| efforts(&b["payload"]).map(|e| (text(&e["id"]), e.clone())).collect())
+        .unwrap_or_default();
     let mut payload = current["payload"].clone();
-    let Some(e) = efforts_mut(&mut payload).find(|e| text(&e["id"]) == effort) else {
-        return Err(Error::NotFound(format!("the workout in progress has no planned effort {effort}")));
-    };
-    if text(&e["activity_id"]) == to && targets.is_none() {
-        return Err(invalid(format!("{effort} is already {to}")));
-    }
-    e["activity_id"] = to.into();
-    let back = original.filter(|o| text(&o["activity_id"]) == to);
-    let metrics = match (targets, back) {
-        (Some(t), _) => Some(t.clone()),
-        (None, Some(o)) => o.get("metrics").cloned(),
-        (None, None) => e.get("metrics").cloned().map(|mut m| {
-            if let Some(m) = m.as_object_mut() {
-                m.remove("load");
+    let block = payload["blocks"].as_array().into_iter().flatten().find(|b| text(&b["id"]) == effort);
+    let ids: Vec<String> = match block {
+        Some(block) => {
+            let parts: Vec<&Value> = block["efforts"].as_array().into_iter().flatten().collect();
+            let kinds: std::collections::BTreeSet<String> = parts.iter().map(|e| text(&e["activity_id"])).collect();
+            if kinds.len() > 1 {
+                return Err(invalid(format!("{effort} is a superset: swap one of its exercises")));
             }
-            m
-        }),
+            parts.iter().map(|e| text(&e["id"])).collect()
+        }
+        None => vec![effort.to_string()],
     };
-    if let Some(e) = e.as_object_mut() {
-        match metrics.filter(|m| m.as_object().is_some_and(|m| !m.is_empty())) {
-            Some(m) => e.insert("metrics".into(), m),
-            None => e.remove("metrics"),
+    for id in &ids {
+        let Some(e) = efforts_mut(&mut payload).find(|e| text(&e["id"]) == *id) else {
+            return Err(Error::NotFound(format!("the workout in progress has no planned effort {effort}")));
         };
+        if text(&e["activity_id"]) == to && targets.is_none() {
+            return Err(invalid(format!("{effort} is already {to}")));
+        }
+        e["activity_id"] = to.into();
+        let back = originals.get(id).filter(|o| text(&o["activity_id"]) == to);
+        let metrics = match (targets, back) {
+            (Some(t), _) => Some(t.clone()),
+            (None, Some(o)) => o.get("metrics").cloned(),
+            (None, None) => e.get("metrics").cloned().map(|mut m| {
+                if let Some(m) = m.as_object_mut() {
+                    m.remove("load");
+                }
+                m
+            }),
+        };
+        if let Some(e) = e.as_object_mut() {
+            match metrics.filter(|m| m.as_object().is_some_and(|m| !m.is_empty())) {
+                Some(m) => e.insert("metrics".into(), m),
+                None => e.remove("metrics"),
+            };
+        }
     }
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }

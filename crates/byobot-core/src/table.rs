@@ -834,7 +834,10 @@ fn table() -> Vec<Command> {
             "Do another activity in place of an exercise in the workout in progress. Sets already logged keep the \
              activity they were done with; the rest are done as the new one.",
             vec![
-                param("effort", Text, "The planned effort's id, from `workout now`.").required().positional(),
+                param("effort", Text, "The planned effort's id, from `workout now`, or a block's to swap every \
+                       effort in it, when they are all one activity, such as warm-up sets and working sets.")
+                .required()
+                .positional(),
                 param("to", Text, "The activity to do instead.").required().positional(),
                 param("targets", Json, "New targets as metrics. Left out, swapping back to the activity it \
                        started as brings back its targets, and any other swap keeps them but load.")
