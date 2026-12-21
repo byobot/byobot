@@ -16,9 +16,9 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 **This Week** runs from Monday to Sunday. It counts the sessions and sets you've done against the plan and lists each day with what's planned.
 
-**Progress** has a switch for strength and cardio. Strength shows your sessions and sets over the last four weeks and every session you've finished. Cardio will show runs, rides and swims once they reach the app.
+**Progress** has a switch for strength and cardio. Strength shows your sessions and sets over the last four weeks. A body map below them colors each muscle by its sets per week, front or back. A set counts in full for the muscles it mainly works and as half for the ones that help. Warm-ups don't count. Every session you've finished is listed after the map. Cardio will show runs, rides and swims once they reach the app.
 
-Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone.
+Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone. **Body map** below it picks a man's or a woman's figure.
 
 ## Logging and sync
 
