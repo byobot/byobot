@@ -46,6 +46,21 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("summary.close")
     }
 
+    func testASwapShowsWhatItTookThePlaceOf() {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.exercise.demo_lower_squat")
+        let alternative = driver.app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "exercise.alternative.")).firstMatch
+        XCTAssertTrue(alternative.waitForExistence(timeout: 15))
+        driver.shot("14 swaps")
+        alternative.tap()
+        let swapped = driver.app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "In place of Barbell Back Squat")).firstMatch
+        XCTAssertTrue(swapped.waitForExistence(timeout: 15), "the swap, read back from the logbook")
+        driver.shot("15 swapped")
+    }
+
     func testTheWeekAndProgressShowTheSample() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
