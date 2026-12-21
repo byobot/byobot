@@ -31,6 +31,8 @@ enum AccessibilityId: String {
     case weekUnplanned = "week.unplanned"
 
     case progressMode = "progress.mode"
+    case progressSide = "progress.side"
+    case progressBodyMap = "progress.body_map"
     case progressEmpty = "progress.empty"
     case progressSession = "progress.session"
     case progressEffort = "progress.effort"

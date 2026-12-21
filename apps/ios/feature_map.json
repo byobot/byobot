@@ -59,9 +59,9 @@
     },
     {
       "id": "progress",
-      "entry": "The Progress tab. Strength lists the sessions you finished; Cardio waits for runs, rides and swims.",
+      "entry": "The Progress tab. Strength shows each muscle's sets per week on the body map, front or back, then lists the sessions you finished; Cardio waits for runs, rides and swims.",
       "tab": "progress",
-      "identifiers": ["progress.mode", "progress.session", "progress.empty", "progress.cardio_empty"]
+      "identifiers": ["progress.mode", "progress.side", "progress.body_map", "progress.session", "progress.empty", "progress.cardio_empty"]
     },
     {
       "id": "settings",
