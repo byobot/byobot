@@ -2,7 +2,8 @@
   "launch": {
     "fresh": "-byobot-fresh",
     "sample": "-byobot-sample",
-    "conflict": "-byobot-sample-conflict"
+    "conflict": "-byobot-sample-conflict",
+    "strap": "-byobot-sample-strap"
   },
   "tabs": {
     "today": "Today",
@@ -38,8 +39,8 @@
     },
     {
       "id": "cardio",
-      "entry": "The cardio's page in a workout, such as the sample's Track 800s or Run and legs on the This Week tab: the step on its clock, then the steps to come. It starts at once when the workout starts with it, else on cardio.start. cardio.lifts leads on to the lifts after it. With no lifts it finishes the workout.",
-      "identifiers": ["cardio.start", "cardio.caption", "cardio.clock", "cardio.target_time", "cardio.end", "cardio.pause", "cardio.resume", "cardio.finish", "cardio.done", "cardio.lifts", "cardio.bar", "workout.rest", "workout.rest_add", "workout.rest_skip", "cardio.summary_heading", "cardio.summary_done"]
+      "entry": "The cardio's page in a workout, such as the sample's Track 800s or Run and legs on the This Week tab: the step on its clock, then the steps to come. It starts at once when the workout starts with it, else on cardio.start. cardio.lifts leads on to the lifts after it. With no lifts it finishes the workout. With a heart rate strap on, strap.now and strap.average show under the clock and strap.bpm at the top of every page. Debug launch strap adds a made-up one, together with sample. The step also shows on the Lock Screen and in the Dynamic Island with End, Pause, Resume, +30s and Skip rest.",
+      "identifiers": ["cardio.start", "cardio.caption", "cardio.clock", "cardio.target_time", "cardio.end", "cardio.pause", "cardio.resume", "cardio.finish", "cardio.done", "cardio.lifts", "cardio.bar", "strap.bpm", "strap.now", "strap.average", "workout.rest", "workout.rest_add", "workout.rest_skip", "cardio.summary_heading", "cardio.summary_done"]
     },
     {
       "id": "log",
@@ -70,8 +71,8 @@
     },
     {
       "id": "settings",
-      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the body map's figure, Man or Woman, then the sample's Leave the demo. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin. Once gym.menu has a gym, each piece of equipment is a switch, settings.equipment.<id>.",
-      "identifiers": ["settings.open", "settings.appearance", "settings.figure", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_connected", "settings.invite", "gym.menu"]
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the body map's figure, Man or Woman, then the sample's Leave the demo. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin. Once gym.menu has a gym, each piece of equipment is a switch, settings.equipment.<id>. strap.connect looks for a heart rate strap and lists each as strap.found.<name>.",
+      "identifiers": ["settings.open", "settings.appearance", "settings.figure", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_connected", "settings.invite", "gym.menu", "strap.connect", "strap.searching", "strap.device", "strap.forget", "strap.problem"]
     },
     {
       "id": "invite",
@@ -109,6 +110,7 @@
     {"prefix": "cardio.finished", "suffix": "the step id, the planned effort id and its round"},
     {"prefix": "cardio.upcoming", "suffix": "the step id, the planned effort id and its round"},
     {"prefix": "cardio.summary_row", "suffix": "the step id, the planned effort id and its round"},
+    {"prefix": "strap.found", "suffix": "the strap's name, lowercase, other characters as underscores"},
     {"prefix": "conflict.field", "suffix": "the field name"}
   ],
   "flows": [
@@ -141,6 +143,17 @@
         "Tap today.continue, then workout.continue, and finish as in finish_session."
       ],
       "identifiers": ["workout.exercise", "workout.planned", "keypad.key", "keypad.done", "workout.start", "cardio.caption", "workout.next", "cardio.bar", "cardio.end", "cardio.lifts", "workout.overview", "today.progress", "today.continue", "workout.continue"]
+    },
+    {
+      "id": "strap_and_lock_screen",
+      "summary": "Run the sample's Track 800s with a strap on and work the interval from the Lock Screen.",
+      "steps": [
+        "Launch sample and strap, open the This Week tab, tap week.session.track_800s and workout.start.",
+        "strap.bpm shows at the top and strap.now and strap.average under the clock. Tap cardio.end for the first interval.",
+        "Lock the phone. The Lock Screen shows the interval's clock, target and heart rate. Tap Pause, then Resume, then End interval 1: Rest shows with Skip rest.",
+        "Open byobot: workout.rest shows. Tap workout.rest_skip, cardio.pause and cardio.finish. The summary has the average heart rate."
+      ],
+      "identifiers": ["week.session", "workout.start", "strap.bpm", "strap.now", "strap.average", "cardio.end", "workout.rest", "workout.rest_skip", "cardio.pause", "cardio.finish", "cardio.summary_heading"]
     },
     {
       "id": "today",
