@@ -420,9 +420,34 @@ fn is_doc(path: &str) -> bool {
     path.ends_with(".md") || (path.starts_with("apps/ios/Byobot/") && path.ends_with(".swift"))
 }
 
+/// Whether an image or other binary carries details of who made it or where: a camera's or an editor's notes.
+fn has_metadata(bytes: &[u8]) -> bool {
+    let png = b"\x89PNG\r\n\x1a\n";
+    if let Some(mut rest) = bytes.strip_prefix(png) {
+        while let Some((head, after)) = rest.split_at_checked(8) {
+            if [&b"tEXt"[..], b"iTXt", b"zTXt", b"eXIf", b"tIME"].contains(&&head[4..]) {
+                return true;
+            }
+            let length = head[..4].iter().fold(0usize, |n, b| (n << 8) | usize::from(*b));
+            rest = after.get(length + 4..).unwrap_or(&[]);
+        }
+        return false;
+    }
+    [&b"Exif\0\0"[..], b"ns.adobe.com/xap"].iter().any(|mark| bytes.windows(mark.len()).any(|w| w == *mark))
+}
+
 fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
     for path in git(repo, &["ls-files", "-z"])?.split('\0').filter(|p| !p.is_empty()) {
-        let Ok(text) = std::fs::read_to_string(repo.join(path)) else { continue };
+        let Ok(bytes) = std::fs::read(repo.join(path)) else { continue };
+        let text = match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(binary) => {
+                if has_metadata(binary.as_bytes()) {
+                    found.push(format!("{path}: it carries metadata, such as a camera's; strip it"));
+                }
+                continue;
+            }
+        };
         let text = if path == PLANTED { text.split("#[cfg(test)]").next().unwrap_or("") } else { &text };
         let mut say = |what: String| found.push(format!("{path}: {what}"));
         personal(text)?.into_iter().for_each(&mut say);
@@ -554,6 +579,14 @@ mod tests {
             let found = personal(planted).unwrap();
             assert!(found.len() == 1 && found[0].starts_with(want), "{planted}: {found:?}");
         }
+    }
+
+    #[test]
+    fn images_carry_no_metadata() {
+        let png = |kind: &[u8]| [b"\x89PNG\r\n\x1a\n", &[0, 0, 0, 2][..], kind, b"xy", b"crc!"].concat();
+        assert!(!has_metadata(&png(b"IDAT")) && has_metadata(&png(b"tEXt")) && has_metadata(&png(b"eXIf")));
+        assert!(has_metadata(b"\xff\xd8\xff\xe1\0\x10Exif\0\0") && !has_metadata(b"\xff\xd8\xff\xdb"));
+        assert!(!has_metadata(b"\x89PNG\r\n\x1a\n\0\0"), "cut short");
     }
 
     #[test]
