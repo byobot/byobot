@@ -28,13 +28,13 @@
     },
     {
       "id": "workout",
-      "entry": "Today's Start, or See it first, or a session on the This Week tab.",
-      "identifiers": ["workout.start", "workout.log_set", "workout.edit", "workout.finish", "workout.finish_confirm", "workout.focus_name", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.reorder", "workout.log_else", "workout.done", "workout.done_finish"]
+      "entry": "Today's Start, or See it first, or a session on the This Week tab. It opens on the overview: the warm-up drills, then each exercise or superset, which you drag to reorder or swipe to delete. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. The last page finishes.",
+      "identifiers": ["workout.start", "workout.continue", "workout.warm_up", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.swap", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warm_up_set", "workout.warm_up_sets", "workout.skip_warm_up", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.question", "save_changes.once", "save_changes.save", "add.cancel"]
     },
     {
-      "id": "exercise",
-      "entry": "Tap an exercise on the workout screen.",
-      "identifiers": ["exercise.done", "exercise.plan", "exercise.reason", "exercise.back"]
+      "id": "swap",
+      "entry": "Swap on an exercise's page, or beside an exercise or drill in the overview: exercises that work the same muscles, ones the gym has the equipment for first.",
+      "identifiers": ["swap.back", "swap.none", "swap.cancel"]
     },
     {
       "id": "log",
@@ -84,12 +84,16 @@
     {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.effort", "suffix": "the effort id"},
-    {"prefix": "workout.exercise", "suffix": "the planned effort id"},
-    {"prefix": "workout.metric", "suffix": "the metric name"},
+    {"prefix": "workout.exercise", "suffix": "the exercise's first block id"},
+    {"prefix": "workout.swap", "suffix": "an exercise's activity id, or a warm-up drill's planned effort id"},
+    {"prefix": "workout.drill", "suffix": "the planned effort id"},
+    {"prefix": "workout.set_row", "suffix": "the planned effort id and its round, joined by an underscore"},
+    {"prefix": "workout.effort", "suffix": "the choice, lowercase, other characters as underscores"},
+    {"prefix": "keypad.key", "suffix": "the key, or delete"},
+    {"prefix": "add.item", "suffix": "the activity id"},
     {"prefix": "workout.nudge.minus", "suffix": "the metric name"},
     {"prefix": "workout.nudge.plus", "suffix": "the metric name"},
-    {"prefix": "exercise.reason_chip", "suffix": "the reason, lowercase, other characters as underscores"},
-    {"prefix": "exercise.alternative", "suffix": "the activity id"},
+    {"prefix": "swap.alternative", "suffix": "the activity id"},
     {"prefix": "log.field", "suffix": "the metric name"},
     {"prefix": "summary.exercise", "suffix": "the activity id"},
     {"prefix": "settings.equipment", "suffix": "the equipment id"},
@@ -111,30 +115,30 @@
       "summary": "Start today's sample session.",
       "steps": [
         "Launch sample.",
-        "Tap today.start.",
-        "The workout shows workout.focus_name and workout.log_set."
+        "Tap today.start: the overview shows workout.warm_up and the exercises.",
+        "Tap workout.continue: workout.page_title reads Warm-up.",
+        "Tap workout.timer to finish the drill: the page moves on to Barbell Back Squat."
       ],
-      "identifiers": ["today.start", "workout.focus_name", "workout.log_set"]
+      "identifiers": ["today.start", "workout.warm_up", "workout.continue", "workout.page_title", "workout.timer"]
     },
     {
       "id": "log_a_set",
-      "summary": "Log the set on the card, and skip the rest that follows it.",
+      "summary": "Log the set on the card with how it felt, and skip the rest that follows it.",
       "steps": [
-        "From the workout, tap workout.log_set.",
-        "If workout.rest_skip is showing, tap it.",
-        "The set is logged and workout.finish is on the screen."
+        "On an exercise's page, tap workout.log_set, then workout.effort.solid.",
+        "workout.rest shows; tap workout.rest_skip."
       ],
-      "identifiers": ["workout.log_set", "workout.rest_skip", "workout.finish"]
+      "identifiers": ["workout.log_set", "workout.effort", "workout.rest", "workout.rest_skip"]
     },
     {
       "id": "finish_session",
       "summary": "Finish the session and read the summary.",
       "steps": [
-        "Tap workout.finish, then workout.finish_confirm.",
+        "Swipe up to the last page and tap workout.finish. If the workout changed since it began, tap save_changes.once to keep the plan as it was, or save_changes.save to keep the changes for its coming sessions.",
         "The summary shows summary.sets.",
         "Tap summary.close."
       ],
-      "identifiers": ["workout.finish", "workout.finish_confirm", "summary.sets", "summary.close"]
+      "identifiers": ["workout.finish", "save_changes.once", "save_changes.save", "summary.sets", "summary.close"]
     },
     {
       "id": "week",
@@ -200,12 +204,12 @@
         "Launch fresh, with the server's address, account and password in the environment.",
         "Type the address into sign_in.address and tap sign_in.button.",
         "Sign in on the server's page.",
-        "Tap today.start, workout.log_set, workout.finish and workout.finish_confirm.",
+        "Tap today.start, workout.continue, workout.log_set and workout.effort.solid, swipe up to workout.finish and tap it, then save_changes.once.",
         "Tap settings.open, then settings.sync.",
         "Tap settings.whoop: the server's WHOOP page opens in Safari. Come back to the app.",
         "Tap settings.invite, type guest into invite.name and tap invite.send: invite.link shows the link."
       ],
-      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.log_set", "workout.finish", "workout.finish_confirm", "summary.close", "settings.open", "settings.sync", "settings.whoop", "settings.invite", "invite.name", "invite.send", "invite.link"]
+      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "save_changes.once", "summary.close", "settings.open", "settings.sync", "settings.whoop", "settings.invite", "invite.name", "invite.send", "invite.link"]
     }
   ]
 }

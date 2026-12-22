@@ -19,6 +19,11 @@ enum Format {
         (exercise.total > 1 ? "\(exercise.total) × " : "") + metrics(exercise.effort.metrics)
     }
 
+    /// `5 drills`, or `1 drill`.
+    static func drills(_ count: Int) -> String {
+        count == 1 ? "1 drill" : "\(count) drills"
+    }
+
     /// `free_weights` as `Free Weights`.
     static func words(_ name: String) -> String {
         name.replacingOccurrences(of: "_", with: " ").capitalized

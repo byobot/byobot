@@ -24,46 +24,58 @@ final class SampleFlowTests: XCTestCase {
     func testLoggingASetAndFinishingTheSession() {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
-        XCTAssertTrue(driver.find("workout.focus_name").waitForExistence(timeout: 15))
-        XCTAssertEqual(driver.find("workout.focus_name").label, "Goblet Squat")
-        driver.shot("02 workout")
-        driver.tap("workout.log_set")
-        if driver.find("workout.rest_skip").waitForExistence(timeout: 10) {
-            driver.shot("03 rest")
-            driver.tap("workout.rest_skip")
-        }
-        let next = driver.find("workout.focus_name")
-        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Barbell Back Squat"),
-                                              object: next)
-        wait(for: [moved], timeout: 15)
-        driver.shot("04 set logged")
-        driver.tap("workout.finish")
-        driver.tap("workout.finish_confirm")
+        XCTAssertTrue(driver.find("workout.warm_up").waitForExistence(timeout: 15))
+        driver.shot("02 overview")
+        driver.tap("workout.continue")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"), "the warm-up comes first")
+        driver.shot("03 warm-up")
+        driver.tapShowing("workout.timer")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
+                        "the next exercise once the warm-up is done")
+        driver.shot("04 exercise")
+        driver.tapShowing("workout.log_set")
+        driver.shot("05 effort")
+        driver.tapShowing("workout.effort.solid")
+        XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 10))
+        driver.shot("06 rest")
+        driver.tap("workout.rest_skip")
+        driver.gone("workout.rest")
+        driver.page(to: "workout.finish")
+        driver.shot("07 finish")
+        driver.tapShowing("workout.finish")
         let sets = driver.find("summary.sets")
         XCTAssertTrue(sets.waitForExistence(timeout: 15))
-        XCTAssertEqual(sets.label, "1/10")
-        driver.shot("05 summary")
+        XCTAssertEqual(sets.label, "2/10")
+        driver.shot("08 summary")
         driver.tap("summary.close")
         driver.openTab("progress")
         let map = driver.find("progress.body_map")
         XCTAssertTrue(map.waitForExistence(timeout: 10))
-        XCTAssertTrue(map.label.contains("quads 0.5 sets"), "the goblet squat warm-up adds nothing: \(map.label)")
-        driver.shot("05 progress, warm-up left out")
+        XCTAssertTrue(map.label.contains("quads 0.8 sets"), "a quarter set a week more for one squat set, none for the warm-up: \(map.label)")
+        driver.shot("09 progress, warm-up left out")
     }
 
     func testASwapShowsWhatItTookThePlaceOf() {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
-        driver.tap("workout.exercise.demo_lower_squat")
+        driver.tap("workout.swap.barbell_back_squat")
         let alternative = driver.app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "exercise.alternative.")).firstMatch
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "swap.alternative.")).firstMatch
         XCTAssertTrue(alternative.waitForExistence(timeout: 15))
         driver.shot("14 swaps")
         alternative.tap()
         let swapped = driver.app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "In place of Barbell Back Squat")).firstMatch
+            .matching(NSPredicate(format: "label CONTAINS %@", "swapped")).firstMatch
         XCTAssertTrue(swapped.waitForExistence(timeout: 15), "the swap, read back from the logbook")
         driver.shot("15 swapped")
+        driver.tap("workout.continue")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"))
+        driver.tapShowing("workout.skip_warm_up")
+        let page = driver.showing("workout.page_title", timeout: 15)
+        XCTAssertNotEqual(page?.label, "Barbell Back Squat", "the swapped exercise's page")
+        let instead = driver.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "(for Barbell Back Squat)"))
+        XCTAssertTrue(instead.firstMatch.waitForExistence(timeout: 10), "what it took the place of")
+        driver.shot("16 swapped page")
     }
 
     func testTheWeekAndProgressShowTheSample() {

@@ -76,10 +76,13 @@ public enum Nudge {
 public struct Countdown: Codable, Equatable, Sendable {
     public var startedAt: Date
     public var seconds: TimeInterval
+    /// The set it follows, by slot id, whose rest it is.
+    public var after: String?
 
-    public init(startedAt: Date, seconds: TimeInterval) {
+    public init(startedAt: Date, seconds: TimeInterval, after: String? = nil) {
         self.startedAt = startedAt
         self.seconds = seconds
+        self.after = after
     }
 
     public var endsAt: Date { startedAt.addingTimeInterval(seconds) }
@@ -87,7 +90,13 @@ public struct Countdown: Codable, Equatable, Sendable {
     public func elapsed(at now: Date) -> TimeInterval { min(seconds, max(0, now.timeIntervalSince(startedAt))) }
     public func isDone(at now: Date) -> Bool { remaining(at: now) <= 0 }
     public func adding(_ more: TimeInterval) -> Countdown {
-        Countdown(startedAt: startedAt, seconds: max(0, seconds + more))
+        Countdown(startedAt: startedAt, seconds: max(0, seconds + more), after: after)
+    }
+
+    /// The rest taken by `now`: wall time from its start, up to when it runs out. Time added counts only once it
+    /// has passed.
+    public func taken(at now: Date) -> TimeInterval {
+        max(0, min(now, endsAt).timeIntervalSince(startedAt))
     }
 }
 

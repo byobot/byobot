@@ -1,0 +1,702 @@
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import ByobotKit
+import SwiftUI
+
+/// One page of the workout: the warm-up, or an exercise or superset with its sets.
+struct StationPage: View {
+    let workout: Workout
+    let station: Station
+    let now: Date
+    let resting: Bool
+    @Binding var warmUpSkipped: Bool
+    let swap: (Swapping) -> Void
+    let skip: () -> Void
+
+    var body: some View {
+        if station.kind == .warmUp {
+            WarmUpPage(workout: workout, station: station, now: now, skipped: $warmUpSkipped, skip: skip)
+        } else {
+            ExercisePage(workout: workout, station: station, now: now, resting: resting, swap: swap)
+        }
+    }
+}
+
+/// An exercise's sets, or a superset's rounds, with the set you're on as a card to type or nudge and log.
+private struct ExercisePage: View {
+    @EnvironmentObject var model: AppModel
+    @AppStorage(EffortScale.storageKey) private var scale = EffortScale.feel
+    let workout: Workout
+    let station: Station
+    let now: Date
+    let resting: Bool
+    let swap: (Swapping) -> Void
+    /// A set you tapped to change.
+    @State private var editing: String?
+    /// Log was pressed: the effort chips show in its place.
+    @State private var picking = false
+    @State private var typing: Typing?
+    /// In a superset, the exercise you tapped.
+    @State private var focus: String?
+    @State private var warmUpsOpen = false
+    @State private var info = false
+
+    private enum Mode { case current, future, logged }
+
+    private enum Row: Identifiable {
+        case set(Slot)
+        case round([Slot])
+        case folded(Int)
+        case addWarmUp
+
+        var id: String {
+            switch self {
+            case .set(let slot): slot.id
+            case .round(let slots): "round:" + slots.map(\.id).joined(separator: ",")
+            case .folded: "folded"
+            case .addWarmUp: "add_warm_up"
+            }
+        }
+    }
+
+    private var superset: Bool { station.kind == .superset }
+
+    /// The exercise open on the page: in a superset, the one you tapped, else the one up next.
+    private var open: String {
+        if let focus, station.slots.contains(where: { $0.activityId == focus }) { return focus }
+        return station.next?.activityId ?? station.activities.first?.id ?? ""
+    }
+
+    private var mine: [Slot] { station.slots.filter { $0.activityId == open } }
+    private var mineNext: Slot? { mine.first { $0.logged == nil } }
+
+    /// The set on the card: the one you tapped, else the open exercise's next while no rest runs.
+    private var target: Slot? {
+        if let editing, let slot = station.slots.first(where: { $0.id == editing }) { return slot }
+        return resting ? nil : mineNext
+    }
+
+    private var clock: (running: RunningClock, phases: IntervalClock)? {
+        guard let running = model.clock, running.slotIds.contains(where: { id in station.slots.contains { $0.id == id } }),
+              let phases = model.intervalClock(running) else { return nil }
+        return (running, phases)
+    }
+
+    var body: some View {
+        let target = self.target
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            ScrollViewReader { proxy in
+                List {
+                    ForEach(rowsBefore(target)) { row($0, target: target) }
+                    if resting, station.next != nil {
+                        RestPillRow(now: now).plainRow().id("rest")
+                    }
+                    if let clock {
+                        ClockPill(clock: clock.phases, elapsed: now.timeIntervalSince(clock.running.startedAt))
+                            .plainRow()
+                            .id("card")
+                    } else if let target {
+                        card(target).plainRow().id("card")
+                    }
+                    ForEach(rowsAfter(target)) { row($0, target: target) }
+                    AddRow(title: "Set", action: addSet)
+                        .plainRow()
+                        .identifier(.workoutAddSet)
+                }
+                .overviewList()
+                .scrollBounceBehavior(.basedOnSize)
+                .animation(Motion.change, value: station.slots.map(\.logged?.id))
+                .onChange(of: target?.id) {
+                    withAnimation(Motion.change) { proxy.scrollTo(target == nil ? "rest" : "card", anchor: .center) }
+                }
+            }
+            footer(target)
+                .padding(.horizontal, Space.page)
+                .padding(.trailing, 14)
+        }
+        .padding(.top, Space.l)
+        .onChange(of: station.next?.id) {
+            editing = nil
+            picking = false
+            focus = nil
+        }
+        .onChange(of: resting) { if resting { picking = false } }
+        .sheet(item: $typing) { typing in
+            NumberPad(title: typing.title, start: typing.start, unit: typing.unit, decimals: typing.field != "reps") {
+                set(typing.field, to: .exact(typing.field == "reps" ? $0.rounded() : $0, unit: unit(typing)),
+                    on: typing.slot)
+            }
+        }
+        .sheet(isPresented: $info) { EffortInfoSheet() }
+    }
+
+    private var header: some View {
+        let number = station.activities.first { $0.id == open }?.number ?? 0
+        let name = workout.name(open)
+        let size: CGFloat = name.count > 24 ? (superset ? 22 : 24) : (superset ? 26 : 30)
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(String(format: "%02d", number))
+                    .font(.footnote.weight(superset ? .bold : .semibold).monospacedDigit())
+                    .foregroundStyle(superset ? Style.accent : Style.tertiary)
+                Text(name)
+                    .font(.system(size: size, weight: .bold))
+                    .foregroundStyle(Style.text)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .identifier(.workoutPageTitle)
+                if !superset {
+                    Text(meta).foregroundStyle(Style.secondary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                swap(swapping)
+            } label: {
+                Label("Swap", systemImage: "arrow.left.arrow.right")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Style.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(Style.raised, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Swap \(name)")
+            .identifier(.workoutSwap)
+        }
+        .padding(.horizontal, Space.page)
+        .padding(.trailing, 14)
+    }
+
+    /// `4 sets · 5 reps`, and what it stands in for once swapped.
+    private var meta: String {
+        let swapped = mine.first?.plannedActivityId
+        let text = WorkoutNames.meta(mine.filter { !$0.isWarmUp }, swapped: false)
+        return swapped.map { "\(text) (for \(workout.name($0)))" } ?? text
+    }
+
+    private var swapping: Swapping {
+        guard superset, let first = mine.first else { return .exercise(station) }
+        return Swapping(targets: [first.effort.id], activityId: open, plannedActivityId: first.plannedActivityId)
+    }
+
+    private func rowsBefore(_ target: Slot?) -> [Row] {
+        if superset { return station.rounds.filter { $0.allSatisfy { $0.logged != nil } }.map(Row.round) }
+        let logged = mine.filter { $0.logged != nil }
+        let warmUps = mine.filter(\.isWarmUp)
+        let foldable = !warmUps.isEmpty && warmUps.allSatisfy { $0.logged != nil } && logged.contains { !$0.isWarmUp }
+        var rows: [Row] = foldable
+            ? [.folded(warmUps.count)] + logged.filter { warmUpsOpen || !$0.isWarmUp }.map(Row.set)
+            : logged.map(Row.set)
+        if canAddWarmUp, !mine.contains(where: { $0.isWarmUp && $0.logged == nil }) { rows.append(.addWarmUp) }
+        return rows
+    }
+
+    private func rowsAfter(_ target: Slot?) -> [Row] {
+        if superset { return station.rounds.filter { !$0.allSatisfy { $0.logged != nil } }.map(Row.round) }
+        let shown = target.flatMap { mode($0) == .current ? $0.id : nil }
+        var rows = mine.filter { $0.logged == nil && $0.id != shown }.map(Row.set)
+        if canAddWarmUp, mine.contains(where: { $0.isWarmUp && $0.logged == nil }) {
+            let lastWarmUp = rows.lastIndex { if case .set(let slot) = $0 { slot.isWarmUp } else { false } }
+            rows.insert(.addWarmUp, at: lastWarmUp.map { $0 + 1 } ?? 0)
+        }
+        return rows
+    }
+
+    /// Warm-up sets can be added until the first working set is logged.
+    private var canAddWarmUp: Bool {
+        !superset && !mine.contains { !$0.isWarmUp && $0.logged != nil }
+    }
+
+    @ViewBuilder
+    private func row(_ row: Row, target: Slot?) -> some View {
+        switch row {
+        case .set(let slot):
+            SetRow(label: label(slot, short: true), text: Self.text(values(slot), timed: slot.isTimed),
+                   previous: previous(slot).map { Self.text($0, timed: slot.isTimed) },
+                   rir: slot.logged?.payload.metrics?["rir"]?.value?.number, done: slot.logged != nil,
+                   warmUp: slot.isWarmUp, beat: beat(slot), on: target?.id == slot.id && editing == slot.id)
+                .contentShape(Rectangle())
+                .onTapGesture { toggle(slot) }
+                .plainRow()
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) { delete(slot) } label: { Text("Delete") }
+                }
+                .identifier(AccessibilityId.child(.workoutSetRow, slot.id))
+        case .round(let slots):
+            RoundRow(number: slots.first?.round ?? 0, cells: slots.map { slot in
+                RoundRow.Cell(id: slot.id, text: Self.text(values(slot), timed: slot.isTimed),
+                              previous: previous(slot).map { Self.text($0, timed: slot.isTimed) },
+                              rir: slot.logged?.payload.metrics?["rir"]?.value?.number, done: slot.logged != nil,
+                              on: target?.id == slot.id, beat: beat(slot)) {
+                    focus = slot.activityId
+                    toggle(slot)
+                }
+            })
+            .plainRow()
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if slots.allSatisfy({ $0.logged == nil }), let slot = slots.first {
+                    Button(role: .destructive) { delete(slot) } label: { Text("Delete") }
+                }
+            }
+        case .folded(let count):
+            Button {
+                withAnimation(Motion.change) { warmUpsOpen.toggle() }
+            } label: {
+                HStack(spacing: 12) {
+                    Text("W").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary).frame(width: 18)
+                    Text(count == 1 ? "1 warm-up" : "\(count) warm-ups").font(.subheadline).foregroundStyle(Style.secondary)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Style.tertiary)
+                        .rotationEffect(.degrees(warmUpsOpen ? 180 : 0))
+                    Spacer()
+                    RowCheck()
+                }
+                .frame(height: 36)
+                .padding(.horizontal, 6)
+                .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1) }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .plainRow()
+            .identifier(.workoutWarmUpSets)
+        case .addWarmUp:
+            AddRow(title: "Warm-up set", action: addWarmUp)
+                .plainRow()
+                .identifier(.workoutAddWarmUpSet)
+        }
+    }
+
+    private func card(_ slot: Slot) -> some View {
+        let mode = mode(slot)
+        let trailing: SetCard.Trailing = if picking && mode == .current {
+            .info({ info = true })
+        } else if editing == slot.id && mode != .current {
+            .done({ close() })
+        } else if editing == nil, let text = previousLabel(slot) {
+            .previous(text)
+        } else {
+            .none
+        }
+        return SetCard(label: label(slot, short: false), trailing: trailing, fields: fields(slot), values: values(slot),
+                       typing: typing?.slot.id == slot.id ? typing?.field : nil,
+                       onType: { field in typing = Typing(slot: slot, field: field, measure: values(slot)[field]) },
+                       onNudge: { field, direction in nudge(field, direction, on: slot) },
+                       onHeader: editing == nil ? nil : { close() })
+            .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
+    }
+
+    @ViewBuilder
+    private func footer(_ target: Slot?) -> some View {
+        if clock != nil {
+            Button("Stop") { model.stopClock() }
+                .buttonStyle(BarButtonStyle(prominent: false))
+                .identifier(.workoutClockStop)
+        } else if let target {
+            switch mode(target) {
+            case .current:
+                if let slots = workout.clockSlots(from: target) {
+                    Button {
+                        model.startClock(slots, for: workout.session)
+                    } label: {
+                        Label("Start", systemImage: "play.fill")
+                    }
+                    .buttonStyle(BarButtonStyle(prominent: true))
+                    .identifier(.workoutClock)
+                } else if picking && !target.isWarmUp {
+                    EffortChips(scale: scale) { log(target, rir: $0) }
+                        .transition(.opacity)
+                } else {
+                    Button(logLabel(target)) {
+                        if target.isWarmUp {
+                            log(target, rir: nil)
+                        } else {
+                            withAnimation(Motion.change) { picking = true }
+                        }
+                    }
+                    .buttonStyle(BarButtonStyle(prominent: true))
+                    .identifier(.workoutLogSet)
+                }
+            case .future:
+                Button("Done") { close() }
+                    .buttonStyle(BarButtonStyle(prominent: true))
+                    .identifier(.workoutDoneEditing)
+            case .logged:
+                if target.isWarmUp {
+                    Button("Done") { close() }
+                        .buttonStyle(BarButtonStyle(prominent: true))
+                        .identifier(.workoutDoneEditing)
+                } else {
+                    EffortChips(scale: scale, selected: target.logged?.payload.metrics?["rir"]?.value?.number) {
+                        setEffort(target, $0)
+                    }
+                }
+            }
+        }
+    }
+
+    private func mode(_ slot: Slot) -> Mode {
+        if slot.logged != nil { return .logged }
+        return !resting && slot.id == mineNext?.id ? .current : .future
+    }
+
+    private func logLabel(_ slot: Slot) -> String {
+        slot.isWarmUp ? "Log warm-up" : "Log set \(workingIndex(slot).map { $0 + 1 } ?? 1)"
+    }
+
+    /// `W` or `2` in a row; `Warm-up 1 of 3` or `Set 2 of 4` on the card.
+    private func label(_ slot: Slot, short: Bool) -> String {
+        let group = mine.contains { $0.id == slot.id } ? mine : station.slots.filter { $0.activityId == slot.activityId }
+        if slot.isWarmUp {
+            let warmUps = group.filter(\.isWarmUp)
+            let n = (warmUps.firstIndex { $0.id == slot.id } ?? 0) + 1
+            return short ? "W" : "Warm-up \(n) of \(warmUps.count)"
+        }
+        let working = group.filter { !$0.isWarmUp }
+        let n = (working.firstIndex { $0.id == slot.id } ?? 0) + 1
+        return short ? "\(n)" : "Set \(n) of \(working.count)"
+    }
+
+    private func workingIndex(_ slot: Slot) -> Int? {
+        station.slots.filter { $0.activityId == slot.activityId && !$0.isWarmUp }.firstIndex { $0.id == slot.id }
+    }
+
+    private func fields(_ slot: Slot) -> [String] {
+        if slot.isTimed { return ["duration"] }
+        let loaded = values(slot)["load"] != nil || workout.activity(slot.activityId)?.defaultMetrics?.contains("load") == true
+        return loaded ? ["load", "reps"] : ["reps"]
+    }
+
+    private func values(_ slot: Slot) -> Metrics {
+        slot.logged?.payload.metrics ?? model.drafts[slot.id] ?? model.book.asPlanned(slot, in: workout)
+    }
+
+    /// What you did in the same set last time here.
+    private func previous(_ slot: Slot) -> Metrics? {
+        guard !slot.isWarmUp, let index = workingIndex(slot) else { return nil }
+        let last = model.book.lastTime(slot.activityId)
+        guard !last.elsewhere, last.sets.indices.contains(index) else { return nil }
+        return last.sets[index]
+    }
+
+    /// `DEC 18 · 60 × 5`.
+    private func previousLabel(_ slot: Slot) -> String? {
+        guard let metrics = previous(slot) else { return nil }
+        let text = Self.text(metrics, timed: slot.isTimed)
+        guard let date = model.book.lastTime(slot.activityId).date.flatMap({ LocalDate.date($0) }) else { return text }
+        return "\(date.formatted(.dateTime.month(.abbreviated).day())) · \(text)"
+    }
+
+    /// More weight than last time, or as much for more reps.
+    private func beat(_ slot: Slot) -> Bool {
+        guard let done = slot.logged?.payload.metrics, let before = previous(slot) else { return false }
+        let load = { (m: Metrics) in m["load"]?.value?.number ?? 0 }
+        let reps = { (m: Metrics) in m["reps"]?.value?.number ?? 0 }
+        return load(done) > load(before) || (load(done) == load(before) && reps(done) > reps(before))
+    }
+
+    /// `60 × 5`, `8 reps` or `30 s`.
+    static func text(_ metrics: Metrics, timed: Bool) -> String {
+        if timed { return WorkoutNames.target(metrics) }
+        let reps = SetCard.number(metrics["reps"], "reps")
+        guard let load = metrics["load"] else { return "\(reps) reps" }
+        return "\(SetCard.number(load, "load")) × \(reps)"
+    }
+
+    private func unit(_ typing: Typing) -> String? {
+        switch typing.field {
+        case "reps": nil
+        case "duration": "s"
+        default:
+            typing.measure?.unit ?? model.book.lastTime(typing.slot.activityId).sets.last?["load"]?.unit ?? "kg"
+        }
+    }
+
+    private func toggle(_ slot: Slot) {
+        withAnimation(Motion.change) {
+            picking = false
+            editing = editing == slot.id || mode(slot) == .current ? nil : slot.id
+        }
+    }
+
+    private func close() {
+        withAnimation(Motion.change) {
+            editing = nil
+            picking = false
+        }
+    }
+
+    private func nudge(_ field: String, _ direction: Int, on slot: Slot) {
+        if let measure = Nudge.apply(values(slot), field, direction)[field] { set(field, to: measure, on: slot) }
+    }
+
+    private func set(_ field: String, to measure: Measure, on slot: Slot) {
+        if let effort = slot.logged {
+            var metrics = effort.payload.metrics ?? [:]
+            metrics[field] = measure
+            model.edit(effort, metrics: metrics, side: effort.payload.side, notes: effort.payload.notes)
+        } else {
+            model.drafts = Carry.apply(field, measure, to: slot, in: station, drafts: model.drafts,
+                                       planned: { model.book.asPlanned($0, in: workout) })
+        }
+    }
+
+    private func log(_ slot: Slot, rir: Double?) {
+        var metrics = values(slot)
+        if let rir { metrics["rir"] = .exact(rir) }
+        Haptics.lift()
+        withAnimation(Motion.change) {
+            picking = false
+            editing = nil
+            focus = nil
+            model.log(slot, metrics: metrics, in: workout.session)
+        }
+    }
+
+    private func setEffort(_ slot: Slot, _ rir: Double) {
+        guard let effort = slot.logged else { return }
+        var metrics = effort.payload.metrics ?? [:]
+        metrics["rir"] = .exact(rir)
+        model.edit(effort, metrics: metrics, side: effort.payload.side, notes: effort.payload.notes)
+        close()
+    }
+
+    private func delete(_ slot: Slot) {
+        let message = slot.isWarmUp ? "Warm-up set removed" : "Set removed"
+        if editing == slot.id { close() }
+        if let effort = slot.logged { return model.removeLogged(effort, saying: message) }
+        let block = slot.block
+        let rounds = block.rounds ?? 1
+        if rounds > 1 {
+            model.setRounds(rounds - 1, of: block.id, saying: message)
+        } else if block.efforts.count > 1 {
+            model.remove(slot.effort.id, saying: message)
+        } else {
+            model.remove(block.id, saying: message)
+        }
+    }
+
+    /// One more warm-up set before the working sets: like the last one, else half the first working weight.
+    private func addWarmUp() {
+        var targets: Metrics = [:]
+        if let last = mine.last(where: \.isWarmUp) {
+            targets = values(last).filter { ["load", "reps"].contains($0.key) }
+        } else if let first = mine.first(where: { !$0.isWarmUp }) {
+            let work = values(first)
+            if let load = work["load"], let n = load.value?.number {
+                let step = Nudge.step("load", unit: load.unit) ?? 2.5
+                targets["load"] = .exact(max(0, (n / 2 / step).rounded() * step), unit: load.unit)
+            }
+            targets["reps"] = .exact(5)
+        }
+        if let first = station.blocks.first, first.efforts.allSatisfy({ $0.warmup == true }) {
+            let rounds = first.rounds ?? 1
+            if first.efforts.count == 1, rounds > 1 {
+                model.setRounds(rounds + 1, of: first.id)
+            } else {
+                model.add(open, to: first.id, targets: targets, warmup: true)
+            }
+        } else {
+            let position = (workout.session.blocks.firstIndex { $0.id == station.id } ?? 0) + 1
+            model.add(open, at: position, targets: targets, warmup: true, rounds: 1)
+        }
+    }
+
+    /// One more working set, like the last; a round more in a superset.
+    private func addSet() {
+        guard let last = station.blocks.last else { return }
+        let rounds = last.rounds ?? 1
+        if superset || last.efforts.count == 1 || rounds > 1 {
+            model.setRounds(rounds + 1, of: last.id)
+        } else if let effort = last.efforts.last {
+            model.add(effort.activityId, to: last.id, targets: effort.metrics)
+        }
+    }
+}
+
+/// A set in the list: its number, what was done or is planned, last time's, and a check once logged.
+private struct SetRow: View {
+    let label: String
+    let text: String
+    let previous: String?
+    let rir: Double?
+    let done: Bool
+    let warmUp: Bool
+    let beat: Bool
+    let on: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Style.tertiary)
+                .frame(width: 18, alignment: .leading)
+            HStack(spacing: 6) {
+                if let rir { EffortDot(rir: rir) }
+                Text(text)
+                    .font(warmUp ? .subheadline : .body)
+                    .foregroundStyle(done ? (warmUp ? Style.secondary : Style.text) : Style.tertiary)
+                if beat { BeatArrow() }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(previous ?? "").font(.subheadline).foregroundStyle(Style.tertiary).frame(width: 64, alignment: .trailing)
+            Group {
+                if done { RowCheck() } else { Color.clear }
+            }
+            .frame(width: 24)
+        }
+        .frame(height: done ? 36 : 42)
+        .padding(.horizontal, 6)
+        .background {
+            if on {
+                RoundedRectangle(cornerRadius: 8).fill(Style.raised)
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Style.accent, lineWidth: 1.5) }
+            }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1) }
+    }
+}
+
+/// A superset round: one cell per exercise, each tapped to open it, and a check once all are logged.
+private struct RoundRow: View {
+    struct Cell: Identifiable {
+        let id: String
+        let text: String
+        let previous: String?
+        let rir: Double?
+        let done: Bool
+        let on: Bool
+        let beat: Bool
+        let tap: () -> Void
+    }
+
+    let number: Int
+    let cells: [Cell]
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("\(number)")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Style.tertiary)
+                .frame(width: 16, alignment: .leading)
+            ForEach(cells) { cell in
+                Button(action: cell.tap) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            if let rir = cell.rir { EffortDot(rir: rir) }
+                            Text(cell.text).foregroundStyle(cell.done ? Style.text : Style.tertiary).lineLimit(1)
+                            if cell.beat { BeatArrow() }
+                        }
+                        Text(cell.previous ?? " ").font(.caption).foregroundStyle(Style.tertiary).lineLimit(1)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background {
+                        if cell.on {
+                            RoundedRectangle(cornerRadius: 10).fill(Style.raised)
+                                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Style.accent, lineWidth: 1.5) }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .identifier(AccessibilityId.child(.workoutSetRow, cell.id))
+            }
+            Group {
+                if cells.allSatisfy(\.done) { RowCheck() } else { Color.clear }
+            }
+            .frame(width: 24)
+        }
+        .frame(minHeight: 48)
+        .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1) }
+    }
+}
+
+/// The rest between sets, as a row in the page's list.
+private struct RestPillRow: View {
+    @EnvironmentObject var model: AppModel
+    let now: Date
+
+    var body: some View {
+        if let rest = model.rest {
+            RestPill(rest: rest, now: now)
+                .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                        removal: .scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
+        }
+    }
+}
+
+/// A hold's or an interval block's time left in its phase, draining like the rest.
+private struct ClockPill: View {
+    let clock: IntervalClock
+    let elapsed: TimeInterval
+
+    var body: some View {
+        if let position = clock.position(elapsed: elapsed) {
+            let phase = clock.phases[position.index]
+            let left = phase.seconds > 0 ? position.remaining / phase.seconds : 0
+            VStack(spacing: 6) {
+                Text(title(phase)).label().foregroundStyle(Style.tertiary).identifier(.workoutClockPhase)
+                Text(Format.clock(position.remaining))
+                    .font(.system(size: 36, weight: .bold).monospacedDigit())
+                    .foregroundStyle(Style.text)
+                    .identifier(.workoutClockRemaining)
+                if phase.slot.rounds > 1 {
+                    Text("Round \(phase.slot.round) of \(phase.slot.rounds)").font(.footnote).foregroundStyle(Style.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 112)
+            .background(alignment: .leading) {
+                GeometryReader { box in
+                    Rectangle().fill(Style.drain).frame(width: box.size.width * left)
+                        .animation(.linear(duration: 0.25), value: left)
+                }
+            }
+            .background(Style.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .identifier(.workoutClock)
+        }
+    }
+
+    private func title(_ phase: IntervalClock.Phase) -> String {
+        switch (phase.kind, phase.side) {
+        case (.rest, _): "Rest"
+        case (.work, .some(let side)): "Work · \(side.rawValue) side"
+        case (.work, .none): "Work"
+        }
+    }
+}
+
+/// How hard a logged set was, as a small pink dot.
+private struct EffortDot: View {
+    let rir: Double
+
+    var body: some View {
+        Circle()
+            .fill(EffortShade.fill(rir))
+            .overlay { if rir >= 3 { Circle().strokeBorder(Style.accent, lineWidth: 1) } }
+            .frame(width: 8, height: 8)
+    }
+}
+
+/// More than last time.
+private struct BeatArrow: View {
+    var body: some View {
+        Image(systemName: "arrow.up")
+            .font(.caption.weight(.heavy))
+            .foregroundStyle(Style.accent)
+            .accessibilityLabel("More than last time")
+    }
+}
+
+private extension View {
+    /// A List row that draws only itself, at the page's margins.
+    func plainRow() -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page + 14))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+}

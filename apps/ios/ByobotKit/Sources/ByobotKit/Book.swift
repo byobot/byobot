@@ -21,6 +21,8 @@ public struct Book: Sendable {
     public var conflicts: [Conflict]
     /// Each planned effort of the workout in progress swapped since it started, to the activity it started with.
     public var swappedFrom: [String: String]
+    /// The workout in progress changed since it started: a swap, a move, an exercise added or taken out.
+    public var changedSinceStart = false
     /// The last time you did each activity of the session you're in, before it started.
     public var lastTimes: [String: LastTime]
     /// The equipment where you are; nil until you pick a gym.

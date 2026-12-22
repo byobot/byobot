@@ -17,8 +17,17 @@ final class AppModel: ObservableObject {
     /// Sample data in a store of its own, such as for App Review.
     @Published private(set) var demo = false
     @Published var message: String?
-    /// The rest between sets, counting down.
-    @Published var rest: Countdown?
+    /// The rest between sets, counting down. End it with `endRest`.
+    @Published private(set) var rest: Countdown?
+    /// What you typed or nudged for each set not done yet, by slot id.
+    @Published var drafts: [String: Metrics] = [:]
+    /// Counts each set and drill finished, so the page can cheer it.
+    @Published private(set) var finishes = 0
+    /// Something just taken out, with the change to take back to bring it back.
+    @Published var undoable: Undoable?
+    /// When the set you do next began: the end of the last rest or set, or when you came to its page if later.
+    private var setBegan: Date?
+    private var arrived: Date?
     /// An interval block or a hold running on the clock.
     @Published var clock: RunningClock?
     private var clockPhase: Int?
@@ -182,7 +191,7 @@ final class AppModel: ObservableObject {
 
     /// Back to your own data, keeping nothing from the demo.
     func leaveDemo() {
-        rest = nil
+        clearWorkout()
         stopClock()
         demoStore = nil
         demo = false
@@ -259,8 +268,7 @@ final class AppModel: ObservableObject {
     func signOut() async {
         await writing?.value
         syncSoon?.cancel()
-        rest = nil
-        stopClock()
+        clearWorkout()
         store = nil
         await syncRun?.value
         hasLogbook = false
@@ -429,12 +437,25 @@ final class AppModel: ObservableObject {
 
     /// Finish the session you're in; the session as it ended.
     @discardableResult
-    func finish(notes: String? = nil) async -> PerformedSession? {
-        rest = nil
-        stopClock()
+    /// Changes that can't be kept, as when no session of the same name is coming, still let the workout finish.
+    func finish(notes: String? = nil, keepChanges: Bool = false) async -> PerformedSession? {
+        endRest()
         let id = Box()
-        await write { core, book in id.value = try await core.finish(notes: notes, in: book) }.value
-        return book.sessions.first { $0.id == id.value }
+        let unkept = Box()
+        await write { core, book in
+            if keepChanges {
+                do {
+                    try await core.keep()
+                } catch {
+                    unkept.value = error.localizedDescription
+                }
+            }
+            id.value = try await core.finish(notes: notes, in: book)
+        }.value
+        guard let session = book.sessions.first(where: { $0.id == id.value }) else { return nil }
+        clearWorkout()
+        if let problem = unkept.value { message = problem }
+        return session
     }
 
     private final class Box: @unchecked Sendable {
@@ -443,33 +464,115 @@ final class AppModel: ObservableObject {
 
     // MARK: Working through a plan
 
-    /// Log a planned set, then start the rest that follows it.
-    func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in planned: PlannedSession) {
-        logSlot(slot, metrics: metrics, notes: notes, in: planned)
+    /// Log a planned set, timed from when it began to now, then start the rest that follows it: `rest` seconds if
+    /// given, where 0 is none, else the slot's own. No rest follows a warm-up or the workout's last set.
+    func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in planned: PlannedSession,
+             rest seconds: TimeInterval? = nil) {
+        endRest()
+        let began = [setBegan, arrived].compactMap { $0 }.max()
+        logSlot(slot, metrics: metrics, notes: notes, startedAt: began, in: planned)
+        drafts[slot.id] = nil
+        finishes += 1
+        setBegan = Date()
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }
-        if clock == nil, let seconds = slot.restSeconds, seconds > 0, more {
-            rest = Countdown(startedAt: Date(), seconds: seconds)
-        } else {
-            rest = nil
+        let seconds = seconds ?? (slot.isWarmUp ? nil : slot.restSeconds)
+        if clock == nil, let seconds, seconds > 0, more {
+            rest = Countdown(startedAt: Date(), seconds: seconds, after: slot.id)
         }
     }
 
-    /// A slot already logged, as when "done as planned" was tapped twice, is left as it is.
-    private func logSlot(_ slot: Slot, metrics: Metrics, notes: String? = nil, in planned: PlannedSession) {
+    /// A slot already logged, as when Log was tapped twice, is left as it is.
+    private func logSlot(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil,
+                         in planned: PlannedSession) {
         write { core, book in
             guard let planned = book.plannedSession(planned.id) else { return }
             let workout = book.workout(planned)
             guard workout.slots.contains(where: { $0.id == slot.id && $0.logged == nil }) else { return }
-            try await core.log(slot, metrics: metrics, notes: notes, in: workout, book: book)
+            try await core.log(slot, metrics: metrics, notes: notes, startedAt: startedAt, in: workout, book: book)
         }
     }
 
-    /// Move the exercise at `from` to `to` in the workout in progress, as its list reports a drag.
-    func move(from: Int, to: Int, in planned: PlannedSession) {
+    /// You came to a set's page: a set done here began no earlier.
+    func arrive() {
+        arrived = Date()
+    }
+
+    /// 30 more seconds on the rest's timer. Only rest actually taken is saved.
+    func addRest() {
+        rest = rest?.adding(30)
+    }
+
+    /// End the rest now, or where it ran out, and save the rest taken on the set it follows.
+    func endRest(at now: Date = Date()) {
+        guard let rest else { return }
+        self.rest = nil
+        let taken = rest.taken(at: now)
+        setBegan = min(now, rest.endsAt)
+        guard let slotId = rest.after else { return }
         write { core, book in
-            guard let now = book.plannedSession(planned.id), let move = book.workout(now).move(from: from, to: to)
-            else { return }
-            try await core.move(move.id, to: move.position)
+            guard let session = book.activeSession, let planned = book.plannedSession(session.plannedSessionId),
+                  let effort = book.workout(planned).slots.first(where: { $0.id == slotId })?.logged else { return }
+            try await core.setRest(taken, after: effort)
+        }
+    }
+
+    /// The rest, drafts and timers of a workout, gone once it ends.
+    private func clearWorkout() {
+        rest = nil
+        drafts = [:]
+        undoable = nil
+        setBegan = nil
+        arrived = nil
+        stopClock()
+    }
+
+    /// Add `activityId` to the workout in progress: a set in `block`, else an exercise of `rounds` sets.
+    func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
+             warmup: Bool = false, rounds: Int? = nil) {
+        write { core, _ in
+            try await core.add(activityId, to: block, at: position, targets: targets, warmup: warmup, rounds: rounds)
+        }
+    }
+
+    /// Take out of the workout in progress what isn't done yet, with Undo.
+    func remove(_ id: String, saying message: String) {
+        write { [weak self] core, _ in
+            let event = try await core.remove(id)
+            await self?.offerUndo(message, event)
+        }
+    }
+
+    /// Fewer or more sets of a block in the workout in progress, with Undo when fewer.
+    func setRounds(_ rounds: Int, of block: String, saying message: String? = nil) {
+        write { [weak self] core, _ in
+            let event = try await core.setRounds(rounds, of: block)
+            if let message { await self?.offerUndo(message, event) }
+        }
+    }
+
+    /// Take a logged set back out, with Undo.
+    func removeLogged(_ effort: PerformedEffort, saying message: String) {
+        write { [weak self] core, _ in
+            let event = try await core.remove(effort)
+            await self?.offerUndo(message, event)
+        }
+    }
+
+    private func offerUndo(_ message: String, _ event: String?) {
+        guard let event else { return }
+        undoable = Undoable(message: message, eventId: event)
+    }
+
+    func undoLast() {
+        guard let item = undoable else { return }
+        undoable = nil
+        write { core, _ in try await core.undo(event: item.eventId) }
+    }
+
+    /// Several moves, one after another, as dragging an exercise over others makes.
+    func move(_ moves: [(id: String, position: Int)]) {
+        write { core, _ in
+            for move in moves { try await core.move(move.id, to: move.position) }
         }
     }
 
@@ -508,7 +611,7 @@ final class AppModel: ObservableObject {
     // MARK: Clocks
 
     func startClock(_ slots: [Slot], for planned: PlannedSession) {
-        rest = nil
+        endRest()
         clock = RunningClock(plannedSessionId: planned.id, slotIds: slots.map(\.id), startedAt: Date())
         clockPhase = 0
         clockLogged = []
@@ -523,8 +626,8 @@ final class AppModel: ObservableObject {
     /// Move the timers on: buzz when rest ends or a phase changes, and log clock work once it's done.
     func tick(now: Date = Date()) {
         if let rest, rest.isDone(at: now) {
-            self.rest = nil
-            Haptics.done()
+            endRest(at: rest.endsAt)
+            Haptics.restOver()
         }
         guard let running = clock, let planned = book.plannedSession(running.plannedSessionId) else { return }
         let workout = book.workout(planned)
@@ -551,7 +654,16 @@ final class AppModel: ObservableObject {
     }
 }
 
+/// Something taken out of a workout, and the change that took it out, to take back.
+struct Undoable: Equatable, Identifiable {
+    var message: String
+    var eventId: String
+    var id: String { eventId }
+}
+
 enum Haptics {
     static func done() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func restOver() { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 1) }
+    static func lift() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
     static func phase() { UIImpactFeedbackGenerator(style: .heavy).impactOccurred() }
 }
