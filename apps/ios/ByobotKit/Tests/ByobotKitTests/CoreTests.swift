@@ -31,9 +31,10 @@ final class CoreTests: XCTestCase {
         let book = try await demo(today: today).book(today: today)
         XCTAssertEqual(book.upNext(today: today)?.name, "Lower body")
         let days = book.plannedSessions.map { $0.day }
-        XCTAssertEqual(days.count, 2)
+        XCTAssertEqual(days.count, 3)
+        XCTAssertEqual(Set(days).count, 3, "one session a day")
         XCTAssertTrue(days.contains(today))
-        XCTAssertTrue(Set(days).isSubset(of: LocalDate.week()), "both sessions are this week")
+        XCTAssertTrue(Set(days).isSubset(of: LocalDate.week()), "every session is this week")
         XCTAssertEqual(book.finishedSessions.count, 1)
         XCTAssertEqual(book.efforts.count, 3)
         XCTAssertEqual(book.location("example_gym")?.name, "Example Gym")
@@ -41,6 +42,9 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(book.gym?.equipment, ["barbell", "rack"], "what the sample's squats and deadlifts there need")
         let named = book.efforts.map { $0.activityId } + book.plannedSessions.flatMap { $0.blocks.flatMap(\.efforts) }.map(\.activityId)
         XCTAssertEqual(named.filter { book.activity($0) == nil }, [], "every activity is in the library")
+        let track = try XCTUnwrap(book.plannedSessions.first { $0.name == "Track 800s" })
+        let plan = try XCTUnwrap(CardioPlan(book.workout(track)), "every effort is cardio")
+        XCTAssertEqual(plan.parts.map(\.name), ["Warm-up", "6 × 800 m", "Cool-down"])
     }
 
     func testAWorkoutFromStartToFinish() async throws {

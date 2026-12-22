@@ -30,6 +30,8 @@ final class AppModel: ObservableObject {
     private var arrived: Date?
     /// An interval block or a hold running on the clock.
     @Published var clock: RunningClock?
+    /// The cardio step under way: when it started and how long it has stood paused.
+    @Published var cardioClock: CardioClock?
     private var clockPhase: Int?
     /// Clock slots already sent to be logged, so a tick doesn't log one twice.
     private var clockLogged: Set<String> = []
@@ -523,6 +525,7 @@ final class AppModel: ObservableObject {
         undoable = nil
         setBegan = nil
         arrived = nil
+        cardioClock = nil
         stopClock()
     }
 

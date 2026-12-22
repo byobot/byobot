@@ -32,6 +32,14 @@ Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises t
 
 The last page finishes the workout. If you changed it the app asks whether to keep the changes for the coming sessions of the same name.
 
+## Cardio
+
+A session made only of cardio (a run, a ride, a row or time on a machine) opens on its own screen. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom.
+
+The app guides you and keeps time. It doesn't track distance or pace by GPS. Those come in afterward from Apple Health and WHOOP. The rest you take is saved as the time you actually rested.
+
+Once you've started, the overview lets you reorder the steps still to come, swap them to another cardio machine, delete one or add a warm-up, intervals, a steady stretch or a cool-down. If you changed the session, the app asks at the end whether to save the changes for future workouts.
+
 ## Logging and sync
 
 Once you're signed in you can log offline. The app syncs over HTTPS when you open it and a few seconds after you log something. It also syncs from time to time in the background. **Sync now** in Settings syncs right away.

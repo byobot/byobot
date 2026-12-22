@@ -33,12 +33,17 @@
   "equipment": [
     "bench",
     "dip_bars",
+    "elliptical",
+    "exercise_bike",
     "ez_bar",
     "pull_up_bar",
     "rack",
     "rings",
+    "rower",
     "smith_machine",
-    "trap_bar"
+    "stair_climber",
+    "trap_bar",
+    "treadmill"
   ],
   "movement_types": [
     "compound",
