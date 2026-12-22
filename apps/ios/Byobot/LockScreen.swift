@@ -32,6 +32,11 @@ final class LockScreen {
         }
     }
 
+    /// Wait until everything shown so far has reached the system.
+    func settle() async {
+        await sending?.value
+    }
+
     private func end() {
         shown = nil
         activity = nil

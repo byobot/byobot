@@ -754,6 +754,7 @@ final class AppModel: ObservableObject {
         }
         await writing?.value
         showOnLockScreen()
+        await lockScreen.settle()
     }
 
     // MARK: Clocks
