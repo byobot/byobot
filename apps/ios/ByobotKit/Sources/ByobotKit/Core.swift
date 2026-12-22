@@ -112,6 +112,7 @@ public actor Core {
             let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
             book.swappedFrom = now.swappedFrom
             book.changedSinceStart = !(now.changes ?? []).isEmpty
+            book.highestHeartRate = try highestHeartRate(since: LocalDate.adding(days: -365))
             for id in Set(book.workout(planned).slots.map(\.activityId)) {
                 book.lastTimes[id] = try lastTime(id, at: book.currentLocationId, before: active.startedAt)
             }
@@ -131,6 +132,19 @@ public actor Core {
         } catch let refusal as Refusal where refusal.code == "not_found" {
             return LastTime()
         }
+    }
+
+    /// The highest heart rate of any workout from `day` on, such as WHOOP or Apple Health measured.
+    private func highestHeartRate(since day: String) throws -> Double? {
+        struct Found: Decodable {
+            struct Row: Decodable { var top: Double? }
+            var rows: [Row]
+        }
+        let sql = """
+            SELECT max(m.std_value) AS top FROM workout_metrics m JOIN workouts w ON w.id = m.workout_id
+            WHERE m.code = 'heart_rate_max' AND w.local_date >= '\(day)'
+            """
+        return try JSONDecoder().decode(Found.self, from: run("query", ["sql": .string(sql)])).rows.first?.top
     }
 
     /// The equipment at `location`: what you said it has or lacks, and what the exercises there need.
@@ -170,17 +184,18 @@ public actor Core {
     }
 
     /// Log one effort in the session you're in, or a planned one when `planned` names it. Given `startedAt`, it ran
-    /// from then until now.
+    /// from then until `endedAt`, else until now.
     public func log(activityId: String, metrics: Metrics, planned: (session: String, effort: String)? = nil,
                     round: Int? = nil, side: Side? = nil, warmup: Bool? = nil, notes: String? = nil,
-                    startedAt: Date? = nil, in book: Book) throws {
+                    startedAt: Date? = nil, endedAt: Date? = nil, in book: Book) throws {
         let partOf = book.activeSession.map { Ref(kind: "session", id: $0.id) }
         let answers = planned.map { Ref(kind: "planned_session", id: $0.session, part: $0.effort) }
         let links = partOf == nil && answers == nil ? nil : Links(partOf: partOf, answers: answers)
         var time = now()
         if let startedAt {
-            time.end = time.start
-            time.start = Timestamp.string(min(startedAt, Date()))
+            let end = min(endedAt ?? Date(), Date())
+            time.end = Timestamp.string(end)
+            time.start = Timestamp.string(min(startedAt, end))
         }
         let effort = EffortPayload(time: time, origin: origin, status: .completed, links: links, activityId: activityId,
                                    round: round, side: side, warmup: warmup == true ? true : nil,
@@ -189,12 +204,12 @@ public actor Core {
         try run("log", ["kind": "effort", "payload": .of(effort)])
     }
 
-    /// Log a planned set, done from `startedAt` until now: a planned warm-up logs as a warm-up.
-    public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil, in workout: Workout,
-                    book: Book) throws {
+    /// Log a planned set, done from `startedAt` until `endedAt`, else until now: a planned warm-up logs as a warm-up.
+    public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil, endedAt: Date? = nil,
+                    in workout: Workout, book: Book) throws {
         try log(activityId: slot.activityId, metrics: metrics, planned: (workout.session.id, slot.effort.id),
                 round: slot.round, side: slot.effort.side, warmup: slot.effort.warmup, notes: notes,
-                startedAt: startedAt, in: book)
+                startedAt: startedAt, endedAt: endedAt, in: book)
     }
 
     /// Save the rest taken after a set, in whole seconds.

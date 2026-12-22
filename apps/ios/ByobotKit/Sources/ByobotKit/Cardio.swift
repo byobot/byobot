@@ -235,6 +235,16 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
         return out
     }
 
+    /// `End interval 3`, `Skip warm-up` or `End run`: what stops it early.
+    public var endLabel: String {
+        switch kind {
+        case .warmUp: return "Skip warm-up"
+        case .coolDown: return "Skip cool-down"
+        case .interval(let n, _): return "End interval \(n)"
+        case .steady: return "End " + (name.split(separator: " ").last.map(String.init)?.lowercased() ?? "step")
+        }
+    }
+
     /// How a distance step's time compares with its target.
     public func result(after seconds: TimeInterval) -> CardioResult? {
         guard let target else { return nil }
@@ -363,6 +373,8 @@ public struct CardioSummary: Identifiable, Equatable, Sendable {
     public var rows: [Row]
     public var intervalsDone: Int
     public var intervals: Int
+    /// The average over the steps a strap was on for, by how long each took.
+    public var heartRate: Int?
 
     public init(plan: CardioPlan) {
         id = plan.station.id
@@ -373,6 +385,13 @@ public struct CardioSummary: Identifiable, Equatable, Sendable {
         let intervals = plan.steps.filter(\.isInterval)
         self.intervals = intervals.count
         intervalsDone = intervals.filter { $0.slot.logged != nil }.count
+        let read = plan.steps.compactMap { step -> (bpm: Double, seconds: TimeInterval)? in
+            guard let bpm = step.slot.logged?.payload.metrics?["heart_rate"]?.value?.number, let seconds = step.taken,
+                  seconds > 0 else { return nil }
+            return (bpm, seconds)
+        }
+        let seconds = read.reduce(0) { $0 + $1.seconds }
+        heartRate = seconds > 0 ? Int((read.reduce(0) { $0 + $1.bpm * $1.seconds } / seconds).rounded()) : nil
     }
 
     /// How many distance intervals came in on target, out of those with a target.

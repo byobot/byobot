@@ -25,6 +25,8 @@ public struct Book: Sendable {
     public var changedSinceStart = false
     /// The blocks of each session you changed before starting it, as they were planned.
     public var asPlanned: [String: [Block]] = [:]
+    /// The highest heart rate of your workouts in the last year, during a workout; nil with none read.
+    public var highestHeartRate: Double?
     /// The last time you did each activity of the session you're in, before it started.
     public var lastTimes: [String: LastTime]
     /// The equipment where you are; nil until you pick a gym.
