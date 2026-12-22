@@ -342,8 +342,10 @@ fn an_exercise_a_set_and_a_warm_up_drill_can_be_added() {
     assert_eq!(squat.len(), 2);
     assert_eq!((squat[0]["warmup"].clone(), squat[1]["id"].clone()), (json!(true), json!("squat_1")));
 
-    gym.run(&me(), "workout add", json!({"activity": "cat_cow", "at": 1, "warmup": true}));
-    assert_eq!(gym.now()["planned_session"]["blocks"][0]["efforts"][0]["activity_id"], "cat_cow");
+    gym.run(&me(), "workout add", json!({"activity": "cat_cow", "at": 1, "warmup": true, "rounds": 1}));
+    let drill = &gym.now()["planned_session"]["blocks"][0];
+    assert_eq!(drill["efforts"][0]["activity_id"], "cat_cow");
+    assert!(drill.get("rounds").is_none(), "one round is the default, so it isn't written: {drill}");
 
     let why = gym.refused("workout add", json!({"activity": "cat_cow", "to": "squat", "rounds": 2}));
     assert_eq!(why, "a set added to squat takes its rounds; change squat for more");
