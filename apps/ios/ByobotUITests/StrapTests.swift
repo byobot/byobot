@@ -31,7 +31,10 @@ final class StrapTests: XCTestCase {
         driver.tap("cardio.pause")
         driver.tap("cardio.finish")
         XCTAssertTrue(driver.find("cardio.summary_heading").waitForExistence(timeout: 15))
-        XCTAssertTrue(driver.app.staticTexts["Avg heart rate"].exists || driver.app.staticTexts["AVG HEART RATE"].exists)
+        let average = driver.find("cardio.summary_heart_rate")
+        XCTAssertTrue(average.exists)
+        let bpm = (average.value as? String).flatMap(Int.init) ?? 0
+        XCTAssertTrue((148...152).contains(bpm), "\(bpm)")
         driver.shot("31 summary with heart rate")
         driver.tap("cardio.summary_done")
     }

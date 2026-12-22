@@ -61,6 +61,7 @@ enum AccessibilityId: String {
     case cardioStart = "cardio.start"
     case cardioSummaryDone = "cardio.summary_done"
     case cardioSummaryHeading = "cardio.summary_heading"
+    case cardioSummaryHeartRate = "cardio.summary_heart_rate"
     case cardioSummaryRow = "cardio.summary_row"
     case cardioSwap = "cardio.swap"
     case cardioTarget = "cardio.target"
