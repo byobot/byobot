@@ -30,8 +30,8 @@ final class AppModel: ObservableObject {
     private var arrived: Date?
     /// An interval block or a hold running on the clock.
     @Published var clock: RunningClock?
-    /// The cardio step under way: when it started and how long it has stood paused.
-    @Published var cardioClock: CardioClock?
+    /// The cardio step on the clock.
+    @Published private(set) var cardioClock: CardioClock?
     private var clockPhase: Int?
     /// Clock slots already sent to be logged, so a tick doesn't log one twice.
     private var clockLogged: Set<String> = []
@@ -437,9 +437,9 @@ final class AppModel: ObservableObject {
         write { core, _ in try await core.undo(effort) }
     }
 
-    /// Finish the session you're in; the session as it ended.
+    /// Finish the session you're in; the session as it ended. Changes that can't be kept, as when no session of the same
+    /// name is coming, still let the workout finish.
     @discardableResult
-    /// Changes that can't be kept, as when no session of the same name is coming, still let the workout finish.
     func finish(notes: String? = nil, keepChanges: Bool = false) async -> PerformedSession? {
         endRest()
         let id = Box()
@@ -466,12 +466,13 @@ final class AppModel: ObservableObject {
 
     // MARK: Working through a plan
 
-    /// Log a planned set, timed from when it began to now, then start the rest that follows it: `rest` seconds if
-    /// given, where 0 is none, else the slot's own. No rest follows a warm-up or the workout's last set.
+    /// Log a planned set, timed from `began` to now, else from when it became the next one, then start the rest that
+    /// follows it: `rest` seconds if given, where 0 is none, else the slot's own. No rest follows a warm-up or the
+    /// workout's last set.
     func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in planned: PlannedSession,
-             rest seconds: TimeInterval? = nil) {
+             rest seconds: TimeInterval? = nil, began: Date? = nil) {
         endRest()
-        let began = [setBegan, arrived].compactMap { $0 }.max()
+        let began = began ?? [setBegan, arrived].compactMap { $0 }.max()
         logSlot(slot, metrics: metrics, notes: notes, startedAt: began, in: planned)
         drafts[slot.id] = nil
         finishes += 1
@@ -499,15 +500,20 @@ final class AppModel: ObservableObject {
         arrived = Date()
     }
 
-    /// 30 more seconds on the rest's timer. Only rest actually taken is saved.
+    /// 30 more seconds on the rest's timer. Only rest actually taken is saved. A cardio step waiting for it waits too.
     func addRest() {
-        rest = rest?.adding(30)
+        guard let now = rest else { return }
+        let more = now.adding(30)
+        if cardioClock?.startedAt == now.endsAt { cardioClock?.startedAt = more.endsAt }
+        rest = more
     }
 
-    /// End the rest now, or where it ran out, and save the rest taken on the set it follows.
+    /// End the rest now, or where it ran out, and save the rest taken on the set it follows. A cardio step waiting for
+    /// it starts.
     func endRest(at now: Date = Date()) {
         guard let rest else { return }
         self.rest = nil
+        if cardioClock?.startedAt == rest.endsAt { cardioClock?.startedAt = min(now, rest.endsAt) }
         let taken = rest.taken(at: now)
         setBegan = min(now, rest.endsAt)
         guard let slotId = rest.after else { return }
@@ -529,27 +535,68 @@ final class AppModel: ObservableObject {
         stopClock()
     }
 
-    /// Add `activityId` to the workout in progress: a set in `block`, else an exercise of `rounds` sets.
+    private func change(_ planned: String, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
+        write { core, book in
+            guard let planned = book.plannedSession(planned) else { return }
+            try await work(core, book.workout(planned))
+        }
+    }
+
+    /// Add `activityId` to `planned`: a set in `block`, else an exercise of `rounds` sets. With no targets it takes the
+    /// reps and weight of the last time you did it here.
     func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
-             warmup: Bool = false, rounds: Int? = nil) {
-        write { core, _ in
-            try await core.add(activityId, to: block, at: position, targets: targets, warmup: warmup, rounds: rounds)
+             warmup: Bool = false, rounds: Int? = nil, in planned: String) {
+        let location = book.currentLocationId
+        change(planned) { core, workout in
+            var targets = targets
+            if targets == nil {
+                let last = try await core.lastTime(activityId, at: location, before: Timestamp.now())
+                targets = last.sets.last?.filter { $0.key == "reps" || ($0.key == "load" && !last.elsewhere) }
+            }
+            try await core.add(activityId, to: block, at: position, targets: targets, warmup: warmup, rounds: rounds,
+                               in: workout)
         }
     }
 
-    /// Take out of the workout in progress what isn't done yet, with Undo.
-    func remove(_ id: String, saying message: String) {
-        write { [weak self] core, _ in
-            let event = try await core.remove(id)
-            await self?.offerUndo(message, event)
+    /// Take blocks, exercises or sets not done yet out of `planned`, with Undo.
+    func remove(_ ids: [String], in planned: String, saying message: String) {
+        change(planned) { [weak self] core, workout in
+            var events: [String] = []
+            for id in ids {
+                let event = try await core.remove(id, in: workout)
+                if let event { events.append(event) }
+            }
+            await self?.offerUndo(message, events)
         }
     }
 
-    /// Fewer or more sets of a block in the workout in progress, with Undo when fewer.
-    func setRounds(_ rounds: Int, of block: String, saying message: String? = nil) {
-        write { [weak self] core, _ in
-            let event = try await core.setRounds(rounds, of: block)
-            if let message { await self?.offerUndo(message, event) }
+    /// Fewer or more sets of a block in `planned`, with Undo when fewer.
+    func setRounds(_ rounds: Int, of block: String, in planned: String, saying message: String? = nil) {
+        change(planned) { [weak self] core, workout in
+            let event = try await core.change(TargetChange(id: block, rounds: rounds), in: workout)
+            if let message { await self?.offerUndo(message, [event].compactMap { $0 }) }
+        }
+    }
+
+    /// Type new numbers into `planned`. What you had nudged for those sets gives way.
+    func retarget(_ changes: [TargetChange], in planned: String) {
+        for change in changes { drafts = drafts.filter { !$0.key.hasPrefix(change.id + ":") } }
+        change(planned) { core, workout in
+            for change in changes { try await core.change(change, in: workout) }
+        }
+    }
+
+    /// Several moves, one after another, as dragging an exercise over others makes.
+    func move(_ moves: [(id: String, position: Int)], in planned: String) {
+        change(planned) { core, workout in
+            for move in moves { try await core.move(move.id, to: move.position, in: workout) }
+        }
+    }
+
+    func swap(_ effortIds: [String], to activityId: String, in planned: String) {
+        change(planned) { core, workout in
+            let already = workout.session.blocks.flatMap(\.efforts).filter { $0.activityId == activityId }.map(\.id)
+            for id in effortIds where !already.contains(id) { try await core.swap(id, to: activityId, in: workout) }
         }
     }
 
@@ -557,30 +604,21 @@ final class AppModel: ObservableObject {
     func removeLogged(_ effort: PerformedEffort, saying message: String) {
         write { [weak self] core, _ in
             let event = try await core.remove(effort)
-            await self?.offerUndo(message, event)
+            await self?.offerUndo(message, [event].compactMap { $0 })
         }
     }
 
-    private func offerUndo(_ message: String, _ event: String?) {
-        guard let event else { return }
-        undoable = Undoable(message: message, eventId: event)
+    private func offerUndo(_ message: String, _ events: [String]) {
+        guard !events.isEmpty else { return }
+        undoable = Undoable(message: message, eventIds: events)
     }
 
     func undoLast() {
         guard let item = undoable else { return }
         undoable = nil
-        write { core, _ in try await core.undo(event: item.eventId) }
-    }
-
-    /// Several moves, one after another, as dragging an exercise over others makes.
-    func move(_ moves: [(id: String, position: Int)]) {
         write { core, _ in
-            for move in moves { try await core.move(move.id, to: move.position) }
+            for event in item.eventIds.reversed() { try await core.undo(event: event) }
         }
-    }
-
-    func swap(_ effortId: String, to activityId: String, reason: String? = nil) {
-        write { core, _ in try await core.swap(effortId, to: activityId, reason: reason) }
     }
 
     func setEquipment(_ item: String, has: Bool) {
@@ -600,8 +638,9 @@ final class AppModel: ObservableObject {
         write { core, _ in try await core.resolve(conflict, keeping: version) }
     }
 
-    /// Swaps for an activity, ranked by the equipment where you are.
+    /// Swaps for an activity: for cardio every other kind, else ranked by the equipment where you are.
     func alternatives(to activityId: String) async -> [Alternative] {
+        if book.activity(activityId)?.isCardio == true { return book.cardioSwaps(for: activityId) }
         let location = book.currentLocationId
         return (try? await core?.alternatives(to: activityId, at: location)) ?? []
     }
@@ -609,6 +648,59 @@ final class AppModel: ObservableObject {
     /// A session's sets, read when you open it.
     func efforts(in session: PerformedSession) async -> [PerformedEffort] {
         (try? await core?.efforts(in: session)) ?? []
+    }
+
+    /// The cardio under way and its step on the clock.
+    var cardioStep: (plan: CardioPlan, step: CardioStep)? {
+        guard let clock = cardioClock, let planned = book.plannedSession(book.activeSession?.plannedSessionId),
+              let plan = book.workout(planned).cardio(holding: clock.slotId), let step = plan.step(clock.slotId)
+        else { return nil }
+        return (plan, step)
+    }
+
+    /// Start the clock on the next step of `station`.
+    func startCardio(_ station: Station) {
+        guard let next = station.next else { return }
+        endRest()
+        cardioClock = CardioClock(slotId: next.id, startedAt: Date())
+        Haptics.phase()
+    }
+
+    /// Pick the clock up where the workout left it, as after the app closed.
+    func pickUpCardio(in planned: String) {
+        guard cardioClock == nil, let session = book.activeSession, session.plannedSessionId == planned,
+              let start = Timestamp.date(session.startedAt), let planned = book.plannedSession(planned) else { return }
+        cardioClock = book.workout(planned).cardioUnderWay(startedAt: start, now: Date())
+    }
+
+    func pauseCardio() {
+        cardioClock = cardioClock?.pausing(at: Date())
+    }
+
+    func resumeCardio() {
+        cardioClock = cardioClock?.resuming(at: Date())
+    }
+
+    /// End the step on the clock at `end`: log it, start the rest that follows it and put the next one on the clock.
+    func endCardioStep(at end: Date = Date()) {
+        guard let clock = cardioClock, let (plan, step) = cardioStep,
+              let planned = book.plannedSession(book.activeSession?.plannedSessionId) else { return }
+        log(step.slot, metrics: step.logged(after: clock.elapsed(at: end)), in: planned, rest: step.rest ?? 0,
+            began: clock.startedAt)
+        cardioClock = plan.clock(after: step, at: end, rest: rest)
+        Haptics.done()
+    }
+
+    /// End a timed step once its time is up. A step logged from elsewhere gives way to the next, and one taken out of
+    /// the workout stops the clock.
+    private func tickCardio(now: Date) {
+        guard let clock = cardioClock, book.activeSession != nil else { return }
+        guard let (plan, step) = cardioStep else { return cardioClock = nil }
+        if step.slot.logged != nil {
+            cardioClock = plan.clock(after: step, at: now, rest: nil)
+        } else if let end = clock.ranOut(step, by: now) {
+            endCardioStep(at: end)
+        }
     }
 
     // MARK: Clocks
@@ -632,6 +724,7 @@ final class AppModel: ObservableObject {
             endRest(at: rest.endsAt)
             Haptics.restOver()
         }
+        tickCardio(now: now)
         guard let running = clock, let planned = book.plannedSession(running.plannedSessionId) else { return }
         let workout = book.workout(planned)
         guard let timer = workout.clock(running.slotIds) else { return }
@@ -657,11 +750,11 @@ final class AppModel: ObservableObject {
     }
 }
 
-/// Something taken out of a workout, and the change that took it out, to take back.
+/// Something taken out of a workout, and the changes that took it out, to take back.
 struct Undoable: Equatable, Identifiable {
     var message: String
-    var eventId: String
-    var id: String { eventId }
+    var eventIds: [String]
+    var id: String { eventIds.joined(separator: ",") }
 }
 
 enum Haptics {

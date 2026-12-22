@@ -1,4 +1,4 @@
-// What a session came to: each exercise's plan against what you did, and anything extra.
+// What a session came to: the cardio's times, each exercise's plan against what you did, and anything extra.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -16,13 +16,23 @@ struct SummaryView: View {
                 VStack(spacing: 16) {
                     Turtle(face: .happy, cell: 3)
                     HStack {
-                        Stat(value: "\(summary.done)/\(summary.total)", label: "sets", identifier: .summarySets)
+                        if summary.total > 0 {
+                            Stat(value: "\(summary.done)/\(summary.total)", label: "sets", identifier: .summarySets)
+                        }
                         if let duration = summary.duration {
-                            Stat(value: Format.duration(duration), label: "time", identifier: .summaryTime)
+                            Stat(value: CardioFormat.duration(duration), label: "time", identifier: .summaryTime)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity)
+            }
+            ForEach(summary.cardio) { cardio in
+                Section(cardio.name) {
+                    if cardio.rows.isEmpty {
+                        Text("Skipped").foregroundStyle(.secondary).identifier(.summarySkipped)
+                    }
+                    ForEach(cardio.rows) { CardioSummaryRow(row: $0) }
+                }
             }
             ForEach(summary.rows) { row in
                 Section {
