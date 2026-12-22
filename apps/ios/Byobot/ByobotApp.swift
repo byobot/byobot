@@ -7,13 +7,10 @@ import SwiftUI
 
 @main
 struct ByobotApp: App {
-    @StateObject private var model = AppModel.shared
+    @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
 
-    init() {
-        Style.setUpBars()
-        WorkoutControl.run = { await AppModel.shared.control($0) }
-    }
+    init() { Style.setUpBars() }
 
     var body: some Scene {
         WindowGroup {
