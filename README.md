@@ -25,7 +25,7 @@ Then add `byobot mcp` to your agent as an MCP server that runs a command. For Cl
 
 ## Docs
 
-[The docs](https://docs.byobot.app) cover running your own server, the iPhone app, connecting your agent, importing your data and every command. Their source is in [`docs/`](docs/src/introduction.md). To preview them locally, install [mdBook](https://rust-lang.github.io/mdBook/) and run `mdbook serve docs`.
+The [docs](https://docs.byobot.app) cover running your own server, the iPhone app, connecting your agent, importing your data and every command. Their source is in [`docs/`](docs/src/introduction.md). To preview them locally, install [mdBook](https://rust-lang.github.io/mdBook/) and run `mdbook serve docs`.
 
 `cargo test` runs the tests. To build the app, see [`apps/ios`](apps/ios).
 
