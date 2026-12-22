@@ -11,7 +11,8 @@ struct ByobotWidgets: WidgetBundle {
     var body: some Widget { WorkoutWidget() }
 }
 
-/// The workout on the Lock Screen: its clock, target and heart rate, with buttons that work without unlocking.
+/// The workout on the Lock Screen, in the 160 points iOS gives it: its clock, target and heart rate, with buttons that
+/// work without unlocking.
 struct WorkoutWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivity.self) { context in
@@ -60,7 +61,7 @@ private struct LockScreenView: View {
     let phase: Glance.Phase
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(phase.caption).font(.footnote.weight(.semibold)).textCase(.uppercase).tracking(0.8)
                     .foregroundStyle(Ink.accent)
@@ -72,10 +73,10 @@ private struct LockScreenView: View {
                     .frame(maxWidth: 58)
             }
             .lineLimit(1)
-            ClockLine(phase: phase, size: 44)
+            ClockLine(phase: phase, size: 38)
             Controls(controls: phase.controls)
         }
-        .padding(16)
+        .padding(14)
     }
 }
 
