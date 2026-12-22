@@ -840,8 +840,8 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout swap",
-            "Do another activity in place of an exercise in the workout in progress. Sets already logged keep the \
-             activity they were done with; the rest are done as the new one.",
+            "Do another activity in place of an exercise in the workout in progress or a planned one. Sets already \
+             logged keep the activity they were done with; the rest are done as the new one.",
             vec![
                 param("effort", Text, "The planned effort's id, from `workout now`, or a block's to swap every \
                        effort in it, when they are all one activity, such as warm-up sets and working sets.")
@@ -865,8 +865,9 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout change",
-            "Change the targets of an exercise or block in the workout in progress, such as reps, load, pace or a \
-             heart rate range, or how many rounds a block has. Sets already logged stay as they were done.",
+            "Change the targets of an exercise or block in the workout in progress or a planned one, such as reps, \
+             load, pace or a heart rate range, or how many rounds a block has. Sets already logged stay as they were \
+             done.",
             vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
                 param("targets", Json, "Targets to change, as metrics. Each one given replaces that target and a \
@@ -893,7 +894,7 @@ fn table() -> Vec<Command> {
         command(
             "workout move",
             "Move a block, with every exercise in it such as a superset, to another place in the workout in \
-             progress; or move an exercise within its superset.",
+             progress or a planned one; or move an exercise within its superset.",
             vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`. An exercise alone in \
                        its block moves with it.")
@@ -919,8 +920,8 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout add",
-            "Add an exercise to the workout in progress, in a block of its own, or add a set to one of its blocks, \
-             such as a warm-up set or a warm-up drill.",
+            "Add an exercise to the workout in progress or a planned one, in a block of its own, or add a set to one \
+             of its blocks, such as a warm-up set or a warm-up drill.",
             vec![
                 param("activity", Text, "The activity to add.").required().positional(),
                 param("to", Text, "The block, from `workout now`, to add a set to. Left out, the activity is a new \
@@ -960,8 +961,8 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout remove",
-            "Take an exercise, a set or a whole block out of the workout in progress. Only what isn't done yet \
-             comes out.",
+            "Take an exercise, a set or a whole block out of the workout in progress or a planned one. Only what \
+             isn't done yet comes out.",
             vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
                 planned_session(),

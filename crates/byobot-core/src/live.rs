@@ -500,8 +500,8 @@ pub fn add(
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }
 
-/// Take `id`, a block or a planned effort with no sets logged, out of the workout in progress. A block left with no
-/// efforts goes too.
+/// Take `id`, a block or a planned effort with no sets logged, out of the workout. A block left with no efforts goes
+/// too.
 pub fn remove(
     store: &mut Store,
     actor: &Value,
