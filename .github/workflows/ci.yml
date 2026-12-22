@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # After Dependabot's Monday, a run on main saves the build cache that every pull request's Mac starts from.
+  schedule:
+    - cron: "17 7 * * 3"
   workflow_dispatch:
     inputs:
       copies:
