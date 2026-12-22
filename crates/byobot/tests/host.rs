@@ -613,6 +613,7 @@ fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
     for sql in [
         format!("ATTACH '{other}' AS other"),
         format!("SELECT * FROM pragma_table_info('events', '{other}')"),
+        "SELECT * FROM meta".into(),
         "SELECT load_extension('/tmp/example')".into(),
         "PRAGMA writable_schema = ON".into(),
         "DELETE FROM events".into(),
