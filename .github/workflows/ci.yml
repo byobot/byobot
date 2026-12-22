@@ -215,28 +215,42 @@ jobs:
       - name: Advisories, licences, bans and sources
         run: cargo deny --locked check
 
-  # Linux decides whether anything the app or its server is built from changed, so other pull requests never wait for a
-  # Mac. Pushes and manual runs always use the app.
-  app_changed:
-    name: Whether the app changed
+  # Linux decides whether a Mac must test the app, so nothing waits for one it doesn't need. A pull request or a push
+  # to main that changes nothing the app is built from needs none. Nor does a push whose exact files a Mac already
+  # passed, as a merged pull request's are. Weekly and manual runs always use one, and so does any doubt.
+  mac_needed:
+    name: Whether a Mac must test the app
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
-      app: ${{ steps.changed.outputs.app }}
+      mac: ${{ steps.decide.outputs.mac }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Whether anything the app runs on changed
-        id: changed
+      - name: Whether the app changed and no Mac passed these files
+        id: decide
         env:
-          BASE: ${{ github.base_ref }}
-        run: >
-          [ "$GITHUB_EVENT_NAME" = pull_request ]
-          && git diff --quiet "origin/$BASE..." -- apps/ios crates schema library brand xtask
-          Cargo.toml Cargo.lock rust-toolchain.toml .cargo .github/workflows/ci.yml
-          || echo "app=true" >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          unchanged() {
+            git diff --quiet "$SINCE..." -- apps/ios crates schema library brand xtask \
+              Cargo.toml Cargo.lock rust-toolchain.toml .cargo .github/workflows/ci.yml
+          }
+          passed() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=iphone-passed-$(git rev-parse 'HEAD^{tree}')" \
+              --jq .total_count | grep -qx '[1-9][0-9]*'
+          }
+          case $GITHUB_EVENT_NAME in
+            pull_request) unchanged ;;
+            push) unchanged || passed ;;
+            *) false ;;
+          esac || echo "mac=true" >> "$GITHUB_OUTPUT"
 
   # The app as a person uses it on the simulator. One test signs in to a real server, does today's session, sends it
   # and invites someone; the server must then hold the set and the account. The others follow
@@ -244,8 +258,8 @@ jobs:
   ios:
     # Naming the copy keeps GitHub from adding it, so a normal run reads just "iPhone app tests".
     name: iPhone app tests${{ inputs.copies > 1 && format(' ({0})', matrix.copy) || '' }}
-    needs: app_changed
-    if: needs.app_changed.outputs.app == 'true'
+    needs: mac_needed
+    if: needs.mac_needed.outputs.mac == 'true'
     runs-on: xcode-27
     timeout-minutes: 60
     strategy:
@@ -385,19 +399,28 @@ jobs:
         with:
           name: iphone-screenshots-${{ matrix.copy }}
           path: ${{ runner.temp }}/screenshots
+      # The name is what mac_needed looks for. One of several copies passing proves nothing.
+      - name: Which files passed
+        if: strategy.job-total == 1
+        run: echo "TREE=$(git rev-parse 'HEAD^{tree}')" | tee "$RUNNER_TEMP/tree" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: strategy.job-total == 1
+        with:
+          name: iphone-passed-${{ env.TREE }}
+          path: ${{ runner.temp }}/tree
 
   # The check the merge rules require, so a skipped or failed Mac run never reads as a pass:
-  # it passes when the app is unchanged, and otherwise only when every Mac run passed.
+  # it passes when no Mac is needed, and otherwise only when every Mac run passed.
   ios_required:
     name: iPhone app
-    needs: [app_changed, ios]
+    needs: [mac_needed, ios]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: The app is unchanged or passed on a Mac
         env:
-          CHANGED: ${{ needs.app_changed.result }}
-          APP: ${{ needs.app_changed.outputs.app }}
+          DECIDED: ${{ needs.mac_needed.result }}
+          NEEDED: ${{ needs.mac_needed.outputs.mac }}
           MAC: ${{ needs.ios.result }}
-        run: test "$CHANGED" = success && { [ "$APP" != true ] || [ "$MAC" = success ]; }
+        run: test "$DECIDED" = success && { [ "$NEEDED" != true ] || [ "$MAC" = success ]; }
