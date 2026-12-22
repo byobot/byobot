@@ -106,7 +106,10 @@ fn names_are_lowercase_and_unique() {
             "equipment change",
             "workout swap",
             "workout change",
-            "workout move"
+            "workout move",
+            "workout add",
+            "workout remove",
+            "workout keep"
         ]
     );
     assert_eq!(named(|c| !c.agents), ["erase"]);

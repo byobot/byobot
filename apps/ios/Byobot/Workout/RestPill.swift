@@ -1,0 +1,53 @@
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import ByobotKit
+import SwiftUI
+
+/// REST over the time left, on a bar that empties from the right as the rest runs down.
+struct RestPill: View {
+    let rest: Countdown
+    let now: Date
+
+    var body: some View {
+        let left = rest.seconds > 0 ? rest.remaining(at: now) / rest.seconds : 0
+        VStack(spacing: 6) {
+            Text("Rest").label().foregroundStyle(Style.tertiary)
+            Text(Format.clock(rest.remaining(at: now)))
+                .font(.system(size: 36, weight: .bold).monospacedDigit())
+                .foregroundStyle(Style.text)
+        }
+        .padding(.top, 2)
+        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: 84)
+        .background(alignment: .leading) {
+            GeometryReader { box in
+                Rectangle().fill(Style.drain).frame(width: box.size.width * left)
+                    .animation(.linear(duration: 0.25), value: left)
+            }
+        }
+        .background(Style.surface)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Rest, \(Format.clock(rest.remaining(at: now))) left")
+        .identifier(.workoutRest)
+    }
+}
+
+/// +30s and Skip rest, side by side above the next label while a rest runs.
+struct RestBar: View {
+    let onAdd: () -> Void
+    let onSkip: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: onAdd) { Text("+30s") }
+                .buttonStyle(BarButtonStyle(prominent: false, height: 64, radius: 20))
+                .accessibilityLabel("30 more seconds")
+                .identifier(.workoutRestAdd)
+            Button(action: onSkip) {
+                Label("Skip rest", systemImage: "forward.end.fill")
+            }
+            .buttonStyle(BarButtonStyle(prominent: true, height: 64, radius: 20))
+            .identifier(.workoutRestSkip)
+        }
+    }
+}

@@ -75,6 +75,32 @@ final class AppDriver: NSObject {
         test.add(shot)
     }
 
+    /// The element with `id` on screen. A workout's pages each hold their own, and only one page shows at a time.
+    func showing(_ id: String, label: String? = nil, timeout: TimeInterval = 15) -> XCUIElement? {
+        let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            let hit = query.allElementsBoundByIndex.first { element in
+                element.exists && element.isHittable && (label.map { element.label == $0 } ?? true)
+            }
+            if let hit { return hit }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        } while Date() < deadline
+        return nil
+    }
+
+    func tapShowing(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+        let element = showing(id, timeout: timeout)
+        XCTAssertNotNil(element, id, file: file, line: line)
+        element?.tap()
+    }
+
+    /// Swipe the workout's pages up until `id` is on screen.
+    func page(to id: String, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<8 where showing(id, timeout: 1) == nil { app.swipeUp() }
+        XCTAssertNotNil(showing(id, timeout: 5), id, file: file, line: line)
+    }
+
     func gone(_ id: String, timeout: TimeInterval = 15) {
         let exp = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: find(id))
         test.wait(for: [exp], timeout: timeout)

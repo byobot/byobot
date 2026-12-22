@@ -1,6 +1,6 @@
 # Use the iPhone app
 
-The byobot app is a workout tracker. Open today's session and log each set against the plan. You can swap an exercise for another that works the same muscles and see what you lifted last time at the same gym. Plans your agent writes appear in the app with its notes. Each set you log goes back to your server where your agent can see it.
+The byobot app is a workout tracker. Open today's session and log each set against the plan. During a workout you can swap an exercise for another that works the same muscles or change the order. You can also see what you lifted last time at the same gym. Plans your agent writes appear in the app with its notes. Each set you log goes back to your server where your agent can see it.
 
 The app isn't on the App Store yet. For now you can build it yourself with Xcode as [the app's README](https://github.com/byobot/byobot/tree/main/apps/ios) describes.
 
@@ -18,7 +18,27 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 **Progress** has a switch for strength and cardio. Strength shows your sessions and sets over the last four weeks. A body map below them colors each muscle by its sets per week, front or back. A set counts in full for the muscles it mainly works and as half for the ones that help. Warm-ups don't count. Every session you've finished is listed after the map. Cardio will show runs, rides and swims once they reach the app.
 
-Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone. **Body map** below it picks a man's or a woman's figure.
+Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone. **Body map** below it picks a man's or a woman's figure. **Effort** picks how you rate a set when you log it.
+
+## Lifting
+
+**Start** opens the workout's overview. The warm-up drills come first, then each exercise. Drag an exercise to move it or swipe it to delete it. **Add exercise** and **Add drill** add more. The clock at the top starts with the warm-up.
+
+**Continue** opens a page for each exercise. Swipe up for the next one and down for the one before. The grid button at the top goes back to the overview. A superset shares one page with a row for each round.
+
+The set to do sits on a card. Tap the weight or the reps to type them, or use the buttons under them. A change carries to the sets after it. **Log set** then asks how the set felt: **Easy**, **Solid** or **Failure**. These save reps in reserve. Settings can switch them to RIR or RPE numbers. The rest starts by itself above the card. **+30s** moves the timer and **Skip rest** ends it. The app saves the rest you actually took.
+
+Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warm-up set** adds one before the working sets.
+
+The last page finishes the workout. If you changed it the app asks whether to keep the changes for the coming sessions of the same name.
+
+## Cardio
+
+A session made only of cardio (a run, a ride, a row or time on a machine) opens on its own screen. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom.
+
+The app guides you and keeps time. It doesn't track distance or pace by GPS. Those come in afterward from Apple Health and WHOOP. The rest you take is saved as the time you actually rested.
+
+Once you've started, the overview lets you reorder the steps still to come, swap them to another cardio machine, delete one or add a warm-up, intervals, a steady stretch or a cool-down. If you changed the session, the app asks at the end whether to save the changes for future workouts.
 
 ## Logging and sync
 

@@ -11,11 +11,14 @@ public struct LastTime: Equatable, Sendable {
     public var locationId: String?
     /// Done somewhere other than where you are now (or somewhere unrecorded), so the load may not carry over.
     public var elsewhere: Bool
+    /// The local date it was done.
+    public var date: String?
 
-    public init(sets: [Metrics] = [], locationId: String? = nil, elsewhere: Bool = false) {
+    public init(sets: [Metrics] = [], locationId: String? = nil, elsewhere: Bool = false, date: String? = nil) {
         self.sets = sets
         self.locationId = locationId
         self.elsewhere = elsewhere
+        self.date = date
     }
 }
 
