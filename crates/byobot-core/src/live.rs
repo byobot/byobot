@@ -1,5 +1,6 @@
 //! The workout in progress: the session being done now and the planned session it carries out. Changes made to the
-//! plan once the session started are the workout's changes; the plan as it stood then is what they change from.
+//! plan once the session started are the workout's changes; the plan as it stood then is what they change from. The
+//! same changes can be made to a planned session before its workout starts.
 
 use std::collections::BTreeMap;
 
@@ -38,13 +39,41 @@ fn order_key(event: &Value) -> (Reading, String) {
     (hlc, text(&event["id"]))
 }
 
-fn plan_of(store: &Store, live: &Live) -> Result<(String, Value)> {
-    let Some(rid) = live.plan_id.clone() else { return Err(invalid("the workout in progress has no plan to change")) };
-    if store.record("planned_session", &rid)?.is_some_and(|r| r.conflict) {
-        return Err(Error::Conflict(format!("planned_session {rid} has a conflict; `resolve` it first")));
+/// The planned session a change is made to: the workout in progress's, or one not started yet.
+struct Plan {
+    id: String,
+    current: Value,
+    /// How many sets of each planned effort are logged.
+    done: BTreeMap<String, i64>,
+    /// What to call it when a change is refused.
+    called: String,
+}
+
+fn plan_of(store: &Store, planned_session: Option<&str>) -> Result<Plan> {
+    let live = match live(store) {
+        Err(Error::NotFound(_)) if planned_session.is_some() => None,
+        found => Some(found?).filter(|live| planned_session.is_none_or(|id| live.plan_id.as_deref() == Some(id))),
+    };
+    let (id, done, called) = match live {
+        Some(live) => {
+            let done = logged(store, "session_id", text(&live.session["id"]))?;
+            let id = live.plan_id.ok_or_else(|| invalid("the workout in progress has no plan to change"))?;
+            (id, done, "the workout in progress".to_string())
+        }
+        None => {
+            let id = planned_session.unwrap_or_default().to_string();
+            let sql = "SELECT id FROM sessions WHERE planned_session_id = ? AND status = 'completed'";
+            if !objects(store, sql, &[SqlValue::Text(id.clone())])?.is_empty() {
+                return Err(invalid(format!("the workout of planned_session {id} is done")));
+            }
+            (id.clone(), logged(store, "planned_session_id", id.clone())?, format!("planned_session {id}"))
+        }
+    };
+    if store.record("planned_session", &id)?.is_some_and(|r| r.conflict) {
+        return Err(Error::Conflict(format!("planned_session {id} has a conflict; `resolve` it first")));
     }
-    let current = store.current("planned_session", &rid)?.ok_or_else(|| Error::NotFound(format!("no plan {rid}")))?;
-    Ok((rid, current))
+    let current = store.current("planned_session", &id)?.ok_or_else(|| Error::NotFound(format!("no plan {id}")))?;
+    Ok(Plan { id, current, done, called })
 }
 
 /// The plan's events in clock order: the version the workout started from, then each change since.
@@ -205,11 +234,13 @@ fn without_order(payload: &Value) -> Value {
     out
 }
 
-/// How many sets of each planned effort the session `session_id` has logged.
-fn logged(store: &Store, session_id: String) -> Result<BTreeMap<String, i64>> {
-    let sql = "SELECT planned_effort_id, count(*) AS sets FROM efforts \
-               WHERE session_id = ? AND planned_effort_id IS NOT NULL GROUP BY planned_effort_id";
-    let rows = objects(store, sql, &[SqlValue::Text(session_id)])?;
+/// How many sets of each planned effort are logged where `column` is `id`.
+fn logged(store: &Store, column: &'static str, id: String) -> Result<BTreeMap<String, i64>> {
+    let sql = format!(
+        "SELECT planned_effort_id, count(*) AS sets FROM efforts \
+         WHERE {column} = ? AND planned_effort_id IS NOT NULL GROUP BY planned_effort_id"
+    );
+    let rows = objects(store, &sql, &[SqlValue::Text(id)])?;
     Ok(rows.into_iter().map(|r| (text(&r["planned_effort_id"]), r["sets"].as_i64().unwrap_or_default())).collect())
 }
 
@@ -222,7 +253,7 @@ pub fn now(store: &Store) -> Result<Value> {
     let Some(current) = store.current("planned_session", &rid)? else { return Ok(out) };
     let (base, after) = changes(store, &live, &rid)?;
     let planned = base.as_ref().map(|b| activities(&b["payload"])).unwrap_or_default();
-    let logged = logged(store, session_id)?;
+    let logged = logged(store, "session_id", session_id)?;
     let names: BTreeMap<String, Value> = objects(store, "SELECT id, name FROM activities", &[])?
         .into_iter()
         .map(|r| (text(&r["id"]), r["name"].clone()))
@@ -247,23 +278,20 @@ pub fn now(store: &Store) -> Result<Value> {
 
 /// Do `to` in place of the planned effort `effort`, or of every effort in the block `effort` names when they are all
 /// one activity. Sets already logged keep the activity they were done with; the rest are done as `to`. Targets are
-/// `targets` if given; else swapping back to the activity the workout started with brings back its targets, and any
+/// `targets` if given; else swapping back to an activity the effort had before brings back its last targets, and any
 /// other swap keeps them but load, which belongs to the activity.
 pub fn swap(
     store: &mut Store,
     actor: &Value,
+    planned_session: Option<&str>,
     effort: &str,
     to: &str,
     targets: Option<&Value>,
     reason: Option<&str>,
 ) -> Result<Value> {
-    let live = live(store)?;
-    let (rid, current) = plan_of(store, &live)?;
-    let (base, _) = changes(store, &live, &rid)?;
-    let originals: BTreeMap<String, Value> = base
-        .as_ref()
-        .map(|b| efforts(&b["payload"]).map(|e| (text(&e["id"]), e.clone())).collect())
-        .unwrap_or_default();
+    let Plan { id: rid, current, called, .. } = plan_of(store, planned_session)?;
+    let mut history = store.history("planned_session", &rid)?;
+    history.sort_by_key(order_key);
     let mut payload = current["payload"].clone();
     let block = payload["blocks"].as_array().into_iter().flatten().find(|b| text(&b["id"]) == effort);
     let ids: Vec<String> = match block {
@@ -279,13 +307,14 @@ pub fn swap(
     };
     for id in &ids {
         let Some(e) = efforts_mut(&mut payload).find(|e| text(&e["id"]) == *id) else {
-            return Err(Error::NotFound(format!("the workout in progress has no planned effort {effort}")));
+            return Err(Error::NotFound(format!("{called} has no planned effort {effort}")));
         };
         if text(&e["activity_id"]) == to && targets.is_none() {
             return Err(invalid(format!("{effort} is already {to}")));
         }
         e["activity_id"] = to.into();
-        let back = originals.get(id).filter(|o| text(&o["activity_id"]) == to);
+        let same = |e: &&Value| text(&e["id"]) == *id && text(&e["activity_id"]) == to;
+        let back = history.iter().rev().find_map(|event| efforts(&event["payload"]).find(same));
         let metrics = match (targets, back) {
             (Some(t), _) => Some(t.clone()),
             (None, Some(o)) => o.get("metrics").cloned(),
@@ -308,9 +337,15 @@ pub fn swap(
 
 /// Move what `id` names to `position`, counting from 1: a block, with every exercise in it, among the blocks; an
 /// exercise in a superset within its block; an exercise alone in its block moves with its block.
-pub fn move_to(store: &mut Store, actor: &Value, id: &str, position: i64, reason: Option<&str>) -> Result<Value> {
-    let live = live(store)?;
-    let (rid, current) = plan_of(store, &live)?;
+pub fn move_to(
+    store: &mut Store,
+    actor: &Value,
+    planned_session: Option<&str>,
+    id: &str,
+    position: i64,
+    reason: Option<&str>,
+) -> Result<Value> {
+    let Plan { id: rid, current, called, .. } = plan_of(store, planned_session)?;
     let mut payload = current["payload"].clone();
     let Some(blocks) = payload.get_mut("blocks").and_then(Value::as_array_mut) else {
         return Err(invalid("the plan has no blocks"));
@@ -325,7 +360,7 @@ pub fn move_to(store: &mut Store, actor: &Value, id: &str, position: i64, reason
                 let at = list.iter().position(|x| text(&x["id"]) == id)?;
                 Some((list, at))
             });
-            found.ok_or_else(|| Error::NotFound(format!("the workout in progress has no block or exercise {id}")))?
+            found.ok_or_else(|| Error::NotFound(format!("{called} has no block or exercise {id}")))?
         }
     };
     let to = usize::try_from(position - 1).ok().filter(|to| *to < list.len());
@@ -344,6 +379,7 @@ pub fn move_to(store: &mut Store, actor: &Value, id: &str, position: i64, reason
 pub fn change(
     store: &mut Store,
     actor: &Value,
+    planned_session: Option<&str>,
     id: &str,
     targets: Option<&Map<String, Value>>,
     rounds: Option<i64>,
@@ -352,14 +388,12 @@ pub fn change(
     if targets.is_none() && rounds.is_none() {
         return Err(invalid("give targets, rounds or both"));
     }
-    let live = live(store)?;
-    let (rid, current) = plan_of(store, &live)?;
-    let done = logged(store, text(&live.session["id"]))?;
+    let Plan { id: rid, current, done, called } = plan_of(store, planned_session)?;
     let mut payload = current["payload"].clone();
     let mut blocks = payload.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten();
     let holds = |b: &Value| b["efforts"].as_array().is_some_and(|e| e.iter().any(|e| text(&e["id"]) == id));
     let Some(block) = blocks.find(|b| text(&b["id"]) == id || holds(b)) else {
-        return Err(Error::NotFound(format!("the workout in progress has no block or exercise {id}")));
+        return Err(Error::NotFound(format!("{called} has no block or exercise {id}")));
     };
     let block_id = text(&block["id"]);
     let members: Vec<String> = block["efforts"].as_array().into_iter().flatten().map(|e| text(&e["id"])).collect();
@@ -403,12 +437,13 @@ pub fn change(
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }
 
-/// Add `activity` to the workout in progress: as a set at `at` among the efforts of block `to`, or as an exercise in
+/// Add `activity` to the workout: as a set at `at` among the efforts of block `to`, or as an exercise in
 /// a block of its own at `at` among the blocks, with `rounds` sets. Left out, `at` is the end.
 #[allow(clippy::too_many_arguments)]
 pub fn add(
     store: &mut Store,
     actor: &Value,
+    planned_session: Option<&str>,
     activity: &str,
     to: Option<&str>,
     at: Option<i64>,
@@ -417,8 +452,7 @@ pub fn add(
     rounds: Option<i64>,
     reason: Option<&str>,
 ) -> Result<Value> {
-    let live = live(store)?;
-    let (rid, current) = plan_of(store, &live)?;
+    let Plan { id: rid, current, called, .. } = plan_of(store, planned_session)?;
     let mut effort = json!({"id": crate::ids::uuid7(), "activity_id": activity});
     if let Some(t) = targets.filter(|t| t.as_object().is_some_and(|m| !m.is_empty())) {
         effort["metrics"] = t.clone();
@@ -437,7 +471,7 @@ pub fn add(
             }
             let block = blocks.iter_mut().find(|b| text(&b["id"]) == to);
             let Some(block) = block else {
-                return Err(Error::NotFound(format!("the workout in progress has no block {to}")));
+                return Err(Error::NotFound(format!("{called} has no block {to}")));
             };
             (
                 block
@@ -468,17 +502,21 @@ pub fn add(
 
 /// Take `id`, a block or a planned effort with no sets logged, out of the workout in progress. A block left with no
 /// efforts goes too.
-pub fn remove(store: &mut Store, actor: &Value, id: &str, reason: Option<&str>) -> Result<Value> {
-    let live = live(store)?;
-    let (rid, current) = plan_of(store, &live)?;
-    let done = logged(store, text(&live.session["id"]))?;
+pub fn remove(
+    store: &mut Store,
+    actor: &Value,
+    planned_session: Option<&str>,
+    id: &str,
+    reason: Option<&str>,
+) -> Result<Value> {
+    let Plan { id: rid, current, done, called } = plan_of(store, planned_session)?;
     let mut payload = current["payload"].clone();
     let Some(blocks) = payload.get_mut("blocks").and_then(Value::as_array_mut) else {
         return Err(invalid("the plan has no blocks"));
     };
     let holds = |b: &Value| b["efforts"].as_array().is_some_and(|e| e.iter().any(|e| text(&e["id"]) == id));
     let Some(at) = blocks.iter().position(|b| text(&b["id"]) == id || holds(b)) else {
-        return Err(Error::NotFound(format!("the workout in progress has no block or exercise {id}")));
+        return Err(Error::NotFound(format!("{called} has no block or exercise {id}")));
     };
     let whole = text(&blocks[at]["id"]) == id;
     let efforts = blocks[at].get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten();
@@ -501,8 +539,7 @@ pub fn remove(store: &mut Store, actor: &Value, id: &str, reason: Option<&str>) 
 
 /// Copy the workout in progress, as it stands, onto the sessions of the same name still to come in its plan.
 pub fn keep(store: &mut Store, actor: &Value, reason: Option<&str>) -> Result<Vec<Value>> {
-    let live = live(store)?;
-    let (rid, current) = plan_of(store, &live)?;
+    let Plan { id: rid, current, .. } = plan_of(store, None)?;
     let sql = "SELECT plan_id, name, local_date FROM planned_sessions WHERE id = ?";
     let Some(this) = objects(store, sql, &[SqlValue::Text(rid.clone())])?.pop() else {
         return Err(Error::NotFound(format!("no plan {rid}")));
