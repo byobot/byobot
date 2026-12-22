@@ -5,6 +5,7 @@ import XCTest
 /// A run with a heart rate strap on, in the app and on the Lock Screen: feature_map.json's strap_and_lock_screen flow.
 final class LockScreenTests: XCTestCase {
     private var driver: AppDriver!
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -28,7 +29,6 @@ final class LockScreenTests: XCTestCase {
         driver.test.wait(for: [interval], timeout: 15)
         driver.shot("30 interval with a strap")
 
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCUIDevice.shared.press(.home)
         driver.shot("31 Dynamic Island")
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
@@ -37,15 +37,18 @@ final class LockScreenTests: XCTestCase {
         XCTAssertTrue(pause.waitForExistence(timeout: 20), "the interval on the Lock Screen")
         driver.shot("32 Lock Screen")
         let allow = springboard.buttons["Allow"]
-        if allow.exists { allow.tap() }
-        pause.tap()
+        if allow.exists {
+            allow.tap()
+            XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
+        }
+        press(pause)
         let resume = springboard.buttons["Resume"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 20), springboard.debugDescription)
+        XCTAssertTrue(resume.waitForExistence(timeout: 20))
         driver.shot("33 Lock Screen, paused")
-        resume.tap()
-        XCTAssertTrue(pause.waitForExistence(timeout: 20), springboard.debugDescription)
-        springboard.buttons["End interval 1"].tap()
-        XCTAssertTrue(springboard.buttons["Skip rest"].waitForExistence(timeout: 20), springboard.debugDescription)
+        press(resume)
+        XCTAssertTrue(pause.waitForExistence(timeout: 20))
+        press(springboard.buttons["End interval 1"])
+        XCTAssertTrue(springboard.buttons["Skip rest"].waitForExistence(timeout: 20))
         driver.shot("34 Lock Screen, rest")
 
         driver.app.activate()
@@ -57,5 +60,12 @@ final class LockScreenTests: XCTestCase {
         XCTAssertTrue(driver.app.staticTexts["Avg heart rate"].exists || driver.app.staticTexts["AVG HEART RATE"].exists)
         driver.shot("35 summary with heart rate")
         driver.tap("cardio.summary_done")
+    }
+
+    /// Press a Lock Screen button, whose frame is its place inside the activity and not on the screen.
+    private func press(_ button: XCUIElement) {
+        let place = button.frame
+        springboard.otherElements["activity-content-view"].coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: place.midX, dy: place.midY)).tap()
     }
 }
