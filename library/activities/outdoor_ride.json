@@ -1,0 +1,12 @@
+{
+  "name": "Outdoor Ride",
+  "tags": [
+    "cardio"
+  ],
+  "load_type": "bodyweight",
+  "default_metrics": [
+    "duration",
+    "distance",
+    "heart_rate"
+  ]
+}

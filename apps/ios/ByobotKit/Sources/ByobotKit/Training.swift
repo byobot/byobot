@@ -9,14 +9,13 @@ public enum Prefill {
     static let measured: Set<String> = ["rest", "heart_rate"]
 
     /// What "done as planned" logs: an exact target as is, a range's bottom unless the last round already
-    /// fell inside it. A swap keeps the plan's reps and time but not its load, which may not carry over; nor
-    /// does a load planned for another gym, so there the last round or last time here wins over the plan.
+    /// fell inside it. A swap with no load target, and a load planned for another gym, take the last round's or
+    /// last time's load here instead.
     public static func asPlanned(_ slot: Slot, previous: PerformedEffort?, lastTime: Metrics?,
                                  atAnotherGym: Bool = false) -> Metrics {
         let previous = previous?.activityId == slot.activityId ? previous : nil
         var out: Metrics = [:]
         for (name, target) in slot.effort.metrics ?? [:] where !measured.contains(name) {
-            if slot.swap != nil, name == "load" { continue }
             if let last = previous?.metrics?[name], fits(last, target) {
                 out[name] = last
             } else if let value = target.value {
@@ -25,7 +24,8 @@ public enum Prefill {
                 out[name] = Measure(value: .number(n), unit: target.unit)
             }
         }
-        if slot.swap != nil || atAnotherGym, let load = previous?.metrics?["load"] ?? lastTime?["load"] {
+        let swappedWithoutLoad = slot.plannedActivityId != nil && out["load"] == nil
+        if swappedWithoutLoad || atAnotherGym, let load = previous?.metrics?["load"] ?? lastTime?["load"] {
             out["load"] = load
         }
         return out
@@ -76,10 +76,13 @@ public enum Nudge {
 public struct Countdown: Codable, Equatable, Sendable {
     public var startedAt: Date
     public var seconds: TimeInterval
+    /// The set it follows, by slot id, whose rest it is.
+    public var after: String?
 
-    public init(startedAt: Date, seconds: TimeInterval) {
+    public init(startedAt: Date, seconds: TimeInterval, after: String? = nil) {
         self.startedAt = startedAt
         self.seconds = seconds
+        self.after = after
     }
 
     public var endsAt: Date { startedAt.addingTimeInterval(seconds) }
@@ -87,7 +90,13 @@ public struct Countdown: Codable, Equatable, Sendable {
     public func elapsed(at now: Date) -> TimeInterval { min(seconds, max(0, now.timeIntervalSince(startedAt))) }
     public func isDone(at now: Date) -> Bool { remaining(at: now) <= 0 }
     public func adding(_ more: TimeInterval) -> Countdown {
-        Countdown(startedAt: startedAt, seconds: max(0, seconds + more))
+        Countdown(startedAt: startedAt, seconds: max(0, seconds + more), after: after)
+    }
+
+    /// The rest taken by `now`: wall time from its start, up to when it runs out. Time added counts only once it
+    /// has passed.
+    public func taken(at now: Date) -> TimeInterval {
+        max(0, min(now, endsAt).timeIntervalSince(startedAt))
     }
 }
 

@@ -218,9 +218,11 @@ fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
     let plan = "01a2147e-0000-7000-8000-000000000001";
     let target = json!({"reps": {"min": 8, "max": 12}, "load": {"min": 100, "max": 110, "unit": "[lb_av]"}});
     let payload = json!({"time": {"start": "2026-03-11T00:00:00", "end": "2026-03-12T00:00:00"}, "name": "Pull",
-        "blocks": [{"id": "b", "efforts": [{"id": "row", "activity_id": "x.row", "metrics": target}]}]});
+        "blocks": [{"id": "b", "metrics": {"rest": {"value": 2, "unit": "min"}},
+            "efforts": [{"id": "row", "activity_id": "x.row", "metrics": target}]}]});
     let mut set = lift("x.row", "2026-03-11T10:00:00-05:00", 7, Some(45.0), None, "example_gym");
     set.payload["metrics"]["rir"] = json!({"value": 1});
+    set.payload["metrics"]["rest"] = json!({"value": 95, "unit": "s"});
     set.payload["round"] = json!(1);
     set.payload["links"] = json!({"answers": {"kind": "planned_session", "id": plan, "part": "row"}});
     let planned = New { kind: "planned_session".into(), id: Some(plan.into()), payload };
@@ -232,6 +234,7 @@ fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
         json!([{"effort_id": logged[1]["record"]["id"], "planned_session_id": plan, "planned_effort_id": "row", "activity_id": "x.row", "round": 1,
             "local_date": "2026-03-11", "target_reps": null, "target_reps_min": 8.0, "target_reps_max": 12.0,
             "target_load_kg": null, "target_load_kg_min": 100.0 * lb, "target_load_kg_max": 110.0 * lb,
-            "actual_reps": 7.0, "actual_load_kg": 45.0, "actual_rir": 1.0}]),
+            "actual_reps": 7.0, "actual_load_kg": 45.0, "actual_rir": 1.0, "target_rest_s": 120.0,
+            "actual_rest_s": 95.0}]),
     );
 }

@@ -36,7 +36,7 @@ struct SummaryView: View {
                     }
                 } header: {
                     Text(names(row.exercise.activityId)
-                         + (row.exercise.swap != nil ? " (in place of \(names(row.exercise.effort.activityId)))" : ""))
+                         + (row.exercise.plannedActivityId.map { " (in place of \(names($0)))" } ?? ""))
                 }
             }
             if !summary.extras.isEmpty {

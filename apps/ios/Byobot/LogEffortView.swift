@@ -13,7 +13,7 @@ struct LogEffortView: View {
     let round: Int?
     let activity: Activity?
     let editing: PerformedEffort?
-    /// Logs the set some other way, such as against a swap.
+    /// Logs the set some other way, such as against its planned slot.
     let onSave: ((Metrics, Side?, String) -> Void)?
     @State private var activityText: String
     @State private var fields: [MetricField]

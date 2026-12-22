@@ -317,3 +317,113 @@ fn a_swap_then_a_change_reads_as_one_swap_and_one_change() {
     let targeted = &now["changes"][1]["targeted"];
     assert_eq!(*targeted, json!([{"id": "squat_1", "targets": {"load": {"from": null, "to": load["load"]}}}]));
 }
+
+#[test]
+fn an_exercise_a_set_and_a_warm_up_drill_can_be_added() {
+    let mut gym = Gym::new();
+    gym.start();
+    let targets = json!({"reps": {"value": 12}});
+    let args = json!({"activity": "dumbbell_lateral_raise", "at": 2, "rounds": 3, "targets": targets});
+    gym.run(&coach(), "workout add", args);
+    let now = gym.now();
+    let added = &now["planned_session"]["blocks"][1];
+    assert_eq!(added["rounds"], 3);
+    assert_eq!(added["efforts"][0]["activity_id"], "dumbbell_lateral_raise");
+    assert_eq!(added["efforts"][0]["metrics"], targets);
+    assert_eq!(order(&now).len(), 3);
+    assert_eq!(now["changes"][0]["added"][0]["activity_id"], "dumbbell_lateral_raise");
+    assert_eq!((now["changes"][0]["moved"].clone(), now["changes"][0]["edited"].clone()), (json!(false), json!(false)));
+
+    let warm = json!({"activity": "barbell_back_squat", "to": "squat", "at": 1, "warmup": true,
+        "targets": {"reps": {"value": 10}}});
+    gym.run(&me(), "workout add", warm);
+    let now = gym.now();
+    let squat = block(&now, "squat")["efforts"].as_array().unwrap().clone();
+    assert_eq!(squat.len(), 2);
+    assert_eq!((squat[0]["warmup"].clone(), squat[1]["id"].clone()), (json!(true), json!("squat_1")));
+
+    gym.run(&me(), "workout add", json!({"activity": "cat_cow", "at": 1, "warmup": true, "rounds": 1}));
+    let drill = &gym.now()["planned_session"]["blocks"][0];
+    assert_eq!(drill["efforts"][0]["activity_id"], "cat_cow");
+    assert!(drill.get("rounds").is_none(), "one round is the default, so it isn't written: {drill}");
+
+    let why = gym.refused("workout add", json!({"activity": "cat_cow", "to": "squat", "rounds": 2}));
+    assert_eq!(why, "a set added to squat takes its rounds; change squat for more");
+    let why = gym.refused("workout add", json!({"activity": "cat_cow", "to": "lunges"}));
+    assert_eq!(why, "the workout in progress has no block lunges");
+    assert_eq!(gym.refused("workout add", json!({"activity": "cat_cow", "at": 9})), "position runs from 1 to 5");
+    assert!(gym.refused("workout add", json!({"activity": "no_such_lift"})).contains("no_such_lift"));
+}
+
+#[test]
+fn only_what_isn_t_done_comes_out() {
+    let mut gym = Gym::new();
+    gym.start();
+    gym.set("barbell_bench_press", "press");
+    let why = gym.refused("workout remove", json!({"id": "superset"}));
+    assert_eq!(why, "superset has a set logged; only what isn't done yet comes out");
+    assert_eq!(gym.refused("workout remove", json!({"id": "press"})), why.replace("superset", "press"));
+    gym.run(&coach(), "workout remove", json!({"id": "row", "reason": "No bar free"}));
+    let now = gym.now();
+    assert_eq!(order(&now), [vec!["squat_1"], vec!["press"]]);
+    assert_eq!(now["changes"][0]["removed"], json!([{"effort": "row", "activity_id": "barbell_bent_over_row"}]));
+    gym.run(&me(), "workout remove", json!({"id": "squat_1"}));
+    assert_eq!(order(&gym.now()), [vec!["press"]], "a block left empty goes too");
+    let why = gym.refused("workout remove", json!({"id": "lunge"}));
+    assert_eq!(why, "the workout in progress has no block or exercise lunge");
+}
+
+#[test]
+fn a_changed_workout_is_kept_for_the_coming_sessions_of_its_name() {
+    let mut gym = Gym::new();
+    let plan = "01a2147e-0000-7000-8000-0000000000b1";
+    let (next, other) = ("01a2147e-0000-7000-8000-0000000000b2", "01a2147e-0000-7000-8000-0000000000b3");
+    gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": {"name": "Block", "starts_on": "2026-05-18"}}));
+    let part_of = json!({"part_of": {"kind": "plan", "id": plan}});
+    gym.run(&me(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": {"links": part_of}}));
+    let why = gym.refused("workout keep", json!({}));
+    assert_eq!(why, "no workout is in progress");
+    gym.start();
+    assert_eq!(
+        gym.refused("workout keep", json!({})),
+        "there are no coming Lower and upper sessions in its plan to keep the changes for"
+    );
+    for (id, name, day) in [(next, "Lower and upper", "2026-05-30"), (other, "Run", "2026-05-31")] {
+        let session = json!({"time": {"start": format!("{day}T00:00:00-05:00"), "end": format!("{day}T23:00:00-05:00")},
+            "name": name, "links": part_of, "blocks": [{"id": "only", "efforts": [{"id": "lunge",
+            "activity_id": "walking_lunge"}]}]});
+        gym.run(&me(), "log", json!({"kind": "planned_session", "id": id, "payload": session}));
+    }
+    gym.run(&me(), "workout swap", json!({"effort": "squat_1", "to": "barbell_front_squat"}));
+    let out = gym.run(&me(), "workout keep", json!({"reason": "Front squats from now on"}));
+    assert_eq!(out["events"].as_array().unwrap().len(), 1);
+    let read = |gym: &mut Gym, id: &str| {
+        let found = gym.run(&me(), "list", json!({"kind": "planned_session", "id": id, "detail": "payload"}));
+        found["items"][0]["payload"].clone()
+    };
+    let kept = read(&mut gym, next);
+    let blocks = &kept["blocks"];
+    assert_eq!(blocks[0]["efforts"][0]["activity_id"], "barbell_front_squat");
+    assert_eq!(blocks[1]["efforts"].as_array().unwrap().len(), 2);
+    assert_eq!(blocks[0]["id"], "only", "a kept block takes the id at its place");
+    let untouched = read(&mut gym, other);
+    assert_eq!(untouched["blocks"][0]["efforts"][0]["activity_id"], "walking_lunge");
+}
+
+#[test]
+fn a_block_of_one_activity_swaps_whole() {
+    let sets = json!({"id": "bench", "efforts": [
+        {"id": "warm", "activity_id": "barbell_bench_press", "warmup": true, "metrics": {"reps": {"value": 10}}},
+        {"id": "top", "activity_id": "barbell_bench_press", "metrics": {"reps": {"value": 5}}}]});
+    let superset = json!({"id": "superset", "rounds": 3, "efforts": [
+        {"id": "press", "activity_id": "barbell_bench_press"}, {"id": "row", "activity_id": "barbell_bent_over_row"}]});
+    let mut gym = Gym::planned(json!([sets, superset]));
+    gym.start();
+    gym.run(&me(), "workout swap", json!({"effort": "bench", "to": "dumbbell_bench_press"}));
+    let now = gym.now();
+    assert_eq!(effort(&now, "warm")["activity_id"], "dumbbell_bench_press");
+    assert_eq!(effort(&now, "top")["activity_id"], "dumbbell_bench_press");
+    assert_eq!(now["changes"][0]["swapped"].as_array().unwrap().len(), 2);
+    let why = gym.refused("workout swap", json!({"effort": "superset", "to": "dumbbell_bench_press"}));
+    assert_eq!(why, "superset is a superset: swap one of its exercises");
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Outdoor Run",
+  "tags": [
+    "cardio"
+  ],
+  "load_type": "bodyweight",
+  "default_metrics": [
+    "duration",
+    "distance",
+    "pace",
+    "heart_rate"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Exercise Bike",
+  "tags": [
+    "cardio"
+  ],
+  "load_type": "bodyweight",
+  "equipment": [
+    "exercise_bike"
+  ],
+  "default_metrics": [
+    "duration",
+    "distance",
+    "power",
+    "heart_rate"
+  ]
+}

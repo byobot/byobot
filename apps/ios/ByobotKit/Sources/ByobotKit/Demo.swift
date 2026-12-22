@@ -6,7 +6,8 @@ import Foundation
 
 public enum Demo {
     /// What a demo store starts with, as one `log batch`: a plan with a session `today` (`YYYY-MM-DD`) and another
-    /// later the same Monday-to-Sunday week (earlier on a Sunday), and a session three days ago at `example_gym`.
+    /// later the same Monday-to-Sunday week (earlier on a Sunday), a track session of 800s on another day that week, and
+    /// a session three days ago at `example_gym`.
     public static func records(today: String, calendar: Calendar = .contract) -> JSONValue {
         let noon = LocalDate.date(today, calendar: calendar) ?? Date()
         func day(_ offset: Int) -> String { LocalDate.adding(days: offset, to: noon, calendar: calendar) }
@@ -25,18 +26,22 @@ public enum Demo {
             if let id { record["id"] = .string(id) }
             return .object(record)
         }
-        let (plan, lowerId, upperId, done) = (uuid(), uuid(), uuid(), uuid())
+        let (plan, lowerId, upperId, trackId, done) = (uuid(), uuid(), uuid(), uuid(), uuid())
         let left = 6 - (LocalDate.week(containing: noon, calendar: calendar).firstIndex(of: day(0)) ?? 0)
         let upperDay = left > 0 ? min(2, left) : -2
+        let trackDay = left >= 2 ? 1 : -1
         func measure(_ value: Double, _ unit: String? = nil) -> JSONValue {
             var measure: [String: JSONValue] = ["value": .number(value)]
             if let unit { measure["unit"] = .string(unit) }
             return .object(measure)
         }
-        func target(_ id: String, _ activity: String, reps: Double, load: Double?) -> JSONValue {
+        func target(_ id: String, _ activity: String, reps: Double, load: Double?, warmup: Bool = false) -> JSONValue {
             var metrics = ["reps": measure(reps)]
             if let load { metrics["load"] = measure(load, "kg") }
-            return .object(["id": .string(id), "activity_id": .string(activity), "metrics": .object(metrics)])
+            var effort: [String: JSONValue] = ["id": .string(id), "activity_id": .string(activity),
+                                               "metrics": .object(metrics)]
+            if warmup { effort["warmup"] = .bool(true) }
+            return .object(effort)
         }
         func block(_ id: String, rounds: Int, _ efforts: [JSONValue]) -> JSONValue {
             .object(["id": .string(id), "rounds": .number(Double(rounds)),
@@ -46,7 +51,8 @@ public enum Demo {
             .object(["part_of": .object(["kind": .string(kind), "id": .string(id)])])
         }
         let lower = [
-            block("demo_lower_warmup", rounds: 1, [target("demo_lower_goblet", "goblet_squat", reps: 10, load: 16)]),
+            block("demo_lower_warmup", rounds: 1,
+                  [target("demo_lower_goblet", "goblet_squat", reps: 10, load: 16, warmup: true)]),
             block("demo_lower_main", rounds: 3, [target("demo_lower_squat", "barbell_back_squat", reps: 5, load: 80)]),
             block("demo_lower_more", rounds: 3, [
                 target("demo_lower_rdl", "barbell_romanian_deadlift", reps: 8, load: 60),
@@ -59,6 +65,23 @@ public enum Demo {
                 target("demo_upper_pull", "pull_up_overhand_grip", reps: 6, load: nil),
             ]),
         ]
+        func run(_ id: String, warmup: Bool = false, _ metrics: [String: JSONValue]) -> JSONValue {
+            var effort: [String: JSONValue] = ["id": .string(id), "activity_id": "outdoor_run", "metrics": .object(metrics)]
+            if warmup { effort["warmup"] = .bool(true) }
+            return .object(effort)
+        }
+        let track: [JSONValue] = [
+            .object(["id": "demo_track_warm", "efforts": .array([
+                run("demo_track_easy", warmup: true, ["duration": measure(10, "min"), "pace": measure(531, "s/[mi_i]")]),
+            ])]),
+            .object(["id": "demo_track_800s", "rounds": .number(6), "metrics": .object(["rest": measure(90, "s")]),
+                     "efforts": .array([run("demo_track_800", ["distance": measure(800, "m"),
+                                                               "duration": .object(["min": .number(224), "max": .number(232),
+                                                                                    "unit": "s"])])])]),
+            .object(["id": "demo_track_cool", "efforts": .array([
+                run("demo_track_jog", warmup: true, ["duration": measure(10, "min"), "pace": measure(555, "s/[mi_i]")]),
+            ])]),
+        ]
         var records = [
             record("location", "example_gym", ["name": "Example Gym"]),
             record("setting", "current_location", ["value": "example_gym"]),
@@ -68,6 +91,8 @@ public enum Demo {
                                                      "links": link("plan", plan), "blocks": .array(lower)]),
             record("planned_session", upperId, ["time": wholeDay(upperDay), "name": "Upper body",
                                                      "links": link("plan", plan), "blocks": .array(upper)]),
+            record("planned_session", trackId, ["time": wholeDay(trackDay), "name": "Track 800s",
+                                                     "links": link("plan", plan), "blocks": .array(track)]),
             record("session", done, ["name": "Lower body", "location_id": "example_gym",
                                                   "status": "completed",
                                                   "time": .object(["start": at(-3, minutes: -240),

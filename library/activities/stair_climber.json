@@ -1,0 +1,14 @@
+{
+  "name": "Stair Climber",
+  "tags": [
+    "cardio"
+  ],
+  "load_type": "bodyweight",
+  "equipment": [
+    "stair_climber"
+  ],
+  "default_metrics": [
+    "duration",
+    "heart_rate"
+  ]
+}
