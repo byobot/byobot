@@ -36,14 +36,16 @@ final class LockScreenTests: XCTestCase {
         let pause = springboard.buttons["Pause"]
         XCTAssertTrue(pause.waitForExistence(timeout: 20), "the interval on the Lock Screen")
         driver.shot("32 Lock Screen")
+        let allow = springboard.buttons["Allow"]
+        if allow.exists { allow.tap() }
         pause.tap()
         let resume = springboard.buttons["Resume"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 20))
+        XCTAssertTrue(resume.waitForExistence(timeout: 20), springboard.debugDescription)
         driver.shot("33 Lock Screen, paused")
         resume.tap()
-        XCTAssertTrue(pause.waitForExistence(timeout: 20))
+        XCTAssertTrue(pause.waitForExistence(timeout: 20), springboard.debugDescription)
         springboard.buttons["End interval 1"].tap()
-        XCTAssertTrue(springboard.buttons["Skip rest"].waitForExistence(timeout: 20))
+        XCTAssertTrue(springboard.buttons["Skip rest"].waitForExistence(timeout: 20), springboard.debugDescription)
         driver.shot("34 Lock Screen, rest")
 
         driver.app.activate()
