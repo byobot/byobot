@@ -91,6 +91,11 @@ fn conventional_re() -> Result<&'static Regex, String> {
     pattern(&CONVENTIONAL, "commit")
 }
 
+/// The start of `value`, enough to find it by: what the rules print is public.
+fn masked(value: &str) -> String {
+    format!("{}…", value.chars().take(2).collect::<String>())
+}
+
 /// Personal information in `text`: emails, addresses, hostnames, device names, home folders, phone numbers, private
 /// links and keys that aren't example data.
 pub fn personal(text: &str) -> Result<Vec<String>, String> {
@@ -103,34 +108,34 @@ pub fn personal(text: &str) -> Result<Vec<String>, String> {
                 .iter()
                 .any(|d| domain == *d || domain.ends_with(&format!(".{d}")));
         if !example && !noreply(&email) && !PUBLIC.contains(&email.as_str()) {
-            found.push(format!("the email {}", m.as_str()));
+            found.push(format!("the email {}", masked(m.as_str())));
         }
     }
     for m in numbers_re()?.find_iter(text) {
         let Ok(ip) = m.as_str().trim_end_matches('.').parse::<Ipv4Addr>() else { continue };
         let doc = matches!(ip.octets(), [192, 0, 2, _] | [198, 51, 100, _] | [203, 0, 113, _]);
         if !(doc || ip.is_loopback() || ip.is_unspecified()) {
-            found.push(format!("the address {ip}; use 192.0.2.0/24"));
+            found.push(format!("the address {}; use 192.0.2.0/24", masked(m.as_str())));
         }
     }
     for c in host_re()?.captures_iter(text) {
         if !c[2].to_lowercase().starts_with(EXAMPLE) {
-            found.push(format!("the hostname {}; use {EXAMPLE}-laptop", &c[2]));
+            found.push(format!("the hostname {}; use {EXAMPLE}-laptop", masked(&c[2])));
         }
     }
     for c in device_re()?.captures_iter(text) {
-        found.push(format!("the device name {}; use Example iPhone", &c[0]));
+        found.push(format!("the device name {}; use Example iPhone", masked(&c[0])));
     }
     for c in home_re()?.captures_iter(text) {
         if !["example", "runner", "user", "Shared"].contains(&&c[2]) {
-            found.push(format!("the home folder {}", &c[0]));
+            found.push(format!("the home folder {}", masked(&c[2])));
         }
     }
     for c in phone_re()?.captures_iter(text) {
-        found.push(format!("the phone number {}; use 555-0100", &c[1]));
+        found.push(format!("the phone number {}; use 555-0100", masked(&c[1])));
     }
     for m in link_re()?.find_iter(text) {
-        found.push(format!("the private link {}", m.as_str()));
+        found.push(format!("the private link {}", masked(m.as_str())));
     }
     for _ in key_re()?.find_iter(text) {
         found.push("a key; revoke it now, since removing it isn't enough".into());
@@ -446,7 +451,7 @@ fn commits(repo: &Path, base: &str, found: &mut Vec<String>) -> Result<(), Strin
         let mut say = |what: String| found.push(format!("commit {}: {what}", &sha[..12]));
         for email in if author == committer { vec![author] } else { vec![author, committer] } {
             if !noreply(email) {
-                say(format!("{email} isn't a noreply email; see CONTRIBUTING.md"));
+                say(format!("{} isn't a noreply email; see CONTRIBUTING.md", masked(email)));
             }
         }
         if parents.split(' ').count() == 1 {
@@ -534,17 +539,17 @@ mod tests {
     #[test]
     fn personal_information_is_caught() {
         for (planted, want) in [
-            ("write to sam.lee@gmail.com", "the email sam.lee@gmail.com"),
-            ("the server at 10.0.0.12", "the address 10.0.0.12"),
-            ("it listens on 192.168.1.40:443", "the address 192.168.1.40"),
-            ("ssh sams-mac-mini.local", "the hostname sams-mac-mini.local"),
-            ("over tailnet box.tail1234.ts.net", "the hostname box.tail1234.ts.net"),
-            ("logged from Sam's iPhone", "the device name Sam's iPhone"),
-            ("synced with Sam’s Apple Watch", "the device name Sam’s Apple Watch"),
-            ("cd /Users/sam/code/byobot", "the home folder /Users/sam"),
-            ("call (415) 555-0100", "the phone number (415) 555-0100"),
-            ("see https://claude.ai/chat/0193a0b0", "the private link claude.ai/chat/0193a0b0"),
-            ("notes in /mnt/project-files/plan.md", "the private link /mnt/project-files/plan.md"),
+            ("write to sam.lee@gmail.com", "the email sa…"),
+            ("the server at 10.0.0.12", "the address 10…"),
+            ("it listens on 192.168.1.40:443", "the address 19…"),
+            ("ssh sams-mac-mini.local", "the hostname sa…"),
+            ("over tailnet box.tail1234.ts.net", "the hostname bo…"),
+            ("logged from Sam's iPhone", "the device name Sa…"),
+            ("synced with Sam’s Apple Watch", "the device name Sa…"),
+            ("cd /Users/sam/code/byobot", "the home folder sa…"),
+            ("call (415) 555-0100", "the phone number (4…"),
+            ("see https://claude.ai/chat/0193a0b0", "the private link cl…"),
+            ("notes in /mnt/project-files/plan.md", "the private link /m…"),
             ("ghp_exampleexampleexample", "a key; revoke it now"),
             ("-----BEGIN OPENSSH PRIVATE KEY-----", "a key; revoke it now"),
         ] {
@@ -627,9 +632,9 @@ mod tests {
         commits(&repo, "main~2", &mut found).unwrap();
         let what: Vec<&str> = found.iter().map(|f| f.split_once(": ").unwrap().1).collect();
         assert_eq!(what.len(), 3, "{found:?}");
-        assert!(what[0].starts_with("sam@gmail.com isn't a noreply email"), "{found:?}");
+        assert!(what[0].starts_with("sa… isn't a noreply email"), "{found:?}");
         assert!(what[1].starts_with("\"Update stuff\" isn't a Conventional Commit"), "{found:?}");
-        assert!(what[2].starts_with("the address 10.1.2.3"), "a line since removed still counts: {found:?}");
+        assert!(what[2].starts_with("the address 10…"), "a line since removed still counts: {found:?}");
         std::fs::remove_dir_all(&repo).unwrap();
     }
 
