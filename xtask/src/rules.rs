@@ -62,6 +62,28 @@ fn home_re() -> Result<&'static Regex, String> {
     pattern(&HOME, "home folder")
 }
 
+fn phone_re() -> Result<&'static Regex, String> {
+    static PHONE: LazyLock<std::result::Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"(?:^|[^\w.-])(\(?[2-9][0-9]{2}\)?[ .-][2-9][0-9]{2}[ .-][0-9]{4})(?:$|[^\w-])"));
+    pattern(&PHONE, "phone")
+}
+
+fn link_re() -> Result<&'static Regex, String> {
+    static LINK: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
+        Regex::new(r"claude\.ai/(chat|share|artifact|public/artifacts|code/session)[/_]\S+|/mnt/project-files\S*")
+    });
+    pattern(&LINK, "private link")
+}
+
+fn key_re() -> Result<&'static Regex, String> {
+    static KEY: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
+        Regex::new(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(gh[pousr]_|github_pat_|sk-ant-|sk-proj-|xox[abp]-|AIza)[\w-]{20,}|\bAKIA[0-9A-Z]{16}\b",
+        )
+    });
+    pattern(&KEY, "key")
+}
+
 fn conventional_re() -> Result<&'static Regex, String> {
     static CONVENTIONAL: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
         Regex::new(r"^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9_-]+\))?!?: \S")
@@ -69,8 +91,8 @@ fn conventional_re() -> Result<&'static Regex, String> {
     pattern(&CONVENTIONAL, "commit")
 }
 
-/// Personal information in `text`: emails, addresses, hostnames, device names and home folders that aren't example
-/// data.
+/// Personal information in `text`: emails, addresses, hostnames, device names, home folders, phone numbers, private
+/// links and keys that aren't example data.
 pub fn personal(text: &str) -> Result<Vec<String>, String> {
     let mut found = vec![];
     for m in email_re()?.find_iter(text) {
@@ -103,6 +125,15 @@ pub fn personal(text: &str) -> Result<Vec<String>, String> {
         if !["example", "runner", "user", "Shared"].contains(&&c[2]) {
             found.push(format!("the home folder {}", &c[0]));
         }
+    }
+    for c in phone_re()?.captures_iter(text) {
+        found.push(format!("the phone number {}; use 555-0100", &c[1]));
+    }
+    for m in link_re()?.find_iter(text) {
+        found.push(format!("the private link {}", m.as_str()));
+    }
+    for _ in key_re()?.find_iter(text) {
+        found.push("a key; revoke it now, since removing it isn't enough".into());
     }
     Ok(found)
 }
@@ -496,7 +527,7 @@ mod tests {
     fn example_data_passes() {
         let text = "Example iPhone at 192.0.2.10, example-laptop.local, you@example.com, ops@mail.example.org, \
             127.0.0.1:8080, 0.0.0.0, 1+octo@users.noreply.github.com, noreply@github.com, /home/runner/work, \
-            /Users/example/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb";
+            /Users/example/code, 555-0100, claude.ai/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb";
         assert_eq!(personal(text).unwrap(), Vec::<String>::new());
     }
 
@@ -511,6 +542,11 @@ mod tests {
             ("logged from Sam's iPhone", "the device name Sam's iPhone"),
             ("synced with Sam’s Apple Watch", "the device name Sam’s Apple Watch"),
             ("cd /Users/sam/code/byobot", "the home folder /Users/sam"),
+            ("call (415) 555-0100", "the phone number (415) 555-0100"),
+            ("see https://claude.ai/chat/0193a0b0", "the private link claude.ai/chat/0193a0b0"),
+            ("notes in /mnt/project-files/plan.md", "the private link /mnt/project-files/plan.md"),
+            ("ghp_exampleexampleexample", "a key; revoke it now"),
+            ("-----BEGIN OPENSSH PRIVATE KEY-----", "a key; revoke it now"),
         ] {
             let found = personal(planted).unwrap();
             assert!(found.len() == 1 && found[0].starts_with(want), "{planted}: {found:?}");
