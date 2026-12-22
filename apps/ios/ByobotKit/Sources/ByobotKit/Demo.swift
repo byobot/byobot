@@ -66,7 +66,7 @@ public enum Demo {
                 target("demo_upper_pull", "pull_up_overhand_grip", reps: 6, load: nil),
             ]),
         ]
-        func run(_ id: String, _ activity: String = "outdoor_run", warmup: Bool = false,
+        func run(_ id: String, on activity: String = "outdoor_run", warmup: Bool = false,
                  _ metrics: [String: JSONValue]) -> JSONValue {
             var effort: [String: JSONValue] = ["id": .string(id), "activity_id": .string(activity), "metrics": .object(metrics)]
             if warmup { effort["warmup"] = .bool(true) }
@@ -86,7 +86,7 @@ public enum Demo {
         ]
         let mixed: [JSONValue] = [
             .object(["id": "demo_mixed_run", "efforts": .array([
-                run("demo_mixed_treadmill", "treadmill_run", ["duration": measure(15, "min"), "pace": measure(600, "s/[mi_i]"),
+                run("demo_mixed_treadmill", on: "treadmill_run", ["duration": measure(15, "min"), "pace": measure(600, "s/[mi_i]"),
                                                               "incline": measure(1, "%")]),
             ])]),
             block("demo_mixed_squat", rounds: 3, [target("demo_mixed_goblet", "goblet_squat", reps: 10, load: 20)]),
