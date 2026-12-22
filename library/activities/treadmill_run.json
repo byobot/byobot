@@ -1,0 +1,17 @@
+{
+  "name": "Treadmill Run",
+  "tags": [
+    "cardio"
+  ],
+  "load_type": "bodyweight",
+  "equipment": [
+    "treadmill"
+  ],
+  "default_metrics": [
+    "duration",
+    "distance",
+    "pace",
+    "incline",
+    "heart_rate"
+  ]
+}

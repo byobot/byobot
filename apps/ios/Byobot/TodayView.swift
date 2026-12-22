@@ -54,7 +54,7 @@ struct TodayView: View {
                     }
                 }
             }
-            .navigationDestination(for: String.self) { WorkoutView(plannedId: $0) }
+            .navigationDestination(for: String.self) { WorkoutScreen(plannedId: $0) }
         }
     }
 

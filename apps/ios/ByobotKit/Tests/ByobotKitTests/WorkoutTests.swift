@@ -17,36 +17,51 @@ final class WorkoutTests: XCTestCase {
 
     // MARK: Order and swaps
 
-    func testSlotsFollowThePlanThenYourOrder() throws {
+    func testSlotsFollowThePlan() throws {
         let lower = try session("sess_lower_a")
-        var workout = try Fixtures.book().workout(lower)
+        let workout = try Fixtures.book().workout(lower)
         XCTAssertEqual(workout.slots.map(\.id), ["e_warm:1", "e_squat:1", "e_squat:2", "e_squat:3", "e_amrap:1"])
         XCTAssertEqual(workout.next?.id, "e_warm:1")
-
-        workout = try Fixtures.book(changes: [lower.id: WorkoutChanges(order: ["e_amrap", "e_warm", "e_squat"])])
-            .workout(lower)
-        XCTAssertEqual(workout.exercises.map(\.id), ["e_amrap", "e_warm", "e_squat"])
-        XCTAssertEqual(workout.slots.first?.id, "e_amrap:1")
+        XCTAssertEqual(workout.slots.first { $0.id == "e_squat:1" }?.restSeconds, 180)
 
         // A superset alternates within each round, and its rest comes after the round's last effort.
         let upper = try Fixtures.book().workout(session("sess_upper"))
         XCTAssertEqual(upper.slots.prefix(4).map(\.id), ["e_pullup:1", "e_dip:1", "e_pullup:2", "e_dip:2"])
         XCTAssertNil(upper.slots[0].restSeconds)
         XCTAssertEqual(upper.slots[1].restSeconds, 90)
-        XCTAssertEqual(workout.slots.first { $0.id == "e_squat:1" }?.restSeconds, 180)
     }
 
-    func testASwapAnswersThePlannedEffortWithItsReason() throws {
-        let upper = try session("sess_upper")
-        let swap = Swap(activityId: "lat_pulldown", reason: "bar taken")
-        let workout = try Fixtures.book(changes: [upper.id: WorkoutChanges(swaps: ["e_pullup": swap])]).workout(upper)
+    func testADragBecomesWorkoutMoves() throws {
+        var plan = try session("sess_lower_a")
+        plan.payload.blocks[2].efforts[0].activityId = "romanian_deadlift"
+        let lower = Workout(session: plan)
+        let stations = lower.stations
+        XCTAssertEqual(stations.map { $0.blocks.map(\.id) }, [["b_warmup", "b_main"], ["b_amrap"]])
+        var order = lower.session.blocks.map(\.id)
+        for move in lower.moves(stations[0], to: 1) {
+            order.insert(order.remove(at: try XCTUnwrap(order.firstIndex(of: move.id))), at: move.position - 1)
+        }
+        XCTAssertEqual(order, ["b_amrap", "b_warmup", "b_main"], "a squat's warm-up sets move with it")
+        XCTAssertTrue(lower.moves(stations[0], to: 0).isEmpty)
+
+        let blocks = lower.session.blocks.map { [$0.id] }
+        XCTAssertEqual(lower.moves(blocks, from: 2, to: 0).map(\.position), [1])
+        XCTAssertEqual(lower.moves(blocks, from: 0, to: 2).map(\.position), [3])
+        XCTAssertTrue(lower.moves(Array(blocks.prefix(2)), from: 0, to: 1).isEmpty, "every block must be there")
+    }
+
+    func testASwapWithoutALoadTakesTheLastOne() throws {
+        var upper = try session("sess_upper")
+        upper.payload.blocks[0].efforts[0].activityId = "lat_pulldown"
+        upper.payload.blocks[0].efforts[0].metrics?["load"] = nil
+        let workout = Workout(session: upper, swappedFrom: ["e_pullup": "pull_up"])
         let slot = try XCTUnwrap(workout.next)
         XCTAssertEqual(slot.activityId, "lat_pulldown")
-        XCTAssertEqual(slot.effort.id, "e_pullup")
-        XCTAssertEqual(workout.notes(for: slot, nil), "bar taken", "only what you typed")
-        XCTAssertEqual(workout.notes(for: slot, "felt easy"), "bar taken. felt easy")
-        XCTAssertEqual(Prefill.asPlanned(slot, previous: nil, lastTime: nil), ["reps": .exact(6)],
-                       "the plan's load was for pull-ups")
+        XCTAssertEqual(slot.plannedActivityId, "pull_up")
+        XCTAssertEqual(workout.exercises.first?.plannedActivityId, "pull_up")
+        XCTAssertEqual(Prefill.asPlanned(slot, previous: nil, lastTime: nil), ["reps": .exact(6)])
+        XCTAssertEqual(Prefill.asPlanned(slot, previous: nil, lastTime: ["load": .exact(50, unit: "kg")]),
+                       ["reps": .exact(6), "load": .exact(50, unit: "kg")])
     }
 
     // MARK: Logged sets
