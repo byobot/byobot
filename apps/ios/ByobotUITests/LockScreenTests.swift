@@ -41,20 +41,17 @@ final class LockScreenTests: XCTestCase {
             allow.tap()
             XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
         }
-        press(pause)
         let resume = springboard.buttons["Resume"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 20))
+        press(pause, until: resume)
         driver.shot("33 Lock Screen, paused")
-        press(resume)
-        XCTAssertTrue(pause.waitForExistence(timeout: 20))
-        press(springboard.buttons["End interval 1"])
+        press(resume, until: pause)
         let skip = springboard.buttons["Skip rest"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 20))
+        press(springboard.buttons["End interval 1"], until: skip)
         press(springboard.buttons["+30s"])
         driver.shot("34 Lock Screen, rest")
-        press(skip)
-        XCTAssertTrue(springboard.buttons["End interval 2"].waitForExistence(timeout: 20))
+        press(skip, until: springboard.buttons["End interval 2"])
 
+        XCUIDevice.shared.press(.home)
         driver.app.activate()
         let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 2 OF 6 · 800 M"),
                                                object: caption)
@@ -65,6 +62,15 @@ final class LockScreenTests: XCTestCase {
         XCTAssertTrue(driver.app.staticTexts["Avg heart rate"].exists || driver.app.staticTexts["AVG HEART RATE"].exists)
         driver.shot("35 summary with heart rate")
         driver.tap("cardio.summary_done")
+    }
+
+    /// Press until `shown` is there: the screen goes dark within seconds, and then a tap only wakes it.
+    private func press(_ button: XCUIElement, until shown: XCUIElement, line: UInt = #line) {
+        for _ in 0..<4 where !shown.exists {
+            press(button)
+            if shown.waitForExistence(timeout: 5) { return }
+        }
+        XCTAssertTrue(shown.exists, "\(shown)", line: line)
     }
 
     /// Press a Lock Screen button, whose frame is its place inside the activity and not on the screen.
