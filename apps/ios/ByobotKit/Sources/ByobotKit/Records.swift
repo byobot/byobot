@@ -65,14 +65,12 @@ extension Record where Payload == PlannedSessionPayload {
     public var planId: String? { payload.links?.parent(of: "plan") }
     /// The date it is planned for, in the offset it was written in.
     public var day: String { String(payload.time.start.prefix(10)) }
-
-    /// How many planned efforts there are, counting each round.
-    public var plannedCount: Int {
-        payload.blocks.reduce(0) { $0 + ($1.rounds ?? 1) * $1.efforts.count }
-    }
 }
 
 extension Record where Payload == ActivityPayload {
+    /// A run, a ride or time on a machine, done on a clock.
+    public var isCardio: Bool { tags?.contains("cardio") == true }
+
     /// Its load type and the kit it needs; your own body you always have.
     public var needs: [String] {
         (payload.loadType.map { [$0] } ?? []).filter { $0 != "bodyweight" } + (payload.equipment ?? [])

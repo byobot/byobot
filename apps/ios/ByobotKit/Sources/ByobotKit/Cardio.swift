@@ -2,22 +2,21 @@
 
 import Foundation
 
-/// The steps of a planned session whose every effort is cardio, in the order you'll do them.
+/// The steps of a workout's cardio, in the order you'll do them.
 public struct CardioPlan: Sendable {
-    public let workout: Workout
+    public let station: Station
     public let steps: [CardioStep]
 
-    /// Nil unless every effort is a cardio activity.
-    public init?(_ workout: Workout) {
-        let slots = workout.slots
-        guard !slots.isEmpty, slots.allSatisfy({ workout.activity($0.activityId)?.tags?.contains("cardio") == true })
-        else { return nil }
-        self.workout = workout
-        let firstWork = slots.firstIndex { $0.effort.warmup != true } ?? slots.count
+    /// Nil unless `station` is cardio.
+    public init?(_ station: Station, in workout: Workout) {
+        guard station.kind == .cardio else { return nil }
+        self.station = station
+        let slots = station.slots
+        let beforeWork = Set(workout.slots.prefix(while: \.isWarmUp).map(\.id))
         steps = slots.enumerated().map { i, slot in
             let kind: CardioStep.Kind
-            if slot.effort.warmup == true {
-                kind = i < firstWork ? .warmUp : .coolDown
+            if slot.isWarmUp {
+                kind = beforeWork.contains(slot.id) ? .warmUp : .coolDown
             } else if slot.rounds > 1 {
                 kind = .interval(number: slot.round, of: slot.rounds)
             } else {
@@ -31,15 +30,32 @@ public struct CardioPlan: Sendable {
         }
     }
 
+    /// `Treadmill Run`, or each activity in order when there are several.
+    public var name: String {
+        steps.map(\.name).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: " + ")
+    }
+
+    public func step(_ slotId: String) -> CardioStep? { steps.first { $0.id == slotId } }
+
+    /// The clock for the step after `step`, which ended at `end` with `rest` to follow; nil when none is left.
+    public func clock(after step: CardioStep, at end: Date, rest: Countdown?) -> CardioClock? {
+        steps.first { $0.slot.logged == nil && $0.id != step.id }
+            .map { CardioClock(slotId: $0.id, startedAt: rest?.endsAt ?? end) }
+    }
+
     /// The step to do now; nil once every step is logged.
     public var current: CardioStep? { steps.first { $0.slot.logged == nil } }
-    /// The steps after the current one.
-    public var upcoming: [CardioStep] { Array(steps.drop(while: { $0.slot.logged != nil }).dropFirst()) }
+    /// The steps not done yet.
+    public var remaining: [CardioStep] { steps.filter { $0.slot.logged == nil } }
     public var finished: [CardioStep] { steps.filter { $0.slot.logged != nil } }
 
-    /// About how long it takes: each step's time, a distance step's slowest target, and the rests.
-    public var estimate: TimeInterval {
-        steps.reduce(0) { $0 + ($1.seconds ?? $1.target?.upperBound ?? 0) + ($1.rest ?? 0) }
+    /// About how long it takes: each step's time, a distance step's slowest target, and the rests. Nil when a step has
+    /// neither time.
+    public var estimate: TimeInterval? {
+        steps.reduce(TimeInterval?(0)) { sum, step in
+            guard let sum, let time = step.seconds ?? step.target?.upperBound else { return nil }
+            return sum + time + (step.rest ?? 0)
+        }
     }
 
     /// Steps grouped as the plan's blocks are, for the overview: a warm-up, `6 × 800 m`, a cool-down.
@@ -54,15 +70,29 @@ public struct CardioPlan: Sendable {
         }
         return out
     }
+}
 
-    /// The `workout move`s for a part dragged from `from` to `to`, counted as a list reports a drag. Parts already
-    /// begun stay where they are, and nothing moves above them.
-    public func moves(from: Int, to: Int) -> [(id: String, position: Int)] {
-        let all = parts
-        let begun = all.prefix(while: \.started).count
-        let at = to > from ? to - 1 : to
-        guard all.indices.contains(from), from >= begun, at >= begun else { return [] }
-        return workout.moves(all.map { [$0.id] }, from: from, to: at)
+extension Workout {
+    /// The cardio that holds the step `slotId`.
+    public func cardio(holding slotId: String?) -> CardioPlan? {
+        stations.first { $0.slots.contains { $0.id == slotId } }.flatMap { CardioPlan($0, in: self) }
+    }
+
+    /// The clock as the workout, begun at `startedAt`, left it: on the step after the last one logged and the rest that
+    /// followed, or on the first when the workout starts with cardio. Nil when a lift was the last thing done. A rest
+    /// under way when the app closed counts as planned.
+    public func cardioUnderWay(startedAt: Date, now: Date) -> CardioClock? {
+        let done = slots.compactMap { slot in
+            slot.logged.flatMap { Timestamp.date($0.payload.time.end ?? $0.performedAt) }.map { (slot: slot, end: $0) }
+        }
+        guard let last = done.max(by: { $0.end < $1.end }) else {
+            guard let first = stations.first, first.kind == .cardio, let step = first.next else { return nil }
+            return CardioClock(slotId: step.id, startedAt: startedAt)
+        }
+        guard let plan = cardio(holding: last.slot.id), let next = plan.current else { return nil }
+        let rest = last.slot.logged?.payload.metrics?["rest"]?.bounds("rest")?.lowerBound
+            ?? plan.step(last.slot.id)?.rest ?? 0
+        return CardioClock(slotId: next.id, startedAt: min(now, last.end.addingTimeInterval(rest)))
     }
 }
 
@@ -76,14 +106,14 @@ public struct CardioPart: Identifiable, Equatable, Sendable {
     public var started: Bool { steps.contains { $0.slot.logged != nil } }
 
     /// `Warm-up`, `6 × 800 m`, `5 × 3:00` or the activity's name.
-    public var name: String {
-        let first = steps[0]
-        switch first.kind {
-        case .warmUp: return "Warm-up"
-        case .coolDown: return "Cool-down"
-        case .steady: return first.name
-        case .interval(_, let of): return "\(of) × \(first.amount)"
-        }
+    public var name: String { steps[0].isInterval ? amount : steps[0].title }
+    /// `Warm-up` or the activity's name, beside `amount`.
+    public var title: String { steps[0].isInterval ? steps[0].name : steps[0].title }
+
+    /// `10:00`, or `6 × 800 m` for intervals.
+    public var amount: String {
+        guard case .interval(_, let of) = steps[0].kind else { return steps[0].amount }
+        return "\(of) × \(steps[0].amount)"
     }
 
     /// What's planned: the length and targets of a step, and an interval block's rest.
@@ -120,6 +150,14 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
 
     public var id: String { slot.id }
     var planned: Metrics { slot.effort.metrics ?? [:] }
+
+    public var isInterval: Bool {
+        if case .interval = kind { return true }
+        return false
+    }
+
+    /// Its pace reads as the machine's speed.
+    var isTreadmill: Bool { slot.activityId.hasPrefix("treadmill") }
 
     /// `WARM-UP`, `INTERVAL 2 OF 6 · 800 M` or the activity's name, over the step's clock.
     public var caption: String {
@@ -178,7 +216,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
         var out: [CardioTarget] = []
         let planned = self.planned.filter { logs?.contains($0.key) ?? true }
         if let pace = planned["pace"], let range = pace.bounds("pace") {
-            if slot.activityId.hasPrefix("treadmill") {
+            if isTreadmill {
                 out.append(CardioTarget(code: "pace", label: "SPEED", value: CardioFormat.speed(range, unit: pace.unit)))
             } else {
                 out.append(CardioTarget(code: "pace", label: "PACE", value: CardioFormat.pace(range, unit: pace.unit)))
@@ -204,6 +242,11 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
         if taken < target.lowerBound { return .fast(target.lowerBound - taken) }
         if taken > target.upperBound { return .slow(taken - target.upperBound) }
         return .onTarget
+    }
+
+    /// Its clock once `elapsed` seconds in: the time left on a timed step, a distance step's own time so far.
+    public func reading(after elapsed: TimeInterval) -> String {
+        CardioFormat.clock(seconds.map { max(0, $0 - elapsed.rounded(.down)) } ?? elapsed.rounded(.down))
     }
 
     /// What to log once it ends: how long it took, and how far for a distance step.
@@ -263,6 +306,12 @@ public enum CardioFormat {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
+    /// `52 min`, or `1 h 10 min`.
+    public static func duration(_ seconds: TimeInterval) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        return minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"
+    }
+
     /// `12`, or `140–155`.
     static func range(_ range: ClosedRange<Double>) -> String {
         range.lowerBound == range.upperBound ? formatNumber(range.lowerBound)
@@ -299,7 +348,7 @@ public enum CardioFormat {
     }
 }
 
-/// A finished cardio session: how long it took and each step's time.
+/// Cardio you've done: each step's time, and how the intervals went.
 public struct CardioSummary: Identifiable, Equatable, Sendable {
     public struct Row: Identifiable, Equatable, Sendable {
         public var id: String
@@ -308,24 +357,24 @@ public struct CardioSummary: Identifiable, Equatable, Sendable {
         public var result: CardioResult?
     }
 
+    public var id: String
+    /// `Treadmill Run`.
     public var name: String
-    public var duration: TimeInterval?
     public var rows: [Row]
     public var intervalsDone: Int
     public var intervals: Int
 
-    public init(plan: CardioPlan, name: String, duration: TimeInterval?) {
-        self.name = name
-        self.duration = duration
+    public init(plan: CardioPlan) {
+        id = plan.station.id
+        name = plan.name
         rows = plan.steps.compactMap { step in
             step.taken.map { Row(id: step.id, title: step.title, seconds: $0, result: step.result(after: $0)) }
         }
-        let intervals = plan.steps.filter { if case .interval = $0.kind { return true } else { return false } }
+        let intervals = plan.steps.filter(\.isInterval)
         self.intervals = intervals.count
         intervalsDone = intervals.filter { $0.slot.logged != nil }.count
     }
 
-    public var id: String { name + rows.map(\.id).joined(separator: ",") }
     /// How many distance intervals came in on target, out of those with a target.
     public var onTarget: (hit: Int, of: Int) {
         let judged = rows.compactMap(\.result)
@@ -337,18 +386,19 @@ extension Measure {
     /// Its bounds in the code's own unit: an exact value at both ends, or the range it names.
     public func bounds(_ code: String) -> ClosedRange<Double>? {
         let factor = unit.flatMap { MetricRegistry.spec(code)?.factors[$0] } ?? 1
-        guard let lo = value?.number ?? min ?? max, let hi = value?.number ?? max ?? min else { return nil }
-        return (Swift.min(lo, hi) * factor)...(Swift.max(lo, hi) * factor)
+        return range.map { ($0.lowerBound * factor)...($0.upperBound * factor) }
     }
 }
 
-/// A cardio step's clock: when the step started, and the time it has stood paused.
+/// A cardio step's clock: which step it times, when that started, and how long it has stood paused.
 public struct CardioClock: Equatable, Sendable {
+    public var slotId: String
     public var startedAt: Date
     public var pausedAt: Date?
     public var paused: TimeInterval = 0
 
-    public init(startedAt: Date) {
+    public init(slotId: String, startedAt: Date) {
+        self.slotId = slotId
         self.startedAt = startedAt
     }
 
@@ -377,10 +427,5 @@ public struct CardioClock: Equatable, Sendable {
     public func ranOut(_ step: CardioStep, by now: Date) -> Date? {
         guard !isPaused, let seconds = step.seconds, elapsed(at: now) >= seconds else { return nil }
         return startedAt.addingTimeInterval(paused + seconds)
-    }
-
-    /// The next step's clock: from when `rest` runs out, or from `end` when no rest follows.
-    public static func after(_ end: Date, rest: Countdown?) -> CardioClock {
-        CardioClock(startedAt: rest?.endsAt ?? end)
     }
 }

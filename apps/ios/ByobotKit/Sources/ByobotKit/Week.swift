@@ -18,7 +18,7 @@ extension Book {
     }
 }
 
-/// How far along a week is: sessions finished and sets logged, against the plan for those days.
+/// How far along a week is: sessions finished and lifting sets logged, against the plan for those days.
 public struct WeekProgress: Equatable, Sendable {
     public var sessionsPlanned: Int
     public var sessionsDone: Int
@@ -30,10 +30,9 @@ public struct WeekProgress: Equatable, Sendable {
         let finished = Set(book.finishedSessions.compactMap(\.plannedSessionId))
         sessionsPlanned = planned.count
         sessionsDone = planned.filter { finished.contains($0.id) }.count
-        setsPlanned = planned.reduce(0) { $0 + $1.plannedCount }
-        setsDone = planned.reduce(0) { sum, session in
-            sum + min(session.plannedCount, book.logged(for: session).values.reduce(0) { $0 + $1.count })
-        }
+        let sets = planned.map { book.workout($0).sets }
+        setsPlanned = sets.reduce(0) { $0 + $1.total }
+        setsDone = sets.reduce(0) { $0 + $1.done }
     }
 }
 
