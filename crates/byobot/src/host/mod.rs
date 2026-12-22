@@ -16,11 +16,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::Router;
 use byobot_core::error::Error;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, Semaphore};
 
@@ -159,8 +161,9 @@ impl Host {
 
 /// Connections held at once; more are closed. Behind its HTTPS proxy the server needs few.
 const CONNECTIONS: usize = 64;
-/// How long a connection may wait for a request's headers, including between requests.
-const HEADERS: Duration = Duration::from_secs(15);
+/// How long a connection may wait for a request's headers, including between requests. A proxy's request is lost if the
+/// server closes the idle connection it goes out on, so the proxy has to close it first: Caddy does after 2 minutes.
+const HEADERS: Duration = Duration::from_secs(180);
 
 /// Serve until stopped.
 pub fn run(host: Host, listen: &str) -> Result<Value, Error> {
@@ -187,17 +190,22 @@ pub fn run(host: Host, listen: &str) -> Result<Value, Error> {
                 continue;
             };
             let Ok(permit) = room.clone().try_acquire_owned() else { continue };
-            let service = TowerToHyperService::new(router.clone());
+            let router = router.clone();
             tokio::spawn(async move {
-                let _ = http1::Builder::new()
-                    .timer(TokioTimer::new())
-                    .header_read_timeout(HEADERS)
-                    .serve_connection(TokioIo::new(stream), service)
-                    .await;
+                connection(stream, router).await;
                 drop(permit);
             });
         }
     })
+}
+
+/// Answer one connection's requests until either side closes it.
+async fn connection(stream: impl AsyncRead + AsyncWrite + Unpin, router: Router) {
+    let _ = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(HEADERS)
+        .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+        .await;
 }
 
 /// The lock a running server holds on its home for as long as it runs; None if one already holds it.
@@ -342,6 +350,9 @@ fn public_url(url: &str) -> Result<String, Error> {
 
 #[cfg(test)]
 mod tests {
+    use axum::routing::post;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+
     use super::*;
 
     struct Root(PathBuf);
@@ -429,6 +440,47 @@ mod tests {
         let _serving = hold(&root.0).unwrap().unwrap();
         let e = remove(&home, |_| panic!("asked while the server runs")).unwrap_err();
         assert!(matches!(e, Error::Conflict(_)) && home.dir.is_dir(), "{e}");
+    }
+
+    /// How long Caddy keeps an idle connection to the server.
+    const CADDY: Duration = Duration::from_secs(120);
+
+    /// A connection to a server that answers a POST with its body.
+    fn connected() -> DuplexStream {
+        let (client, server) = tokio::io::duplex(1024);
+        tokio::spawn(connection(server, Router::new().route("/", post(|body: String| async { body }))));
+        client
+    }
+
+    async fn echoes(client: &mut DuplexStream) -> bool {
+        client.write_all(b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 4\r\n\r\necho").await.unwrap();
+        let mut answer = Vec::new();
+        while !answer.ends_with(b"echo") {
+            if client.read_buf(&mut answer).await.unwrap() == 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_connection_outlasts_the_proxy_s() {
+        let mut client = connected();
+        for _ in 0..2 {
+            tokio::time::sleep(CADDY).await;
+            assert!(echoes(&mut client).await);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_connection_is_closed() {
+        for sent in ["", "POST / HTTP/1.1\r\nHost: 127"] {
+            let mut client = connected();
+            client.write_all(sent.as_bytes()).await.unwrap();
+            let mut answer = Vec::new();
+            let closed = tokio::time::timeout(HEADERS + Duration::from_secs(1), client.read_to_end(&mut answer));
+            assert!(closed.await.is_ok(), "{sent:?}");
+        }
     }
 
     #[test]
