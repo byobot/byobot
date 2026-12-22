@@ -1,4 +1,4 @@
-//! Read-only SQL over a store: the documented tables, an authorizer that keeps the rest out, and a time limit.
+//! Read-only SQL over a store: the documented tables, two guards that keep the rest out, and a time limit.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -50,6 +50,16 @@ pub struct Object {
     pub key: Vec<String>,
 }
 
+/// Tables no query may name: the store's own, and SQLite's views of the file itself.
+const KEPT_OUT: [&str; 3] = ["meta", "dbstat", "sqlite_dbpage"];
+
+/// The kept-out table `sql` names, if any. SQLite opens a table only by a name written in the statement or in a view,
+/// so refusing the word keeps the table out whatever SQLite makes of the rest.
+fn kept_out(sql: &str) -> Option<&'static str> {
+    let mut words = sql.split(|c: char| !c.is_alphanumeric() && c != '_');
+    words.find_map(|word| KEPT_OUT.into_iter().find(|table| word.eq_ignore_ascii_case(table)))
+}
+
 /// A view has no key of its own; these columns pick out one row.
 const VIEW_KEYS: [(&str, &[&str]); 5] = [
     ("daily", &["date", "code"]),
@@ -75,8 +85,8 @@ fn documented() -> rusqlite::Result<BTreeMap<String, Object>> {
     let mut out = BTreeMap::new();
     for row in found.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (table, kind) = row?;
-        if table == "meta" {
-            continue; // the store's own key
+        if KEPT_OUT.contains(&table.as_str()) {
+            continue;
         }
         let mut info = conn.prepare(&format!("PRAGMA table_xinfo({table})"))?;
         let columns = info
@@ -293,6 +303,9 @@ fn run(conn: &Connection, sql: &str, limit: usize) -> std::result::Result<Value,
     if sql.contains('\0') {
         return Err(Stop::Refused("the query contains a null character".into()));
     }
+    if let Some(table) = kept_out(sql) {
+        return Err(Stop::Refused(format!("{table} is for byobot's own use")));
+    }
     let mut stmt = match conn.prepare(sql) {
         Err(rusqlite::Error::Empty) => return Ok(json!({"columns": [], "rows": [], "truncated": false})),
         Err(rusqlite::Error::MultipleStatement) => return Err(Stop::Refused("only one statement at a time".into())),
@@ -457,6 +470,67 @@ mod tests {
         assert!(hinted.get("did_you_mean").is_none());
         let Error::Hinted(message, _) = query_refused(&format!("no such column: {long}")) else { panic!() };
         assert_eq!(message, format!("query refused: no such column: {}...", &long[..64]));
+    }
+
+    #[test]
+    fn no_query_names_a_kept_out_table_even_with_no_authorizer() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(ddl()).unwrap();
+        let spellings = [
+            "meta",
+            "META",
+            "Meta",
+            "\"meta\"",
+            "[meta]",
+            "`meta`",
+            "'meta'",
+            "main.meta",
+            "main.\"meta\"",
+            "main . meta",
+            "/**/meta/**/",
+            "\u{feff}meta",
+            "\nmeta\n",
+            "meta m",
+            "meta AS \"é\"",
+            "(meta)",
+            "dbstat",
+            "main.[DBSTAT]",
+        ];
+        let places = [
+            "SELECT * FROM {}",
+            "SELECT count(*) FROM {}",
+            "SELECT 1 FROM locations, {}",
+            "SELECT 1 FROM locations LEFT JOIN {}",
+            "SELECT * FROM (SELECT * FROM {})",
+            "WITH t AS (SELECT * FROM {}) SELECT * FROM t",
+            "SELECT id FROM locations WHERE EXISTS (SELECT 1 FROM {})",
+            "SELECT name FROM locations UNION SELECT name FROM (SELECT 1 AS name FROM {})",
+        ];
+        for sql in places.iter().flat_map(|place| spellings.map(|table| place.replace("{}", table))) {
+            assert!(conn.prepare(&sql).is_ok(), "SQLite would run {sql}");
+            match run(&conn, &sql, 10) {
+                Err(Stop::Refused(m)) => assert!(m.ends_with(" is for byobot's own use"), "{sql}: {m}"),
+                _ => panic!("{sql} ran"),
+            }
+        }
+        assert!(conn.prepare("SELECT * FROM sqlite_dbpage").is_err(), "this SQLite has no raw pages to read");
+    }
+
+    #[test]
+    fn a_word_that_only_contains_a_kept_out_name_is_fine() {
+        let conn = Connection::open_in_memory().unwrap();
+        let sql = "SELECT 'metabolic' AS metadata, 'x' AS meta_1, 'y' AS \"méta\"";
+        assert!(run(&conn, sql, 10).is_ok());
+    }
+
+    #[test]
+    fn what_a_query_may_read_never_leads_to_a_kept_out_table() {
+        for (name, sql) in crate::views::VIEWS {
+            assert_eq!(kept_out(sql), None, "{name}");
+        }
+        for table in KEPT_OUT {
+            assert!(!objects().unwrap().contains_key(table), "{table}");
+        }
     }
 
     #[test]
