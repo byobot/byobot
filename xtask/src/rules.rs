@@ -17,7 +17,7 @@ use serde_json::Value;
 /// Services' public addresses, such as in a commit's trailers.
 const PUBLIC: [&str; 2] = ["support@github.com", "noreply@anthropic.com"];
 
-/// This file, whose tests plant the mistakes it catches.
+/// This file, whose tests plant the mistakes it catches; the rest of it is checked.
 const PLANTED: &str = "xtask/src/rules.rs";
 
 /// Example data, as `AGENTS.md` lists it, starts with this.
@@ -70,7 +70,7 @@ fn phone_re() -> Result<&'static Regex, String> {
 
 fn link_re() -> Result<&'static Regex, String> {
     static LINK: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
-        Regex::new(r"claude\.ai/(chat|share|artifact|public/artifacts|code/session)[/_]\S+|/mnt/project-files\S*")
+        Regex::new(r"claude\.ai/(chat|share|artifact|public/artifacts|code/session)[/_]\S+|/mnt/project[-]files\S*")
     });
     pattern(&LINK, "private link")
 }
@@ -423,19 +423,17 @@ fn is_doc(path: &str) -> bool {
 fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
     for path in git(repo, &["ls-files", "-z"])?.split('\0').filter(|p| !p.is_empty()) {
         let Ok(text) = std::fs::read_to_string(repo.join(path)) else { continue };
-        if path == PLANTED {
-            continue;
-        }
+        let text = if path == PLANTED { text.split("#[cfg(test)]").next().unwrap_or("") } else { &text };
         let mut say = |what: String| found.push(format!("{path}: {what}"));
-        personal(&text)?.into_iter().for_each(&mut say);
+        personal(text)?.into_iter().for_each(&mut say);
         if is_doc(path) {
-            wording(&text)?.into_iter().for_each(&mut say);
+            wording(text)?.into_iter().for_each(&mut say);
         }
         if path.starts_with("schema/") && path.ends_with(".json") {
-            let schema = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+            let schema = serde_json::from_str(text).map_err(|e| format!("{path}: {e}"))?;
             names(&schema).into_iter().for_each(&mut say);
         }
-        layer(path, &text)?.into_iter().chain(markdown(path)).for_each(&mut say);
+        layer(path, text)?.into_iter().chain(markdown(path)).for_each(&mut say);
     }
     Ok(())
 }
@@ -539,7 +537,7 @@ mod tests {
     #[test]
     fn personal_information_is_caught() {
         for (planted, want) in [
-            ("write to sam.lee@gmail.com", "the email sa…"),
+            ("write to sam.lee@mail.test", "the email sa…"),
             ("the server at 10.0.0.12", "the address 10…"),
             ("it listens on 192.168.1.40:443", "the address 19…"),
             ("ssh sams-mac-mini.local", "the hostname sa…"),
@@ -561,7 +559,7 @@ mod tests {
     #[test]
     fn commits_need_a_noreply_email() {
         assert!(noreply("12345+octo@users.noreply.github.com") && noreply("noreply@github.com"));
-        assert!(!noreply("sam@gmail.com") && !noreply("octo@github.com"));
+        assert!(!noreply("sam@mail.test") && !noreply("octo@github.com"));
     }
 
     #[test]
@@ -621,7 +619,7 @@ mod tests {
         commit("1+octo@users.noreply.github.com", "chore: start");
         std::fs::write(repo.join("README.md"), "A local-only app at 10.1.2.3.\n").unwrap();
         run(&["add", "README.md"]);
-        commit("sam@gmail.com", "Update stuff");
+        commit("sam@mail.test", "Update stuff");
         std::fs::write(repo.join("README.md"), "An app.\n").unwrap();
         run(&["add", "README.md"]);
         commit("1+octo@users.noreply.github.com", "fix: drop it");
