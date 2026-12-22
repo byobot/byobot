@@ -67,6 +67,16 @@ enum AccessibilityId: String {
     case cardioTargetTime = "cardio.target_time"
     case cardioUpcoming = "cardio.upcoming"
 
+    case strapConnect = "strap.connect"
+    case strapSearching = "strap.searching"
+    case strapFound = "strap.found"
+    case strapDevice = "strap.device"
+    case strapForget = "strap.forget"
+    case strapProblem = "strap.problem"
+    case strapBpm = "strap.bpm"
+    case strapNow = "strap.now"
+    case strapAverage = "strap.average"
+
     case workoutCounts = "workout.counts"
     case workoutStart = "workout.start"
     case workoutExercise = "workout.exercise"

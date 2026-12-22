@@ -110,7 +110,7 @@ struct WorkoutPager: View {
             Text(Format.clock(elapsed)).font(.headline.monospacedDigit()).foregroundStyle(Style.text)
                 .identifier(.workoutElapsed)
             Spacer()
-            Color.clear.frame(width: count > 1 ? 72 : 116, height: 40)
+            HeartRateChip().frame(width: count > 1 ? 72 : 116, height: 40, alignment: .trailing)
         }
         .padding(.horizontal, Space.page)
         .padding(.bottom, Space.s)

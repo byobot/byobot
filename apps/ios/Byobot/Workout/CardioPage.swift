@@ -4,7 +4,8 @@ import ByobotKit
 import SwiftUI
 
 /// A run, a ride or time on a machine as you do it: the step to do now on its own clock, with its targets, and the steps
-/// to come. It guides and keeps time: distance, pace and heart rate come in afterward from Apple Health and WHOOP.
+/// to come. It guides and keeps time, and shows your heart rate with a strap on: distance and pace come in afterward from
+/// Apple Health and WHOOP.
 struct CardioPage: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
@@ -37,6 +38,9 @@ struct CardioPage: View {
             } else if let step {
                 StepCard(step: step, elapsed: clock?.elapsed(at: now) ?? 0, paused: clock?.isPaused ?? false)
                     .transition(.opacity)
+                HeartRateStrip(average: model.stepHeartRate(at: now),
+                               target: step.slot.effort.metrics?["heart_rate"]?.bounds("heart_rate"),
+                               highest: model.book.highestHeartRate)
             } else {
                 DoneCard(name: after.isEmpty ? "Plan" : plan.name, elapsed: elapsed)
             }
@@ -59,7 +63,7 @@ struct CardioPage: View {
                       primary: .init(title: "Resume", icon: "play.fill", id: .cardioResume) { model.resumeCardio() })
         } else if clock != nil, let step {
             ActionBar(secondary: .init(title: "Pause", icon: "pause.fill", id: .cardioPause) { model.pauseCardio() },
-                      primary: .init(title: endLabel(step), icon: "forward.end.fill", id: .cardioEnd) {
+                      primary: .init(title: step.endLabel, icon: "forward.end.fill", id: .cardioEnd) {
                           model.endCardioStep()
                       })
         } else if step != nil {
@@ -69,15 +73,6 @@ struct CardioPage: View {
             ActionBar(primary: .init(title: "Finish", icon: "checkmark", id: .cardioFinish, run: finish))
         } else {
             ActionBar(primary: .init(title: "Start lifts", icon: "play.fill", id: .cardioLifts, run: next))
-        }
-    }
-
-    private func endLabel(_ step: CardioStep) -> String {
-        switch step.kind {
-        case .warmUp: return "Skip warm-up"
-        case .coolDown: return "Skip cool-down"
-        case .interval(let n, _): return "End interval \(n)"
-        case .steady: return "End " + (step.name.split(separator: " ").last.map(String.init)?.lowercased() ?? "step")
         }
     }
 

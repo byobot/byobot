@@ -5,6 +5,7 @@
 
 import AuthenticationServices
 import BackgroundTasks
+import ByobotGlance
 import ByobotKit
 import Foundation
 import SwiftUI
@@ -12,6 +13,9 @@ import UIKit
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// One for the app and for the Lock Screen's buttons, which can run it with no window open.
+    static let shared = AppModel()
+
     @Published private(set) var book = Book()
     @Published private(set) var ready = false
     /// Sample data in a store of its own, such as for App Review.
@@ -49,6 +53,9 @@ final class AppModel: ObservableObject {
     var syncing: Bool { syncRun != nil }
 
     let health = HealthKitReader()
+    let strap = Strap()
+    private var heartRates = HeartRateTrace()
+    private let lockScreen = LockScreen()
     private var store: Core?
     private var demoStore: Core?
     private var core: Core? { demoStore ?? store }
@@ -66,11 +73,12 @@ final class AppModel: ObservableObject {
 
     static let backgroundSync = "io.github.byobot.sync"
 
-    init() {
+    private init() {
         let account = Keychain.account()
         signedIn = SignedIn(account) { try Keychain.save($0) }
         server = account?.server
         opening = Task { await open() }
+        strap.onBeat = { [weak self] in self?.beat($0) }
     }
 
     static var version: String? { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String }
@@ -148,6 +156,8 @@ final class AppModel: ObservableObject {
             message = error.localizedDescription
         }
         UIApplication.shared.isIdleTimerDisabled = book.activeSession != nil
+        strap.follow(book.activeSession != nil)
+        showOnLockScreen()
     }
 
     private var bookDay: String?
@@ -466,32 +476,37 @@ final class AppModel: ObservableObject {
 
     // MARK: Working through a plan
 
-    /// Log a planned set, timed from `began` to now, else from when it became the next one, then start the rest that
-    /// follows it: `rest` seconds if given, where 0 is none, else the slot's own. No rest follows a warm-up or the
-    /// workout's last set.
+    /// Log a planned set, timed from `began`, else from when it became the next one, to `ended`, then start the rest
+    /// that follows it: `rest` seconds if given, where 0 is none, else the slot's own. No rest follows a warm-up or the
+    /// workout's last set. With a strap on, it takes the average heart rate.
     func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in planned: PlannedSession,
-             rest seconds: TimeInterval? = nil, began: Date? = nil) {
-        endRest()
+             rest seconds: TimeInterval? = nil, began: Date? = nil, ended: Date = Date()) {
+        endRest(at: ended)
         let began = began ?? [setBegan, arrived].compactMap { $0 }.max()
-        logSlot(slot, metrics: metrics, notes: notes, startedAt: began, in: planned)
+        var metrics = metrics
+        if let began, let average = heartRates.average(from: began, to: ended) {
+            metrics["heart_rate"] = .exact(Double(average), unit: "/min")
+        }
+        logSlot(slot, metrics: metrics, notes: notes, startedAt: began, endedAt: ended, in: planned)
         drafts[slot.id] = nil
         finishes += 1
-        setBegan = Date()
+        setBegan = ended
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }
         let seconds = seconds ?? (slot.isWarmUp ? nil : slot.restSeconds)
         if clock == nil, let seconds, seconds > 0, more {
-            rest = Countdown(startedAt: Date(), seconds: seconds, after: slot.id)
+            rest = Countdown(startedAt: ended, seconds: seconds, after: slot.id)
         }
     }
 
     /// A slot already logged, as when Log was tapped twice, is left as it is.
     private func logSlot(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil,
-                         in planned: PlannedSession) {
+                         endedAt: Date? = nil, in planned: PlannedSession) {
         write { core, book in
             guard let planned = book.plannedSession(planned.id) else { return }
             let workout = book.workout(planned)
             guard workout.slots.contains(where: { $0.id == slot.id && $0.logged == nil }) else { return }
-            try await core.log(slot, metrics: metrics, notes: notes, startedAt: startedAt, in: workout, book: book)
+            try await core.log(slot, metrics: metrics, notes: notes, startedAt: startedAt, endedAt: endedAt, in: workout,
+                               book: book)
         }
     }
 
@@ -532,6 +547,7 @@ final class AppModel: ObservableObject {
         setBegan = nil
         arrived = nil
         cardioClock = nil
+        heartRates = HeartRateTrace()
         stopClock()
     }
 
@@ -686,7 +702,7 @@ final class AppModel: ObservableObject {
         guard let clock = cardioClock, let (plan, step) = cardioStep,
               let planned = book.plannedSession(book.activeSession?.plannedSessionId) else { return }
         log(step.slot, metrics: step.logged(after: clock.elapsed(at: end)), in: planned, rest: step.rest ?? 0,
-            began: clock.startedAt)
+            began: clock.startedAt, ended: end)
         cardioClock = plan.clock(after: step, at: end, rest: rest)
         Haptics.done()
     }
@@ -701,6 +717,43 @@ final class AppModel: ObservableObject {
         } else if let end = clock.ranOut(step, by: now) {
             endCardioStep(at: end)
         }
+    }
+
+    private func beat(_ bpm: Int) {
+        if cardioClock?.isPaused != true { heartRates.add(bpm, at: Date()) }
+        tick()
+    }
+
+    /// The average heart rate of the cardio step on the clock.
+    func stepHeartRate(at now: Date) -> Int? {
+        cardioClock.flatMap { heartRates.average(from: $0.startedAt, to: now) }
+    }
+
+    private func showOnLockScreen() {
+        guard let session = book.activeSession, let start = Timestamp.date(session.startedAt),
+              let planned = book.plannedSession(session.plannedSessionId) else { return lockScreen.show(nil) }
+        lockScreen.show(book.workout(planned).glance(rest: rest, clock: cardioClock, heartRate: strap.bpm),
+                        name: planned.name, startedAt: start)
+    }
+
+    /// Do what a Lock Screen button says, after whatever ran out while the phone slept.
+    func control(_ action: Glance.Action) async {
+        await opening?.value
+        if let planned = book.activeSession?.plannedSessionId { pickUpCardio(in: planned) }
+        var before: CardioClock?
+        repeat {
+            before = cardioClock
+            tick()
+        } while cardioClock != before
+        switch action {
+        case .end: endCardioStep()
+        case .pause: pauseCardio()
+        case .resume: resumeCardio()
+        case .addRest: addRest()
+        case .skipRest: endRest()
+        }
+        await writing?.value
+        showOnLockScreen()
     }
 
     // MARK: Clocks
@@ -718,6 +771,14 @@ final class AppModel: ObservableObject {
         clockPhase = nil
     }
 
+    /// Move the timers on while a workout is under way, whatever screen shows.
+    func keepTime() async {
+        while !Task.isCancelled, book.activeSession != nil {
+            tick()
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
     /// Move the timers on: buzz when rest ends or a phase changes, and log clock work once it's done.
     func tick(now: Date = Date()) {
         if let rest, rest.isDone(at: now) {
@@ -725,6 +786,8 @@ final class AppModel: ObservableObject {
             Haptics.restOver()
         }
         tickCardio(now: now)
+        strap.tick(now: now)
+        showOnLockScreen()
         guard let running = clock, let planned = book.plannedSession(running.plannedSessionId) else { return }
         let workout = book.workout(planned)
         guard let timer = workout.clock(running.slotIds) else { return }

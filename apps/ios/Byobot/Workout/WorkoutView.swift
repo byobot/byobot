@@ -55,10 +55,7 @@ struct WorkoutView: View {
         .toolbar(.hidden, for: .tabBar)
         .onAppear { goToCardio() }
         .onChange(of: running) { goToCardio() }
-        .onReceive(ticker) { tick in
-            now = tick
-            model.tick(now: tick)
-        }
+        .onReceive(ticker) { now = $0 }
         .task(id: running) {
             if running { await model.followWorkout() }
         }

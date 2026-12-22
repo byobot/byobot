@@ -32,6 +32,7 @@ struct SummaryView: View {
                         Text("Skipped").foregroundStyle(.secondary).identifier(.summarySkipped)
                     }
                     ForEach(cardio.rows) { CardioSummaryRow(row: $0) }
+                    if let bpm = cardio.heartRate { LabeledContent("Average heart rate", value: "\(bpm) bpm") }
                 }
             }
             ForEach(summary.rows) { row in

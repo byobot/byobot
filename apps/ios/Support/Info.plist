@@ -28,10 +28,14 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>byobot reads your heart rate strap during a workout, to show your heart rate and save its average with each set.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>byobot reads your body measurements, heart, activity, mobility, vitals, sleep and workouts, to keep them in byobot with your training. It never reads nutrition or cycle tracking.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>byobot never writes to Apple Health. It only reads from it, to keep your measurements, sleep and workouts in byobot with your training.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -39,6 +43,7 @@
 	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>bluetooth-central</string>
 		<string>fetch</string>
 	</array>
 	<key>UILaunchScreen</key>

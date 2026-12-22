@@ -7,19 +7,24 @@ import SwiftUI
 
 @main
 struct ByobotApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var phase
 
-    init() { Style.setUpBars() }
+    init() {
+        Style.setUpBars()
+        WorkoutControl.run = { await AppModel.shared.control($0) }
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(model.strap)
                 .byobotStyle()
                 .task(id: phase == .active && model.book.activeSession != nil) {
                     if phase == .active, model.book.activeSession != nil { await model.followWorkout() }
                 }
+                .task(id: model.book.activeSession?.id) { await model.keepTime() }
         }
         .onChange(of: phase) { _, now in
             switch now {

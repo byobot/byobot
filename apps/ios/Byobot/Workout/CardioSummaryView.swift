@@ -18,6 +18,7 @@ struct CardioSummaryView: View {
                 HStack(spacing: Space.s) {
                     if let duration { stat("Time", CardioFormat.clock(duration)) }
                     if summary.intervals > 0 { stat("Intervals", "\(summary.intervalsDone)/\(summary.intervals)") }
+                    if let bpm = summary.heartRate { stat("Avg heart rate", "\(bpm)") }
                 }
                 VStack(spacing: 0) {
                     ForEach(summary.rows) { CardioSummaryRow(row: $0).frame(height: 40) }

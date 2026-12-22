@@ -49,6 +49,7 @@ struct SettingsView: View {
                 }
             }
             GymSection()
+            StrapSection()
             if !model.demo {
                 Section {
                     if model.healthEnabled {
