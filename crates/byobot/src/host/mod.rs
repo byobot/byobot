@@ -16,11 +16,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::Router;
 use byobot_core::error::Error;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, Semaphore};
 
@@ -187,17 +189,22 @@ pub fn run(host: Host, listen: &str) -> Result<Value, Error> {
                 continue;
             };
             let Ok(permit) = room.clone().try_acquire_owned() else { continue };
-            let service = TowerToHyperService::new(router.clone());
+            let router = router.clone();
             tokio::spawn(async move {
-                let _ = http1::Builder::new()
-                    .timer(TokioTimer::new())
-                    .header_read_timeout(HEADERS)
-                    .serve_connection(TokioIo::new(stream), service)
-                    .await;
+                connection(stream, router).await;
                 drop(permit);
             });
         }
     })
+}
+
+/// Answer one connection's requests until either side closes it.
+async fn connection(stream: impl AsyncRead + AsyncWrite + Unpin, router: Router) {
+    let _ = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(HEADERS)
+        .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+        .await;
 }
 
 /// The lock a running server holds on its home for as long as it runs; None if one already holds it.
