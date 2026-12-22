@@ -51,7 +51,7 @@ final class SampleFlowTests: XCTestCase {
         driver.openTab("progress")
         let map = driver.find("progress.body_map")
         XCTAssertTrue(map.waitForExistence(timeout: 10))
-        XCTAssertTrue(map.label.contains("quads 1.5 sets"), "one squat set, and the goblet squat warm-up adds nothing: \(map.label)")
+        XCTAssertTrue(map.label.contains("quads 0.8 sets"), "a quarter set a week more for one squat set, none for the warm-up: \(map.label)")
         driver.shot("09 progress, warm-up left out")
     }
 

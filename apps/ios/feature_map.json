@@ -85,7 +85,7 @@
     {"prefix": "progress.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.effort", "suffix": "the effort id"},
     {"prefix": "workout.exercise", "suffix": "the exercise's first block id"},
-    {"prefix": "workout.swap", "suffix": "the activity id"},
+    {"prefix": "workout.swap", "suffix": "an exercise's activity id, or a warm-up drill's planned effort id"},
     {"prefix": "workout.drill", "suffix": "the planned effort id"},
     {"prefix": "workout.set_row", "suffix": "the planned effort id and its round, joined by an underscore"},
     {"prefix": "workout.effort", "suffix": "the choice, lowercase, other characters as underscores"},

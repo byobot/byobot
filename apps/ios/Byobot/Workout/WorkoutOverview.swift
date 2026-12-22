@@ -40,7 +40,6 @@ struct WorkoutOverview: View {
                                 .tint(Style.dangerFill)
                         }
                     }
-                    .identifier(AccessibilityId.child(.workoutExercise, station.id))
             }
             .onMove { from, to in
                 guard running, let first = from.first else { return }
@@ -197,6 +196,7 @@ private struct StationRow: View {
                     OverviewRow(number: item.number, name: workout.name(item.id),
                                 meta: WorkoutNames.meta(slots, swapped: first?.plannedActivityId != nil),
                                 done: !slots.isEmpty && slots.allSatisfy { $0.logged != nil }, grouped: true,
+                                nameId: AccessibilityId.child(.workoutExercise, station.id),
                                 swapId: AccessibilityId.child(.workoutSwap, item.id),
                                 onSwap: {
                                     guard let slot = first else { return }
@@ -209,6 +209,7 @@ private struct StationRow: View {
             let swapped = station.slots.first?.plannedActivityId
             OverviewRow(number: item.number, name: workout.name(item.id),
                         meta: WorkoutNames.meta(station.working, swapped: swapped != nil), done: station.done,
+                        nameId: AccessibilityId.child(.workoutExercise, station.id),
                         swapId: AccessibilityId.child(.workoutSwap, item.id),
                         onSwap: { swap(.exercise(station)) })
         }
@@ -235,6 +236,8 @@ private struct DrillRow: View {
                 Text(WorkoutNames.target(slot.effort.metrics)).font(.footnote).foregroundStyle(Style.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .identifier(AccessibilityId.child(.workoutDrill, slot.effort.id))
             Button {
                 swap(Swapping(targets: [slot.effort.id], activityId: slot.activityId,
                               plannedActivityId: slot.plannedActivityId))
@@ -251,7 +254,6 @@ private struct DrillRow: View {
         }
         .padding(.vertical, 7)
         .frame(minHeight: 48)
-        .identifier(AccessibilityId.child(.workoutDrill, slot.effort.id))
     }
 }
 

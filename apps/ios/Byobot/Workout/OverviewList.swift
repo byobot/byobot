@@ -41,6 +41,8 @@ struct OverviewRow: View {
     var done = false
     /// In a superset, whose numbers sit on a pink wash.
     var grouped = false
+    /// The identifier of its name and what's planned, which stay apart from its swap button's.
+    var nameId: String?
     var swapId: String?
     var onSwap: (() -> Void)?
 
@@ -67,6 +69,8 @@ struct OverviewRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .identifier(nameId ?? "")
             if let onSwap {
                 Button(action: onSwap) {
                     Image(systemName: "arrow.left.arrow.right")

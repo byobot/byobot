@@ -240,7 +240,6 @@ private struct ExercisePage: View {
                     Button(role: .destructive) { delete(slot) } label: { Text("Delete") }
                 }
             }
-            .identifier(AccessibilityId.child(.workoutSetRow, slots.first?.id ?? ""))
         case .folded(let count):
             Button {
                 withAnimation(Motion.change) { warmUpsOpen.toggle() }
