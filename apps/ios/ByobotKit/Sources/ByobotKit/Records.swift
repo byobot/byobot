@@ -69,7 +69,7 @@ extension Record where Payload == PlannedSessionPayload {
 
 extension Record where Payload == ActivityPayload {
     /// A run, a ride or time on a machine, done on a clock.
-    public var isCardio: Bool { tags?.contains("cardio") == true }
+    public var isCardio: Bool { payload.tags?.contains("cardio") == true }
 
     /// Its load type and the kit it needs; your own body you always have.
     public var needs: [String] {

@@ -160,7 +160,7 @@ final class CardioTests: XCTestCase {
         }
         let plan = try self.plan(track(["e_warm": [1: done("e_warm", 1, 600)],
                                    "e_800": [1: done("e_800", 1, 228), 2: done("e_800", 2, 240)]]))
-        XCTAssertEqual(plan.estimate, 600 + 6 * 232 + 5 * 90 + 600)
+        XCTAssertEqual(plan.estimate, 3042, "each step, an 800 at its slowest, and the rests")
         XCTAssertEqual(plan.steps[1].plan, "800 m · target 3:44–3:52")
         let summary = CardioSummary(plan: plan)
         XCTAssertEqual(summary.rows.map(\.title), ["Warm-up", "Interval 1", "Interval 2"])
