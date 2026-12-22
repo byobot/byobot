@@ -23,6 +23,8 @@ public struct Book: Sendable {
     public var swappedFrom: [String: String]
     /// The workout in progress changed since it started: a swap, a move, an exercise added or taken out.
     public var changedSinceStart = false
+    /// The blocks of each session you changed before starting it, as they were planned.
+    public var asPlanned: [String: [Block]] = [:]
     /// The last time you did each activity of the session you're in, before it started.
     public var lastTimes: [String: LastTime]
     /// The equipment where you are; nil until you pick a gym.
@@ -76,8 +78,29 @@ public struct Book: Sendable {
 
     public func workout(_ planned: PlannedSession) -> Workout {
         let live = activeSession?.plannedSessionId == planned.id
-        return Workout(session: planned, swappedFrom: live ? swappedFrom : [:], logged: logged(for: planned),
+        let swapped = asPlanned[planned.id].map { Self.swapped($0, to: planned.blocks) } ?? (live ? swappedFrom : [:])
+        return Workout(session: planned, running: live, swappedFrom: swapped, logged: logged(for: planned),
                        library: activities)
+    }
+
+    private static func swapped(_ before: [Block], to now: [Block]) -> [String: String] {
+        let planned = Dictionary(before.flatMap(\.efforts).map { ($0.id, $0.activityId) }, uniquingKeysWith: { a, _ in a })
+        var out: [String: String] = [:]
+        for effort in now.flatMap(\.efforts) {
+            if let activity = planned[effort.id], activity != effort.activityId { out[effort.id] = activity }
+        }
+        return out
+    }
+
+    /// The session isn't what was planned any more, by a change before or after its start.
+    public func changed(_ planned: PlannedSession) -> Bool {
+        if let before = asPlanned[planned.id] { return before != planned.blocks }
+        return activeSession?.plannedSessionId == planned.id && changedSinceStart
+    }
+
+    /// You finished its workout, so it's no longer a plan to change.
+    public func isDone(_ planned: PlannedSession) -> Bool {
+        finishedSessions.contains { $0.plannedSessionId == planned.id }
     }
 
     /// What has been logged against each planned effort and round.
@@ -181,6 +204,17 @@ public struct GymEquipment: Decodable, Equatable, Sendable {
     /// Every item to show: what the activities need, and what the gym has or lacks.
     public func items(_ book: Book) -> [String] {
         Set(book.allEquipment).union(equipment ?? []).union(lacks).sorted()
+    }
+}
+
+extension Book {
+    /// The other cardio activities, by name, with the equipment each needs that this gym lacks.
+    public func cardioSwaps(for activityId: String) -> [Alternative] {
+        activities.filter { $0.isCardio && $0.id != activityId }
+            .sorted { $0.name < $1.name }
+            .map { a in
+                Alternative(id: a.id, name: a.name, targets: nil, missingEquipment: a.needs.filter { !(gym?.has($0) ?? true) })
+            }
     }
 }
 

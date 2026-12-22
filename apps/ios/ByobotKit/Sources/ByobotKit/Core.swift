@@ -5,9 +5,11 @@
 import ByobotCore
 import Foundation
 
-/// What the app keeps beside the store: how far Apple Health was read.
+/// What the app keeps beside the store: how far Apple Health was read, and what your changes before a workout changed.
 public struct Prefs: Codable, Equatable, Sendable {
     public var health = HealthState()
+    /// The blocks of each session you changed before starting it, as they were planned, until you finish it.
+    public var asPlanned: [String: [Block]]?
 
     public init() {}
 }
@@ -102,6 +104,7 @@ public actor Core {
             plannedSessions: planned, sessions: sessions, efforts: try list("effort", ["since": day(-30)]),
             conflicts: try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items,
             health: prefs.health)
+        book.asPlanned = prefs.asPlanned ?? [:]
         if let here = book.location(book.currentLocationId) {
             book.gym = try equipment(at: here.id)
         }
@@ -225,6 +228,7 @@ public actor Core {
         done.status = .completed
         if let notes, !notes.isEmpty { done.notes = notes }
         try update("session", session.id, from: session.payload, to: done)
+        if let planned = session.plannedSessionId, prefs.asPlanned?.removeValue(forKey: planned) != nil { try savePrefs() }
         return session.id
     }
 
@@ -259,42 +263,57 @@ public actor Core {
                             "choice": .string(version.id), "seen": .array(conflict.versions.map { .string($0.id) })])
     }
 
-    /// Do `activityId` in place of a planned effort; the activity it started with takes it back.
-    public func swap(_ effortId: String, to activityId: String, reason: String? = nil) throws {
+    /// Run a `workout` command on `workout`, keeping its blocks as they were planned if it hasn't started. The event
+    /// that did it, to undo.
+    @discardableResult
+    private func change(_ workout: Workout, _ command: String, _ args: [String: JSONValue]) throws -> String? {
+        let id = workout.session.id
+        if !workout.running, prefs.asPlanned?[id] == nil {
+            prefs.asPlanned = (prefs.asPlanned ?? [:]).merging([id: workout.session.blocks]) { a, _ in a }
+            try savePrefs()
+        }
+        return try eventId(run("workout " + command, args.merging(["planned_session": .string(id)]) { a, _ in a }))
+    }
+
+    /// Do `activityId` in place of a planned effort; an activity it had before takes back its targets.
+    public func swap(_ effortId: String, to activityId: String, reason: String? = nil, in workout: Workout) throws {
         var args: [String: JSONValue] = ["effort": .string(effortId), "to": .string(activityId)]
         if let reason, !reason.isEmpty { args["reason"] = .string(reason) }
-        try run("workout swap", args)
+        try change(workout, "swap", args)
     }
 
     /// Move a block, or an exercise within its superset, to `position`, counting from 1.
-    public func move(_ id: String, to position: Int) throws {
-        try run("workout move", ["id": .string(id), "to": .number(Double(position))])
+    public func move(_ id: String, to position: Int, in workout: Workout) throws {
+        try change(workout, "move", ["id": .string(id), "to": .number(Double(position))])
     }
 
-    /// Add `activityId` to the workout in progress: a set in the block `to`, else an exercise with `rounds` sets in a
-    /// block of its own; at `at` counting from 1, else at the end. The event that did it, to undo.
-    @discardableResult
+    /// Add `activityId` to `workout`: a set in the block `to`, else an exercise with `rounds` sets in a block of its own;
+    /// at `at` counting from 1, else at the end.
     public func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
-                    warmup: Bool = false, rounds: Int? = nil) throws -> String? {
+                    warmup: Bool = false, rounds: Int? = nil, in workout: Workout) throws {
         var args: [String: JSONValue] = ["activity": .string(activityId)]
         if let block { args["to"] = .string(block) }
         if let position { args["at"] = .number(Double(position)) }
         if let targets, !targets.isEmpty { args["targets"] = try .of(targets) }
         if warmup { args["warmup"] = .bool(true) }
         if let rounds { args["rounds"] = .number(Double(rounds)) }
-        return try eventId(run("workout add", args))
+        try change(workout, "add", args)
     }
 
-    /// Take an exercise, set or block not done yet out of the workout in progress. The event that did it, to undo.
-    @discardableResult
-    public func remove(_ id: String) throws -> String? {
-        try eventId(run("workout remove", ["id": .string(id)]))
+    /// Take an exercise, set or block not done yet out of `workout`. The event that did it, to undo.
+    public func remove(_ id: String, in workout: Workout) throws -> String? {
+        try change(workout, "remove", ["id": .string(id)])
     }
 
-    /// Change the number of sets of a block in the workout in progress. The event that did it, to undo.
+    /// Change the targets or rounds of a block or a planned effort. The event that did it, to undo.
     @discardableResult
-    public func setRounds(_ rounds: Int, of block: String) throws -> String? {
-        try eventId(run("workout change", ["id": .string(block), "rounds": .number(Double(rounds))]))
+    public func change(_ part: TargetChange, in workout: Workout) throws -> String? {
+        var args: [String: JSONValue] = ["id": .string(part.id)]
+        if let rounds = part.rounds { args["rounds"] = .number(Double(rounds)) }
+        if !part.targets.isEmpty {
+            args["targets"] = .object(try part.targets.mapValues { try $0.map { try JSONValue.of($0) } ?? .null })
+        }
+        return try change(workout, "change", args)
     }
 
     /// Keep the workout in progress, as it now stands, for the coming sessions of its name in its plan.

@@ -10,7 +10,7 @@ public struct Slot: Identifiable, Equatable, Sendable {
     public var effort: PlannedEffort
     public var round: Int
     public var rounds: Int
-    /// The activity the workout started with, when it was swapped since.
+    /// The activity it was planned with, when it was swapped since.
     public var plannedActivityId: String?
     public var logged: PerformedEffort?
     /// The last effort of its block in this round, so the block's rest follows it.
@@ -36,7 +36,7 @@ public struct Slot: Identifiable, Equatable, Sendable {
 public struct Exercise: Identifiable, Equatable, Sendable {
     public var block: Block
     public var effort: PlannedEffort
-    /// The activity the workout started with, when it was swapped since.
+    /// The activity it was planned with, when it was swapped since.
     public var plannedActivityId: String?
     public var done: Int
     public var total: Int
@@ -46,14 +46,17 @@ public struct Exercise: Identifiable, Equatable, Sendable {
 
 public struct Workout: Sendable {
     public let session: PlannedSession
-    /// Each planned effort swapped since the workout started, to the activity it started with.
+    /// It's the workout in progress, not one still to start.
+    public let running: Bool
+    /// Each planned effort swapped by you or your agent, to the activity it was planned with.
     public let swappedFrom: [String: String]
     public let logged: [String: [Int: PerformedEffort]]
     public let library: [Activity]
 
-    public init(session: PlannedSession, swappedFrom: [String: String] = [:],
+    public init(session: PlannedSession, running: Bool = false, swappedFrom: [String: String] = [:],
                 logged: [String: [Int: PerformedEffort]] = [:], library: [Activity] = []) {
         self.session = session
+        self.running = running
         self.swappedFrom = swappedFrom
         self.logged = logged
         self.library = library
