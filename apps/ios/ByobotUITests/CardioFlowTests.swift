@@ -16,6 +16,10 @@ final class CardioFlowTests: XCTestCase {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
+        let day = driver.find("week.session.track_800s")
+        XCTAssertTrue(day.waitForExistence(timeout: 10))
+        XCTAssertTrue(day.label.contains("6 intervals"), day.label)
+        driver.shot("10 this week")
         driver.tap("week.session.track_800s")
         XCTAssertTrue(driver.find("cardio.part.demo_track_800s").waitForExistence(timeout: 15))
         driver.tap("cardio.part.demo_track_800s")
@@ -81,7 +85,7 @@ final class CardioFlowTests: XCTestCase {
     }
 
     func testARunThenLiftsInOneWorkout() {
-        driver.launch("sample")
+        driver.launch("sample", "strap")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
         let day = driver.find("week.session.run_and_legs")
@@ -104,6 +108,7 @@ final class CardioFlowTests: XCTestCase {
         driver.shot("21 mixed run")
         driver.tap("workout.next")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Goblet Squat"))
+        XCTAssertNotNil(driver.showing("strap.bpm"), "the heart rate on a lift's page")
         driver.shot("22 mixed lift, run under way")
         driver.tap("cardio.bar")
         driver.tapShowing("cardio.end")

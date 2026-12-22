@@ -150,10 +150,10 @@
       "steps": [
         "Launch sample and strap, open the This Week tab, tap week.session.track_800s and workout.start.",
         "strap.bpm shows at the top and strap.now and strap.average under the clock. Tap cardio.end for the first interval.",
-        "Lock the phone. The Lock Screen shows the interval's clock, target and heart rate. Tap Pause, then Resume, then End interval 1: Rest shows with Skip rest.",
-        "Open byobot: workout.rest shows. Tap workout.rest_skip, cardio.pause and cardio.finish. The summary has the average heart rate."
+        "Lock the phone. The Lock Screen shows the interval's clock, target and heart rate. Tap Pause, then Resume, then End interval 1. Rest shows: tap +30s, then Skip rest, and interval 2 starts.",
+        "Open byobot: cardio.caption says interval 2. Tap cardio.pause and cardio.finish. The summary has the average heart rate."
       ],
-      "identifiers": ["week.session", "workout.start", "strap.bpm", "strap.now", "strap.average", "cardio.end", "workout.rest", "workout.rest_skip", "cardio.pause", "cardio.finish", "cardio.summary_heading"]
+      "identifiers": ["week.session", "workout.start", "strap.bpm", "strap.now", "strap.average", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish", "cardio.summary_heading"]
     },
     {
       "id": "today",

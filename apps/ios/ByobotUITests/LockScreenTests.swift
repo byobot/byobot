@@ -26,7 +26,7 @@ final class LockScreenTests: XCTestCase {
         let caption = driver.find("cardio.caption")
         let interval = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 1 OF 6 · 800 M"),
                                                  object: caption)
-        driver.test.wait(for: [interval], timeout: 15)
+        wait(for: [interval], timeout: 15)
         driver.shot("30 interval with a strap")
 
         XCUIDevice.shared.press(.home)
@@ -48,12 +48,17 @@ final class LockScreenTests: XCTestCase {
         press(resume)
         XCTAssertTrue(pause.waitForExistence(timeout: 20))
         press(springboard.buttons["End interval 1"])
-        XCTAssertTrue(springboard.buttons["Skip rest"].waitForExistence(timeout: 20))
+        let skip = springboard.buttons["Skip rest"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 20))
+        press(springboard.buttons["+30s"])
         driver.shot("34 Lock Screen, rest")
+        press(skip)
+        XCTAssertTrue(springboard.buttons["End interval 2"].waitForExistence(timeout: 20))
 
         driver.app.activate()
-        XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 20), "the app ended the interval too")
-        driver.tap("workout.rest_skip")
+        let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 2 OF 6 · 800 M"),
+                                               object: caption)
+        wait(for: [second], timeout: 20)
         driver.tap("cardio.pause")
         driver.tap("cardio.finish")
         XCTAssertTrue(driver.find("cardio.summary_heading").waitForExistence(timeout: 15))
