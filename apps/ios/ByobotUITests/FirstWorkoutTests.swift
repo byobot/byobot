@@ -57,9 +57,11 @@ final class FirstWorkoutTests: XCTestCase {
         if driver.find("workout.rest_skip").waitForExistence(timeout: 10) { driver.tap("workout.rest_skip") }
         driver.page(to: "workout.finish")
         driver.tapShowing("workout.finish")
+        XCTAssertTrue(driver.find("save_changes.question").waitForExistence(timeout: 10), "the agent changed the workout")
+        driver.shot("6 keep the changes?")
         driver.tap("save_changes.once")
         XCTAssertTrue(driver.find("summary.close").waitForExistence(timeout: 10), "the session's summary")
-        driver.shot("6 finished")
+        driver.shot("7 finished")
         driver.tap("summary.close")
 
         driver.openSettings()
@@ -67,7 +69,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.tap("settings.sync")
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
-        driver.shot("7 sent")
+        driver.shot("8 sent")
 
         driver.tap("settings.whoop", timeout: 30)
         let browsers = [driver.app, XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")]
@@ -75,7 +77,7 @@ final class FirstWorkoutTests: XCTestCase {
             browsers.contains { $0.links["Continue to WHOOP"].exists }
         }, object: nil)
         wait(for: [shown], timeout: 60)
-        driver.shot("8 whoop")
+        driver.shot("9 whoop")
         let close = try XCTUnwrap(browsers.first { $0.buttons["Close"].exists }, "the browser's Close button")
         close.buttons["Close"].tap()
         driver.tap("settings.invite", timeout: 30)
@@ -85,7 +87,7 @@ final class FirstWorkoutTests: XCTestCase {
         invitee.typeText("guest")
         driver.tap("invite.send")
         XCTAssertTrue(driver.find("invite.link").waitForExistence(timeout: 30), "the link for guest to set a password")
-        driver.shot("9 invited")
+        driver.shot("10 invited")
         driver.tap("invite.done")
     }
 }

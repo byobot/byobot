@@ -437,15 +437,25 @@ final class AppModel: ObservableObject {
 
     /// Finish the session you're in; the session as it ended.
     @discardableResult
+    /// Changes that can't be kept, as when no session of the same name is coming, still let the workout finish.
     func finish(notes: String? = nil, keepChanges: Bool = false) async -> PerformedSession? {
         endRest()
-        clearWorkout()
         let id = Box()
+        let unkept = Box()
         await write { core, book in
-            if keepChanges { try await core.keep() }
+            if keepChanges {
+                do {
+                    try await core.keep()
+                } catch {
+                    unkept.value = error.localizedDescription
+                }
+            }
             id.value = try await core.finish(notes: notes, in: book)
         }.value
-        return book.sessions.first { $0.id == id.value }
+        guard let session = book.sessions.first(where: { $0.id == id.value }) else { return nil }
+        clearWorkout()
+        if let problem = unkept.value { message = problem }
+        return session
     }
 
     private final class Box: @unchecked Sendable {

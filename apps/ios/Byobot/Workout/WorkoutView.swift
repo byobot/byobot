@@ -109,7 +109,7 @@ struct WorkoutView: View {
         let workout = model.book.workout(planned)
         let extras = model.book.activeSession.map { model.book.extras(inSession: $0.id) } ?? []
         Task {
-            let performed = await model.finish(keepChanges: keeping)
+            guard let performed = await model.finish(keepChanges: keeping) else { return }
             paging = false
             summary = workout.summary(extras: extras, performed: performed)
         }
