@@ -2,7 +2,7 @@
 
 The SwiftUI app. It logs workouts against your plan in the byobot core's store on the phone, and reads body measurements, heart, activity, mobility, vitals, sleep and workouts from Apple Health, but not nutrition or cycle tracking. The store is kept out of device backups. The app logs nothing until you sign in to a `byobot host` server and the phone takes a copy of its logbook. From then on it logs offline too and syncs over HTTPS: when you open the app, a few seconds after you log, and now and then in the background. Signing out ends the app's approval on the server, when it can reach it, and removes the phone's copy; it warns first when changes haven't reached the server. The account stays in the phone's Keychain, so the app opens signed in again after a reinstall. Export logbook, under Server, shares the phone's whole logbook as a `byobot export` file.
 
-`ByobotKit` is a thin Swift package over the core: one actor owns the store, off the main thread. `Byobot/` is the UI.
+`ByobotKit` is a thin Swift package over the core: one actor owns the store, off the main thread. `Byobot/` is the UI. `ByobotWidgets/` is the workout on the Lock Screen and in the Dynamic Island. Its buttons run in the app. It shares `Shared/` and the package's `ByobotGlance` with the app and doesn't carry the core.
 
 ## Build and test
 
@@ -28,7 +28,7 @@ DEVELOPMENT_TEAM = ABCDE12345
 BYOBOT_BUNDLE_ID = com.example.byobot
 ```
 
-HealthKit works with a free or paid Apple developer account.
+HealthKit works with a free or paid Apple developer account. Xcode signs the widget with the same team, under your app id with `.widgets` after it.
 
 ## TestFlight
 
@@ -36,4 +36,4 @@ With a paid account, pick Any iOS Device, then Product > Archive. In the Organiz
 
 **Look around with sample data**, on Today or in Settings, opens a sample plan and history in a store of its own, for App Review or a first look. Settings has Leave the demo.
 
-`feature_map.json` lists each screen, how to open it and the accessibility identifiers the views share with the UI tests (`Byobot/AccessibilityId.swift`). A debug build also accepts the launch arguments in that file, so a test or an agent can open signed out (`-byobot-fresh`), on the sample (`-byobot-sample`) or on a record two writers changed (`-byobot-sample-conflict`). A release build ignores them.
+`feature_map.json` lists each screen, how to open it and the accessibility identifiers the views share with the UI tests (`Byobot/AccessibilityId.swift`). A debug build also accepts the launch arguments in that file, so a test or an agent can open signed out (`-byobot-fresh`), on the sample (`-byobot-sample`) or on a record two writers changed (`-byobot-sample-conflict`), and can add a made-up heart rate strap (`-byobot-sample-strap`). A release build ignores them.

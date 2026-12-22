@@ -42,9 +42,15 @@ The last page finishes the workout. If you changed anything since it was planned
 
 A run, a ride, a row or time on a machine has one page. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom. You can swipe to another page while the clock runs. A bar at the bottom shows the time and takes you back. **Start lifts** moves on once the cardio is done.
 
+The step also shows on your Lock Screen and in the Dynamic Island. You can pause, end an interval or skip a rest there without unlocking the phone. Lifting shows the set to do and the rest timer.
+
 The app guides you and keeps time. It doesn't track distance or pace by GPS. Those come in afterward from Apple Health and WHOOP. The rest you take is saved as the time you actually rested.
 
 The overview can swap the steps still to come to another cardio machine. It can also add a warm-up, intervals, a steady stretch or a cool-down.
+
+## Heart rate strap
+
+**Connect a strap** in Settings finds a Bluetooth heart rate strap you're wearing. The app connects to it by itself when a workout starts. Your heart rate then shows at the top of each page. A run also shows your zone and the step's average. Zones are shares of the highest heart rate in your workouts of the last year. Each set and each step saves its average.
 
 ## Logging and sync
 
