@@ -463,7 +463,36 @@ fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// Accounts that commit here and aren't people.
+const AGENTS: [&str; 4] = ["Claude", "Cursor Agent", "cursoragent", "The byobot Authors"];
+
+/// The first names of the people who have committed.
+fn people(repo: &Path) -> Result<BTreeSet<String>, String> {
+    Ok(git(repo, &["log", "--all", "--format=%an"])?
+        .lines()
+        .filter(|n| !AGENTS.contains(n) && !n.ends_with("[bot]"))
+        .filter_map(|n| n.split(' ').next())
+        .filter(|n| n.len() > 2 && n.chars().all(char::is_alphabetic))
+        .map(String::from)
+        .collect())
+}
+
+/// Where `text` credits a decision to one of `people` by name.
+fn credits(text: &str, people: &BTreeSet<String>) -> Result<Vec<String>, String> {
+    if people.is_empty() {
+        return Ok(vec![]);
+    }
+    let names = people.iter().map(String::as_str).collect::<Vec<_>>().join("|");
+    let re = Regex::new(&format!(r"\b({names})(['’]s\b| (approved|asked|chose|decided|picked|said|wants|wanted)\b)"))
+        .map_err(|e| format!("the names pattern: {e}"))?;
+    Ok(re
+        .find_iter(text)
+        .map(|m| format!("a person's name, {}; give the reason, not who", masked(m.as_str())))
+        .collect())
+}
+
 fn commits(repo: &Path, base: &str, found: &mut Vec<String>) -> Result<(), String> {
+    let people = people(repo)?;
     for sha in git(repo, &["rev-list", &format!("{base}..HEAD")])?.lines() {
         let meta = git(repo, &["show", "-s", "--format=%ae%n%ce%n%P%n%B", sha])?;
         let mut lines = meta.lines();
@@ -480,7 +509,8 @@ fn commits(repo: &Path, base: &str, found: &mut Vec<String>) -> Result<(), Strin
         if parents.split(' ').count() == 1 {
             conventional(message.first().unwrap_or(&""))?.into_iter().for_each(&mut say);
         }
-        personal(&message.join("\n"))?.into_iter().for_each(&mut say);
+        let message = message.join("\n");
+        personal(&message)?.into_iter().chain(credits(&message, &people)?).for_each(&mut say);
         let diff = git(repo, &["show", "--format=", "--unified=0", "--no-renames", sha])?;
         let mut path = "";
         let mut added = vec![];
@@ -498,15 +528,24 @@ fn commits(repo: &Path, base: &str, found: &mut Vec<String>) -> Result<(), Strin
     Ok(())
 }
 
-fn pull_request(found: &mut Vec<String>) -> Result<(), String> {
+fn pull_request(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let people = people(repo)?;
     if let Some(title) = var("PR_TITLE") {
-        conventional(&title)?.into_iter().chain(personal(&title)?).for_each(|w| found.push(format!("the title: {w}")));
+        conventional(&title)?
+            .into_iter()
+            .chain(personal(&title)?)
+            .chain(credits(&title, &people)?)
+            .for_each(|w| found.push(format!("the title: {w}")));
     }
     if let Some(author) = var("PR_AUTHOR") {
         let body = var("PR_BODY").unwrap_or_default();
         let proof = if owes_proof(&author, var("PR_DRAFT").as_deref()) { proof(&body) } else { None };
-        proof.into_iter().chain(personal(&body)?).for_each(|w| found.push(format!("the body: {w}")));
+        proof
+            .into_iter()
+            .chain(personal(&body)?)
+            .chain(credits(&body, &people)?)
+            .for_each(|w| found.push(format!("the body: {w}")));
     }
     if let Some(branch) = var("PR_BRANCH") {
         personal(&branch)?.into_iter().for_each(|w| found.push(format!("the branch: {w}")));
@@ -541,7 +580,7 @@ fn gather(repo: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
         commits(repo, base, &mut found)?;
         found.extend(crate::frozen::check(repo, base)?);
     }
-    pull_request(&mut found)?;
+    pull_request(repo, &mut found)?;
     Ok(found)
 }
 
@@ -587,6 +626,18 @@ mod tests {
         assert!(!has_metadata(&png(b"IDAT")) && has_metadata(&png(b"tEXt")) && has_metadata(&png(b"eXIf")));
         assert!(has_metadata(b"\xff\xd8\xff\xe1\0\x10Exif\0\0") && !has_metadata(b"\xff\xd8\xff\xdb"));
         assert!(!has_metadata(b"\x89PNG\r\n\x1a\n\0\0"), "cut short");
+    }
+
+    #[test]
+    fn decisions_name_no_one() {
+        let people = BTreeSet::from(["Sam".to_string()]);
+        for planted in ["Sam's decision 3 from the review", "per Sam’s call", "Sam picked the wider one"] {
+            assert_eq!(credits(planted, &people).unwrap().len(), 1, "{planted}");
+        }
+        for ok in ["Co-authored-by: Sam Lee <1+sam@users.noreply.github.com>", "the maintainer picked it", "Same's"] {
+            assert!(credits(ok, &people).unwrap().is_empty(), "{ok}");
+        }
+        assert!(credits("Sam's", &BTreeSet::new()).unwrap().is_empty());
     }
 
     #[test]
