@@ -20,7 +20,7 @@ struct WeekView: View {
             if let active = model.book.activeSession {
                 NavigationLink {
                     if let id = active.plannedSessionId {
-                        WorkoutScreen(plannedId: id)
+                        WorkoutView(plannedId: id)
                     } else {
                         SessionView(plannedId: nil)
                     }
@@ -77,7 +77,7 @@ private struct DayRow: View {
         } else {
             ForEach(sessions) { session in
                 NavigationLink {
-                    WorkoutScreen(plannedId: session.id)
+                    WorkoutView(plannedId: session.id)
                 } label: {
                     row(today: today) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -114,9 +114,8 @@ private struct DayRow: View {
     }
 
     private func detail(_ session: PlannedSession) -> String {
-        let total = session.plannedCount
-        let done = model.book.logged(for: session).values.reduce(0) { $0 + $1.count }
-        return done == 0 ? "\(total) set\(total == 1 ? "" : "s")" : "\(min(done, total)) of \(total) sets done"
+        let workout = model.book.workout(session)
+        return workout.done == 0 ? workout.size : workout.progress
     }
 
     @ViewBuilder
