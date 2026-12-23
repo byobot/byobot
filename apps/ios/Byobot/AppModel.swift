@@ -5,6 +5,7 @@
 
 import AuthenticationServices
 import BackgroundTasks
+import ByobotGlance
 import ByobotKit
 import Foundation
 import SwiftUI
@@ -12,6 +13,9 @@ import UIKit
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// One for the app and for the Lock Screen's buttons, which can run it with no window open.
+    static let shared = AppModel()
+
     @Published private(set) var book = Book()
     @Published private(set) var ready = false
     /// Sample data in a store of its own, such as for App Review.
@@ -51,6 +55,7 @@ final class AppModel: ObservableObject {
     let health = HealthKitReader()
     let strap = Strap()
     private var heartRates = HeartRateTrace()
+    private let lockScreen = LockScreen()
     private var store: Core?
     private var demoStore: Core?
     private var core: Core? { demoStore ?? store }
@@ -68,7 +73,7 @@ final class AppModel: ObservableObject {
 
     static let backgroundSync = "io.github.byobot.sync"
 
-    init() {
+    private init() {
         let account = Keychain.account()
         signedIn = SignedIn(account) { try Keychain.save($0) }
         server = account?.server
@@ -152,6 +157,7 @@ final class AppModel: ObservableObject {
         }
         UIApplication.shared.isIdleTimerDisabled = book.activeSession != nil
         strap.follow(book.activeSession != nil)
+        showOnLockScreen()
     }
 
     private var bookDay: String?
@@ -723,6 +729,40 @@ final class AppModel: ObservableObject {
         cardioClock.flatMap { heartRates.average(from: $0.startedAt, to: now) }
     }
 
+    private func showOnLockScreen() {
+        guard let session = book.activeSession, let start = Timestamp.date(session.startedAt),
+              let planned = book.plannedSession(session.plannedSessionId) else { return lockScreen.show(nil) }
+        lockScreen.show(glance(of: planned), name: planned.name, startedAt: start)
+    }
+
+    private func glance(of planned: PlannedSession) -> Glance {
+        book.workout(planned).glance(rest: rest, clock: cardioClock, heartRate: strap.bpm)
+    }
+
+    /// Do what a Lock Screen button says, after whatever ran out while the phone slept. A button the workout has moved
+    /// past, pressed twice or late, does nothing.
+    func control(_ control: Glance.Control) async {
+        await opening?.value
+        guard let planned = book.plannedSession(book.activeSession?.plannedSessionId) else { return }
+        pickUpCardio(in: planned.id)
+        var before: CardioClock?
+        repeat {
+            before = cardioClock
+            tick()
+        } while cardioClock != before
+        guard glance(of: planned).now.controls.contains(control) else { return showOnLockScreen() }
+        switch control.action {
+        case .end: endCardioStep()
+        case .pause: pauseCardio()
+        case .resume: resumeCardio()
+        case .addRest: addRest()
+        case .skipRest: endRest()
+        }
+        await writing?.value
+        showOnLockScreen()
+        await lockScreen.settle()
+    }
+
     // MARK: Clocks
 
     func startClock(_ slots: [Slot], for planned: PlannedSession) {
@@ -754,6 +794,7 @@ final class AppModel: ObservableObject {
         }
         tickCardio(now: now)
         strap.tick(now: now)
+        showOnLockScreen()
         guard let running = clock, let planned = book.plannedSession(running.plannedSessionId) else { return }
         let workout = book.workout(planned)
         guard let timer = workout.clock(running.slotIds) else { return }

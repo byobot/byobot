@@ -91,9 +91,9 @@ fn unknown_tabs(map: &Value, tests: &str, tabs: &HashSet<String>) -> Vec<String>
     out
 }
 
-/// Identifier-shaped quoted strings.
+/// Identifier-shaped quoted strings, other than the id of one of the system's apps.
 fn quoted_identifiers(swift: &str) -> Vec<String> {
-    QUOTED.captures_iter(swift).map(|c| c[1].to_string()).collect()
+    QUOTED.captures_iter(swift).map(|c| c[1].to_string()).filter(|id| !id.starts_with("com.apple.")).collect()
 }
 
 /// `accessibilityIdentifier("...")` literals.
