@@ -23,9 +23,13 @@ const PORT: u16 = 8766;
 pub const CALLBACK: &str = "/whoop/callback";
 const SCOPES: &str = "offline read:recovery read:cycles read:sleep read:workout";
 const PAGE: &str = "25";
+/// Pages of one kind of record an import takes besides one for each day it covers.
+const SPARE_PAGES: i64 = 10;
 const TRIES: u32 = 5;
 /// WHOOP's limit is per minute; a longer Retry-After means try again later.
 const LONGEST_WAIT: Duration = Duration::from_secs(120);
+/// How long one import waits on a busy WHOOP in all, so on a server the next account gets its turn.
+const WAITS: Duration = Duration::from_secs(300);
 const CONNECT: &str = "run `byobot connect whoop` in a terminal";
 const SNAPSHOT: &str = include_str!("whoop.schema.json");
 
@@ -76,6 +80,8 @@ pub struct Whoop {
     /// The first wait before trying a busy WHOOP again, doubled each time.
     backoff: Duration,
     last: Option<Instant>,
+    /// How long it has waited on a busy WHOOP so far.
+    waited: Duration,
     saved: Credentials,
     signed_in: Option<Tokens>,
 }
@@ -143,6 +149,7 @@ impl Whoop {
             pace: Duration::from_millis(650),
             backoff: Duration::from_secs(1),
             last: None,
+            waited: Duration::ZERO,
             saved: Credentials::new(dir, NAME),
             signed_in: None,
         }
@@ -232,16 +239,18 @@ impl Whoop {
     /// Import since a week before the latest record held, so rescores are picked up; or `days` back; else 90 days.
     pub fn import(&mut self, store: &mut Store, days: Option<i64>) -> Result<Value, Error> {
         const DAY: i64 = 86_400_000_000;
+        let now = Moment::now().micros;
         let since = match (days, last_start(store, NAME)?) {
-            (None, Some(last)) => last.micros - 7 * DAY,
-            (days, _) => Moment::now().micros - days.unwrap_or(90) * DAY,
+            (None, Some(last)) => last.micros.min(now) - 7 * DAY,
+            (days, _) => now - days.unwrap_or(90) * DAY,
         };
+        let most = (now - since) / DAY + SPARE_PAGES;
         let since = Moment { micros: since, offset_minutes: 0 }
             .stamp()
             .map_err(|_| Error::Store("the clock is out of range".into()))?;
         let mut found = vec![];
         for (source_type, path, schema) in COLLECTIONS {
-            for record in self.pages(path, schema, &since)? {
+            for record in self.pages(path, schema, &since, most)? {
                 let id = match &record[if source_type == "recovery" { "cycle_id" } else { "id" }] {
                     Value::String(s) => s.clone(),
                     Value::Number(n) => n.to_string(),
@@ -254,12 +263,12 @@ impl Whoop {
         Ok(json!({"since": since, "fetched": found.len(), "written": written.len(), "whoop_api": version()}))
     }
 
-    /// Every record since `start`, page by page, each page checked before any record is used.
-    fn pages(&mut self, path: &str, schema: &str, start: &str) -> Result<Vec<Value>, Error> {
+    /// Every record since `start`, on `most` pages or fewer, each page checked before any record is used.
+    fn pages(&mut self, path: &str, schema: &str, start: &str, most: i64) -> Result<Vec<Value>, Error> {
         let mut query = vec![("limit", PAGE.to_string()), ("start", start.to_string())];
         let mut seen = HashSet::new();
         let mut records = vec![];
-        loop {
+        for _ in 0..most {
             let page = self.call("GET", path, &query)?.unwrap_or_default();
             check(&page, schema)?;
             records.extend(page["records"].as_array().into_iter().flatten().cloned());
@@ -272,6 +281,7 @@ impl Whoop {
             query.retain(|(k, _)| *k != "nextToken");
             query.push(("nextToken", next.to_string()));
         }
+        Err(upstream(format!("WHOOP kept sending more pages for {path}; try again later")))
     }
 
     /// One call's JSON. A refused access token is refreshed once; a busy WHOOP is tried again, and a dropped
@@ -305,12 +315,13 @@ impl Whoop {
                 }
                 Answer::Refused(code @ (429 | 500 | 502 | 503 | 504), after, _) => {
                     let wait = after.unwrap_or(self.backoff * 2u32.pow(attempt));
-                    if attempt == TRIES - 1 || wait > LONGEST_WAIT {
+                    if attempt == TRIES - 1 || wait > LONGEST_WAIT || self.waited + wait > WAITS {
                         return Err(upstream(match code {
                             429 => "WHOOP says too many requests; try again in a few minutes".to_string(),
                             code => format!("WHOOP answered {code} for {path}; try again later"),
                         }));
                     }
+                    self.waited += wait;
                     wait
                 }
                 Answer::Refused(code, _, body) => {
@@ -507,7 +518,7 @@ pub fn version() -> &'static str {
 
 fn retry_after(r: &ureq::http::Response<ureq::Body>) -> Option<Duration> {
     let seconds: f64 = r.headers().get("retry-after")?.to_str().ok()?.trim().parse().ok()?;
-    (seconds.is_finite() && seconds >= 0.0).then(|| Duration::from_secs_f64(seconds))
+    Duration::try_from_secs_f64(seconds).ok()
 }
 
 /// WHOOP's reason for an error, short and on one line, after a colon; nothing if it gave none.
@@ -663,6 +674,7 @@ pub(crate) mod tests {
             pace: Duration::ZERO,
             backoff: Duration::ZERO,
             last: None,
+            waited: Duration::ZERO,
             saved: Credentials::in_file(dir, NAME),
             signed_in: None,
         }
@@ -759,6 +771,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_record_dated_in_the_future_doesnt_move_where_imports_start() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let w = StandIn::new(|_, target, _| match target.starts_with("/v2/activity/sleep") {
+            true => page(json!([sleep("s1", "3000-01-01T00:00:00.000Z")]), None),
+            false => page(json!([]), None),
+        });
+        let mut store = open(&dir);
+        whoop(&dir, &w).import(&mut store, None).unwrap();
+        assert_eq!(held(&mut store), 1);
+        let again = whoop(&dir, &w).import(&mut store, None).unwrap();
+        let week = Moment { micros: Moment::now().micros - 7 * 86_400_000_000, offset_minutes: 0 }.stamp().unwrap();
+        assert!(again["since"].as_str().unwrap() <= week.as_str(), "{again}");
+    }
+
+    #[test]
+    fn pages_without_end_stop_the_import() {
+        let dir = Temp::new();
+        signed_in(&dir, now() + 3600);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let w = StandIn::new(move |_, _, _| {
+            page(json!([]), Some(&next.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string()))
+        });
+        let e = whoop(&dir, &w).import(&mut open(&dir), Some(3)).unwrap_err();
+        assert!(e.to_string().contains("kept sending more pages"), "{e}");
+        assert_eq!(w.seen().len(), 13);
+    }
+
+    #[test]
     fn a_repeated_page_or_a_changed_shape_writes_nothing() {
         let dir = Temp::new();
         signed_in(&dir, now() + 3600);
@@ -834,7 +875,7 @@ pub(crate) mod tests {
         );
         assert_eq!(*tries.lock().unwrap(), 3);
 
-        for after in ["Retry-After: -1\r\n", "Retry-After: inf\r\n", "Retry-After: NaN\r\n"] {
+        for after in ["Retry-After: -1\r\n", "Retry-After: inf\r\n", "Retry-After: NaN\r\n", "Retry-After: 1e300\r\n"] {
             let first = Mutex::new(true);
             let odd = StandIn::new(move |_, _, _| match std::mem::replace(&mut *first.lock().unwrap(), false) {
                 true => (503, after, String::new()),
@@ -847,6 +888,11 @@ pub(crate) mod tests {
         let e = whoop(&dir, &long).call("GET", "/v2/cycle", &[]).unwrap_err();
         assert!(e.to_string().contains("too many requests"), "{e}");
         assert_eq!(long.seen().len(), 1);
+        let short = StandIn::new(|_, _, _| (429, "Retry-After: 2\r\n", String::new()));
+        let mut waited = whoop(&dir, &short);
+        waited.waited = WAITS;
+        assert!(waited.call("GET", "/v2/cycle", &[]).unwrap_err().to_string().contains("too many requests"));
+        assert_eq!(short.seen().len(), 1, "an import that waited long enough gives up its turn");
 
         let refused = StandIn::new(|_, _, _| (400, "", json!({"message": "bad\nstart"}).to_string()));
         let e = whoop(&dir, &refused).call("GET", "/v2/cycle", &[]).unwrap_err();
