@@ -28,10 +28,10 @@ pub fn readable_seconds(seconds: f64) -> String {
     }
 }
 
-/// A number as it reads: whole numbers without a fraction.
+/// A number as it reads: to two decimals, and whole numbers without a fraction.
 fn number(v: &Value) -> String {
     match v.as_f64() {
-        Some(f) => f.to_string(),
+        Some(f) => ((f * 100.0).round() / 100.0).to_string(),
         None => v.as_str().map_or_else(|| v.to_string(), String::from),
     }
 }
@@ -327,6 +327,14 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_number_reads_to_two_decimals() {
+        let read = [json!(1_824.224_000_1), json!(68.75), json!(60.0), json!(5)].map(|v| super::number(&v));
+        assert_eq!(read, ["1824.22", "68.75", "60", "5"]);
+    }
+
     #[test]
     fn a_week_starts_on_its_monday() {
         let days = ["2026-11-16", "2026-11-18", "2026-11-22", "2026-11-23"].map(super::monday);
