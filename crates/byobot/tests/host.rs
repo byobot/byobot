@@ -460,7 +460,8 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
 }
 
 /// Every command the server offers. A new one is added here and to `hostile`.
-const SERVED: [&str; 30] = [
+const SERVED: [&str; 31] = [
+    "coaching",
     "conflicts",
     "connect_whoop",
     "correct",
@@ -542,7 +543,7 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         "review" => json!({"weeks": 520}),
         "same_as" => json!({"id": record, "other_id": record}),
         "schema" => json!({"name": "sql"}),
-        "status" => json!({}),
+        "coaching" | "status" => json!({}),
         "undo" => json!({"event_id": event["id"]}),
         "validate" => json!({"kind": "event", "document": event}),
         "workout_add" => {

@@ -406,7 +406,7 @@ fn schema(name: &str) -> Result<Value> {
     }
 }
 
-const WRITE_HELP: &str = "Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
+const WRITE_HELP: &str = "`coaching` has a whole plan to copy. Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
                           are a map such as {\"reps\": {\"value\": 5}, \"load\": {\"value\": 100, \"unit\": \"kg\"}}; a \
                           target can be a range ({\"min\": 3, \"max\": 5}); your own codes start with x. Every write \
                           is an attributed event that `undo` can take back. An effort links to its session with \
@@ -445,6 +445,13 @@ fn table() -> Vec<Command> {
         })
         .on_server(),
         command(
+            "coaching",
+            "How to coach someone with byobot. Read it before you plan or change their training.",
+            vec![],
+            |_, _, _| Ok(json!({"coaching": include_str!("coaching.txt")})),
+        )
+        .on_server(),
+        command(
             "log",
             "Create a record: an activity, a location, a setting, a plan, a planned session, a session, an effort or \
              an observation. `batch` creates several at once, all or none.",
@@ -458,7 +465,12 @@ fn table() -> Vec<Command> {
                 )
                 .required()
                 .types(&["object", "array"]),
-                param("id", Text, "The record's id. Made up if left out; activities, locations and settings need one."),
+                param(
+                    "id",
+                    Text,
+                    "The record's id. Activities, locations and settings need one, such as home_gym; for the rest it \
+                       is a UUID, made up if left out.",
+                ),
             ],
             |store, actor, args| {
                 let records = records(args.need("kind"), args.json("payload"), args.text("id"))?;
