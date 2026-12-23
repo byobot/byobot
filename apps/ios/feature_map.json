@@ -39,7 +39,7 @@
     },
     {
       "id": "cardio",
-      "entry": "The cardio's page in a workout, such as the sample's Track 800s or Run and legs on the This Week tab: the step on its clock, then the steps to come. It starts at once when the workout starts with it, else on cardio.start. cardio.lifts leads on to the lifts after it. With no lifts it finishes the workout. With a heart rate strap on, strap.now and strap.average show under the clock and strap.bpm at the top of every page. Debug launch strap adds a made-up one, together with sample.",
+      "entry": "The cardio's page in a workout, such as the sample's Track 800s or Run and legs on the This Week tab: the step on its clock, then the steps to come. It starts at once when the workout starts with it, else on cardio.start. cardio.lifts leads on to the lifts after it. With no lifts it finishes the workout. With a heart rate strap on, strap.now and strap.average show under the clock and strap.bpm at the top of every page. Debug launch strap adds a made-up one, together with sample. The step also shows on the Lock Screen and in the Dynamic Island with End, Pause, Resume, +30s and Skip rest.",
       "identifiers": ["cardio.start", "cardio.caption", "cardio.clock", "cardio.target_time", "cardio.end", "cardio.pause", "cardio.resume", "cardio.finish", "cardio.done", "cardio.lifts", "cardio.bar", "strap.bpm", "strap.now", "strap.average", "workout.rest", "workout.rest_add", "workout.rest_skip", "cardio.summary_heading", "cardio.summary_heart_rate", "cardio.summary_done"]
     },
     {
@@ -153,6 +153,16 @@
         "Tap cardio.pause and cardio.finish. The summary has the average heart rate."
       ],
       "identifiers": ["week.session", "workout.start", "strap.bpm", "strap.now", "strap.average", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish", "cardio.summary_heading", "cardio.summary_heart_rate"]
+    },
+    {
+      "id": "lock_screen",
+      "summary": "Work the sample's Track 800s from the Lock Screen.",
+      "steps": [
+        "Launch sample and strap, open the This Week tab, tap week.session.track_800s and workout.start. Tap cardio.end for the first interval.",
+        "Lock the phone. The Lock Screen shows the interval's clock, target and heart rate. Tap Pause, then Resume, then End interval 1. Rest shows: tap +30s, then Skip rest, and interval 2 starts.",
+        "Open byobot: cardio.caption says interval 2. Tap cardio.pause and cardio.finish."
+      ],
+      "identifiers": ["week.session", "workout.start", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish"]
     },
     {
       "id": "today",
