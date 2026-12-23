@@ -1,6 +1,6 @@
 # Use the iPhone app
 
-The byobot app is a workout tracker. Open today's session and log each set against the plan. During a workout you can swap an exercise for another that works the same muscles or change the order. You can also see what you lifted last time at the same gym. Plans your agent writes appear in the app with its notes. Each set you log goes back to your server where your agent can see it.
+The byobot app is a workout tracker. Open today's session and log each set against the plan. During a workout you can swap an exercise for another that works the same muscles or change the order. You can also see what you lifted last time at the same gym. Plans your agent writes appear in the app. Each set you log goes back to your server where your agent can see it.
 
 The app isn't on the App Store yet. For now you can build it yourself with Xcode as [the app's README](https://github.com/byobot/byobot/tree/main/apps/ios) describes.
 
