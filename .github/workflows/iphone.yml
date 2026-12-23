@@ -173,6 +173,11 @@ jobs:
         run: |
           jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("App UI hierarchy")) | .exportedFileName' \
             manifest.json | xargs cat || true
+          # What iOS said of the Lock Screen's buttons. The simulator shuts down after the tests.
+          xcrun simctl bootstatus "$SIMULATOR" -b > /dev/null || true
+          xcrun simctl spawn "$SIMULATOR" log show --last 45m --info --style compact --predicate 'eventMessage CONTAINS "WorkoutControl"
+            OR (messageType >= error AND (subsystem BEGINSWITH "com.apple.appintents" OR subsystem BEGINSWITH "com.apple.activitykit"))' \
+            | cut -c1-600 | tail -400 || true
           cat host.log || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
