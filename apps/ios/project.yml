@@ -27,7 +27,9 @@ targets:
     sources:
       - path: Byobot
     dependencies:
+      - target: ByobotWidgets
       - package: ByobotKit
+        products: [ByobotKit, ByobotGlance]
       - sdk: HealthKit.framework
     settings:
       base:
@@ -41,6 +43,23 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # The workout on the Lock Screen and in the Dynamic Island.
+  ByobotWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ByobotWidgets
+    dependencies:
+      - package: ByobotKit
+        product: ByobotGlance
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BYOBOT_BUNDLE_ID).widgets
+        INFOPLIST_FILE: Support/Widgets-Info.plist
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
   ByobotUITests:
     type: bundle.ui-testing
     platform: iOS
