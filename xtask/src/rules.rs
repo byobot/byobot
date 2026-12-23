@@ -17,7 +17,7 @@ use serde_json::Value;
 /// Services' public addresses, such as in a commit's trailers.
 const PUBLIC: [&str; 2] = ["support@github.com", "noreply@anthropic.com"];
 
-/// This file, whose tests plant the mistakes it catches.
+/// This file, whose tests plant the mistakes it catches; the rest of it is checked.
 const PLANTED: &str = "xtask/src/rules.rs";
 
 /// Example data, as `AGENTS.md` lists it, starts with this.
@@ -62,6 +62,28 @@ fn home_re() -> Result<&'static Regex, String> {
     pattern(&HOME, "home folder")
 }
 
+fn phone_re() -> Result<&'static Regex, String> {
+    static PHONE: LazyLock<std::result::Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"(?:^|[^\w.-])(\(?[2-9][0-9]{2}\)?[ .-][2-9][0-9]{2}[ .-][0-9]{4})(?:$|[^\w-])"));
+    pattern(&PHONE, "phone")
+}
+
+fn link_re() -> Result<&'static Regex, String> {
+    static LINK: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
+        Regex::new(r"claude\.ai/(chat|share|artifact|public/artifacts|code/session)[/_]\S+|/mnt/project[-]files\S*")
+    });
+    pattern(&LINK, "private link")
+}
+
+fn key_re() -> Result<&'static Regex, String> {
+    static KEY: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
+        Regex::new(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(gh[pousr]_|github_pat_|sk-ant-|sk-proj-|xox[abp]-|AIza)[\w-]{20,}|\bAKIA[0-9A-Z]{16}\b",
+        )
+    });
+    pattern(&KEY, "key")
+}
+
 fn conventional_re() -> Result<&'static Regex, String> {
     static CONVENTIONAL: LazyLock<std::result::Result<Regex, regex::Error>> = LazyLock::new(|| {
         Regex::new(r"^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9_-]+\))?!?: \S")
@@ -69,8 +91,13 @@ fn conventional_re() -> Result<&'static Regex, String> {
     pattern(&CONVENTIONAL, "commit")
 }
 
-/// Personal information in `text`: emails, addresses, hostnames, device names and home folders that aren't example
-/// data.
+/// The start of `value`, enough to find it by: what the rules print is public.
+fn masked(value: &str) -> String {
+    format!("{}…", value.chars().take(2).collect::<String>())
+}
+
+/// Personal information in `text`: emails, addresses, hostnames, device names, home folders, phone numbers, private
+/// links and keys that aren't example data.
 pub fn personal(text: &str) -> Result<Vec<String>, String> {
     let mut found = vec![];
     for m in email_re()?.find_iter(text) {
@@ -81,28 +108,37 @@ pub fn personal(text: &str) -> Result<Vec<String>, String> {
                 .iter()
                 .any(|d| domain == *d || domain.ends_with(&format!(".{d}")));
         if !example && !noreply(&email) && !PUBLIC.contains(&email.as_str()) {
-            found.push(format!("the email {}", m.as_str()));
+            found.push(format!("the email {}", masked(m.as_str())));
         }
     }
     for m in numbers_re()?.find_iter(text) {
         let Ok(ip) = m.as_str().trim_end_matches('.').parse::<Ipv4Addr>() else { continue };
         let doc = matches!(ip.octets(), [192, 0, 2, _] | [198, 51, 100, _] | [203, 0, 113, _]);
         if !(doc || ip.is_loopback() || ip.is_unspecified()) {
-            found.push(format!("the address {ip}; use 192.0.2.0/24"));
+            found.push(format!("the address {}; use 192.0.2.0/24", masked(m.as_str())));
         }
     }
     for c in host_re()?.captures_iter(text) {
         if !c[2].to_lowercase().starts_with(EXAMPLE) {
-            found.push(format!("the hostname {}; use {EXAMPLE}-laptop", &c[2]));
+            found.push(format!("the hostname {}; use {EXAMPLE}-laptop", masked(&c[2])));
         }
     }
     for c in device_re()?.captures_iter(text) {
-        found.push(format!("the device name {}; use Example iPhone", &c[0]));
+        found.push(format!("the device name {}; use Example iPhone", masked(&c[0])));
     }
     for c in home_re()?.captures_iter(text) {
         if !["example", "runner", "user", "Shared"].contains(&&c[2]) {
-            found.push(format!("the home folder {}", &c[0]));
+            found.push(format!("the home folder {}", masked(&c[2])));
         }
+    }
+    for c in phone_re()?.captures_iter(text) {
+        found.push(format!("the phone number {}; use 555-0100", masked(&c[1])));
+    }
+    for m in link_re()?.find_iter(text) {
+        found.push(format!("the private link {}", masked(m.as_str())));
+    }
+    for _ in key_re()?.find_iter(text) {
+        found.push("a key; revoke it now, since removing it isn't enough".into());
     }
     Ok(found)
 }
@@ -384,22 +420,53 @@ fn is_doc(path: &str) -> bool {
     path.ends_with(".md") || (path.starts_with("apps/ios/Byobot/") && path.ends_with(".swift"))
 }
 
+/// Whether an image or other binary carries details of who made it or where: a camera's or an editor's notes.
+fn has_metadata(bytes: &[u8]) -> bool {
+    let png = b"\x89PNG\r\n\x1a\n";
+    if let Some(mut rest) = bytes.strip_prefix(png) {
+        while let Some((head, after)) = rest.split_at_checked(8) {
+            if [&b"tEXt"[..], b"iTXt", b"zTXt", b"eXIf", b"tIME"].contains(&&head[4..]) {
+                return true;
+            }
+            let length = head[..4].iter().fold(0usize, |n, b| (n << 8) | usize::from(*b));
+            rest = after.get(length + 4..).unwrap_or(&[]);
+        }
+        return false;
+    }
+    [&b"Exif\0\0"[..], b"ns.adobe.com/xap"].iter().any(|mark| bytes.windows(mark.len()).any(|w| w == *mark))
+}
+
+/// `text` without the mistakes this file's tests plant.
+fn unplanted<'a>(path: &str, text: &'a str) -> &'a str {
+    match text.split_once("\n#[cfg(test)]\n") {
+        Some((code, _)) if path == PLANTED => code,
+        _ => text,
+    }
+}
+
 fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
     for path in git(repo, &["ls-files", "-z"])?.split('\0').filter(|p| !p.is_empty()) {
-        let Ok(text) = std::fs::read_to_string(repo.join(path)) else { continue };
-        if path == PLANTED {
-            continue;
-        }
+        let Ok(bytes) = std::fs::read(repo.join(path)) else { continue };
+        let text = match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(binary) => {
+                if has_metadata(binary.as_bytes()) {
+                    found.push(format!("{path}: it carries metadata, such as a camera's; strip it"));
+                }
+                continue;
+            }
+        };
+        let text = unplanted(path, &text);
         let mut say = |what: String| found.push(format!("{path}: {what}"));
-        personal(&text)?.into_iter().for_each(&mut say);
+        personal(text)?.into_iter().for_each(&mut say);
         if is_doc(path) {
-            wording(&text)?.into_iter().for_each(&mut say);
+            wording(text)?.into_iter().for_each(&mut say);
         }
         if path.starts_with("schema/") && path.ends_with(".json") {
-            let schema = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+            let schema = serde_json::from_str(text).map_err(|e| format!("{path}: {e}"))?;
             names(&schema).into_iter().for_each(&mut say);
         }
-        layer(path, &text)?.into_iter().chain(markdown(path)).for_each(&mut say);
+        layer(path, text)?.into_iter().chain(markdown(path)).for_each(&mut say);
     }
     Ok(())
 }
@@ -415,7 +482,7 @@ fn commits(repo: &Path, base: &str, found: &mut Vec<String>) -> Result<(), Strin
         let mut say = |what: String| found.push(format!("commit {}: {what}", &sha[..12]));
         for email in if author == committer { vec![author] } else { vec![author, committer] } {
             if !noreply(email) {
-                say(format!("{email} isn't a noreply email; see CONTRIBUTING.md"));
+                say(format!("{} isn't a noreply email; see CONTRIBUTING.md", masked(email)));
             }
         }
         if parents.split(' ').count() == 1 {
@@ -496,21 +563,26 @@ mod tests {
     fn example_data_passes() {
         let text = "Example iPhone at 192.0.2.10, example-laptop.local, you@example.com, ops@mail.example.org, \
             127.0.0.1:8080, 0.0.0.0, 1+octo@users.noreply.github.com, noreply@github.com, /home/runner/work, \
-            /Users/example/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb";
+            /Users/example/code, 555-0100, claude.ai/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb";
         assert_eq!(personal(text).unwrap(), Vec::<String>::new());
     }
 
     #[test]
     fn personal_information_is_caught() {
         for (planted, want) in [
-            ("write to sam.lee@gmail.com", "the email sam.lee@gmail.com"),
-            ("the server at 10.0.0.12", "the address 10.0.0.12"),
-            ("it listens on 192.168.1.40:443", "the address 192.168.1.40"),
-            ("ssh sams-mac-mini.local", "the hostname sams-mac-mini.local"),
-            ("over tailnet box.tail1234.ts.net", "the hostname box.tail1234.ts.net"),
-            ("logged from Sam's iPhone", "the device name Sam's iPhone"),
-            ("synced with Sam’s Apple Watch", "the device name Sam’s Apple Watch"),
-            ("cd /Users/sam/code/byobot", "the home folder /Users/sam"),
+            ("write to sam.lee@mail.test", "the email sa…"),
+            ("the server at 10.0.0.12", "the address 10…"),
+            ("it listens on 192.168.1.40:443", "the address 19…"),
+            ("ssh sams-mac-mini.local", "the hostname sa…"),
+            ("over tailnet box.tail1234.ts.net", "the hostname bo…"),
+            ("logged from Sam's iPhone", "the device name Sa…"),
+            ("synced with Sam’s Apple Watch", "the device name Sa…"),
+            ("cd /Users/sam/code/byobot", "the home folder sa…"),
+            ("call (415) 555-0100", "the phone number (4…"),
+            ("see https://claude.ai/chat/0193a0b0", "the private link cl…"),
+            ("notes in /mnt/project-files/plan.md", "the private link /m…"),
+            ("ghp_exampleexampleexample", "a key; revoke it now"),
+            ("-----BEGIN OPENSSH PRIVATE KEY-----", "a key; revoke it now"),
         ] {
             let found = personal(planted).unwrap();
             assert!(found.len() == 1 && found[0].starts_with(want), "{planted}: {found:?}");
@@ -518,9 +590,26 @@ mod tests {
     }
 
     #[test]
+    fn this_file_is_checked_up_to_its_tests() {
+        let this = include_str!("rules.rs");
+        let checked = unplanted(PLANTED, this);
+        assert!(checked.contains("\nfn gather(") && !checked.contains("fn example_data_passes"));
+        assert!(!personal(this).unwrap().is_empty() && personal(checked).unwrap().is_empty());
+        assert_eq!(unplanted("xtask/src/main.rs", this), this);
+    }
+
+    #[test]
+    fn images_carry_no_metadata() {
+        let png = |kind: &[u8]| [b"\x89PNG\r\n\x1a\n", &[0, 0, 0, 2][..], kind, b"xy", b"crc!"].concat();
+        assert!(!has_metadata(&png(b"IDAT")) && has_metadata(&png(b"tEXt")) && has_metadata(&png(b"eXIf")));
+        assert!(has_metadata(b"\xff\xd8\xff\xe1\0\x10Exif\0\0") && !has_metadata(b"\xff\xd8\xff\xdb"));
+        assert!(!has_metadata(b"\x89PNG\r\n\x1a\n\0\0"), "cut short");
+    }
+
+    #[test]
     fn commits_need_a_noreply_email() {
         assert!(noreply("12345+octo@users.noreply.github.com") && noreply("noreply@github.com"));
-        assert!(!noreply("sam@gmail.com") && !noreply("octo@github.com"));
+        assert!(!noreply("sam@mail.test") && !noreply("octo@github.com"));
     }
 
     #[test]
@@ -580,7 +669,7 @@ mod tests {
         commit("1+octo@users.noreply.github.com", "chore: start");
         std::fs::write(repo.join("README.md"), "A local-only app at 10.1.2.3.\n").unwrap();
         run(&["add", "README.md"]);
-        commit("sam@gmail.com", "Update stuff");
+        commit("sam@mail.test", "Update stuff");
         std::fs::write(repo.join("README.md"), "An app.\n").unwrap();
         run(&["add", "README.md"]);
         commit("1+octo@users.noreply.github.com", "fix: drop it");
@@ -591,9 +680,9 @@ mod tests {
         commits(&repo, "main~2", &mut found).unwrap();
         let what: Vec<&str> = found.iter().map(|f| f.split_once(": ").unwrap().1).collect();
         assert_eq!(what.len(), 3, "{found:?}");
-        assert!(what[0].starts_with("sam@gmail.com isn't a noreply email"), "{found:?}");
+        assert!(what[0].starts_with("sa… isn't a noreply email"), "{found:?}");
         assert!(what[1].starts_with("\"Update stuff\" isn't a Conventional Commit"), "{found:?}");
-        assert!(what[2].starts_with("the address 10.1.2.3"), "a line since removed still counts: {found:?}");
+        assert!(what[2].starts_with("the address 10…"), "a line since removed still counts: {found:?}");
         std::fs::remove_dir_all(&repo).unwrap();
     }
 
