@@ -891,8 +891,10 @@ fn the_server_describes_itself_to_apps() {
     assert_eq!(status, 200);
     let resource: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(resource["resource"], format!("{}/mcp", server.url));
+    assert_eq!(resource["scopes_supported"], json!(["read", "write"]), "sync is only for the byobot app");
     let metadata: Value = serde_json::from_str(&server.get("/.well-known/oauth-authorization-server").1).unwrap();
     assert_eq!(metadata["code_challenge_methods_supported"], json!(["S256"]));
+    assert_eq!(metadata["scopes_supported"], json!(["read", "write"]));
     let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
     assert!(api["paths"]["/api/log"]["post"]["requestBody"].is_object());
     assert!(home.err(&["account", "invite"])["message"].as_str().unwrap().contains("--profile"));

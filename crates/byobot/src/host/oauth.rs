@@ -40,7 +40,7 @@ pub async fn resource(State(host): State<Arc<Host>>) -> Json<Value> {
     Json(json!({
         "resource": format!("{}/mcp", host.url),
         "authorization_servers": [host.url],
-        "scopes_supported": ["read", "write", "sync"],
+        "scopes_supported": ["read", "write"],
         "bearer_methods_supported": ["header"],
     }))
 }
@@ -59,7 +59,7 @@ pub async fn server(State(host): State<Arc<Host>>) -> Json<Value> {
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": AUTH_METHODS,
         "revocation_endpoint_auth_methods_supported": AUTH_METHODS,
-        "scopes_supported": ["read", "write", "sync"],
+        "scopes_supported": ["read", "write"],
         "authorization_response_iss_parameter_supported": true,
     }))
 }
@@ -324,7 +324,10 @@ fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Respon
     let (title, ask, changes, button) = match access {
         Access::Sync => (
             "Sign in to byobot".to_string(),
-            format!("<p>Sign in to use your logbook in {}.</p>", escape(&a.app.name)),
+            format!(
+                "<p>{} will keep a copy of your whole logbook. It can change anything in it as you.</p>",
+                escape(&a.app.name)
+            ),
             String::new(),
             "Sign in",
         ),
@@ -338,11 +341,10 @@ fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Respon
             "Allow",
         ),
     };
-    let back = website(&a.redirect)
-        .map(|w| format!("<p>Afterwards, you'll go back to <strong>{}</strong>.</p>", escape(w)))
-        .unwrap_or_default();
+    let back = back(&a.redirect);
     let body = format!(
-        "{ask}{back}{wrong}<form method=\"post\" action=\"/oauth/authorize\">{fields}\
+        "{ask}<p>Afterwards you'll go back to {back}.</p><p>Go on only if you just started this yourself. If someone \
+         sent you here press Cancel.</p>{wrong}<form method=\"post\" action=\"/oauth/authorize\">{fields}\
          <label>Username<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required>\
          </label><label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" \
          required></label>{changes}<p><button name=\"decision\" value=\"allow\">{button}</button>\
@@ -352,11 +354,15 @@ fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Respon
     page(status, &title, &body)
 }
 
-/// The website an app sends people back to, the one sign that a link came from who it says. Apps on this
-/// computer or with their own scheme have none to show.
-fn website(redirect: &str) -> Option<&str> {
-    let rest = redirect.strip_prefix("https://")?;
-    rest.split(['/', '?']).next().filter(|h| !h.is_empty())
+/// Where an app sends people back to, as HTML: the one sign that a link came from who it says.
+fn back(redirect: &str) -> String {
+    let (scheme, rest) = redirect.split_once(':').unwrap_or((redirect, ""));
+    let site = rest.trim_start_matches('/').split(['/', '?']).next().unwrap_or_default();
+    match scheme {
+        "https" => format!("<strong>{}</strong>", escape(site)),
+        "http" => format!("an app on this computer at <strong>{}</strong>", escape(site)),
+        _ => format!("the app that opens <strong>{}</strong> links", escape(scheme)),
+    }
 }
 
 /// A page for a sign-in that can't go on.
@@ -726,7 +732,8 @@ mod tests {
         let (status, _, page) = read(ask(&[("redirect_uri", "")]).await).await;
         assert_eq!(status, StatusCode::OK, "the one registered address is the default");
         assert!(page.contains("Connect an app to your byobot?") && !page.contains("checked"), "{page}");
-        assert!(!page.contains("127.0.0.1"), "an app on this computer shows no address: {page}");
+        assert!(page.contains("an app on this computer at <strong>127.0.0.1:9</strong>"), "{page}");
+        assert!(page.contains("only if you just started this yourself"), "{page}");
         let (_, _, page) = read(ask(&[("scope", "read")]).await).await;
         assert!(!page.contains("checked") && page.contains("read your logbook"), "{page}");
         let (_, _, page) = read(ask(&[("resource", &format!("{URL}/mcp/"))]).await).await;
@@ -783,6 +790,9 @@ mod tests {
                     status == StatusCode::OK && page.contains("Sign in to byobot") && !page.contains("changes"),
                     "{page}"
                 );
+                assert!(page.contains("a copy of your whole logbook") && page.contains("change anything"), "{page}");
+                assert!(page.contains("the app that opens <strong>com.example.phone</strong>"), "{page}");
+                assert!(page.contains("only if you just started this yourself"), "{page}");
                 let body = format!("{asked}&account=guest&password=correct+horse+battery&decision=allow");
                 host.accounts(|a| a.set_password("guest", &signin::hash("correct horse battery")?)).unwrap();
                 let (_, headers, _) = read(answer(State(host.clone()), Bytes::from(body)).await).await;
@@ -953,9 +963,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_website_is_shown_as_where_people_go_back() {
-        assert_eq!(website("https://assistant.example.com/cb?x=1"), Some("assistant.example.com"));
-        assert_eq!(website("http://127.0.0.1:5000/cb"), None);
-        assert_eq!(website("com.example.app:/oauth"), None);
+    fn the_page_always_says_where_people_go_back() {
+        for (redirect, shown) in [
+            ("https://assistant.example.com/cb?x=1", "<strong>assistant.example.com</strong>"),
+            ("https://assistant.example.com?x=/cb", "<strong>assistant.example.com</strong>"),
+            ("http://127.0.0.1:5000/cb", "an app on this computer at <strong>127.0.0.1:5000</strong>"),
+            ("com.example.app://oauth", "the app that opens <strong>com.example.app</strong> links"),
+        ] {
+            assert_eq!(back(redirect), shown);
+        }
     }
 }
