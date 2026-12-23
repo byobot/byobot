@@ -12,8 +12,6 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 /// How much of a server's requests may wait for one store at once, by the size of their bodies: a parsed body can take
 /// 60 times its size in memory. A phone's largest exchange is about 4 MiB and an assistant's call a few KiB.
 pub const WAITING: usize = 8 << 20;
-/// How much of its logbook one job may read into memory.
-const READS: usize = 256 << 20;
 /// The least a request counts for, so one account has at most 64 under way.
 const LEAST: usize = 128 << 10;
 /// How much of a server's answers one account may leave unread at once.
@@ -52,7 +50,7 @@ impl Owner {
                     job(Err(Error::Store("the store didn't open".into())));
                     continue;
                 };
-                opened.limit_reads(READS);
+                opened.read_afresh();
                 // A job that panics loses only its own answer; the store is opened again for the next.
                 if panic::catch_unwind(AssertUnwindSafe(|| job(Ok(opened)))).is_err() {
                     store = None;

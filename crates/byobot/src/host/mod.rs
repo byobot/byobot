@@ -38,6 +38,8 @@ use stalls::Stalls;
 pub const LISTEN: &str = "127.0.0.1:8765";
 /// The most one account's store may take of the disk everyone shares. A year of data is about 30 MiB.
 const ACCOUNT_BYTES: i64 = 1 << 30;
+/// How much of its logbook one request may read into memory.
+const READS: usize = 256 << 20;
 
 pub struct Host {
     /// Where people and apps reach the server, such as https://byobot.example.com: no path and no slash at the end, so
@@ -168,10 +170,11 @@ impl Host {
     }
 }
 
-/// An account's store, taking no more than its share of the disk.
+/// An account's store, taking no more than its share of the disk and of memory.
 fn open(home: &Home) -> Result<Store, Error> {
     let mut store = home.open(false)?;
     store.limit(ACCOUNT_BYTES);
+    store.limit_reads(READS);
     Ok(store)
 }
 
