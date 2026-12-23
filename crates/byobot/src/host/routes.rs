@@ -24,7 +24,7 @@ use super::accounts::Access;
 use super::{Host, Served, TOOLS, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
-use crate::owner::WAITING;
+use crate::owner::{Owner, WAITING};
 
 /// The largest body a signed-in request may send, and one that isn't signed in yet.
 const BODY: usize = WAITING;
@@ -88,14 +88,28 @@ async fn sign_in(State(host): State<Arc<Host>>, request: Request, next: Next) ->
     let path = request.uri().path().to_string();
     match admit(&host, request) {
         Ok((request, account)) => {
-            let _room = request.extensions().get::<Reach>().map(|r| r.owner.clone());
-            next.run(request).instrument(tracing::error_span!("request", %account, %path)).await
+            let owner = request.extensions().get::<Reach>().map(|r| r.owner.clone());
+            let response = next.run(request).instrument(tracing::error_span!("request", %account, %path)).await;
+            match owner {
+                Some(owner) => until_sent(owner, response).await,
+                None => response,
+            }
         }
         Err(mut refused) => {
             // The unread body leaves the connection unusable, so the client mustn't reuse it.
             refused.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
             refused
         }
+    }
+}
+
+/// `response`, counted against its account until the client has taken it.
+async fn until_sent(owner: Owner, response: Response) -> Response {
+    let (head, body) = response.into_parts();
+    let sent = axum::body::to_bytes(body, usize::MAX).await.map_err(|e| Error::Store(format!("the answer: {e}")));
+    match sent.and_then(|body| owner.answered(body)) {
+        Ok(body) => Response::from_parts(head, Body::from(body)),
+        Err(e) => refusal(&e),
     }
 }
 

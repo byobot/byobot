@@ -4,6 +4,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
+use axum::body::Bytes;
 use byobot_core::error::Error;
 use byobot_core::table::Store;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
@@ -11,8 +12,12 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 /// How much of a server's requests may wait for one store at once, by the size of their bodies: a parsed body can take
 /// 60 times its size in memory. A phone's largest exchange is about 4 MiB and an assistant's call a few KiB.
 pub const WAITING: usize = 8 << 20;
-/// The least a request counts for.
-const LEAST: usize = 64 << 10;
+/// The least a request counts for, so one account has at most 64 under way.
+const LEAST: usize = 128 << 10;
+/// How much of a server's answers one account may leave unread at once.
+const UNREAD: usize = 32 << 20;
+/// An answer up to this size is never refused, so a change that was made is never answered with `busy`.
+const BRIEF: usize = 64 << 10;
 
 type Job = Box<dyn FnOnce(Result<&mut Store, Error>) + Send>;
 
@@ -20,6 +25,7 @@ type Job = Box<dyn FnOnce(Result<&mut Store, Error>) + Send>;
 pub struct Owner {
     jobs: mpsc::Sender<Job>,
     room: Arc<Semaphore>,
+    unread: Arc<Semaphore>,
     /// The room a server's request takes, which each of its jobs keeps until it's done.
     held: Option<Arc<OwnedSemaphorePermit>>,
 }
@@ -50,16 +56,28 @@ impl Owner {
                 }
             }
         });
-        Owner { jobs, room: Arc::new(Semaphore::new(WAITING)), held: None }
+        Owner { jobs, room: Arc::new(Semaphore::new(WAITING)), unread: Arc::new(Semaphore::new(UNREAD)), held: None }
     }
 
     /// This owner for a request with a body of up to `bytes`, refused if too much is waiting already. The room is free
-    /// again once the request and its jobs are done, even if nobody waited for their answers.
+    /// again once the request's answer is sent and its jobs are done, even if nobody waited for their answers.
     pub fn admit(&self, bytes: usize) -> Result<Owner, Error> {
         let room = u32::try_from(bytes.max(LEAST)).ok().and_then(|n| self.room.clone().try_acquire_many_owned(n).ok());
         let held =
             room.ok_or_else(|| Error::Busy("too many requests are waiting for this account; try again".into()))?;
         Ok(Owner { held: Some(Arc::new(held)), ..self.clone() })
+    }
+
+    /// `answer`, which keeps the request's room and its own until it's sent or its connection closes.
+    pub fn answered(self, answer: Bytes) -> Result<Bytes, Error> {
+        let size = if answer.len() > BRIEF { answer.len() } else { 0 };
+        if size > UNREAD {
+            return Err(Error::Invalid(format!("the answer is over {} MiB; ask for less at once", UNREAD >> 20)));
+        }
+        let room = u32::try_from(size).ok().and_then(|n| self.unread.clone().try_acquire_many_owned(n).ok());
+        let room =
+            room.ok_or_else(|| Error::Busy("too many answers to this account are still unread; try again".into()))?;
+        Ok(Bytes::from_owner(Unread { answer, _rooms: (self.held, room) }))
     }
 
     /// Run `f` on the store once the jobs before it are done.
@@ -79,6 +97,17 @@ impl Owner {
     }
 }
 
+struct Unread {
+    answer: Bytes,
+    _rooms: (Option<Arc<OwnedSemaphorePermit>>, OwnedSemaphorePermit),
+}
+
+impl AsRef<[u8]> for Unread {
+    fn as_ref(&self) -> &[u8] {
+        &self.answer
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use byobot_core::table;
@@ -94,6 +123,20 @@ mod tests {
         assert!(owner.run(|_| -> Result<(), Error> { panic!("a bug") }).await.is_err());
         assert!(owner.run(|store| store.is_empty()).await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_answer_keeps_its_room_until_its_sent() {
+        let owner = Owner::start(|| Err(Error::NotFound("no store".into())));
+        let request = || owner.admit(0).unwrap();
+        let unread = request().answered(Bytes::from(vec![0; UNREAD])).unwrap();
+        assert!(matches!(request().answered(Bytes::from(vec![0; BRIEF + 1])), Err(Error::Busy(_))));
+        assert!(request().answered(Bytes::from(vec![0; BRIEF])).is_ok(), "a change's answer still goes out");
+        assert!(matches!(request().answered(Bytes::from(vec![0; UNREAD + 1])), Err(Error::Invalid(_))));
+        assert!(matches!(owner.admit(WAITING), Err(Error::Busy(_))), "the request counts until then too");
+        drop(unread);
+        let everything = owner.admit(WAITING).unwrap();
+        assert!(everything.answered(Bytes::from(vec![0; UNREAD])).is_ok());
     }
 
     #[tokio::test]

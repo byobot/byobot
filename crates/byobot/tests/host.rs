@@ -1011,6 +1011,52 @@ fn the_log_shows_wrong_passwords_and_new_approvals() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn answers_nobody_reads_dont_pile_up() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let (reader, writer) = (sign_in(&server, "guest", "read"), sign_in(&server, "guest", "read write"));
+    let other = sign_in(&server, "guest_2", "read");
+    let sql = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 8) \
+               SELECT printf('%.*c', 990000, 'x') AS x FROM n";
+    let query = json!({"sql": sql});
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "query", "arguments": query}});
+    let unread: Vec<_> = (0..40)
+        .map(|n| {
+            let (path, body) = if n % 2 == 0 { ("/api/query", &query) } else { ("/mcp", &call) };
+            let body = body.to_string();
+            let sent = format!(
+                "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\n\
+                 Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+                token(&reader),
+                body.len()
+            );
+            let mut stream = TcpStream::connect(server.url.trim_start_matches("http://")).unwrap();
+            stream.write_all(sent.as_bytes()).unwrap();
+            stream
+        })
+        .collect();
+    let started = Instant::now();
+    while server.post("/api/query", Some(token(&reader)), &query).1["error"] != "busy" {
+        assert!(started.elapsed() < Duration::from_secs(20), "unread answers don't count");
+    }
+    assert_eq!(server.post("/api/query", Some(token(&other)), &query).0, 200, "other accounts aren't held up");
+    let effort = json!({"kind": "effort", "payload": {"activity_id": "barbell_back_squat",
+        "time": {"start": "2026-03-01T10:00:00-05:00"}, "metrics": {"reps": {"value": 5}}}});
+    let (status, answer) = server.post("/api/log", Some(token(&writer)), &effort);
+    assert_eq!(status, 200, "a change is still answered: {answer}");
+    let most = server.proc("VmHWM:");
+    assert!(most < 400 << 10, "{most} kB held at most");
+    drop(unread);
+    while server.post("/api/query", Some(token(&reader)), &query).0 != 200 {
+        assert!(started.elapsed() < Duration::from_secs(40), "the room comes back");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn password_checks_a_client_gives_up_on_dont_pile_up() {
     let home = Home::new();
     let server = Server::start(&home);
