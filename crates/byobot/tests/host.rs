@@ -670,7 +670,7 @@ fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
                SELECT printf('%.*c', 900000, 'x') FROM n";
     let (status, answer) = query(big);
     assert_eq!(status, 400);
-    assert!(answer["message"].as_str().unwrap().contains("the answer is over 16 MiB"), "{answer}");
+    assert!(answer["message"].as_str().unwrap().contains("the answer is over 8 MiB"), "{answer}");
 }
 
 #[test]

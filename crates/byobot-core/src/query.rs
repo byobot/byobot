@@ -20,8 +20,8 @@ use crate::store::DDL;
 const PROGRESS_INTERVAL: i32 = 1_000;
 /// The longest text a query may make, in bytes, so one call can't build a huge one.
 const LONGEST_TEXT: i32 = 1_000_000;
-/// The most bytes an answer's rows hold, each repeating its column names; a number counts as 8.
-const ANSWER_BYTES: usize = 16 << 20;
+/// The most bytes an answer's rows take as JSON, each repeating its column names.
+const ANSWER_BYTES: usize = 8 << 20;
 /// Rows counted past a limit.
 pub const COUNT_CAP: usize = 100_000;
 
@@ -315,14 +315,15 @@ fn run(conn: &Connection, sql: &str, limit: usize) -> std::result::Result<Value,
         return Err(Stop::Refused("the query has parameters; write their values into it".into()));
     }
     let columns: Vec<String> = stmt.column_names().map(String::from).collect();
-    let names: usize = columns.iter().map(String::len).sum();
+    let written = |v: serde_json::Result<Vec<u8>>| v.map_or(usize::MAX, |json| json.len());
+    let names = written(serde_json::to_vec(&columns));
     let mut found = stmt.query([])?;
     let (mut fetched, mut bytes): (Vec<Vec<Option<Value>>>, usize) = (Vec::new(), 0);
     while fetched.len() <= limit {
         let Some(row) = found.next()? else { break };
         let values =
             (0..columns.len()).map(|i| cell(row, i, &columns[i])).collect::<std::result::Result<Vec<_>, _>>()?;
-        bytes += names + values.iter().map(|v| v.as_ref().and_then(Value::as_str).map_or(8, str::len)).sum::<usize>();
+        bytes = bytes.saturating_add(names).saturating_add(written(serde_json::to_vec(&values)));
         if bytes > ANSWER_BYTES {
             let mib = ANSWER_BYTES >> 20;
             return Err(Stop::Refused(format!(
@@ -550,11 +551,12 @@ mod tests {
         assert_eq!(run(&conn, " ;; SELECT 1 AS n; -- done", 10).ok().unwrap()["rows"], json!([{"n": 1}]));
         assert_eq!(run(&conn, "-- nothing", 10).ok().unwrap()["rows"], json!([]));
         let text = |bytes: usize| format!("SELECT printf('%.*c', {bytes}, 'x') AS x");
-        assert!(run(&conn, &text(ANSWER_BYTES - 1), 10).is_ok());
-        assert!(refused(&text(ANSWER_BYTES)).starts_with("the answer is over 16 MiB"));
+        let written = |bytes: usize| bytes - r#"["x"][""]"#.len();
+        assert!(run(&conn, &text(written(ANSWER_BYTES)), 10).is_ok());
+        assert!(refused(&text(written(ANSWER_BYTES) + 1)).starts_with("the answer is over 8 MiB"));
+        let escaped = format!("SELECT replace(printf('%.*c', {}, 'x'), 'x', char(1)) AS x", ANSWER_BYTES / 6);
+        assert!(refused(&escaped).contains("8 MiB"), "a control character takes six bytes");
         let name = "n".repeat(ANSWER_BYTES / 10);
-        assert!(
-            refused(&format!("SELECT value AS {name} FROM json_each('[1,2,3,4,5,6,7,8,9,10]')")).contains("16 MiB")
-        );
+        assert!(refused(&format!("SELECT value AS {name} FROM json_each('[1,2,3,4,5,6,7,8,9,10]')")).contains("8 MiB"));
     }
 }
