@@ -422,9 +422,12 @@ fn table() -> Vec<Command> {
     let validated: Vec<&str> = loggable.iter().copied().chain(["event"]).collect();
     let list_kinds = reads::list_kinds();
     vec![
-        command("status", "Show how much the store holds.", vec![], |store, _, _| {
+        command("status", "Show how much the store holds, and the time where you are.", vec![], |store, _, _| {
+            let now = writes::here(store)?.stamp().map_err(|_| invalid("the clock is out of range"))?;
+            let home = store.current("setting", "home_zone")?.map(|e| e["payload"]["value"].clone());
             let counts: Map<String, Value> = store.counts()?.into_iter().map(|(t, n)| (t.into(), n.into())).collect();
-            let mut out = json!({"schema_version": SCHEMA_VERSION, "device_id": store.device_id(), "counts": counts});
+            let mut out = json!({"schema_version": SCHEMA_VERSION, "device_id": store.device_id(), "now": now,
+                "home_zone": home, "counts": counts});
             let warnings: Vec<Value> = store
                 .clock_warnings()?
                 .into_iter()
@@ -1121,7 +1124,7 @@ fn table() -> Vec<Command> {
              activity, mobility and vitals, and what is planned from today on. Warm-up sets are left out.",
             vec![
                 param("weeks", Integer, "How many weeks back to look.").default(4.into()).bounds(1, 520),
-                param("until", Text, "The last day to include, as a date. Defaults to today."),
+                param("until", Text, "The last day to include, as a date. Defaults to today where you are."),
             ],
             |store, _, args| {
                 let found = review::review(store, args.number("weeks") as u32, args.text("until"))?;

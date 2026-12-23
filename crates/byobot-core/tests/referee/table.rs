@@ -969,6 +969,28 @@ fn review_summarizes_recent_training() {
     assert!(why.starts_with("until must be a date such as"), "{why}");
 }
 
+#[test]
+fn today_is_where_you_are_not_where_the_server_is() {
+    let dir = Scratch::new();
+    let evening = 1_779_584_400_000_000;
+    let mut s = Bench { store: dir.open("server", at(evening, 0)), dir };
+    let status = s.run("status", json!({}));
+    assert_eq!((&status["now"], &status["home_zone"]), (&json!("2026-05-24T01:00:00.000Z"), &Value::Null));
+    s.log("session", None, json!({"time": {"start": "2026-05-22T18:00:00-04:00", "zone": "America/New_York"}}));
+    assert_eq!(s.run("status", json!({}))["now"], "2026-05-23T21:00:00.000-04:00");
+    let day = json!({"start": "2026-05-23T00:00:00-04:00", "end": "2026-05-24T00:00:00-04:00"});
+    let blocks = json!([{"efforts": [{"activity_id": "push_up"}]}]);
+    s.log("planned_session", Some(TODAY), json!({"name": "Push", "time": day, "blocks": blocks}));
+    let out = s.run("review", json!({}));
+    assert_eq!((&out["to"], &out["upcoming"][0]["id"]), (&json!("2026-05-23"), &json!(TODAY)));
+    s.log("setting", Some("home_zone"), json!({"value": "Europe/Paris"}));
+    let status = s.run("status", json!({}));
+    assert_eq!(
+        (&status["now"], &status["home_zone"]),
+        (&json!("2026-05-24T03:00:00.000+02:00"), &json!("Europe/Paris"))
+    );
+}
+
 fn scored(mut raw: Value, score: Value) -> Value {
     raw["updated_at"] = "2026-11-20T13:00:00Z".into();
     raw["score_state"] = "SCORED".into();

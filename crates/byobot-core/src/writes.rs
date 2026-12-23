@@ -12,8 +12,9 @@ use crate::error::{Error, Result, invalid};
 use crate::library::Library;
 use crate::mappers;
 use crate::query;
+use crate::reads::objects;
 use crate::store::{Change, Store};
-use crate::time;
+use crate::time::{self, Moment};
 
 pub(crate) const AUTHORED: [&str; 8] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
@@ -67,6 +68,20 @@ fn home_zone(store: &Store) -> Result<Option<TimeZone>> {
     let Some(name) = found.as_ref().and_then(|e| e["payload"]["value"].as_str()) else { return Ok(None) };
     let unknown = || invalid(format!("home_zone {name} isn't a time zone this byobot knows; set it again"));
     time::zone(name).map(Some).ok_or_else(unknown)
+}
+
+/// Now where the person is: in the home zone, else the zone of their last session, else as this machine has it.
+pub(crate) fn here(store: &mut Store) -> Result<Moment> {
+    let zone = match home_zone(store)? {
+        Some(zone) => Some(zone),
+        None => {
+            let sql = "SELECT zone FROM sessions WHERE zone IS NOT NULL ORDER BY start_ms DESC, id LIMIT 1";
+            let last = objects(store, sql, &[])?.pop();
+            last.as_ref().and_then(|s| s["zone"].as_str()).and_then(time::zone)
+        }
+    };
+    let now = store.now();
+    Ok(zone.map_or(now, |zone| now.seen_in(&zone)))
 }
 
 fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {

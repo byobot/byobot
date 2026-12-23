@@ -9,6 +9,7 @@ use crate::error::{Result, invalid};
 use crate::reads::{metrics, objects, workout_items, workout_metrics};
 use crate::store::{Store, text};
 use crate::time;
+use crate::writes::here;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
 pub fn readable_seconds(seconds: f64) -> String {
@@ -269,7 +270,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
     let last = match until {
         Some(day) => time::date(day)
             .ok_or_else(|| invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day))))?,
-        None => store.now().date().ok_or_else(|| invalid("the clock is out of range"))?,
+        None => here(store)?.date().ok_or_else(|| invalid("the clock is out of range"))?,
     };
     let first = Span::new()
         .try_weeks(weeks)
