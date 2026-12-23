@@ -5,6 +5,7 @@ mod client;
 mod server;
 
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 
 use serde_json::{Value, json};
 
@@ -25,10 +26,7 @@ const BYTES: usize = 4 << 20;
 /// blank one after its record's erase so the receiver can take it; and the position they reach.
 fn outgoing(store: &Store, since: i64, limit: usize) -> Result<(Vec<Value>, i64)> {
     let (mut out, mut sent, mut reach, mut bytes) = (vec![], HashSet::new(), since, 0);
-    for (seq, event) in store.after(since, limit)? {
-        if bytes >= BYTES {
-            break;
-        }
+    store.after(since, limit, |seq, event| {
         reach = seq;
         let start = out.len();
         if let Some(erase) = event["erased_by"].as_str().filter(|e| sent.insert(e.to_string())) {
@@ -38,7 +36,8 @@ fn outgoing(store: &Store, since: i64, limit: usize) -> Result<(Vec<Value>, i64)
             out.push(event);
         }
         bytes += out[start..].iter().map(|e| e.to_string().len()).sum::<usize>();
-    }
+        Ok(if bytes < BYTES { ControlFlow::Continue(()) } else { ControlFlow::Break(()) })
+    })?;
     Ok((out, reach))
 }
 

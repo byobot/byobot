@@ -1,7 +1,9 @@
 //! The byobot logbook in SQLite: an append-only log of events, a record index over it, and the tables derived
 //! from it.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Arc;
@@ -172,6 +174,9 @@ pub struct Store {
     wall: Box<dyn FnMut() -> Moment + Send>,
     new_id: Box<dyn FnMut() -> String + Send>,
     most_bytes: Option<i64>,
+    /// How much of the logbook may be in memory at once, and how much of that is left, if it's limited.
+    most_read: Option<usize>,
+    readable: Cell<Option<usize>>,
 }
 
 impl Store {
@@ -211,7 +216,16 @@ impl Store {
         }
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        let mut store = Store { conn, contract, library, wall, new_id, most_bytes: None };
+        let mut store = Store {
+            conn,
+            contract,
+            library,
+            wall,
+            new_id,
+            most_bytes: None,
+            most_read: None,
+            readable: Cell::new(None),
+        };
         store.prepare(device_id.as_deref())?;
         store.compact()?;
         Ok(store)
@@ -220,6 +234,45 @@ impl Store {
     /// From `bytes` on, take only erases of records held, until this store is closed.
     pub fn limit(&mut self, bytes: i64) {
         self.most_bytes = Some(bytes);
+    }
+
+    /// Read about `bytes` of memory's worth from here on, then refuse, until this is set again.
+    pub fn limit_reads(&mut self, bytes: usize) {
+        self.most_read = Some(bytes);
+        self.readable.set(Some(bytes));
+    }
+
+    /// Whether a record's versions already take half of what may be read, counted as `reading` does.
+    fn crowded(&self, kind: &str, rid: &str) -> Result<bool> {
+        let Some(most) = self.most_read else { return Ok(false) };
+        let sql = "SELECT total(length(t) + 64 * (2 + length(t) - length(replace(t, ',', '')))) \
+                   FROM (SELECT header || payload AS t FROM events WHERE kind = ? AND record_id = ?)";
+        Ok(self.conn.query_row(sql, [kind, rid], |r| r.get::<_, f64>(0))? > (most / 2) as f64)
+    }
+
+    /// Count `text` against what may still be read. Parsed, each value in it takes some 64 bytes.
+    fn reading(&self, text: &str) -> Result<()> {
+        let Some(left) = self.readable.get() else { return Ok(()) };
+        let size = text.len() + 64 * (1 + text.bytes().filter(|b| *b == b',').count());
+        let left = left.checked_sub(size).ok_or_else(|| {
+            invalid("this reads too much of the logbook at once; ask for fewer records or a shorter time")
+        })?;
+        self.readable.set(Some(left));
+        Ok(())
+    }
+
+    fn envelope(&self, row: &Row) -> Result<Value> {
+        let parse = |i: usize| -> Result<Value> {
+            let text = row.get_ref(i)?.as_str().map_err(rusqlite::Error::from)?;
+            self.reading(text)?;
+            serde_json::from_str(text).map_err(|e| Error::Store(format!("an event isn't JSON: {e}")))
+        };
+        let mut event = parse(0)?;
+        event["payload"] = parse(1)?;
+        if let Some(by) = row.get::<_, Option<String>>(2)? {
+            event["erased_by"] = by.into();
+        }
+        Ok(event)
     }
 
     fn check_room(&self, event: &Value, kind: &str, rid: &str) -> Result<()> {
@@ -378,14 +431,12 @@ impl Store {
     // -- the logbook ----------------------------------------------------------------
 
     pub fn event(&self, event_id: &str) -> Result<Option<Value>> {
-        let sql = format!("{SELECT_EVENTS} WHERE id = ?");
-        Ok(self.conn.query_row(&sql, [event_id], envelope).optional()?)
+        Ok(self.select(&format!("{SELECT_EVENTS} WHERE id = ?"), [event_id])?.pop())
     }
 
     fn select(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Value>> {
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map(args, envelope)?.collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
+        stmt.query_and_then(args, |r| self.envelope(r))?.collect()
     }
 
     /// Every event after arrival position `since`, in arrival order.
@@ -412,12 +463,22 @@ impl Store {
         Ok(self.conn.query_row("SELECT chain FROM events WHERE seq = ?", [seq], |r| r.get(0)).optional()?)
     }
 
-    /// Up to `limit` events after arrival position `since`, each with its position.
-    pub(crate) fn after(&self, since: i64, limit: usize) -> Result<Vec<(i64, Value)>> {
+    /// Give `f` up to `limit` events after arrival position `since`, each with its position, until it says to stop.
+    pub(crate) fn after(
+        &self,
+        since: i64,
+        limit: usize,
+        mut f: impl FnMut(i64, Value) -> Result<ControlFlow<()>>,
+    ) -> Result<()> {
         let sql = "SELECT header, payload, erased_by, seq FROM events WHERE seq > ? ORDER BY seq LIMIT ?";
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map(params![since, limit as i64], |r| Ok((r.get(3)?, envelope(r)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut rows = stmt.query(params![since, limit as i64])?;
+        while let Some(row) = rows.next()? {
+            if f(row.get(3)?, self.envelope(row)?)?.is_break() {
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub fn is_empty(&self) -> Result<bool> {
@@ -456,6 +517,7 @@ impl Store {
     }
 
     /// A blank copy of an event not held is taken only with its record's erase, so nothing is blanked without one.
+    /// Reads aren't counted here: each event reads its record again, and `crowded` bounds that.
     fn take(&mut self, event: &Value) -> Result<(Outcome, String)> {
         if event.get("erased_by").is_some() {
             let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
@@ -464,7 +526,10 @@ impl Store {
                 return Ok((Outcome::Rejected, "a blank copy without its erase".into()));
             }
         }
-        self.admit(event)
+        let left = self.readable.take();
+        let taken = self.admit(event);
+        self.readable.set(left);
+        taken
     }
 
     fn admit(&mut self, event: &Value) -> Result<(Outcome, String)> {
@@ -504,6 +569,9 @@ impl Store {
             && self.source_event_id(event).as_deref() != Some(id)
         {
             return rejected("broken rule: derived_id");
+        }
+        if event["op"] != "erase" && self.crowded(kind, rid)? {
+            return rejected("its record has too many versions for this server");
         }
         self.check_room(event, kind, rid)?;
         self.insert(event)?;
@@ -759,8 +827,7 @@ impl Store {
                    r.heads, r.tips FROM records r JOIN events e ON e.id = r.current \
                    WHERE r.live = 1 AND (?1 = '' OR r.kind = ?1) ORDER BY r.kind, r.id";
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map([kind], |r| Ok((record_at(r, 3)?, envelope(r)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        stmt.query_and_then([kind], |r| Ok((record_at(r, 3)?, self.envelope(r)?)))?.collect()
     }
 
     /// Records with more than one current version, each version as held; an empty `kind` or `rid` matches any.
@@ -807,10 +874,14 @@ impl Store {
     pub fn rows(&self, sql: &str, args: &[SqlValue]) -> Result<Vec<Vec<(String, SqlValue)>>> {
         let mut stmt = self.conn.prepare(sql)?;
         let names: Vec<String> = stmt.column_names().map(String::from).collect();
-        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
-            names.iter().enumerate().map(|(i, n)| Ok((n.clone(), r.get(i)?))).collect()
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let cell = |r: &Row, i: usize, name: &String| {
+            self.reading(r.get_ref(i)?.as_str().unwrap_or_default())?;
+            Ok((name.clone(), r.get(i)?))
+        };
+        stmt.query_and_then(rusqlite::params_from_iter(args), |r| {
+            names.iter().enumerate().map(|(i, name)| cell(r, i, name)).collect()
+        })?
+        .collect()
     }
 
     // -- backup ------------------------------------------------------------------------
@@ -1048,20 +1119,6 @@ fn content(event: &Value, blank: bool) -> Option<String> {
     let at = |k: &str| event.get(k).cloned().unwrap_or(Value::Null);
     let payload = if blank { json!({}) } else { at("payload") };
     jcs(&json!([at("record"), at("op"), at("kind_version"), at("prev"), payload])).ok()
-}
-
-fn envelope(row: &Row) -> rusqlite::Result<Value> {
-    let parse = |i: usize| -> rusqlite::Result<Value> {
-        let text: String = row.get(i)?;
-        serde_json::from_str(&text)
-            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, e.into()))
-    };
-    let mut event = parse(0)?;
-    event["payload"] = parse(1)?;
-    if let Some(by) = row.get::<_, Option<String>>(2)? {
-        event["erased_by"] = by.into();
-    }
-    Ok(event)
 }
 
 fn record(row: &Row) -> rusqlite::Result<Record> {
@@ -1322,6 +1379,54 @@ mod tests {
         assert_eq!(store.store_id(), store_id);
         assert_eq!(current.as_deref(), written[0]["id"].as_str());
         assert_eq!(store.events(0).unwrap(), written);
+    }
+
+    #[test]
+    fn a_reader_takes_only_as_much_of_the_logbook_as_it_may() {
+        let scratch = crate::scratch::Scratch::new();
+        let mut store = open(&scratch.db());
+        let large = |n: usize| {
+            json!({"id": format!("0193a0b0-0000-7000-8000-{n:012}"), "schema_version": SCHEMA_VERSION + 1,
+                "record": {"kind": "session", "id": format!("0193a0b0-0000-7000-8000-1{n:011}")}, "op": "put",
+                "hlc": format!("{}-000000", 1_772_463_600_000 + n), "prev": [], "payload": {"x": "x".repeat(900_000)}})
+        };
+        let events: Vec<Value> = (0..8).map(large).collect();
+        let taken = store.accept_many(&events).unwrap();
+        assert!(taken.iter().all(|(outcome, _)| *outcome == Outcome::StoredUnprojected), "{taken:?}");
+        store.limit_reads(6 << 20);
+        let sql = "SELECT payload FROM events";
+        assert!(matches!(store.events(0), Err(Error::Invalid(m)) if m.contains("too much")));
+        store.limit_reads(6 << 20);
+        assert!(matches!(store.rows(sql, &[]), Err(Error::Invalid(m)) if m.contains("too much")));
+        store.limit_reads(6 << 20);
+        let ask = json!({"sync": 1, "store_id": store.store_id(), "pulled": 0, "pushed": 0, "events": []});
+        let answer = crate::sync::serve(&mut store, &ask, crate::sync::BATCH).unwrap();
+        assert_eq!(answer["events"].as_array().unwrap().len(), 5, "an exchange reads only what it sends");
+        assert!(matches!(store.events(0), Err(Error::Invalid(_))), "what was read still counts");
+    }
+
+    #[test]
+    fn a_record_with_too_many_versions_takes_no_more_but_is_erased() {
+        let scratch = crate::scratch::Scratch::new();
+        let mut store = open(&scratch.db());
+        let rid = "0193a0b0-0000-7000-8000-000000000001";
+        let event = |n: usize, op: &str, record: &str, payload: Value| {
+            let version = SCHEMA_VERSION + u64::from(op == "put");
+            json!({"id": format!("0193a0b0-0000-7000-8000-{:012}", 100 + n), "device_id": rid,
+                "schema_version": version, "payload": payload, "actor": {"kind": "human", "id": "me"}, "op": op, "prev": [],
+                "ts": "2026-03-02T10:00:00-05:00", "record": {"kind": "session", "id": record},
+                "hlc": format!("{}-000000", 1_772_463_600_000 + n)})
+        };
+        let large = |n, record| event(n, "put", record, json!({"x": "x".repeat(900_000)}));
+        let other = "0193a0b0-0000-7000-8000-000000000002";
+        store.limit_reads(6 << 20);
+        let sent: Vec<Value> = (0..8).map(|n| large(n, if n == 7 { other } else { rid })).collect();
+        let taken: Vec<Outcome> = store.accept_many(&sent).unwrap().into_iter().map(|(outcome, _)| outcome).collect();
+        let kept = Outcome::StoredUnprojected;
+        assert_eq!(taken, [kept, kept, kept, kept, Outcome::Rejected, Outcome::Rejected, Outcome::Rejected, kept]);
+        assert_eq!(store.history("session", rid).unwrap().len(), 4);
+        let erased = store.accept(&event(9, "erase", rid, json!({}))).unwrap();
+        assert_eq!(erased.0, Outcome::Accepted, "{}", erased.1);
     }
 
     #[test]
