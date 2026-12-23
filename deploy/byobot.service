@@ -10,6 +10,7 @@ Environment=BYOBOT_HOME=/var/lib/byobot
 EnvironmentFile=/etc/byobot/host.env
 ExecStart=byobot host --url ${BYOBOT_URL}
 Restart=always
+RestartSec=3
 StateDirectory=byobot
 StateDirectoryMode=0700
 MemoryMax=50%
