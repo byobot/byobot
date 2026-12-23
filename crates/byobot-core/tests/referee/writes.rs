@@ -547,8 +547,9 @@ fn an_overlay_conflict_is_listed_and_resolved() {
     let combined = run(&mut a, "resolve", json!({"kind": "overlay", "id": oid, "choice": {}, "seen": seen}));
     assert!(invalid(combined).starts_with("keep one version of an overlay"));
     let args = json!({"kind": "overlay", "id": oid, "choice": versions[0]["id"], "seen": seen});
-    let kept = run(&mut a, "resolve", args).unwrap();
-    assert_eq!(kept["events"][0]["payload"], versions[0]["payload"]);
+    run(&mut a, "resolve", args).unwrap();
+    let kept = a.current("overlay", oid.as_str().unwrap()).unwrap().unwrap();
+    assert_eq!(kept["payload"], versions[0]["payload"]);
     assert_eq!(run(&mut a, "conflicts", json!({})).unwrap()["count"], 0);
 }
 

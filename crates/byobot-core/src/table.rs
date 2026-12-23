@@ -356,8 +356,13 @@ fn planned_session() -> Param {
     )
 }
 
+/// What a write answers: each event it wrote, without the payload its writer just gave.
 fn events(e: Vec<Value>) -> Value {
-    json!({"events": e})
+    let brief = |e: Value| -> Value {
+        let keys = ["id", "ts", "op", "record", "actor", "batch", "reverts", "reason"];
+        keys.iter().filter_map(|k| Some((k.to_string(), e.get(*k)?.clone()))).collect::<Map<_, _>>().into()
+    };
+    json!({"events": e.into_iter().map(brief).collect::<Vec<_>>()})
 }
 
 const NOT_A_BATCH: &str = "a batch is a list of {kind, id?, payload}";

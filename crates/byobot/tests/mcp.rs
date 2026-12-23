@@ -264,7 +264,7 @@ fn the_log_never_holds_what_a_tool_was_given_or_answered() {
         .unwrap();
     child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Example gym"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("example_gym"));
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(!log.contains("Example gym"), "{log}");
 }

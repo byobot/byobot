@@ -970,6 +970,15 @@ fn review_summarizes_recent_training() {
 }
 
 #[test]
+fn a_write_answers_with_what_it_wrote_to_and_not_the_payload_back() {
+    let mut s = bench();
+    let event = s.log("location", Some("example_gym"), json!({"name": "Example gym"}))["events"][0].clone();
+    let keys: Vec<&String> = event.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["id", "ts", "op", "record", "actor"]);
+    assert_eq!(event["record"], json!({"kind": "location", "id": "example_gym"}));
+}
+
+#[test]
 fn review_opens_with_the_plans_running_then_and_what_their_notes_say() {
     let mut s = bench();
     let over = json!({"name": "Autumn", "starts_on": "2026-09-01", "ends_on": "2026-10-31", "notes": "Over."});
