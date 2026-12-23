@@ -11,7 +11,7 @@
 
 mod support;
 
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
@@ -1075,6 +1075,50 @@ fn big_events_sync_in_exchanges_the_server_takes() {
     settle(&server, token(&app), &mut other);
     assert_eq!(ids(&other).len(), 300);
     assert_eq!(ids(&other), ids(&mine));
+}
+
+/// Grow a closed store to 1 GiB without writing that much: SQLite takes its size in pages from the file's header.
+fn grow(path: &std::path::Path) {
+    let mut file = std::fs::File::options().read(true).write(true).open(path).unwrap();
+    let mut header = [0; 100];
+    file.read_exact(&mut header).unwrap();
+    let page = i64::from(u16::from_be_bytes([header[16], header[17]]));
+    file.set_len(1 << 30).unwrap();
+    file.seek(SeekFrom::Start(28)).unwrap();
+    file.write_all(&u32::try_from((1 << 30) / page).unwrap().to_be_bytes()).unwrap();
+}
+
+#[test]
+fn a_full_account_is_told_so_and_the_others_write_on() {
+    let home = Home::new();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let server = Server::at(&home, port);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let (writer, syncer) = (sign_in(&server, "guest", "read write"), sign_in(&server, "guest", "sync"));
+    let other = sign_in(&server, "guest_2", "read write");
+    let mut phone = phone(&home, "phone");
+    settle(&server, token(&syncer), &mut phone);
+    effort(&mut phone, 1);
+    settle(&server, token(&syncer), &mut phone);
+    drop(server);
+    run(&mut kept(&home), "status", json!({}));
+    grow(&home.0.join("profiles/guest/byobot.db"));
+
+    let server = Server::at(&home, port);
+    let gym = json!({"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}});
+    let (status, answer) = server.post("/api/log", Some(token(&writer)), &gym);
+    assert!(status == 409 && answer["message"].as_str().unwrap().contains("logbook is full"), "{status} {answer}");
+    assert_eq!(server.post("/api/log", Some(token(&other)), &gym).0, 200);
+    let (status, listed) = server.post("/api/list", Some(token(&writer)), &json!({"kind": "event"}));
+    assert_eq!((status, listed["count"].as_i64()), (200, Some(1)));
+    effort(&mut phone, 2);
+    assert_eq!(server.post("/sync", Some(token(&syncer)), &request(&phone, BATCH).unwrap()).0, 409);
+
+    let gone = phone.records("effort").unwrap()[0].0.id.clone();
+    home.ok(&["--profile", "guest", "erase", "effort", &gone]);
+    drop(server);
+    assert_eq!(kept(&home).erased().unwrap(), [("effort".to_string(), gone)]);
 }
 
 #[test]

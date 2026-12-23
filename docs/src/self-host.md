@@ -92,6 +92,8 @@ sudo rm /var/lib/byobot/byobot-export.jsonl byobot-export.jsonl
 
 Sign in from the iPhone app with `https://byobot.example.com`. Then use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They set their password there and sign in from the app the same way. They add `https://byobot.example.com/mcp` to their agent as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
 
+A logbook on a server can grow to 1 GiB. A year of data is about 30 MB. A full one can still be read. Phones keep new entries to themselves until you make room with `byobot-server --profile alex erase`.
+
 ## WHOOP
 
 Make an app in [WHOOP's developer dashboard](https://developer.whoop.com/docs/developing/getting-started) with the redirect URL `https://byobot.example.com/whoop/callback` and the recovery, cycles, sleep and workout scopes. Put its client id and secret in `/etc/byobot/host.env` and restart the server:

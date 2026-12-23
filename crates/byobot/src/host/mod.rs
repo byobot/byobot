@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use axum::Router;
 use byobot_core::error::Error;
+use byobot_core::table::Store;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
@@ -33,6 +34,8 @@ use accounts::{Access, Accounts, Caller};
 use signin::Tries;
 
 pub const LISTEN: &str = "127.0.0.1:8765";
+/// The most one account's store may take of the disk everyone shares. A year of data is about 30 MiB.
+const ACCOUNT_BYTES: i64 = 1 << 30;
 
 pub struct Host {
     /// Where people and apps reach the server, such as https://byobot.example.com: no path and no slash at the end, so
@@ -155,8 +158,15 @@ impl Host {
     fn store(&self, account: &str) -> Result<Owner, Error> {
         let mut stores = self.stores.lock().map_err(|_| Error::Store("the stores lock was poisoned".into()))?;
         let home = Home::named(&self.root, account);
-        Ok(stores.entry(account.to_string()).or_insert_with(|| Owner::start(move || home.open(false))).clone())
+        Ok(stores.entry(account.to_string()).or_insert_with(|| Owner::start(move || open(&home))).clone())
     }
+}
+
+/// An account's store, taking no more than its share of the disk.
+fn open(home: &Home) -> Result<Store, Error> {
+    let mut store = home.open(false)?;
+    store.limit(ACCOUNT_BYTES);
+    Ok(store)
 }
 
 /// Connections held at once; more are closed. Behind its HTTPS proxy the server needs few.

@@ -171,6 +171,7 @@ pub struct Store {
     pub library: Arc<Library>,
     wall: Box<dyn FnMut() -> Moment + Send>,
     new_id: Box<dyn FnMut() -> String + Send>,
+    most_bytes: Option<i64>,
 }
 
 impl Store {
@@ -210,10 +211,30 @@ impl Store {
         }
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        let mut store = Store { conn, contract, library, wall, new_id };
+        let mut store = Store { conn, contract, library, wall, new_id, most_bytes: None };
         store.prepare(device_id.as_deref())?;
         store.compact()?;
         Ok(store)
+    }
+
+    /// From `bytes` on, take only erases of records held, until this store is closed.
+    pub fn limit(&mut self, bytes: i64) {
+        self.most_bytes = Some(bytes);
+    }
+
+    fn check_room(&self, event: &Value, kind: &str, rid: &str) -> Result<()> {
+        let Some(most) = self.most_bytes else { return Ok(()) };
+        let sql = "SELECT (page_count - freelist_count) * page_size \
+                   FROM pragma_page_count, pragma_freelist_count, pragma_page_size";
+        let used: i64 = self.conn.query_row(sql, [], |r| r.get(0))?;
+        if used < most || event["op"] == "erase" && self.record(kind, rid)?.is_some_and(|r| !r.erased) {
+            return Ok(());
+        }
+        Err(Error::Conflict(format!(
+            "this logbook is full: it holds {} MiB, the most this server keeps for an account. Nothing in it is lost, \
+             but new entries wait until the server's admin makes room",
+            most >> 20
+        )))
     }
 
     fn prepare(&mut self, device_id: Option<&str>) -> Result<()> {
@@ -484,6 +505,7 @@ impl Store {
         {
             return rejected("broken rule: derived_id");
         }
+        self.check_room(event, kind, rid)?;
         self.insert(event)?;
         if let Some(erase) = self.erase_of(kind, rid)? {
             self.blank(kind, rid, &erase)?;

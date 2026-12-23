@@ -76,7 +76,7 @@ impl Host {
 
     fn import_whoop(&self, account: &str) {
         let home = Home::named(&self.root, account);
-        let result = home.open(false).and_then(|mut store| self.whoop_at(account).import(&mut store, None));
+        let result = super::open(&home).and_then(|mut store| self.whoop_at(account).import(&mut store, None));
         match result {
             Ok(out) => tracing::info!(%account, written = %out["written"], "imported WHOOP"),
             Err(e) => tracing::warn!(%account, "WHOOP import failed: {}", plain_text(&e.to_string(), 300)),
