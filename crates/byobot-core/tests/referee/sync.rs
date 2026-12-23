@@ -4,7 +4,7 @@ use byobot_model::Choice;
 use serde_json::json;
 
 use crate::scenarios::{at, edit, effort, key, remove, reps};
-use crate::world::{Change, Clock, Intent, World, ms, rid};
+use crate::world::{Change, Clock, Intent, World, device, ms, rid};
 
 fn apart(names: &[&str]) -> World {
     let mut w = World::new();
@@ -56,6 +56,27 @@ fn an_edit_made_after_seeing_another_wins_whatever_the_clocks() {
         assert_eq!(reps(&w, "laptop", "e1"), Some(12), "{skews:?}");
         converged(&w, &["phone", "laptop"]);
     }
+}
+
+#[test]
+fn a_clock_years_ahead_leaves_the_others_theirs() {
+    let mut w = apart(&["phone", "laptop", "adrift"]);
+    let last = ms("2200-01-01T00:00:00Z") - 1;
+    w.clock("adrift").frozen = Some(last);
+    w.author("adrift", edit("e1", 7));
+    w.both_ways(&["phone", "laptop", "adrift"]);
+    let week = 7 * 86_400_000;
+    for (n, name) in ["laptop", "phone", "laptop"].into_iter().enumerate() {
+        let now = w.now_ms;
+        let written = w.author(name, edit("e1", 10 + n as i64));
+        let hlc = w.changes[written].events[0]["hlc"].as_str().unwrap()[..13].parse::<i64>().unwrap();
+        assert!(hlc <= now + week, "{name} keeps to a week ahead");
+        w.both_ways(&["phone", "laptop"]);
+        assert_eq!(reps(&w, "phone", "e1"), Some(10 + n as i64), "an edit of the far version replaces it");
+    }
+    converged(&w, &["phone", "laptop"]);
+    let warned = w.store("laptop").clock_warnings().unwrap();
+    assert_eq!(warned.iter().map(|(d, ..)| d.as_str()).collect::<Vec<_>>(), [device("adrift")]);
 }
 
 #[test]

@@ -348,8 +348,10 @@ impl Store {
         self.meta("hlc")
     }
 
-    fn clock(&self) -> Reading {
-        Reading::parse(&self.hlc()).unwrap_or(Reading::new(0, 0))
+    /// This store's clock at `wall`: that highest reading, followed at most a week ahead so none can use the clock up.
+    fn clock(&self, wall: Moment) -> Reading {
+        let limit = Reading::new(u64::try_from(wall.millis() + FOLLOWED_MS).unwrap_or(0), 0);
+        Reading::parse(&self.hlc()).unwrap_or(Reading::new(0, 0)).min(limit)
     }
 
     // -- the logbook ----------------------------------------------------------------
@@ -542,11 +544,11 @@ impl Store {
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
         let seen = Reading::parse(hlc).unwrap_or(Reading::new(0, 0));
-        if seen > self.clock() {
+        let wall = (self.wall)();
+        if seen > self.clock(wall) {
             self.set("hlc", hlc)?;
         }
-        let wall = (self.wall)();
-        if runaway(&e["ts"], wall) {
+        if runaway(&e["ts"], seen, wall) {
             self.conn.execute(
                 "INSERT INTO clocks VALUES (?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET \
                  hlc = max(hlc, excluded.hlc), seen_at = excluded.seen_at",
@@ -934,7 +936,7 @@ impl Store {
             )));
         }
         let wall = (self.wall)();
-        let reading = self.clock().tick(u64::try_from(wall.millis()).unwrap_or(0));
+        let reading = self.clock(wall).tick(u64::try_from(wall.millis()).unwrap_or(0));
         let hlc = reading.format().map_err(|e| invalid(e.to_string()))?;
         let actor: Map<String, Value> = actor
             .as_object()
@@ -1111,10 +1113,15 @@ fn unhex(text: &str) -> Vec<u8> {
 /// A device more than a day ahead of this one is flagged.
 const RUNAWAY_MS: i64 = 24 * 3600 * 1000;
 
-/// Whether an event's author wrote it with a clock a day or more ahead of `wall`. Judged by its `ts`, its own wall
-/// clock, since a runaway peer drags every later `hlc` with it.
-fn runaway(ts: &Value, wall: Moment) -> bool {
-    moment(ts).is_ok_and(|ts| ts.millis() - wall.millis() > RUNAWAY_MS)
+/// How far ahead of its own wall clock a store follows the readings it sees.
+const FOLLOWED_MS: i64 = 7 * RUNAWAY_MS;
+
+/// Whether an event's author wrote it with a clock more than a day ahead of `wall`. Judged by its `ts`, its own wall
+/// clock, since a runaway peer drags every later `hlc` with it, and by an `hlc` further ahead than that drag goes.
+fn runaway(ts: &Value, hlc: Reading, wall: Moment) -> bool {
+    let ahead = |ms: i64| ms - wall.millis();
+    moment(ts).is_ok_and(|ts| ahead(ts.millis()) > RUNAWAY_MS)
+        || i64::try_from(hlc.ms).is_ok_and(|ms| ahead(ms) > FOLLOWED_MS + RUNAWAY_MS)
 }
 
 /// A store id is a hyphenated UUID and its key 64 lowercase hex digits.
@@ -1132,9 +1139,12 @@ mod tests {
     fn a_day_ahead_is_a_runaway_clock() {
         let wall = Moment { micros: 1_795_100_000_000_000, offset_minutes: 0 };
         let ts = |ms: i64| json!(Moment { micros: ms * 1000, offset_minutes: 60 }.stamp().unwrap());
-        assert!(!runaway(&ts(wall.millis() + 86_400_000), wall));
-        assert!(runaway(&ts(wall.millis() + 86_400_001), wall));
-        assert!(!runaway(&ts(wall.millis() - 86_400_001), wall));
+        let hlc = |ms: i64| Reading::new((wall.millis() + ms) as u64, 0);
+        assert!(!runaway(&ts(wall.millis() + 86_400_000), hlc(0), wall));
+        assert!(runaway(&ts(wall.millis() + 86_400_001), hlc(0), wall));
+        assert!(!runaway(&ts(wall.millis() - 86_400_001), hlc(0), wall));
+        assert!(!runaway(&ts(wall.millis()), hlc(8 * 86_400_000), wall), "a clock dragged as far as one goes");
+        assert!(runaway(&ts(wall.millis()), hlc(8 * 86_400_000 + 1), wall));
     }
 
     #[test]
