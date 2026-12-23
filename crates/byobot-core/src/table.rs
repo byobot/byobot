@@ -406,7 +406,7 @@ fn schema(name: &str) -> Result<Value> {
     }
 }
 
-const WRITE_HELP: &str = "`coaching` has a whole plan as an example. Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
+const WRITE_HELP: &str = "`planning` has a whole plan as an example. Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
                           are a map such as {\"reps\": {\"value\": 5}, \"load\": {\"value\": 100, \"unit\": \"kg\"}}; a \
                           target can be a range ({\"min\": 3, \"max\": 5}); your own codes start with x. Every write \
                           is an attributed event that `undo` can take back. An effort links to its session with \
@@ -445,11 +445,11 @@ fn table() -> Vec<Command> {
         })
         .on_server(),
         command(
-            "coaching",
+            "planning",
             "How byobot stores a plan, what the phone app shows of it and which command changes what. Read it before \
              you write or change one.",
             vec![],
-            |_, _, _| Ok(json!({"coaching": include_str!("coaching.txt")})),
+            |_, _, _| Ok(json!({"planning": include_str!("planning.txt")})),
         )
         .on_server(),
         command(

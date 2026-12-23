@@ -201,7 +201,7 @@ fn the_guide_is_a_resource_and_the_weekly_plan_a_prompt() {
     let plan = c.ask("prompts/get", json!({"name": "weekly_plan", "arguments": {"goal": "a first pull-up"}}));
     let text = plan["result"]["messages"][0]["content"]["text"].as_str().unwrap();
     assert!(text.contains("My goal: a first pull-up"));
-    assert!(text.contains("`coaching`"));
+    assert!(text.contains("`planning`"));
 }
 
 /// How to train is for the person and their agent. What byobot tells an agent is how to use byobot.
@@ -233,11 +233,11 @@ fn nothing_an_agent_is_told_says_how_to_train() {
 
     let home = Home::new();
     let (mut c, info) = Client::start(&home, &[], LATEST);
-    let guide = Client::answer(&c.call("coaching", json!({})));
+    let guide = Client::answer(&c.call("planning", json!({})));
     let told = [
         ("the instructions", info["result"]["instructions"].to_string()),
         ("the tools", c.ask("tools/list", json!({}))["result"].to_string()),
-        ("the guide to plans", guide["coaching"].to_string()),
+        ("the guide to plans", guide["planning"].to_string()),
         ("the guide to tables", c.ask("resources/read", json!({"uri": "byobot://guide"}))["result"].to_string()),
         ("the prompt", c.ask("prompts/get", json!({"name": "weekly_plan"}))["result"].to_string()),
     ];

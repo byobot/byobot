@@ -20,7 +20,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 
 | Command | What it does | For agents |
 |---|---|---|
-| `byobot coaching` | Show how byobot stores a plan and what the app shows of it. Your agent reads this before it writes one. | `coaching` |
+| `byobot planning` | Show how byobot stores a plan and what the app shows of it. Your agent reads this before it writes one. | `planning` |
 | `byobot log` | Add something: a plan, a session, a set, a measurement and more. | `log` |
 | `byobot list` | List one kind of thing, newest first. | `list` |
 | `byobot review` | Sum up your recent weeks of training, recovery and sleep. | `review` |

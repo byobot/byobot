@@ -21,7 +21,7 @@ use crate::host::{Served, TOOLS};
 use crate::owner::Owner;
 
 const INSTRUCTIONS: &str = "byobot is the user's personal health store. Before you write or change a plan, call \
-    `coaching`: it says how byobot stores one and what the phone app shows of it. Read with `review` (recent weeks, \
+    `planning`: it says how byobot stores one and what the phone app shows of it. Read with `review` (recent weeks, \
     what's planned and the notes earlier chats left), `list`, `describe` (what each table holds: rows, date ranges, \
     values), `query` (read-only SQL; start with the views daily, exercise_progress, weekly_volume_by_muscle, \
     strength_sets and plan_vs_actual; the resource byobot://guide, also `schema` with name guide, says what every \
@@ -150,7 +150,7 @@ fn weekly_plan_text(given: &JsonObject) -> String {
     format!(
         "Plan my training for the next 7 days and write it to byobot, so it shows up in my phone app.
 {known}
-`coaching` says how byobot stores a plan and what the app shows. `review` has my recent training and what's already \
+`planning` says how byobot stores a plan and what the app shows. `review` has my recent training and what's already \
 planned. Show me the week and wait for my yes before you write it. Leave sessions already planned as they are unless \
 I ask you to change them.
 "

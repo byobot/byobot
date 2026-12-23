@@ -23,7 +23,7 @@ const SECTIONS: [(&str, &[&str]); 5] = [
     ("start", &["init", "status", "mcp", "connect", "import"]),
     (
         "training data",
-        &["coaching", "log", "list", "review", "describe", "query", "effort", "equipment", "swap", "workout"],
+        &["planning", "log", "list", "review", "describe", "query", "effort", "equipment", "swap", "workout"],
     ),
     (
         "fixing",
