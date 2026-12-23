@@ -241,7 +241,8 @@ impl Replica {
 
     fn clock(&self, at: &str) -> Result<(i64, u32)> {
         let wall = time::millis(at).ok_or_else(|| Refused(format!("{at} isn't a time")))?;
-        let floor = self.floor.min((wall + FOLLOWED_MS, 0));
+        let limit = wall + FOLLOWED_MS;
+        let floor = if self.floor.0 > limit { (limit, 0) } else { self.floor };
         Ok(if wall > floor.0 { (wall, 0) } else { (floor.0, floor.1 + 1) })
     }
 

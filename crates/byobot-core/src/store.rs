@@ -428,8 +428,9 @@ impl Store {
 
     /// This store's clock at `wall`: that highest reading, followed at most a week ahead so none can use the clock up.
     fn clock(&self, wall: Moment) -> Reading {
-        let limit = Reading::new(u64::try_from(wall.millis() + FOLLOWED_MS).unwrap_or(0), 0);
-        Reading::parse(&self.hlc()).unwrap_or(Reading::new(0, 0)).min(limit)
+        let limit = u64::try_from(wall.millis() + FOLLOWED_MS).unwrap_or(0);
+        let highest = Reading::parse(&self.hlc()).unwrap_or(Reading::new(0, 0));
+        if highest.ms > limit { Reading::new(limit, 0) } else { highest }
     }
 
     // -- the logbook ----------------------------------------------------------------
@@ -1406,6 +1407,26 @@ mod tests {
         assert_eq!(store.store_id(), store_id);
         assert_eq!(current.as_deref(), written[0]["id"].as_str());
         assert_eq!(store.events(0).unwrap(), written);
+    }
+
+    #[test]
+    fn changes_made_at_once_keep_their_order_while_a_clock_far_ahead_is_followed() {
+        let scratch = crate::scratch::Scratch::new();
+        let at = Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 };
+        let mut store =
+            Store::open(&scratch.db(), Options { wall: Box::new(move || at), ..Options::new().unwrap() }).unwrap();
+        store.set("hlc", "7226582400000-000000").unwrap();
+        let change = |id: &str| Change {
+            kind: "location".into(),
+            id: id.into(),
+            op: "put".into(),
+            payload: Some(json!({"name": id})),
+            ..Change::default()
+        };
+        let person = json!({"kind": "human", "id": "me"});
+        let written = store.write(&person, &["gym", "home", "park"].map(change)).unwrap();
+        let clocks: Vec<&str> = written.iter().filter_map(|e| e["hlc"].as_str()).collect();
+        assert!(clocks.is_sorted_by(|a, b| a < b), "{clocks:?}");
     }
 
     #[test]
