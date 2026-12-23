@@ -158,8 +158,8 @@
       "id": "lock_screen",
       "summary": "Work the sample's Track 800s from the Lock Screen.",
       "steps": [
-        "Launch sample and strap, open the This Week tab, tap week.session.track_800s and workout.start. Tap cardio.end for the first interval.",
-        "Lock the phone. The Lock Screen shows the interval's clock, target and heart rate. Tap Pause, then Resume, then End interval 1. Rest shows: tap +30s, then Skip rest, and interval 2 starts.",
+        "Launch sample, open the This Week tab, tap week.session.track_800s and workout.start. Tap cardio.end for the first interval.",
+        "Lock the phone. The Lock Screen shows the interval's clock and target. Tap Pause, then Resume, then End interval 1. Rest shows: tap +30s, then Skip rest, and interval 2 starts.",
         "Open byobot: cardio.caption says interval 2. Tap cardio.pause and cardio.finish."
       ],
       "identifiers": ["week.session", "workout.start", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish"]

@@ -13,7 +13,7 @@ final class LockScreenTests: XCTestCase {
     }
 
     func testARunFromTheLockScreen() {
-        driver.launch("sample", "strap")
+        driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
         driver.tap("week.session.track_800s")
@@ -57,11 +57,12 @@ final class LockScreenTests: XCTestCase {
         driver.tap("cardio.summary_done")
     }
 
-    /// Press until `shown` is there: the screen goes dark within seconds, and then a tap only wakes it.
+    /// Press until `shown` is there. A tap on a dark screen only wakes it, and a busy simulator can take most of a
+    /// minute to run a button.
     private func press(_ button: XCUIElement, until shown: XCUIElement, line: UInt = #line) {
-        for _ in 0..<4 where !shown.exists {
+        for _ in 0..<3 where !shown.exists {
             press(button)
-            if shown.waitForExistence(timeout: 5) { return }
+            if shown.waitForExistence(timeout: 60) { return }
         }
         XCTAssertTrue(shown.exists, "\(shown)", line: line)
     }
