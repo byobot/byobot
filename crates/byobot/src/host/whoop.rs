@@ -11,7 +11,7 @@ use byobot_core::error::Error;
 use byobot_core::table::plain_text;
 use serde_json::{Value, json};
 
-use super::accounts::{Access, now, secret, when};
+use super::accounts::{now, secret, when};
 use super::pages::{escape, message, page};
 use super::routes::refusal;
 use super::{Host, Pending};
@@ -34,7 +34,9 @@ impl Host {
             ));
         }
         if self.whoop_at(account).connected()? {
-            return Err(Error::Conflict(format!("a WHOOP is already connected to {account}; disconnect it first")));
+            return Err(Error::Conflict(format!(
+                "a WHOOP is already connected to {account}; the server's admin has to disconnect it first"
+            )));
         }
         let sign_in = SignIn::new(&format!("{}{CALLBACK}", self.url))?;
         let code = sign_in.state.clone();
@@ -44,14 +46,6 @@ impl Host {
         waiting.insert(code.clone(), Pending { account: account.into(), sign_in, expires, browser: None });
         Ok(json!({"link": format!("{}/whoop/connect/{code}", self.url),
             "expires_at": when(now() + LINK.as_secs() as i64)}))
-    }
-
-    /// End the server's access to the account's WHOOP, from the byobot app. What was imported stays.
-    pub fn disconnect_whoop(&self, account: &str, access: Access) -> Result<Value, Error> {
-        if access != Access::Sync {
-            return Err(Error::Forbidden("only the byobot app disconnects WHOOP".into()));
-        }
-        self.whoop_at(account).disconnect()
     }
 
     /// Whether the account's WHOOP is connected, or the server has no WHOOP app.
@@ -222,7 +216,9 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery, 
         Ok(Err(Error::Conflict(_))) => message(
             StatusCode::CONFLICT,
             "A WHOOP is already connected",
-            &format!("Nothing changed. To connect another one to {account}, disconnect the first one in byobot."),
+            &format!(
+                "Nothing changed. To connect another one to {account}, ask the server's admin to disconnect the first."
+            ),
         ),
         Ok(Err(e)) => {
             tracing::warn!(%account, "connecting WHOOP failed: {}", plain_text(&e.to_string(), 300));
@@ -408,10 +404,7 @@ mod tests {
         let kept = Credentials::in_file(&Home::named(&t.1, "guest").dir, "whoop").load().unwrap().unwrap();
         assert_eq!(kept["access_token"], "the first");
 
-        for access in [Access::Read, Access::Write] {
-            assert!(matches!(t.0.disconnect_whoop("guest", access), Err(Error::Forbidden(_))));
-        }
-        let out = t.0.disconnect_whoop("guest", Access::Sync).unwrap();
+        let out = t.0.whoop_at("guest").disconnect().unwrap();
         assert_eq!(out, json!({"disconnected": true, "revoked_at_whoop": true}));
         assert_eq!(t.2.seen(), ["DELETE /v2/user/access"]);
         assert!(t.0.connect_whoop("guest").is_ok(), "then another connects");
