@@ -265,6 +265,26 @@ fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<S
     Ok((adherence, planned))
 }
 
+/// Each plan that runs on or after `first`, newest first, with the goal and notes the last writer left the next.
+fn plans(store: &Store, first: &str) -> Result<Vec<Value>> {
+    let sql = "SELECT id FROM plans WHERE ends_on IS NULL OR ends_on >= ? ORDER BY starts_on DESC, id";
+    let ids = objects(store, sql, &[text(first)])?;
+    ids.iter().filter_map(|r| plan(store, r["id"].as_str().unwrap_or_default()).transpose()).collect()
+}
+
+/// The plan `id` as written, with its id, if there is one.
+pub(crate) fn plan(store: &Store, id: &str) -> Result<Option<Value>> {
+    Ok(store.current("plan", id)?.map(|e| {
+        let mut out = json!({"id": id});
+        for key in ["name", "goal", "starts_on", "ends_on", "notes"] {
+            if let Some(v) = e["payload"].get(key) {
+                out[key] = v.clone();
+            }
+        }
+        out
+    }))
+}
+
 /// The `weeks` up to `until` (a date; today if None).
 pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
     let last = match until {
@@ -291,6 +311,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
     Ok(json!({
         "from": first,
         "to": last,
+        "plans": plans(store, &first)?,
         "workouts": workouts(store, &first, &last)?,
         "plan_adherence": adherence,
         "exercises": exercises,

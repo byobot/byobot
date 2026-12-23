@@ -829,10 +829,10 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout now",
-            "The workout in progress: its plan in order, with each exercise's sets logged so far, and every change \
-             made to the plan since it started, with who made it and when.",
+            "The workout in progress: its plan in order, with each exercise's sets logged so far, every change made to \
+             the plan since it started, with who made it and when, and the goal and notes of the plan it's part of.",
             vec![],
-            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "planned_session", "changes"])),
+            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "plan", "planned_session", "changes"])),
         )
         .about(
             "An exercise swapped since the start has planned_activity_id, the activity it started as. A change's \
@@ -1119,7 +1119,7 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "review",
-            "Summarize recent training: workouts done, planned sessions done and missed, the last two \
+            "Summarize recent training: the plans running, with their goals and notes, workouts done, planned sessions done and missed, the last two \
              days of sets for each exercise at each location, weekly sets per muscle, daily recovery, sleep, body, \
              activity, mobility and vitals, and what is planned from today on. Warm-up sets are left out.",
             vec![
@@ -1128,7 +1128,7 @@ fn table() -> Vec<Command> {
             ],
             |store, _, args| {
                 let found = review::review(store, args.number("weeks") as u32, args.text("until"))?;
-                Ok(untrusted(found, &["workouts", "plan_adherence", "exercises", "upcoming"]))
+                Ok(untrusted(found, &["plans", "workouts", "plan_adherence", "exercises", "upcoming"]))
             },
         )
         .about(

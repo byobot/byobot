@@ -105,6 +105,18 @@ fn order(now: &Value) -> Vec<Vec<String>> {
 }
 
 #[test]
+fn a_workout_comes_with_the_goal_and_notes_of_its_plan() {
+    let mut gym = Gym::new();
+    let id = "01a2147e-0000-7000-8000-0000000000a3";
+    let plan = json!({"name": "Winter", "starts_on": "2026-05-18", "notes": "No deep knee bends."});
+    gym.run(&me(), "log", json!({"kind": "plan", "id": id, "payload": plan}));
+    let part_of = json!({"links": {"part_of": {"kind": "plan", "id": id}}});
+    gym.run(&me(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": part_of}));
+    gym.start();
+    assert_eq!((&gym.now()["plan"]["id"], &gym.now()["plan"]["notes"]), (&json!(id), &plan["notes"]));
+}
+
+#[test]
 fn there_is_nothing_to_show_or_change_before_a_workout_starts() {
     let mut gym = Gym::new();
     assert_eq!(gym.refused("workout now", json!({})), "no workout is in progress");

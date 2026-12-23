@@ -937,7 +937,7 @@ fn review_summarizes_recent_training() {
 
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));
-    assert_eq!(out["untrusted_text"]["in"], json!(["workouts", "plan_adherence", "exercises", "upcoming"]));
+    assert_eq!(out["untrusted_text"]["in"], json!(["plans", "workouts", "plan_adherence", "exercises", "upcoming"]));
     assert_eq!(
         out["workouts"],
         json!([{"date": "2026-11-16", "name": "Pull", "location_id": "example_gym",
@@ -967,6 +967,20 @@ fn review_summarizes_recent_training() {
     assert_eq!(out["plan_adherence"]["missed"], json!([]));
     let why = s.refused("review", json!({"until": "tomorrow"}));
     assert!(why.starts_with("until must be a date such as"), "{why}");
+}
+
+#[test]
+fn review_opens_with_the_plans_running_then_and_what_their_notes_say() {
+    let mut s = bench();
+    let over = json!({"name": "Autumn", "starts_on": "2026-09-01", "ends_on": "2026-10-31", "notes": "Over."});
+    let on =
+        json!({"name": "Winter", "goal": "Get stronger.", "starts_on": "2026-11-02", "notes": "No deep knee bends."});
+    s.log("plan", None, over);
+    s.log("plan", Some(PLAN), on.clone());
+    let out = s.run("review", json!({"weeks": 1, "until": "2026-11-23"}));
+    let mut wanted = on;
+    wanted["id"] = PLAN.into();
+    assert_eq!(out["plans"], json!([wanted]));
 }
 
 #[test]

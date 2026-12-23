@@ -11,6 +11,7 @@ use crate::contract::{text, truthy};
 use crate::error::{Error, Result, invalid};
 use crate::hlc::Reading;
 use crate::reads::objects;
+use crate::review;
 use crate::store::Store;
 use crate::writes;
 
@@ -268,6 +269,11 @@ pub fn now(store: &Store) -> Result<Value> {
         }
     }
     let changes = after.iter().map(|e| summary(store, e)).collect::<Result<Vec<_>>>()?;
+    if let Some(whole) =
+        plan["links"]["part_of"]["id"].as_str().map(|id| review::plan(store, id)).transpose()?.flatten()
+    {
+        out["plan"] = whole;
+    }
     out["planned_session"] = json!({"id": rid, "name": plan["name"], "blocks": plan["blocks"]});
     out["changes"] = changes.into();
     if store.record("planned_session", &rid)?.is_some_and(|r| r.conflict) {
