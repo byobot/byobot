@@ -50,7 +50,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/oauth/token", post(oauth::token))
         .route("/oauth/revoke", post(oauth::revoke))
         .route("/invite/{code}", get(oauth::invite).post(oauth::accept))
-        .route("/whoop/connect/{code}", get(whoop::ask))
+        .route("/whoop/connect/{code}", get(whoop::ask).post(whoop::go))
         .route("/whoop/callback", get(whoop::callback))
         .route("/api/openapi.json", get(openapi))
         .layer(DefaultBodyLimit::max(SMALL));

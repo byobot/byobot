@@ -74,7 +74,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.tap("settings.whoop", timeout: 30)
         let browsers = [driver.app, XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")]
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            browsers.contains { $0.links["Continue to WHOOP"].exists }
+            browsers.contains { $0.buttons["Continue to WHOOP"].exists }
         }, object: nil)
         wait(for: [shown], timeout: 60)
         driver.shot("9 whoop")

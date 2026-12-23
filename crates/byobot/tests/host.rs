@@ -49,6 +49,7 @@ impl Server {
             .args(["host", "--url", &url, "--listen", &format!("127.0.0.1:{port}")])
             .env("BYOBOT_WHOOP_CLIENT_ID", "example-client")
             .env("BYOBOT_WHOOP_CLIENT_SECRET", "example-secret")
+            .env("ALL_PROXY", "http://127.0.0.1:9")
             .stdout(Stdio::null())
             .stderr(log)
             .spawn()
@@ -69,6 +70,16 @@ impl Server {
             Ok(mut r) => (r.status().as_u16(), r.body_mut().read_to_string().unwrap()),
             Err(_) => (0, String::new()),
         }
+    }
+
+    /// A page fetched, or a form with no fields posted to it, with a browser's `headers`.
+    fn browse(&self, method: &str, path: &str, headers: &[(&str, &str)]) -> ureq::http::Response<ureq::Body> {
+        let url = format!("{}{path}", self.url);
+        if method == "POST" {
+            let request = headers.iter().fold(self.agent.post(url), |r, (k, v)| r.header(*k, *v));
+            return request.send_empty().unwrap();
+        }
+        headers.iter().fold(self.agent.get(url), |r, (k, v)| r.header(*k, *v)).call().unwrap()
     }
 
     fn form(&self, path: &str, fields: &[(&str, &str)]) -> ureq::http::Response<ureq::Body> {
@@ -1171,13 +1182,52 @@ fn a_whoop_link_is_for_its_own_account_and_only_apps_that_make_changes() {
     let path = link["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
     let (status, page) = server.get(path);
     assert_eq!(status, 200);
-    assert!(page.contains("<strong>guest</strong>") && page.contains("https://api.prod.whoop.com/oauth/"), "{page}");
-    assert!(page.contains("client_id=example-client") && !page.contains("example-secret"), "{page}");
+    assert!(page.contains("<strong>guest</strong>") && !page.contains("whoop.com"), "{page}");
+    let pressed = server.browse("POST", path, &[("Sec-Fetch-Site", "same-origin")]);
+    assert_eq!(pressed.status(), 303);
+    let to = pressed.headers()["location"].to_str().unwrap();
+    assert!(to.starts_with("https://api.prod.whoop.com/oauth/"), "{to}");
+    assert!(to.contains("client_id=example-client") && !to.contains("example-secret"), "{to}");
     let called = server.mcp(token(&writer), "connect_whoop", json!({}));
     assert!(called["result"]["structuredContent"]["link"].as_str().unwrap().contains("/whoop/connect/"), "{called}");
     assert_eq!(server.get("/whoop/callback?code=stolen&state=guessed").0, 404);
     let (status, refused) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({"account": "guest_2"}));
     assert_eq!((status, refused["error"].as_str()), (400, Some("invalid")), "a link is only for its own account");
+}
+
+#[test]
+fn whoop_s_answer_counts_only_in_the_browser_that_pressed_continue() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let link = |name: &str| {
+        account(&home, &server, name);
+        let app = sign_in(&server, name, "read write");
+        let link = server.post("/api/connect_whoop", Some(token(&app)), &json!({})).1["link"].clone();
+        link.as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
+    };
+    let (guest, other) = (link("guest"), link("guest_2"));
+
+    for site in [&[][..], &[("Sec-Fetch-Site", "cross-site")], &[("Sec-Fetch-Site", "same-site")]] {
+        let mut refused = server.browse("POST", &guest, site);
+        assert!(refused.status() == 403 && refused.headers().get("set-cookie").is_none(), "{site:?}");
+        assert!(refused.body_mut().read_to_string().unwrap().contains("another browser"), "{site:?}");
+    }
+    let press = |path: &str| {
+        let pressed = server.browse("POST", path, &[("Sec-Fetch-Site", "same-origin")]);
+        assert_eq!(pressed.status(), 303);
+        let cookie = pressed.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+        let to = pressed.headers()["location"].to_str().unwrap().to_string();
+        (to.split(['?', '&']).find_map(|p| p.strip_prefix("state=")).unwrap().to_string(), cookie)
+    };
+    let ((state, cookie), (_, other)) = (press(&guest), press(&other));
+    let answer = |cookie: &[(&str, &str)]| {
+        server.browse("GET", &format!("/whoop/callback?code=example&state={state}"), cookie).status().as_u16()
+    };
+    assert_eq!(answer(&[]), 404, "WHOOP's address, opened in another browser");
+    assert_eq!(answer(&[("Cookie", &other)]), 404, "in a browser that pressed another person's link");
+    assert_eq!(server.get(&guest).0, 200, "neither spent the link");
+    assert_eq!(answer(&[("Cookie", &cookie)]), 502, "the right browser gets as far as WHOOP, unreachable here");
+    assert_eq!(server.get(&guest).0, 404);
 }
 
 #[test]

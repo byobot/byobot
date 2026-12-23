@@ -100,6 +100,8 @@ struct Pending {
     account: String,
     sign_in: SignIn,
     expires: std::time::Instant,
+    /// What the browser that pressed Continue holds; WHOOP's answer counts only from that browser.
+    browser: Option<String>,
 }
 
 impl Host {
