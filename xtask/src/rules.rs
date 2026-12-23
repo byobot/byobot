@@ -436,6 +436,14 @@ fn has_metadata(bytes: &[u8]) -> bool {
     [&b"Exif\0\0"[..], b"ns.adobe.com/xap"].iter().any(|mark| bytes.windows(mark.len()).any(|w| w == *mark))
 }
 
+/// `text` without the mistakes this file's tests plant.
+fn unplanted<'a>(path: &str, text: &'a str) -> &'a str {
+    match text.split_once("\n#[cfg(test)]\n") {
+        Some((code, _)) if path == PLANTED => code,
+        _ => text,
+    }
+}
+
 fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
     for path in git(repo, &["ls-files", "-z"])?.split('\0').filter(|p| !p.is_empty()) {
         let Ok(bytes) = std::fs::read(repo.join(path)) else { continue };
@@ -448,7 +456,7 @@ fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
                 continue;
             }
         };
-        let text = if path == PLANTED { text.split("#[cfg(test)]").next().unwrap_or("") } else { &text };
+        let text = unplanted(path, &text);
         let mut say = |what: String| found.push(format!("{path}: {what}"));
         personal(text)?.into_iter().for_each(&mut say);
         if is_doc(path) {
@@ -618,6 +626,15 @@ mod tests {
             let found = personal(planted).unwrap();
             assert!(found.len() == 1 && found[0].starts_with(want), "{planted}: {found:?}");
         }
+    }
+
+    #[test]
+    fn this_file_is_checked_up_to_its_tests() {
+        let this = include_str!("rules.rs");
+        let checked = unplanted(PLANTED, this);
+        assert!(checked.contains("\nfn gather(") && !checked.contains("fn example_data_passes"));
+        assert!(!personal(this).unwrap().is_empty() && personal(checked).unwrap().is_empty());
+        assert_eq!(unplanted("xtask/src/main.rs", this), this);
     }
 
     #[test]
