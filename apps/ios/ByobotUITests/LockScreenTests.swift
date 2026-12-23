@@ -2,7 +2,7 @@
 
 import XCTest
 
-/// A run worked from the Lock Screen: feature_map.json's lock_screen flow.
+/// A run on the Lock Screen, worked from the Dynamic Island: feature_map.json's lock_screen flow.
 final class LockScreenTests: XCTestCase {
     private var driver: AppDriver!
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -36,17 +36,17 @@ final class LockScreenTests: XCTestCase {
             allow.tap()
             XCTAssertTrue(allow.waitForNonExistence(timeout: 10))
         }
-        let resume = springboard.buttons["Resume"]
-        press(pause, until: resume)
-        driver.shot("42 Lock Screen, paused")
-        press(resume, until: pause)
-        let skip = springboard.buttons["Skip rest"]
-        press(springboard.buttons["End interval 1"], until: skip)
-        press(springboard.buttons["+30s"])
-        driver.shot("43 Lock Screen, rest")
-        press(skip, until: springboard.buttons["End interval 2"])
 
         XCUIDevice.shared.press(.home)
+        XCTAssertTrue(pause.waitForNonExistence(timeout: 10), "unlocked")
+        press("Pause", until: "Resume")
+        driver.shot("42 Dynamic Island, paused")
+        press("Resume", until: "Pause")
+        press("End interval 1", until: "Skip rest")
+        driver.shot("43 Dynamic Island, rest")
+        springboard.buttons["+30s"].tap()
+        press("Skip rest", until: "End interval 2")
+
         driver.app.activate()
         let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 2 OF 6 · 800 M"),
                                                object: caption)
@@ -57,20 +57,24 @@ final class LockScreenTests: XCTestCase {
         driver.tap("cardio.summary_done")
     }
 
-    /// Press until `shown` is there. A tap on a dark screen only wakes it, and a busy simulator can take most of a
-    /// minute to run a button.
-    private func press(_ button: XCUIElement, until shown: XCUIElement, line: UInt = #line) {
-        for _ in 0..<3 where !shown.exists {
-            press(button)
-            if shown.waitForExistence(timeout: 60) { return }
+    /// Press a button in the open Dynamic Island until `shown` takes its place. The simulator holds a press made while it
+    /// is locked, and a busy one can take most of a minute to run any.
+    private func press(_ name: String, until shown: String, line: UInt = #line) {
+        let button = springboard.buttons[name], after = springboard.buttons[shown]
+        for _ in 0..<3 {
+            open(for: button, or: after)
+            if after.exists { return }
+            button.tap()
+            for _ in 0..<12 where !after.waitForExistence(timeout: 5) { open(for: button, or: after) }
+            if after.exists { return }
         }
-        XCTAssertTrue(shown.exists, "\(shown)", line: line)
+        XCTFail("no \(shown) after \(name)", line: line)
     }
 
-    /// Press a Lock Screen button, whose frame is its place inside the activity and not on the screen.
-    private func press(_ button: XCUIElement) {
-        let place = button.frame
-        springboard.otherElements["activity-content-view"].coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: place.midX, dy: place.midY)).tap()
+    /// Hold the Dynamic Island to open it, when it has closed.
+    private func open(for button: XCUIElement, or other: XCUIElement) {
+        guard !button.exists, !other.exists else { return }
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)
+        _ = button.waitForExistence(timeout: 5)
     }
 }

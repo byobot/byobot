@@ -159,7 +159,7 @@
       "summary": "Work the sample's Track 800s from the Lock Screen.",
       "steps": [
         "Launch sample, open the This Week tab, tap week.session.track_800s and workout.start. Tap cardio.end for the first interval.",
-        "Lock the phone. The Lock Screen shows the interval's clock and target. Tap Pause, then Resume, then End interval 1. Rest shows: tap +30s, then Skip rest, and interval 2 starts.",
+        "Lock the phone. The Lock Screen shows the interval's clock and target. Unlock it and hold the Dynamic Island: tap Pause, then Resume, then End interval 1. Rest shows: tap +30s, then Skip rest, and interval 2 starts. On a real iPhone the same buttons work while it's locked.",
         "Open byobot: cardio.caption says interval 2. Tap cardio.pause and cardio.finish."
       ],
       "identifiers": ["week.session", "workout.start", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish"]
