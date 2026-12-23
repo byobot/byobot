@@ -44,7 +44,7 @@ Your agent keeps what it learns about you in the plan's notes, such as your days
 
 You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. It changes the numbers with `workout change`: reps, load, sets, a pace, a heart rate range or how many intervals. It adds an exercise, a set or a warm-up drill with `workout add` and takes out one you haven't done with `workout remove`. When the changes should last, `workout keep` puts them in the coming sessions of the same name in your plan, as the app's Save does when you finish. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds. Swaps and moves you make in the app show up in `workout now` the same way.
 
-The same commands change a workout you haven't started when they're given its `planned_session`.
+The same commands change a workout you haven't started when they're given its `planned_session`. `workout keep` then copies that one onto the later ones of its name.
 
 ## Who made a change
 

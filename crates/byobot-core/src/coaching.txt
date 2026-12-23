@@ -18,7 +18,7 @@ It doesn't show notes, goals, block names, `side`, reasons or how to do an exerc
 
 - Give every weighted exercise a `load`, even a cautious first guess. Without one the app has no place to enter the weight. Say in chat that it's a guess and how to adjust it.
 - Use the unit they use: `kg` or `[lb_av]`. A dumbbell's or kettlebell's load is the weight of one, so say when they hold two.
-- `rir` is reps in reserve. The app's Easy saves 3, which means three or more, so a set marked 3 may be far too light. Solid saves 1 and Failure 0. Tell them which to press for the `rir` you plan.
+- `rir` is reps in reserve. The app's Easy saves 3, which means three or more, so a set marked 3 may be far too light. Solid saves 1 and Failure 0. For two left, tell them to press Solid.
 - To call off a session, `remove` it. One marked cancelled still shows.
 
 ## Write a plan
@@ -51,7 +51,8 @@ A session's time without an offset is where they live; a whole day runs from mid
 ## Change it
 
 - One exercise in a planned session: `workout_swap`, `workout_change`, `workout_add`, `workout_remove` and `workout_move` with its `planned_session`. The review's `upcoming` has the ids.
-- The workout they're doing now: read `workout_now`, then the same commands without `planned_session`. Never `edit` it. `workout_keep` carries the changes into the coming sessions of the same name.
+- The workout they're doing now: read `workout_now`, then the same commands without `planned_session`. Never `edit` it.
+- The same change in every coming session: make it in the next one, then `workout_keep` with its `planned_session` copies that one onto the later sessions of the same name. Their own targets go, so where a plan adds weight each week change each session.
 - A day or the whole session: `edit` or `remove`. `undo` takes back any write.
 - Keep the plan's `notes` current with what you learn, such as a new injury or gym.
 - Before the last planned session is done, offer to plan what comes next.

@@ -543,9 +543,15 @@ pub fn remove(
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }
 
-/// Copy the workout in progress, as it stands, onto the sessions of the same name still to come in its plan.
-pub fn keep(store: &mut Store, actor: &Value, reason: Option<&str>) -> Result<Vec<Value>> {
-    let Plan { id: rid, current, .. } = plan_of(store, None)?;
+/// Copy the workout in progress, or a planned session not started yet, as it stands onto the sessions of the same
+/// name still to come in its plan.
+pub fn keep(
+    store: &mut Store,
+    actor: &Value,
+    planned_session: Option<&str>,
+    reason: Option<&str>,
+) -> Result<Vec<Value>> {
+    let Plan { id: rid, current, .. } = plan_of(store, planned_session)?;
     let sql = "SELECT plan_id, name, local_date FROM planned_sessions WHERE id = ?";
     let Some(this) = objects(store, sql, &[SqlValue::Text(rid.clone())])?.pop() else {
         return Err(Error::NotFound(format!("no plan {rid}")));

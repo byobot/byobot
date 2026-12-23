@@ -423,6 +423,25 @@ fn a_changed_workout_is_kept_for_the_coming_sessions_of_its_name() {
 }
 
 #[test]
+fn a_planned_session_is_copied_onto_the_later_ones_of_its_name() {
+    let mut gym = Gym::new();
+    let plan = "01a2147e-0000-7000-8000-0000000000b1";
+    let ids = ["01a2147e-0000-7000-8000-0000000000b2", "01a2147e-0000-7000-8000-0000000000b3"];
+    gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": {"name": "Block", "starts_on": "2026-05-18"}}));
+    for (id, day) in ids.into_iter().zip(["2026-05-30", "2026-06-06"]) {
+        let session = json!({"time": {"start": format!("{day}T00:00:00-05:00")}, "name": "Legs",
+            "links": {"part_of": {"kind": "plan", "id": plan}},
+            "blocks": [{"efforts": [{"activity_id": "walking_lunge"}]}]});
+        gym.run(&me(), "log", json!({"kind": "planned_session", "id": id, "payload": session}));
+    }
+    let swap = json!({"effort": format!("{}.0.0", ids[0]), "to": "goblet_squat", "planned_session": ids[0]});
+    gym.run(&me(), "workout swap", swap);
+    gym.run(&me(), "workout keep", json!({"planned_session": ids[0]}));
+    let later = gym.run(&me(), "list", json!({"kind": "planned_session", "id": ids[1], "detail": "payload"}));
+    assert_eq!(later["items"][0]["payload"]["blocks"][0]["efforts"][0]["activity_id"], "goblet_squat");
+}
+
+#[test]
 fn a_block_of_one_activity_swaps_whole() {
     let sets = json!({"id": "bench", "efforts": [
         {"id": "warm", "activity_id": "barbell_bench_press", "warmup": true, "metrics": {"reps": {"value": 10}}},

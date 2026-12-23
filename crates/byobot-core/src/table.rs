@@ -997,10 +997,15 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout keep",
-            "Keep the workout in progress as it now stands for the coming sessions of the same name in its plan, \
-             so swaps, added exercises and new targets carry on.",
-            vec![param("reason", Text, "Why, in a few words.")],
-            |store, actor, args| Ok(events(live::keep(store, actor, args.text("reason"))?)),
+            "Copy the workout in progress, or a planned one, as it now stands onto the later sessions of the same \
+             name in its plan, so swaps, added exercises and new targets carry on. Their own targets go.",
+            vec![
+                param("planned_session", Text, "A planned session not started yet to copy instead, by its id."),
+                param("reason", Text, "Why, in a few words."),
+            ],
+            |store, actor, args| {
+                Ok(events(live::keep(store, actor, args.text("planned_session"), args.text("reason"))?))
+            },
         )
         .writes()
         .on_server(),
@@ -1136,7 +1141,7 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "review",
-            "Summarize recent training: the plans running, with their goals and notes, workouts done, planned sessions done and missed, the last two \
+            "Summarize recent training: those weeks' plans with their goals and notes, workouts done, planned sessions done and missed, the last two \
              days of sets for each exercise at each location, weekly sets per muscle, daily recovery, sleep, body, \
              activity, mobility and vitals, and what is planned from today on, the next two weeks in full. Done \
              warm-up sets are left out.",
