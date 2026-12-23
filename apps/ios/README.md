@@ -36,4 +36,4 @@ Build from a commit on main whose iPhone workflow run passed. With a paid accoun
 
 **Look around with sample data**, on Today or in Settings, opens a sample plan and history in a store of its own, for App Review or a first look. Settings has Leave the demo.
 
-`feature_map.json` lists each screen, how to open it and the accessibility identifiers the views share with the UI tests (`Byobot/AccessibilityId.swift`). A debug build also accepts the launch arguments in that file, so a test or an agent can open signed out (`-byobot-fresh`), on the sample (`-byobot-sample`) or on a record two writers changed (`-byobot-sample-conflict`). A release build ignores them.
+`feature_map.json` lists each screen, how to open it and the accessibility identifiers the views share with the UI tests (`Byobot/AccessibilityId.swift`). A debug build also accepts the launch arguments in that file, so a test or an agent can open signed out (`-byobot-fresh`), on the sample (`-byobot-sample`) or on a record two writers changed (`-byobot-sample-conflict`), and can add a made-up heart rate strap (`-byobot-sample-strap`). A release build ignores them.

@@ -11,6 +11,9 @@ enum Launch: String {
     /// One record two writers changed, so Settings can settle it.
     case conflict = "-byobot-sample-conflict"
 
+    /// A heart rate strap on, which the simulator has no Bluetooth for.
+    case strap = "-byobot-sample-strap"
+
     static func requested() -> Set<Launch> {
         Set(ProcessInfo.processInfo.arguments.compactMap(Launch.init(rawValue:)))
     }

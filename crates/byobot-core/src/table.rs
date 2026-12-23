@@ -347,6 +347,15 @@ fn untrusted(mut out: Value, at: &[&str]) -> Value {
     out
 }
 
+/// The planned session a `workout` command changes when it isn't the one in progress.
+fn planned_session() -> Param {
+    param(
+        "planned_session",
+        Type::Text,
+        "A planned session not started yet to change instead, by its id from `list planned_session`.",
+    )
+}
+
 fn events(e: Vec<Value>) -> Value {
     json!({"events": e})
 }
@@ -831,23 +840,24 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout swap",
-            "Do another activity in place of an exercise in the workout in progress. Sets already logged keep the \
-             activity they were done with; the rest are done as the new one.",
+            "Do another activity in place of an exercise in the workout in progress or a planned one. Sets already \
+             logged keep the activity they were done with; the rest are done as the new one.",
             vec![
                 param("effort", Text, "The planned effort's id, from `workout now`, or a block's to swap every \
                        effort in it, when they are all one activity, such as warm-up sets and working sets.")
                 .required()
                 .positional(),
                 param("to", Text, "The activity to do instead.").required().positional(),
-                param("targets", Json, "New targets as metrics. Left out, swapping back to the activity it \
-                       started as brings back its targets, and any other swap keeps them but load.")
+                param("targets", Json, "New targets as metrics. Left out, swapping back to an activity it \
+                       had before brings back its targets, and any other swap keeps them but load.")
                 .types(&["object"]),
+                planned_session(),
                 param("reason", Text, "Why, in a few words. The app shows it."),
             ],
             |store, actor, args| {
                 let (effort, to) = (args.need("effort"), args.need("to"));
                 let targets = Some(args.json("targets")).filter(|t| !t.is_null());
-                Ok(events(vec![live::swap(store, actor, effort, to, targets, args.text("reason"))?]))
+                Ok(events(vec![live::swap(store, actor, args.text("planned_session"), effort, to, targets, args.text("reason"))?]))
             },
         )
         .about("For a swap, take one from `swap list`.")
@@ -855,8 +865,9 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout change",
-            "Change the targets of an exercise or block in the workout in progress, such as reps, load, pace or a \
-             heart rate range, or how many rounds a block has. Sets already logged stay as they were done.",
+            "Change the targets of an exercise or block in the workout in progress or a planned one, such as reps, \
+             load, pace or a heart rate range, or how many rounds a block has. Sets already logged stay as they were \
+             done.",
             vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
                 param("targets", Json, "Targets to change, as metrics. Each one given replaces that target and a \
@@ -865,12 +876,13 @@ fn table() -> Vec<Command> {
                 param("rounds", Integer, "How many rounds the block has: its sets, or the rounds of a superset or \
                        intervals. An exercise alone in its block stands for the block.")
                 .bounds(1, 1000),
+                planned_session(),
                 param("reason", Text, "Why, in a few words. The app shows it."),
             ],
             |store, actor, args| {
                 let targets = args.json("targets").as_object();
                 let (id, rounds, reason) = (args.need("id"), args.whole("rounds"), args.text("reason"));
-                Ok(events(vec![live::change(store, actor, id, targets, rounds, reason)?]))
+                Ok(events(vec![live::change(store, actor, args.text("planned_session"), id, targets, rounds, reason)?]))
             },
         )
         .about(
@@ -882,17 +894,25 @@ fn table() -> Vec<Command> {
         command(
             "workout move",
             "Move a block, with every exercise in it such as a superset, to another place in the workout in \
-             progress; or move an exercise within its superset.",
+             progress or a planned one; or move an exercise within its superset.",
             vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`. An exercise alone in \
                        its block moves with it.")
                 .required()
                 .positional(),
                 param("to", Integer, "Where it goes, counting from 1.").required().positional().bounds(1, 200),
+                planned_session(),
                 param("reason", Text, "Why, in a few words. The app shows it."),
             ],
             |store, actor, args| {
-                let moved = live::move_to(store, actor, args.need("id"), args.number("to"), args.text("reason"))?;
+                let moved = live::move_to(
+                    store,
+                    actor,
+                    args.text("planned_session"),
+                    args.need("id"),
+                    args.number("to"),
+                    args.text("reason"),
+                )?;
                 Ok(events(vec![moved]))
             },
         )
@@ -900,8 +920,8 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout add",
-            "Add an exercise to the workout in progress, in a block of its own, or add a set to one of its blocks, \
-             such as a warm-up set or a warm-up drill.",
+            "Add an exercise to the workout in progress or a planned one, in a block of its own, or add a set to one \
+             of its blocks, such as a warm-up set or a warm-up drill.",
             vec![
                 param("activity", Text, "The activity to add.").required().positional(),
                 param("to", Text, "The block, from `workout now`, to add a set to. Left out, the activity is a new \
@@ -913,6 +933,7 @@ fn table() -> Vec<Command> {
                 param("targets", Json, "Its targets, as metrics.").types(&["object"]),
                 param("warmup", Boolean, "A warm-up, left out of training totals.").default(false.into()),
                 param("rounds", Integer, "How many sets a new exercise has.").bounds(1, 1000),
+                planned_session(),
                 param("reason", Text, "Why, in a few words. The app shows it."),
             ],
             |store, actor, args| {
@@ -920,6 +941,7 @@ fn table() -> Vec<Command> {
                 let added = live::add(
                     store,
                     actor,
+                    args.text("planned_session"),
                     args.need("activity"),
                     args.text("to"),
                     args.whole("at"),
@@ -939,14 +961,15 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout remove",
-            "Take an exercise, a set or a whole block out of the workout in progress. Only what isn't done yet \
-             comes out.",
+            "Take an exercise, a set or a whole block out of the workout in progress or a planned one. Only what \
+             isn't done yet comes out.",
             vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
+                planned_session(),
                 param("reason", Text, "Why, in a few words. The app shows it."),
             ],
             |store, actor, args| {
-                Ok(events(vec![live::remove(store, actor, args.need("id"), args.text("reason"))?]))
+                Ok(events(vec![live::remove(store, actor, args.text("planned_session"), args.need("id"), args.text("reason"))?]))
             },
         )
         .about("Fewer sets of a whole block is `workout change` with `rounds`.")

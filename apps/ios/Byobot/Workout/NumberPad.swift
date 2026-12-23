@@ -3,18 +3,34 @@
 import ByobotKit
 import SwiftUI
 
-/// A number typed on big keys. The first key replaces what was there.
+/// A number or a time typed on big keys. The first key replaces what was there. A time fills in from the right, so 930
+/// is 9:30.
 struct NumberPad: View {
     let title: String
     let start: String
     var unit: String?
-    var decimals = true
+    var entry = TargetField.Entry.decimal
+    /// The number typed, in seconds for a time.
     let done: (Double) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var fresh = true
 
     private static let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"]
+
+    private var decimals: Bool { entry == .decimal }
+
+    /// What the keys typed, as it reads.
+    private var typed: String {
+        guard entry == .time else { return text.isEmpty ? "0" : text }
+        return seconds.map(CardioFormat.clock) ?? "0:00"
+    }
+
+    /// 570 for `930`, and 45 for `45`.
+    private var seconds: Double? {
+        guard let digits = Int(text) else { return nil }
+        return digits < 100 ? Double(digits) : Double(digits / 10_000 * 3600 + digits / 100 % 100 * 60 + digits % 100)
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -26,7 +42,7 @@ struct NumberPad: View {
                 VStack(spacing: 4) {
                     Text(title).label().foregroundStyle(Style.tertiary)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(fresh ? start : (text.isEmpty ? "0" : text))
+                        Text(fresh ? start : typed)
                             .font(.system(size: 30, weight: .bold).monospacedDigit())
                             .foregroundStyle(!fresh && text.isEmpty ? Style.tertiary : Style.text)
                             .padding(.horizontal, 4)
@@ -36,7 +52,8 @@ struct NumberPad: View {
                 }
                 Spacer()
                 Button("Done") {
-                    if !fresh, let value = Double(text.hasSuffix(".") ? String(text.dropLast()) : text) { done(value) }
+                    let value = entry == .time ? seconds : Double(text.hasSuffix(".") ? String(text.dropLast()) : text)
+                    if !fresh, let value { done(value) }
                     dismiss()
                 }
                 .font(.body.weight(.semibold))
@@ -79,5 +96,12 @@ struct NumberPad: View {
         default: if next.count < 6 { next = next == "0" ? key : next + key }
         }
         text = next
+    }
+}
+
+extension NumberPad {
+    /// Types over a number of the plan.
+    init(_ field: TargetField, done: @escaping (Double) -> Void) {
+        self.init(title: field.label, start: field.value, unit: field.unit, entry: field.entry, done: done)
     }
 }

@@ -36,12 +36,6 @@ enum Format {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
-    /// `52 min`, or `1 h 10 min`.
-    static func duration(_ seconds: TimeInterval) -> String {
-        let minutes = Int((seconds / 60).rounded())
-        return minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"
-    }
-
     /// `Monday 23 Nov`, or `Today`.
     static func day(_ date: String) -> String {
         if date == LocalDate.today() { return "Today" }

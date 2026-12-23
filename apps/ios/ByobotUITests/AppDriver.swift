@@ -27,11 +27,11 @@ final class AppDriver: NSObject {
         map = try FeatureMap.load()
     }
 
-    /// `name` is a key of the map's `launch` object: fresh, sample or conflict.
-    func launch(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        let argument = map.launch[name]
-        XCTAssertNotNil(argument, name, file: file, line: line)
-        app.launchArguments = [argument ?? ""]
+    /// Each name is a key of the map's `launch` object: fresh, sample, conflict or strap.
+    func launch(_ names: String..., file: StaticString = #filePath, line: UInt = #line) {
+        let arguments = names.compactMap { map.launch[$0] }
+        XCTAssertEqual(arguments.count, names.count, "\(names)", file: file, line: line)
+        app.launchArguments = arguments
         app.launch()
     }
 

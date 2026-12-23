@@ -38,11 +38,11 @@ final class WorkoutTests: XCTestCase {
         let stations = lower.stations
         XCTAssertEqual(stations.map { $0.blocks.map(\.id) }, [["b_warmup", "b_main"], ["b_amrap"]])
         var order = lower.session.blocks.map(\.id)
-        for move in lower.moves(stations[0], to: 1) {
+        for move in lower.moves(row: 0, to: 2) {
             order.insert(order.remove(at: try XCTUnwrap(order.firstIndex(of: move.id))), at: move.position - 1)
         }
         XCTAssertEqual(order, ["b_amrap", "b_warmup", "b_main"], "a squat's warm-up sets move with it")
-        XCTAssertTrue(lower.moves(stations[0], to: 0).isEmpty)
+        XCTAssertTrue(lower.moves(row: 0, to: 0).isEmpty)
 
         let blocks = lower.session.blocks.map { [$0.id] }
         XCTAssertEqual(lower.moves(blocks, from: 2, to: 0).map(\.position), [1])

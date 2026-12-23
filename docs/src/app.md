@@ -20,9 +20,15 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone. **Body map** below it picks a man's or a woman's figure. **Effort** picks how you rate a set when you log it.
 
-## Lifting
+## The overview
 
-**Start** opens the workout's overview. The warm-up drills come first, then each exercise. Drag an exercise to move it or swipe it to delete it. **Add exercise** and **Add drill** add more. The clock at the top starts with the warm-up.
+Tap a session to open its overview. The warm-up drills come first, then each exercise and each part of the cardio. Tap one before you start to see its numbers. Tap a number to type a new one. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Add exercise** and **Add drill** add more. All of this works before you start and during the workout.
+
+**Start** begins the workout. The clock at the top starts with the warm-up. A session that opens with cardio goes straight to its first step.
+
+One session can hold a run and lifts. The run is a page among the exercises. Drag it to do it first or last.
+
+## Lifting
 
 **Continue** opens a page for each exercise. Swipe up for the next one and down for the one before. The grid button at the top goes back to the overview. A superset shares one page with a row for each round.
 
@@ -30,15 +36,19 @@ The set to do sits on a card. Tap the weight or the reps to type them, or use th
 
 Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warm-up set** adds one before the working sets.
 
-The last page finishes the workout. If you changed it the app asks whether to keep the changes for the coming sessions of the same name.
+The last page finishes the workout. If you changed anything since it was planned the app asks whether to keep the changes for the coming sessions of the same name.
 
 ## Cardio
 
-A session made only of cardio (a run, a ride, a row or time on a machine) opens on its own screen. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom.
+A run, a ride, a row or time on a machine has one page. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom. You can swipe to another page while the clock runs. A bar at the bottom shows the time and takes you back. **Start lifts** moves on once the cardio is done.
 
 The app guides you and keeps time. It doesn't track distance or pace by GPS. Those come in afterward from Apple Health and WHOOP. The rest you take is saved as the time you actually rested.
 
-Once you've started, the overview lets you reorder the steps still to come, swap them to another cardio machine, delete one or add a warm-up, intervals, a steady stretch or a cool-down. If you changed the session, the app asks at the end whether to save the changes for future workouts.
+The overview can swap the steps still to come to another cardio machine. It can also add a warm-up, intervals, a steady stretch or a cool-down.
+
+## Heart rate strap
+
+**Connect a strap** in Settings finds a Bluetooth heart rate strap you're wearing. The app connects to it by itself when a workout starts. Your heart rate then shows at the top of each page. A run also shows your zone and the step's average. Zones are shares of the highest heart rate in your workouts of the last year. Each set and each step saves its average.
 
 ## Logging and sync
 

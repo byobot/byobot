@@ -54,7 +54,7 @@ struct TodayView: View {
                     }
                 }
             }
-            .navigationDestination(for: String.self) { WorkoutScreen(plannedId: $0) }
+            .navigationDestination(for: String.self) { WorkoutView(plannedId: $0) }
         }
     }
 
@@ -68,11 +68,11 @@ struct TodayView: View {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Text(planned.name).font(.cardTitle).foregroundStyle(Style.text)
                             .identifier(.todaySessionName)
-                        Text("\(workout.done) of \(workout.total) sets done").font(.subheadline.monospacedDigit())
+                        Text(workout.progress).font(.subheadline.monospacedDigit())
                             .foregroundStyle(Style.secondary)
                             .identifier(.todayProgress)
-                        if let next = workout.next {
-                            Text("Next: \(workout.name(next.activityId))").font(.subheadline)
+                        if let next = workout.nextName {
+                            Text("Next: \(next)").font(.subheadline)
                                 .foregroundStyle(Style.secondary)
                                 .identifier(.todayNext)
                         }
@@ -98,7 +98,8 @@ struct TodayView: View {
     }
 }
 
-/// The next planned session: when, its name, how big it is, and each exercise with supersets grouped.
+/// The next planned session: when, its name, how big it is, and each exercise with supersets grouped, or part of the
+/// cardio.
 private struct SessionCard: View {
     @EnvironmentObject var model: AppModel
     let planned: PlannedSession
@@ -106,7 +107,6 @@ private struct SessionCard: View {
 
     var body: some View {
         let workout = model.book.workout(planned)
-        let exercises = workout.exercises
         Card(padding: 18) {
             HStack {
                 Text(Format.day(planned.day)).label().foregroundStyle(Style.tertiary)
@@ -119,12 +119,16 @@ private struct SessionCard: View {
             Text(planned.name).font(.cardTitle).foregroundStyle(Style.text)
                 .padding(.top, 6)
                 .identifier(.todaySessionName)
-            Text(summary(exercises, total: workout.total)).font(.subheadline.monospacedDigit())
+            Text(workout.size).font(.subheadline.monospacedDigit())
                 .foregroundStyle(Style.secondary)
                 .padding(.top, 2)
             RowDivider().padding(.top, Space.m)
-            ForEach(Array(numbered(workout.groups).enumerated()), id: \.offset) { _, run in
-                if run.count > 1 {
+            ForEach(Array(numbered(workout.groups, workout.cardio.flatMap(\.parts)).enumerated()), id: \.offset) { _, run in
+                if let only = run.first, let part = only.part {
+                    PlanRow(number: only.number, name: part.title, sets: part.amount,
+                            load: part.steps[0].targets.first?.value ?? "", grouped: false)
+                        .identifier(AccessibilityId.child(.todayPlanLine, part.id))
+                } else if run.count > 1 {
                     SupersetGroup {
                         ForEach(run) { row(workout, $0.exercise, $0.number, grouped: true) }
                     }
@@ -141,16 +145,15 @@ private struct SessionCard: View {
             .identifier(AccessibilityId.child(.todayPlanLine, exercise.activityId))
     }
 
-    private func summary(_ exercises: [Exercise], total: Int) -> String {
-        let count = exercises.count
-        return "\(count) exercise\(count == 1 ? "" : "s") · \(total) set\(total == 1 ? "" : "s")"
-    }
-
-    /// The groups with each exercise numbered from 1 in order.
-    private func numbered(_ groups: [[Exercise]]) -> [[Numbered]] {
+    /// The groups with each exercise, and each of the cardio's `parts`, numbered from 1 in order.
+    private func numbered(_ groups: [[Exercise]], _ parts: [CardioPart]) -> [[Numbered]] {
         var next = 0
         return groups.map { group in
-            group.map { exercise in
+            if let first = group.first, let part = parts.first(where: { $0.id == first.block.id }) {
+                next += 1
+                return [Numbered(exercise: first, number: next, part: part)]
+            }
+            return group.map { exercise in
                 next += 1
                 return Numbered(exercise: exercise, number: next)
             }
@@ -161,6 +164,7 @@ private struct SessionCard: View {
 private struct Numbered: Identifiable {
     let exercise: Exercise
     let number: Int
+    var part: CardioPart?
     var id: String { exercise.id }
 }
 
