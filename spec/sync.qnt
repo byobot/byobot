@@ -195,7 +195,7 @@ module sync {
     written(s).size() < EVENTS,
     r == SERVER or s.store.get(r) != NEW,
     k == "write" or written(s).forall(e => s.kind.get(e) != "erase"),
-    // The server refuses only writes: it takes every erase a command can write from its own store.
+    // The server refuses only writes: it takes every well-formed erase from its own store.
     not(isBad) or (r != SERVER and s.bad.size() == 0 and (k == "write" or BUG == "refuse")),
     val e = written(s).size() + 1
     val st = { ...s, kind: s.kind.put(e, k), author: s.author.put(e, r), origin: s.origin.put(e, s.store.get(r)),

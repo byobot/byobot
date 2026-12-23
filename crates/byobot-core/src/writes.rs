@@ -548,21 +548,12 @@ fn erase_change(kind: &str, rid: &str) -> Change {
     Change { kind: kind.into(), id: rid.into(), op: "erase".into(), ..Change::default() }
 }
 
-/// Why a record whose id is needed again can't be erased.
-pub(crate) fn never_erased(kind: &str, rid: &str) -> Option<String> {
-    let what = match kind {
-        "setting" => "setting",
-        "activity" if !rid.starts_with("x.") => "library activity",
-        _ => return None,
-    };
-    Some(format!("a {what} can't be erased, or it could never be set again; remove it instead"))
-}
-
 /// Destroy a record's content everywhere, with every overlay on it, and a session's efforts if asked. Can't be
 /// undone.
 pub fn erase(store: &mut Store, actor: &Value, kind: &str, rid: &str, with_efforts: bool) -> Result<Vec<Value>> {
-    if let Some(why) = never_erased(kind, rid) {
-        return Err(invalid(why));
+    if kind == "setting" || (kind == "activity" && !rid.starts_with("x.")) {
+        let what = if kind == "setting" { "setting" } else { "library activity" };
+        return Err(invalid(format!("a {what} can't be erased, or it could never be set again; remove it instead")));
     }
     if !erasable(kind) {
         return Err(invalid(format!("{kind} can't be erased on its own")));
