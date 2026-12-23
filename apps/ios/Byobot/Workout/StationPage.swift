@@ -123,7 +123,8 @@ private struct ExercisePage: View {
         }
         .onChange(of: resting) { if resting { picking = false } }
         .sheet(item: $typing) { typing in
-            NumberPad(title: typing.title, start: typing.start, unit: typing.unit, decimals: typing.field != "reps") {
+            NumberPad(title: typing.title, start: typing.start, unit: typing.unit,
+                      entry: typing.field == "reps" ? .whole : .decimal) {
                 set(typing.field, to: .exact(typing.field == "reps" ? $0.rounded() : $0, unit: unit(typing)),
                     on: typing.slot)
             }
@@ -470,11 +471,11 @@ private struct ExercisePage: View {
         let block = slot.block
         let rounds = block.rounds ?? 1
         if rounds > 1 {
-            model.setRounds(rounds - 1, of: block.id, saying: message)
+            model.setRounds(rounds - 1, of: block.id, in: workout.session.id, saying: message)
         } else if block.efforts.count > 1 {
-            model.remove(slot.effort.id, saying: message)
+            model.remove([slot.effort.id], in: workout.session.id, saying: message)
         } else {
-            model.remove(block.id, saying: message)
+            model.remove([block.id], in: workout.session.id, saying: message)
         }
     }
 
@@ -494,13 +495,13 @@ private struct ExercisePage: View {
         if let first = station.blocks.first, first.efforts.allSatisfy({ $0.warmup == true }) {
             let rounds = first.rounds ?? 1
             if first.efforts.count == 1, rounds > 1 {
-                model.setRounds(rounds + 1, of: first.id)
+                model.setRounds(rounds + 1, of: first.id, in: workout.session.id)
             } else {
-                model.add(open, to: first.id, targets: targets, warmup: true)
+                model.add(open, to: first.id, targets: targets, warmup: true, in: workout.session.id)
             }
         } else {
             let position = (workout.session.blocks.firstIndex { $0.id == station.id } ?? 0) + 1
-            model.add(open, at: position, targets: targets, warmup: true, rounds: 1)
+            model.add(open, at: position, targets: targets, warmup: true, rounds: 1, in: workout.session.id)
         }
     }
 
@@ -509,9 +510,9 @@ private struct ExercisePage: View {
         guard let last = station.blocks.last else { return }
         let rounds = last.rounds ?? 1
         if superset || last.efforts.count == 1 || rounds > 1 {
-            model.setRounds(rounds + 1, of: last.id)
+            model.setRounds(rounds + 1, of: last.id, in: workout.session.id)
         } else if let effort = last.efforts.last {
-            model.add(effort.activityId, to: last.id, targets: effort.metrics)
+            model.add(effort.activityId, to: last.id, targets: effort.metrics ?? [:], in: workout.session.id)
         }
     }
 }

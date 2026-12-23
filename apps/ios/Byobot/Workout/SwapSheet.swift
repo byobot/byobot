@@ -3,14 +3,43 @@
 import ByobotKit
 import SwiftUI
 
-/// Exercises that work the same muscles, ones you have the equipment for first, and the way back to the plan.
+/// What a swap sheet swaps: an exercise's blocks whole, one exercise of a superset, a warm-up drill, or the cardio.
+struct Swapping: Identifiable {
+    /// The blocks or planned efforts `workout swap` names.
+    var targets: [String]
+    var activityId: String
+    /// The activity it was planned with, when it was swapped since.
+    var plannedActivityId: String?
+    var id: String { targets.joined(separator: ",") }
+
+    /// An exercise whole: its blocks with sets still to do, else all of them.
+    static func exercise(_ station: Station) -> Swapping {
+        let left = station.blocks.filter { block in station.slots.contains { $0.block.id == block.id && $0.logged == nil } }
+        return Swapping(targets: (left.isEmpty ? station.blocks : left).map(\.id),
+                        activityId: station.activities.first?.id ?? "",
+                        plannedActivityId: station.slots.first?.plannedActivityId)
+    }
+
+    /// Every part of the cardio still to come, so a treadmill run becomes a row whole, except the one with the step
+    /// `timing` on the clock.
+    static func cardio(_ plan: CardioPlan, timing: String?) -> Swapping {
+        let left = plan.parts.filter { part in !part.started && !part.steps.contains { $0.id == timing } }
+        let steps = left.flatMap(\.steps)
+        return Swapping(targets: Set(steps.map(\.slot.effort.id)).sorted(), activityId: steps.first?.slot.activityId ?? "",
+                        plannedActivityId: steps.first?.slot.plannedActivityId)
+    }
+}
+
+/// What to do instead: exercises that work the same muscles, ones you have the equipment for first, or other cardio, and
+/// the way back to the plan.
 struct SwapSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let item: Swapping
+    let plannedId: String
     @State private var alternatives: [Alternative]?
 
-    /// The activity the workout started with, which swaps are ranked against.
+    /// The activity it was planned with, which swaps are ranked against.
     private var original: String { item.plannedActivityId ?? item.activityId }
 
     var body: some View {
@@ -80,7 +109,7 @@ struct SwapSheet: View {
     }
 
     private func pick(_ activityId: String) {
-        for target in item.targets { model.swap(target, to: activityId) }
+        model.swap(item.targets, to: activityId, in: plannedId)
         dismiss()
     }
 }

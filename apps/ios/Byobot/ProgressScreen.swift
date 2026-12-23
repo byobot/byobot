@@ -103,7 +103,7 @@ struct ProgressScreen: View {
         if let start = Timestamp.date(session.startedAt) {
             parts.append(start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
             if let duration = session.duration {
-                parts.append(Format.duration(duration))
+                parts.append(CardioFormat.duration(duration))
             }
         }
         return parts.joined(separator: " · ")

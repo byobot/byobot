@@ -6,8 +6,8 @@ import Foundation
 
 public enum Demo {
     /// What a demo store starts with, as one `log batch`: a plan with a session `today` (`YYYY-MM-DD`) and another
-    /// later the same Monday-to-Sunday week (earlier on a Sunday), a track session of 800s on another day that week, and
-    /// a session three days ago at `example_gym`.
+    /// later the same Monday-to-Sunday week (earlier on a Sunday), a track session of 800s and a treadmill run with lifts
+    /// after it on other days that week, and a session three days ago at `example_gym`.
     public static func records(today: String, calendar: Calendar = .contract) -> JSONValue {
         let noon = LocalDate.date(today, calendar: calendar) ?? Date()
         func day(_ offset: Int) -> String { LocalDate.adding(days: offset, to: noon, calendar: calendar) }
@@ -26,10 +26,11 @@ public enum Demo {
             if let id { record["id"] = .string(id) }
             return .object(record)
         }
-        let (plan, lowerId, upperId, trackId, done) = (uuid(), uuid(), uuid(), uuid(), uuid())
+        let (plan, lowerId, upperId, trackId, mixedId, done) = (uuid(), uuid(), uuid(), uuid(), uuid(), uuid())
         let left = 6 - (LocalDate.week(containing: noon, calendar: calendar).firstIndex(of: day(0)) ?? 0)
         let upperDay = left > 0 ? min(2, left) : -2
         let trackDay = left >= 2 ? 1 : -1
+        let mixedDay = left >= 3 ? 3 : left - 3
         func measure(_ value: Double, _ unit: String? = nil) -> JSONValue {
             var measure: [String: JSONValue] = ["value": .number(value)]
             if let unit { measure["unit"] = .string(unit) }
@@ -65,8 +66,9 @@ public enum Demo {
                 target("demo_upper_pull", "pull_up_overhand_grip", reps: 6, load: nil),
             ]),
         ]
-        func run(_ id: String, warmup: Bool = false, _ metrics: [String: JSONValue]) -> JSONValue {
-            var effort: [String: JSONValue] = ["id": .string(id), "activity_id": "outdoor_run", "metrics": .object(metrics)]
+        func run(_ id: String, on activity: String = "outdoor_run", warmup: Bool = false,
+                 _ metrics: [String: JSONValue]) -> JSONValue {
+            var effort: [String: JSONValue] = ["id": .string(id), "activity_id": .string(activity), "metrics": .object(metrics)]
             if warmup { effort["warmup"] = .bool(true) }
             return .object(effort)
         }
@@ -82,6 +84,14 @@ public enum Demo {
                 run("demo_track_jog", warmup: true, ["duration": measure(10, "min"), "pace": measure(555, "s/[mi_i]")]),
             ])]),
         ]
+        let mixed: [JSONValue] = [
+            .object(["id": "demo_mixed_run", "efforts": .array([
+                run("demo_mixed_treadmill", on: "treadmill_run", ["duration": measure(15, "min"), "pace": measure(600, "s/[mi_i]"),
+                                                              "incline": measure(1, "%")]),
+            ])]),
+            block("demo_mixed_squat", rounds: 3, [target("demo_mixed_goblet", "goblet_squat", reps: 10, load: 20)]),
+            block("demo_mixed_lunge", rounds: 3, [target("demo_mixed_lunges", "walking_lunge", reps: 10, load: 12)]),
+        ]
         var records = [
             record("location", "example_gym", ["name": "Example Gym"]),
             record("setting", "current_location", ["value": "example_gym"]),
@@ -93,6 +103,8 @@ public enum Demo {
                                                      "links": link("plan", plan), "blocks": .array(upper)]),
             record("planned_session", trackId, ["time": wholeDay(trackDay), "name": "Track 800s",
                                                      "links": link("plan", plan), "blocks": .array(track)]),
+            record("planned_session", mixedId, ["time": wholeDay(mixedDay), "name": "Run and legs",
+                                                     "links": link("plan", plan), "blocks": .array(mixed)]),
             record("session", done, ["name": "Lower body", "location_id": "example_gym",
                                                   "status": "completed",
                                                   "time": .object(["start": at(-3, minutes: -240),

@@ -176,19 +176,25 @@ public struct SummaryRow: Identifiable, Equatable, Sendable {
 }
 
 public struct SessionSummary: Equatable, Sendable, Identifiable {
+    public var name: String
+    /// The lifts, with the warm-up's drills.
     public var rows: [SummaryRow]
+    public var cardio: [CardioSummary]
     public var extras: [PerformedEffort]
     public var done: Int
     public var total: Int
     public var duration: TimeInterval?
-    public var id: String { rows.map(\.id).joined(separator: ",") + "\(done)" }
+    public var id: String { (rows.map(\.id) + cardio.map(\.id)).joined(separator: ",") + "\(done)" }
 }
 
 extension Workout {
     public func summary(extras: [PerformedEffort] = [], performed: PerformedSession? = nil) -> SessionSummary {
-        let rows = exercises.map { exercise in
+        let runs = cardio.map { CardioSummary(plan: $0) }
+        let lifts = Set(stations.filter { $0.kind != .cardio }.flatMap(\.blocks).map(\.id))
+        let rows = exercises.filter { lifts.contains($0.block.id) }.map { exercise in
             SummaryRow(exercise: exercise, sets: (logged[exercise.effort.id] ?? [:]).sorted { $0.key < $1.key }.map(\.value))
         }
-        return SessionSummary(rows: rows, extras: extras, done: done, total: total, duration: performed?.duration)
+        return SessionSummary(name: session.name, rows: rows, cardio: runs, extras: extras, done: sets.done,
+                              total: sets.total, duration: performed?.duration)
     }
 }

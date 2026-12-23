@@ -1,0 +1,53 @@
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import Foundation
+
+/// How big a workout is and how far along, in words that fit what's in it: lifts in sets, cardio in intervals or time.
+extension Workout {
+    /// Lifting sets done and planned. Cardio has none.
+    public var sets: (done: Int, total: Int) {
+        let slots = stations.filter { $0.kind != .cardio }.flatMap(\.slots)
+        return (slots.filter { $0.logged != nil }.count, slots.count)
+    }
+
+    public var cardio: [CardioPlan] { stations.compactMap { CardioPlan($0, in: self) } }
+
+    /// `5 exercises · 16 sets`, `6 intervals · about 52 min`, or `15 min cardio · 2 exercises · 6 sets`.
+    public var size: String {
+        let sets = self.sets.total
+        let cardio = self.cardio
+        let time = cardio.reduce(TimeInterval?(0)) { sum, plan in sum.flatMap { sum in plan.estimate.map { sum + $0 } } }
+            .map(CardioFormat.duration)
+        guard sets > 0 else {
+            let intervals = cardio.flatMap(\.steps).filter(\.isInterval).count
+            let about = time.map { intervals > 0 ? "about \($0)" : "About \($0)" }
+            let bits = [intervals > 0 ? "\(intervals) intervals" : nil, about].compactMap { $0 }
+            return bits.isEmpty ? cardio.map(\.name).joined(separator: " + ") : bits.joined(separator: " · ")
+        }
+        let lifts = stations.filter { $0.kind != .cardio }.flatMap(\.blocks).flatMap(\.efforts).count
+        let lifting = ["\(lifts) exercise\(lifts == 1 ? "" : "s")", "\(sets) set\(sets == 1 ? "" : "s")"]
+        return ((cardio.isEmpty ? [] : [time.map { "\($0) cardio" } ?? "Cardio"]) + lifting).joined(separator: " · ")
+    }
+
+    /// `3 of 16 sets done`, `2 of 6 intervals done`, or both; its size until there's something to count.
+    public var progress: String {
+        let steps = cardio.flatMap(\.steps)
+        let intervals = steps.filter(\.isInterval)
+        let done = { (steps: [CardioStep]) in steps.filter { $0.slot.logged != nil }.count }
+        var bits: [String] = []
+        if !intervals.isEmpty {
+            bits.append("\(done(intervals)) of \(intervals.count) intervals")
+        } else if steps.count > 1 {
+            bits.append("\(done(steps)) of \(steps.count) steps")
+        } else if let step = steps.first, step.slot.logged != nil {
+            bits.append(step.title)
+        }
+        if sets.total > 0 { bits.append("\(sets.done) of \(sets.total) sets") }
+        return bits.isEmpty ? size : bits.joined(separator: " · ") + " done"
+    }
+
+    /// `Interval 3`, `Cool-down` or the exercise's name: what to do next.
+    public var nextName: String? {
+        next.map { slot in cardio(holding: slot.id)?.step(slot.id)?.title ?? name(slot.activityId) }
+    }
+}

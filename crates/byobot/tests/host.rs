@@ -545,13 +545,18 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         "status" => json!({}),
         "undo" => json!({"event_id": event["id"]}),
         "validate" => json!({"kind": "event", "document": event}),
-        "workout_add" => json!({"activity": "barbell_back_squat", "to": record, "at": 200, "rounds": 1000}),
-        "workout_change" => json!({"id": record, "targets": {"reps": {"value": 1e9}}, "rounds": 1000}),
+        "workout_add" => {
+            json!({"activity": "barbell_back_squat", "to": record, "at": 200, "rounds": 1000, "planned_session": record})
+        }
+        "workout_change" => json!({"id": record, "targets": {"reps": {"value": 1e9}}, "rounds": 1000,
+                                     "planned_session": record}),
         "workout_keep" => json!({"reason": "taken"}),
-        "workout_move" => json!({"id": record, "to": 200}),
+        "workout_move" => json!({"id": record, "to": 200, "planned_session": record}),
         "workout_now" => json!({}),
-        "workout_remove" => json!({"id": record, "reason": "taken"}),
-        "workout_swap" => json!({"effort": record, "to": "barbell_back_squat", "reason": "taken"}),
+        "workout_remove" => json!({"id": record, "planned_session": record, "reason": "taken"}),
+        "workout_swap" => {
+            json!({"effort": record, "to": "barbell_back_squat", "planned_session": record, "reason": "taken"})
+        }
         _ => panic!("{tool} is served: give it hostile arguments here"),
     }
 }

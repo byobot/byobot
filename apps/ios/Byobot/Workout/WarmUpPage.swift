@@ -38,7 +38,7 @@ struct WarmUpPage: View {
             Haptics.restOver()
         }
         .sheet(item: $typing) { typing in
-            NumberPad(title: typing.title, start: typing.start, unit: typing.unit, decimals: false) { value in
+            NumberPad(title: typing.title, start: typing.start, unit: typing.unit, entry: .whole) { value in
                 set(typing.field, to: value, on: typing.slot)
             }
         }
