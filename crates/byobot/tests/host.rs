@@ -128,6 +128,14 @@ impl Server {
         let _ = stream.read_to_end(&mut out);
         String::from_utf8_lossy(&out).into()
     }
+
+    /// A number from the server process's /proc status, such as its threads.
+    #[cfg(target_os = "linux")]
+    fn proc(&self, name: &str) -> usize {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", self.child.id())).unwrap();
+        let line = status.lines().find_map(|l| l.strip_prefix(name)).unwrap();
+        line.split_whitespace().next().unwrap().parse().unwrap()
+    }
 }
 
 impl Drop for Server {
@@ -606,6 +614,8 @@ fn every_served_command_keeps_to_its_own_account_and_its_app_s_access() {
     assert_eq!(events(&victim), before, "the other account's logbook is as it was");
 }
 
+const ENDLESS: &str = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n";
+
 #[test]
 fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
     let home = Home::new();
@@ -631,8 +641,7 @@ fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
 
     let started = Instant::now();
     let endless = std::thread::scope(|s| {
-        let endless =
-            s.spawn(|| query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"));
+        let endless = s.spawn(|| query(ENDLESS));
         std::thread::sleep(Duration::from_millis(500));
         let other = sign_in(&server, "guest_2", "read");
         assert_eq!(server.post("/api/status", Some(token(&other)), &json!({})).0, 200, "other accounts aren't held up");
@@ -832,13 +841,70 @@ fn the_server_describes_itself_to_apps() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_flood_behind_a_slow_query_is_turned_away_and_an_ordinary_crowd_isnt() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let (reader, syncer) = (sign_in(&server, "guest", "read"), sign_in(&server, "guest", "sync"));
+    let other = sign_in(&server, "guest_2", "read");
+    let slow = || server.post("/api/query", Some(token(&reader)), &json!({"sql": ENDLESS})).0;
+    let slowly = || std::thread::sleep(Duration::from_millis(500));
+    let padded = json!({"pad": vec![1; 1 << 20]});
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "status", "arguments": padded}});
+    let sent = [("/api/status", padded.to_string()), ("/mcp", call.to_string())].map(|(path, body)| {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\n\
+             Accept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            token(&reader),
+            body.len()
+        )
+    });
+    std::thread::scope(|s| {
+        s.spawn(slow);
+        slowly();
+        let flood: Vec<_> = (0..40)
+            .map(|n| {
+                let (address, sent) = (server.url.trim_start_matches("http://"), &sent[n % 2]);
+                s.spawn(move || {
+                    let mut stream = TcpStream::connect(address).unwrap();
+                    let taken = stream.write_all(sent.as_bytes()).is_ok();
+                    let mut status = [0; 12];
+                    taken && stream.read_exact(&mut status).is_ok() && status != *b"HTTP/1.1 503"
+                })
+            })
+            .collect();
+        std::thread::sleep(Duration::from_secs(5));
+        assert_eq!(server.post("/api/status", Some(token(&other)), &json!({})).0, 200, "other accounts aren't held up");
+        let taken = flood.into_iter().map(|f| f.join().unwrap()).filter(|taken| *taken).count();
+        let most = server.proc("VmHWM:");
+        assert!((1..4).contains(&taken) && most < 900 << 10, "{taken} of 40 taken, {most} kB held at most");
+    });
+
+    let mut phone = phone(&home, "phone");
+    settle(&server, token(&syncer), &mut phone);
+    std::thread::scope(|s| {
+        s.spawn(slow);
+        slowly();
+        let calls: Vec<_> =
+            (0..30).map(|_| s.spawn(|| server.post("/api/status", Some(token(&reader)), &json!({})))).collect();
+        for n in 0..3 {
+            effort(&mut phone, n);
+            settle(&server, token(&syncer), &mut phone);
+        }
+        for call in calls {
+            assert_eq!(call.join().unwrap().0, 200);
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn password_checks_a_client_gives_up_on_dont_pile_up() {
     let home = Home::new();
     let server = Server::start(&home);
-    let threads = || {
-        let status = std::fs::read_to_string(format!("/proc/{}/status", server.child.id())).unwrap();
-        status.lines().find_map(|l| l.strip_prefix("Threads:")).unwrap().trim().parse::<usize>().unwrap()
-    };
+    let threads = || server.proc("Threads:");
     let id = register(&server, RETURN);
     let before = threads();
     for n in 0..100 {
