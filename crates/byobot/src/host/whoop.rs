@@ -63,6 +63,13 @@ impl Host {
         })
     }
 
+    /// End the account's WHOOP links, so one made before its password was replaced connects nothing.
+    pub(super) fn forget_whoop_links(&self, account: &str) {
+        if let Ok(mut waiting) = self.lock_sign_ins() {
+            waiting.retain(|_, pending| pending.account != account);
+        }
+    }
+
     fn lock_sign_ins(&self) -> Result<std::sync::MutexGuard<'_, std::collections::HashMap<String, Pending>>, Error> {
         self.sign_ins.lock().map_err(|_| Error::Store("the WHOOP sign-ins lock was poisoned".into()))
     }

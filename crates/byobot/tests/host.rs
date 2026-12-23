@@ -1334,6 +1334,10 @@ fn a_whoop_link_is_for_its_own_account_and_only_apps_that_make_changes() {
     assert!(called["result"]["structuredContent"]["link"].as_str().unwrap().contains("/whoop/connect/"), "{called}");
     assert_eq!(server.get("/whoop/callback?code=stolen&state=guessed").0, 404);
     let (status, refused) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({"account": "guest_2"}));
+    let path = called["result"]["structuredContent"]["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
+    assert_eq!(server.get(path).0, 200);
+    set_password(&home, &server, "guest", "another password");
+    assert_eq!(server.get(path).0, 404, "a new password ends the links made before it");
     assert_eq!((status, refused["error"].as_str()), (400, Some("invalid")), "a link is only for its own account");
 }
 

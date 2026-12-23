@@ -511,6 +511,7 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
     match host.accounts(|a| a.accept(&code, &hashed)) {
         Ok(account) => {
             host.tries.right(&account);
+            host.forget_whoop_links(&account);
             let body = format!(
                 "<p>In the byobot app, enter <strong>{}</strong> as your server and sign in as <strong>{}</strong>.</p>\
                  <p>To connect an AI assistant, give it this address: <strong>{}/mcp</strong></p>",
