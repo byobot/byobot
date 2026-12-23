@@ -781,6 +781,26 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
 }
 
 #[test]
+fn a_new_password_opens_an_account_wrong_tries_closed() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let id = register(&server, RETURN);
+    let attempt = |account: &str, password: &str| {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, account, password);
+        request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
+    };
+    for name in ["guest", "guest_2"] {
+        (0..10).for_each(|_| assert_eq!(attempt(name, "not the password"), 401));
+        assert_eq!(attempt(name, PASSWORD), 429);
+    }
+    set_password(&home, &server, "guest", "another horse battery");
+    assert_eq!(attempt("guest", "another horse battery"), 303);
+    assert_eq!(attempt("guest_2", PASSWORD), 429, "only the account it was for");
+}
+
+#[test]
 fn a_new_password_shuts_out_sign_ins_already_under_way() {
     let home = Home::new();
     let server = Server::start(&home);
