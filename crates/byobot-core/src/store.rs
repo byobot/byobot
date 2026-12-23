@@ -22,6 +22,7 @@ use crate::hlc::Reading;
 use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
 use crate::library::Library;
+use crate::mappers::RevisionOrder;
 use crate::reducers::{self, Fault};
 use crate::time::Moment;
 use crate::workouts::{self, Key};
@@ -236,18 +237,14 @@ impl Store {
         self.most_bytes = Some(bytes);
     }
 
-    /// Read about `bytes` of memory's worth from here on, then refuse, until this is set again.
+    /// Read about `bytes` of memory's worth before each `read_afresh`, then refuse.
     pub fn limit_reads(&mut self, bytes: usize) {
         self.most_read = Some(bytes);
-        self.readable.set(Some(bytes));
+        self.read_afresh();
     }
 
-    /// Whether a record's versions already take half of what may be read, counted as `reading` does.
-    fn crowded(&self, kind: &str, rid: &str) -> Result<bool> {
-        let Some(most) = self.most_read else { return Ok(false) };
-        let sql = "SELECT total(length(t) + 64 * (2 + length(t) - length(replace(t, ',', '')))) \
-                   FROM (SELECT header || payload AS t FROM events WHERE kind = ? AND record_id = ?)";
-        Ok(self.conn.query_row(sql, [kind, rid], |r| r.get::<_, f64>(0))? > (most / 2) as f64)
+    pub fn read_afresh(&self) {
+        self.readable.set(self.most_read);
     }
 
     /// Count `text` against what may still be read. Parsed, each value in it takes some 64 bytes.
@@ -261,14 +258,21 @@ impl Store {
         Ok(())
     }
 
+    fn json(&self, row: &Row, column: usize) -> Result<Value> {
+        let text = row.get_ref(column)?.as_str().map_err(rusqlite::Error::from)?;
+        self.reading(text)?;
+        serde_json::from_str(text).map_err(|e| Error::Store(format!("an event isn't JSON: {e}")))
+    }
+
     fn envelope(&self, row: &Row) -> Result<Value> {
-        let parse = |i: usize| -> Result<Value> {
-            let text = row.get_ref(i)?.as_str().map_err(rusqlite::Error::from)?;
-            self.reading(text)?;
-            serde_json::from_str(text).map_err(|e| Error::Store(format!("an event isn't JSON: {e}")))
-        };
-        let mut event = parse(0)?;
-        event["payload"] = parse(1)?;
+        let mut event = self.outline(row)?;
+        event["payload"] = self.json(row, 1)?;
+        Ok(event)
+    }
+
+    /// An event without its payload.
+    fn outline(&self, row: &Row) -> Result<Value> {
+        let mut event = self.json(row, 0)?;
         if let Some(by) = row.get::<_, Option<String>>(2)? {
             event["erased_by"] = by.into();
         }
@@ -517,7 +521,7 @@ impl Store {
     }
 
     /// A blank copy of an event not held is taken only with its record's erase, so nothing is blanked without one.
-    /// Reads aren't counted here: each event reads its record again, and `crowded` bounds that.
+    /// Reads aren't counted here: taking an event in reads back one payload at a time.
     fn take(&mut self, event: &Value) -> Result<(Outcome, String)> {
         if event.get("erased_by").is_some() {
             let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
@@ -569,9 +573,6 @@ impl Store {
             && self.source_event_id(event).as_deref() != Some(id)
         {
             return rejected("broken rule: derived_id");
-        }
-        if event["op"] != "erase" && self.crowded(kind, rid)? {
-            return rejected("its record has too many versions for this server");
         }
         self.check_room(event, kind, rid)?;
         self.insert(event)?;
@@ -654,8 +655,34 @@ impl Store {
 
     // -- the record index -----------------------------------------------------------
 
+    /// A record's events with what its index needs of them: the latest revision of a source record, which is all that
+    /// counts of those, and any other payload's hash.
+    fn versions(&self, kind: &str, rid: &str) -> Result<Vec<Value>> {
+        let source = kind == "source_record";
+        let mut stmt = self.conn.prepare(&format!("{SELECT_EVENTS} WHERE kind = ? AND record_id = ?"))?;
+        let mut rows = stmt.query([kind, rid])?;
+        let (mut events, mut latest) = (vec![], None::<(RevisionOrder, Value)>);
+        while let Some(row) = rows.next()? {
+            let mut event = if source { self.envelope(row)? } else { self.outline(row)? };
+            if source && event["op"] == "put" {
+                let counts = event.get("erased_by").is_none() && self.contract.understands(&event);
+                let order = RevisionOrder::of(&event);
+                if counts && latest.as_ref().is_none_or(|(o, _)| *o < order) {
+                    latest = Some((order, event));
+                }
+                continue;
+            }
+            if !source {
+                event["payload"] = sha256_hex(&row.get::<_, String>(1)?).into();
+            }
+            events.push(event);
+        }
+        events.extend(latest.map(|(_, event)| event));
+        Ok(events)
+    }
+
     fn reindex(&self, kind: &str, rid: &str) -> Result<()> {
-        let events = self.select(&format!("{SELECT_EVENTS} WHERE kind = ? AND record_id = ?"), [kind, rid])?;
+        let events = self.versions(kind, rid)?;
         let index = Index::of(kind, &events, |e| self.contract.understands(e)).map_err(|_| invalid("not JSON"))?;
         let ids = |v: &[String]| Value::from(v.to_vec()).to_string();
         self.conn.execute(
@@ -675,8 +702,8 @@ impl Store {
         )?;
         if self.contract.version(kind).is_some() {
             let current = index.current.filter(|_| index.live);
-            let payload = events.iter().find(|e| current.as_deref() == e["id"].as_str()).map(|e| &e["payload"]);
-            self.project(kind, rid, payload)?;
+            let shown = current.map(|id| self.event(&id)).transpose()?.flatten();
+            self.project(kind, rid, shown.as_ref().map(|e| &e["payload"]))?;
         }
         Ok(())
     }
@@ -1396,9 +1423,9 @@ mod tests {
         store.limit_reads(6 << 20);
         let sql = "SELECT payload FROM events";
         assert!(matches!(store.events(0), Err(Error::Invalid(m)) if m.contains("too much")));
-        store.limit_reads(6 << 20);
+        store.read_afresh();
         assert!(matches!(store.rows(sql, &[]), Err(Error::Invalid(m)) if m.contains("too much")));
-        store.limit_reads(6 << 20);
+        store.read_afresh();
         let ask = json!({"sync": 1, "store_id": store.store_id(), "pulled": 0, "pushed": 0, "events": []});
         let answer = crate::sync::serve(&mut store, &ask, crate::sync::BATCH).unwrap();
         assert_eq!(answer["events"].as_array().unwrap().len(), 5, "an exchange reads only what it sends");
@@ -1406,27 +1433,25 @@ mod tests {
     }
 
     #[test]
-    fn a_record_with_too_many_versions_takes_no_more_but_is_erased() {
+    fn a_record_with_many_large_versions_still_takes_more_and_shows_its_conflicts() {
         let scratch = crate::scratch::Scratch::new();
         let mut store = open(&scratch.db());
-        let rid = "0193a0b0-0000-7000-8000-000000000001";
-        let event = |n: usize, op: &str, record: &str, payload: Value| {
-            let version = SCHEMA_VERSION + u64::from(op == "put");
-            json!({"id": format!("0193a0b0-0000-7000-8000-{:012}", 100 + n), "device_id": rid,
-                "schema_version": version, "payload": payload, "actor": {"kind": "human", "id": "me"}, "op": op, "prev": [],
-                "ts": "2026-03-02T10:00:00-05:00", "record": {"kind": "session", "id": record},
-                "hlc": format!("{}-000000", 1_772_463_600_000 + n)})
+        let note = |n: usize, letter: &str| {
+            let id = |n: usize| format!("0193a0b0-0000-7000-8000-{n:012}");
+            json!({"id": id(100 + n), "device_id": id(1), "schema_version": SCHEMA_VERSION, "kind_version": 1,
+                "actor": {"kind": "human", "id": "me"}, "op": "put", "ts": "2026-03-02T10:00:00-05:00",
+                "record": {"kind": "location", "id": "gym"}, "hlc": format!("{}-000000", 1_772_463_600_000 + n),
+                "prev": if n == 0 { json!([]) } else { json!([id(100)]) },
+                "payload": {"name": "Gym", "notes": letter.repeat(4000)}})
         };
-        let large = |n, record| event(n, "put", record, json!({"x": "x".repeat(900_000)}));
-        let other = "0193a0b0-0000-7000-8000-000000000002";
-        store.limit_reads(6 << 20);
-        let sent: Vec<Value> = (0..8).map(|n| large(n, if n == 7 { other } else { rid })).collect();
-        let taken: Vec<Outcome> = store.accept_many(&sent).unwrap().into_iter().map(|(outcome, _)| outcome).collect();
-        let kept = Outcome::StoredUnprojected;
-        assert_eq!(taken, [kept, kept, kept, kept, Outcome::Rejected, Outcome::Rejected, Outcome::Rejected, kept]);
-        assert_eq!(store.history("session", rid).unwrap().len(), 4);
-        let erased = store.accept(&event(9, "erase", rid, json!({}))).unwrap();
-        assert_eq!(erased.0, Outcome::Accepted, "{}", erased.1);
+        store.limit_reads(10_000);
+        for (n, letter) in ["a", "b", "b", "c", "d", "e"].into_iter().enumerate() {
+            assert_eq!(store.accept(&note(n, letter)).unwrap(), (Outcome::Accepted, String::new()));
+            let conflict = store.record("location", "gym").unwrap().unwrap().conflict;
+            assert_eq!(conflict, n > 2, "the same content twice is one version");
+        }
+        store.read_afresh();
+        assert_eq!(store.current("location", "gym").unwrap().unwrap()["payload"], note(5, "e")["payload"]);
     }
 
     #[test]
