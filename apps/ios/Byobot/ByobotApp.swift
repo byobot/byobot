@@ -2,15 +2,20 @@
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import AppIntents
+import ByobotGlance
 import ByobotKit
 import SwiftUI
 
 @main
 struct ByobotApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var phase
 
-    init() { Style.setUpBars() }
+    init() {
+        Style.setUpBars()
+        WorkoutControl.run = { await AppModel.shared.control($0) }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -43,4 +48,8 @@ struct ByobotApp: App {
             await model.sync()
         }
     }
+}
+
+struct ByobotIntents: AppIntentsPackage {
+    static var includedPackages: [any AppIntentsPackage.Type] { [GlanceIntents.self] }
 }

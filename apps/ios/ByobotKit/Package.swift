@@ -8,11 +8,13 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "ByobotKit", targets: ["ByobotKit"]),
+        .library(name: "ByobotGlance", targets: ["ByobotGlance"]),
     ],
     targets: [
         .binaryTarget(name: "ByobotCoreFFI", path: "Core/ByobotCoreFFI.xcframework"),
         .target(name: "ByobotCore", dependencies: ["ByobotCoreFFI"], path: "Core/Swift"),
-        .target(name: "ByobotKit", dependencies: ["ByobotCore"],
+        .target(name: "ByobotGlance"),
+        .target(name: "ByobotKit", dependencies: ["ByobotCore", "ByobotGlance"],
                 swiftSettings: [.define("DEBUG", .when(configuration: .debug))]),
         .testTarget(name: "ByobotKitTests", dependencies: ["ByobotKit"], exclude: ["plan.json"]),
     ]
