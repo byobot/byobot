@@ -801,6 +801,32 @@ fn a_new_password_opens_an_account_wrong_tries_closed() {
 }
 
 #[test]
+fn a_link_to_reset_a_password_says_so_and_retires_the_ones_before_it() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let link = |name: &str| {
+        let made = home.ok(&["--profile", name, "account", "invite"]);
+        let path = made["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string();
+        (path, made["resets_password"].clone())
+    };
+    let (invited, resets) = link("guest");
+    assert_eq!(resets, false);
+    assert!(server.get(&invited).1.contains("You're invited"));
+    account(&home, &server, "guest");
+    let (other, _) = link("guest_2");
+    let ((old, _), (new, resets)) = (link("guest"), link("guest"));
+    assert_eq!(resets, true);
+    let taken = [("password", "another horse battery"), ("again", "another horse battery")];
+    for old in [&invited, &old] {
+        assert_eq!((server.get(old).0, server.form(old, &taken).status().as_u16()), (404, 404), "a newer one is out");
+    }
+    sign_in(&server, "guest", "read");
+    let (status, page) = server.get(&new);
+    assert!(status == 200 && page.contains("resets the password of <strong>guest</strong>"), "{page}");
+    assert_eq!(server.get(&other).0, 200, "another account's link still works");
+}
+
+#[test]
 fn a_new_password_shuts_out_sign_ins_already_under_way() {
     let home = Home::new();
     let server = Server::start(&home);

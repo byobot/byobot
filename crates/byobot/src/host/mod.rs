@@ -30,7 +30,7 @@ use tokio::sync::{Notify, Semaphore};
 use crate::home::{Home, tilde};
 use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
-use accounts::{Access, Accounts, Caller};
+use accounts::{Access, Accounts, Caller, Invite};
 use signin::Tries;
 
 pub const LISTEN: &str = "127.0.0.1:8765";
@@ -150,8 +150,7 @@ impl Host {
             return Err(Error::Invalid("a username is 1 to 40 lowercase letters, digits and underscores".into()));
         }
         Home::named(&self.root, account).open(true)?;
-        let code = self.accounts(|a| a.invite_new(account))?;
-        Ok(invite_link(&self.url, account, &code))
+        Ok(invite_link(&self.url, account, &self.accounts(|a| a.invite_new(account))?))
     }
 
     fn accounts<T>(&self, f: impl FnOnce(&mut Accounts) -> Result<T, Error>) -> Result<T, Error> {
@@ -255,18 +254,17 @@ fn host_db(home: &Home) -> Result<Accounts, Error> {
 /// A link that lets someone set their account's password, for `byobot account invite`.
 pub fn invite(home: &Home) -> Result<Value, Error> {
     let account = account(home)?;
-    let db = host_db(home)?;
+    let mut db = host_db(home)?;
     let url = db.setting("url")?.ok_or_else(|| {
         Error::Invalid("start the server once with `byobot host --url ...`, so invites know its address".into())
     })?;
     home.open(true)?;
-    let code = db.invite(account)?;
-    Ok(invite_link(&url, account, &code))
+    Ok(invite_link(&url, account, &db.invite(account)?))
 }
 
-fn invite_link(url: &str, account: &str, code: &str) -> Value {
-    json!({"account": account, "link": format!("{url}/invite/{code}"),
-        "expires_at": accounts::when(accounts::now() + accounts::INVITE_SECONDS)})
+fn invite_link(url: &str, account: &str, invite: &Invite) -> Value {
+    json!({"account": account, "link": format!("{url}/invite/{}", invite.code), "resets_password": invite.resets,
+        "expires_at": accounts::when(invite.expires_at)})
 }
 
 /// `byobot account password`, typed at the server.

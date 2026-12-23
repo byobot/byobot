@@ -15,7 +15,7 @@ use data_encoding::BASE64;
 use serde_json::{Value, json};
 
 use super::Host;
-use super::accounts::{Access, App, INVITE_SECONDS, secret};
+use super::accounts::{Access, App, secret};
 use super::pages::{escape, hidden, message, page};
 use super::routes::refusal;
 use super::signin;
@@ -472,7 +472,7 @@ fn client(host: &Host, headers: &HeaderMap, given: &HashMap<String, String>) -> 
 /// The invite page: set the password an invite is for.
 pub async fn invite(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Response {
     match host.accounts(|a| a.invited(&code)) {
-        Ok(Some(account)) => password_form(&account, ""),
+        Ok(Some((account, resets))) => password_form(&account, resets, ""),
         Ok(None) => invite_gone(),
         Err(e) => refusal(&e),
     }
@@ -489,8 +489,8 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
             );
         }
     };
-    let account = match host.accounts(|a| a.invited(&code)) {
-        Ok(Some(account)) => account,
+    let (account, resets) = match host.accounts(|a| a.invited(&code)) {
+        Ok(Some(invited)) => invited,
         Ok(None) => {
             return invite_gone();
         }
@@ -498,13 +498,13 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
     };
     let (password, again) = (given.get("password").cloned().unwrap_or_default(), given.get("again"));
     if Some(&password) != again {
-        return password_form(&account, "The two passwords don't match. Type them again.");
+        return password_form(&account, resets, "The two passwords don't match. Type them again.");
     }
     let hashed = match signin::hashing(move || signin::hash(&password)).await {
         Some(Ok(h)) => h,
         Some(Err(Error::Invalid(_))) => {
             let why = format!("Use a password of {} to {} characters.", signin::SHORTEST, signin::LONGEST);
-            return password_form(&account, &why);
+            return password_form(&account, resets, &why);
         }
         Some(Err(e)) => return refusal(&e),
         None => return refusal(&Error::Store("can't hash the password".into())),
@@ -526,28 +526,43 @@ pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, bod
     }
 }
 
-fn password_form(account: &str, wrong: &str) -> Response {
+fn password_form(account: &str, resets: bool, wrong: &str) -> Response {
     let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
+    let account = escape(account);
+    let (title, ask) = if resets {
+        (
+            "Choose a new password",
+            format!(
+                "This link resets the password of <strong>{account}</strong>. Every app signed in as {account} is \
+                 signed out. The link works once, for a day."
+            ),
+        )
+    } else {
+        (
+            "Choose a password",
+            format!(
+                "You're invited to byobot with the username <strong>{account}</strong>. Choose a password to finish. \
+                 This link works once, for 7 days."
+            ),
+        )
+    };
     let body = format!(
-        "<p>You're invited to byobot with the username <strong>{account}</strong>. Choose a password to finish. \
-         This link works once, for {} days.</p>{wrong}<form method=\"post\"><input autocomplete=\"username\" \
+        "<p>{ask}</p>{wrong}<form method=\"post\"><input autocomplete=\"username\" \
          value=\"{account}\" hidden><label>Password, at least {} characters<input type=\"password\" name=\"password\" \
          autocomplete=\"new-password\" minlength=\"{}\" required></label><label>Password again<input \
          type=\"password\" name=\"again\" autocomplete=\"new-password\" required></label>\
          <p><button>Save password</button></p></form>",
-        INVITE_SECONDS / 86400,
         signin::SHORTEST,
         signin::SHORTEST,
-        account = escape(account)
     );
-    page(StatusCode::OK, "Choose a password", &body)
+    page(StatusCode::OK, title, &body)
 }
 
 fn invite_gone() -> Response {
     message(
         StatusCode::NOT_FOUND,
-        "This invite can't be used",
-        "It was already used or it expired. Ask the person who invited you for a new one.",
+        "This link can't be used",
+        "It was already used, it expired or a newer one replaced it. Ask the person who sent it for a new one.",
     )
 }
 
@@ -898,7 +913,7 @@ mod tests {
     #[tokio::test]
     async fn an_invite_sets_a_password_that_was_typed_the_same_twice() {
         let Test(host, _dir) = &host();
-        let code = host.accounts(|a| a.invite("guest")).unwrap();
+        let code = host.accounts(|a| a.invite("guest")).unwrap().code;
         let open = |code: &str| invite(State(host.clone()), Path(code.to_string()));
         let set = |code: &str, fields: &[(&str, &str)]| {
             accept(State(host.clone()), Path(code.to_string()), Bytes::from(form(fields)))
@@ -920,6 +935,11 @@ mod tests {
         assert!(status == StatusCode::OK && text.contains("all set"), "{text}");
         assert!(signin::matches(&host.accounts(|a| a.password("guest")).unwrap().unwrap(), "correct horse battery"));
         assert_eq!(read(set(&code, &good).await).await.0, StatusCode::NOT_FOUND, "used once");
+
+        let code = host.accounts(|a| a.invite("guest")).unwrap().code;
+        let (_, _, text) = read(open(&code).await).await;
+        assert!(text.contains("resets the password of <strong>guest</strong>") && text.contains("for a day"), "{text}");
+        assert!(!text.contains("invited"), "{text}");
     }
 
     #[test]
