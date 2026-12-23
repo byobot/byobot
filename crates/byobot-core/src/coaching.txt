@@ -50,7 +50,7 @@ A session's time without an offset is where they live; a whole day runs from mid
 
 ## Change it
 
-- One exercise in a planned session: `workout_swap`, `workout_change`, `workout_add`, `workout_remove` and `workout_move` with its `planned_session`.
+- One exercise in a planned session: `workout_swap`, `workout_change`, `workout_add`, `workout_remove` and `workout_move` with its `planned_session`. The review's `upcoming` has the ids.
 - The workout they're doing now: read `workout_now`, then the same commands without `planned_session`. Never `edit` it. `workout_keep` carries the changes into the coming sessions of the same name.
 - A day or the whole session: `edit` or `remove`. `undo` takes back any write.
 - Keep the plan's `notes` current with what you learn, such as a new injury or gym.

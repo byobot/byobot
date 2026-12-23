@@ -584,6 +584,24 @@ fn the_plan_in_coaching_is_one_log_takes() {
 }
 
 #[test]
+fn a_review_shows_what_is_in_the_next_two_weeks_of_sessions() {
+    let mut s = bench();
+    let day = |start: &str, end: &str| {
+        json!({"kind": "planned_session", "payload": {"name": "Legs", "time": {"start": start, "end": end}, "blocks": [
+            {"rounds": 3, "metrics": {"rest": {"value": 90, "unit": "s"}}, "efforts": [{"activity_id": "goblet_squat",
+                "metrics": {"reps": {"min": 8, "max": 10}, "load": {"value": 25, "unit": "[lb_av]"}}}]}]}})
+    };
+    let sessions =
+        [day("2026-05-25T00:00:00", "2026-05-26T00:00:00"), day("2026-07-25T00:00:00", "2026-07-26T00:00:00")];
+    s.run("log", json!({"kind": "batch", "payload": sessions}));
+    let upcoming = s.run("review", json!({}))["upcoming"].clone();
+    let block = &upcoming[0]["blocks"][0];
+    assert_eq!((&block["rounds"], &block["metrics"]["rest"]), (&json!(3), &json!("1 min 30 s")));
+    assert_eq!(block["efforts"][0]["metrics"], json!({"reps": "8-10", "load": "25 [lb_av]"}));
+    assert_eq!(upcoming[1].get("blocks"), None);
+}
+
+#[test]
 fn schema_names_every_schema_and_serves_each() {
     let mut s = bench();
     let listed = s.run("schema", json!({}));
@@ -971,6 +989,7 @@ fn review_summarizes_recent_training() {
     );
     let upcoming: Vec<&Value> = out["upcoming"].as_array().unwrap().iter().map(|p| &p["id"]).collect();
     assert_eq!(upcoming, [&json!(TODAY), &json!(NEXT)]);
+    assert_eq!(out["upcoming"][0]["blocks"][0]["efforts"][0]["activity_id"], "x.barbell_row");
 
     s.run("edit", json!({"kind": "planned_session", "id": WED, "patch": {"status": "skipped"}}));
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));

@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Span;
+use jiff::civil::Date;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Result, invalid};
@@ -285,6 +286,41 @@ pub(crate) fn plan(store: &Store, id: &str) -> Result<Option<Value>> {
     }))
 }
 
+/// The planned session `id`'s blocks, each target as one short value.
+fn blocks(store: &Store, id: &str) -> Result<Vec<Value>> {
+    let short = |part: &Value, keys: &[&str]| {
+        let mut out: Map<String, Value> =
+            keys.iter().filter_map(|k| Some((k.to_string(), part.get(k)?.clone()))).collect();
+        if let Some(Value::Object(metrics)) = part.get("metrics") {
+            out.insert("metrics".into(), compact(metrics.clone()).into());
+        }
+        out
+    };
+    let Some(found) = store.current("planned_session", id)? else { return Ok(vec![]) };
+    let blocks = found["payload"]["blocks"].as_array().into_iter().flatten().map(|b| {
+        let efforts = b["efforts"].as_array().into_iter().flatten();
+        let efforts: Vec<_> = efforts.map(|e| short(e, &["id", "activity_id", "side", "warmup"])).collect();
+        let mut block = short(b, &["id", "rounds"]);
+        block.insert("efforts".into(), json!(efforts));
+        block.into()
+    });
+    Ok(blocks.collect())
+}
+
+/// The planned sessions from `today` on, with what's in those of its two weeks.
+fn upcoming(store: &Store, planned: Vec<Map<String, Value>>, today: Date) -> Result<Vec<Value>> {
+    let detailed = today.checked_add(Span::new().weeks(2)).unwrap_or(today).to_string();
+    let today = today.to_string();
+    let mut out = vec![];
+    for mut p in planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(today.as_str())) {
+        if p["local_date"].as_str() < Some(detailed.as_str()) {
+            p.insert("blocks".into(), blocks(store, p["id"].as_str().unwrap_or_default())?.into());
+        }
+        out.push(p.into());
+    }
+    Ok(out)
+}
+
 /// The `weeks` up to `until` (a date; today if None).
 pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
     let last = match until {
@@ -296,7 +332,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
         .try_weeks(weeks)
         .and_then(|w| last.checked_sub(w))
         .map_err(|_| invalid("until is too early for so many weeks"))?;
-    let (first, last) = (first.to_string(), last.to_string());
+    let (first, today, last) = (first.to_string(), last, last.to_string());
     let (exercises, weekly) = exercises(store, &first, &last)?;
     let (adherence, planned) = adherence(store, &first, &last)?;
     let days = daily(store, &first, &last)?;
@@ -321,7 +357,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
         "activity": by_day(&days, &ACTIVITY),
         "mobility": by_day(&days, &MOBILITY),
         "vitals": by_day(&days, &VITALS),
-        "upcoming": planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(last.as_str())).collect::<Vec<_>>(),
+        "upcoming": upcoming(store, planned, today)?,
     }))
 }
 
