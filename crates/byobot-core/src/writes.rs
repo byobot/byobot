@@ -93,11 +93,17 @@ fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {
 }
 
 /// Times keep the offset they were written in: now, if none was given and the kind happens rather than is planned,
-/// and the local one if it was left off.
-fn timed(store: &mut Store, kind: &str, payload: Value) -> Result<Value> {
+/// and the local one if it was left off. A planned day `before` already held stays as it was written.
+fn timed(
+    store: &mut Store,
+    kind: &str,
+    payload: Value,
+    before: Option<&Value>,
+    zone: Option<&TimeZone>,
+) -> Result<Value> {
     let Value::Object(mut p) = payload else { return Ok(payload) };
     if kind == SCHEDULED {
-        return Ok(Value::Object(times(store, p)?));
+        return Ok(Value::Object(times(store, p, before, zone)?));
     }
     if !TIMED.contains(&kind) {
         return Ok(Value::Object(p));
@@ -110,16 +116,22 @@ fn timed(store: &mut Store, kind: &str, payload: Value) -> Result<Value> {
         p.insert("time".into(), json!({"start": start}));
         return Ok(Value::Object(p));
     }
-    Ok(Value::Object(times(store, p)?))
+    Ok(Value::Object(times(store, p, None, zone)?))
 }
 
-/// `fields` with a start and end left without an offset made local.
-fn times(store: &Store, mut fields: Map<String, Value>) -> Result<Map<String, Value>> {
+/// `fields` with a start and end left without an offset made local: in `zone`, else the home zone.
+fn times(
+    store: &Store,
+    mut fields: Map<String, Value>,
+    before: Option<&Value>,
+    zone: Option<&TimeZone>,
+) -> Result<Map<String, Value>> {
     let Some(Value::Object(t)) = fields.get("time") else { return Ok(fields) };
-    let zone = home_zone(store)?;
+    let zone = zone.cloned().map_or_else(|| home_zone(store), |z| Ok(Some(z)))?;
     let mut out = Map::new();
     for (k, v) in t {
-        let v = if k == "start" || k == "end" { local(v, zone.as_ref())? } else { v.clone() };
+        let kept = before.is_some_and(|b| b["time"].get(k) == Some(v));
+        let v = if !kept && (k == "start" || k == "end") { local(v, zone.as_ref())? } else { v.clone() };
         out.insert(k.clone(), v);
     }
     fields.insert("time".into(), Value::Object(out));
@@ -128,8 +140,15 @@ fn times(store: &Store, mut fields: Map<String, Value>) -> Result<Map<String, Va
 
 /// The payload as a command writes it: times filled in, and held to the contract and the registry, except for
 /// registry refusals `before` already held.
-fn written(store: &mut Store, kind: &str, rid: &str, payload: Value, before: Option<&Value>) -> Result<Value> {
-    let payload = timed(store, kind, payload)?;
+fn written(
+    store: &mut Store,
+    kind: &str,
+    rid: &str,
+    payload: Value,
+    before: Option<&Value>,
+    zone: Option<&TimeZone>,
+) -> Result<Value> {
+    let payload = timed(store, kind, payload, before, zone)?;
     let mut refused = store.contract.payload_errors(kind, &payload, Some(rid));
     if let Some(before) = before.filter(|b| truthy(b)) {
         let held = store.contract.refusals(kind, before);
@@ -232,6 +251,8 @@ fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -
 /// use.
 pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
     let (mut changes, mut seen) = (vec![], BTreeSet::new());
+    let zone = records.iter().find(|r| r.kind == "setting" && r.id.as_deref() == Some("home_zone"));
+    let zone = zone.and_then(|r| r.payload["value"].as_str()).and_then(time::zone);
     for (i, r) in records.iter().enumerate() {
         let at = |e| match e {
             Error::Invalid(m) if records.len() > 1 => invalid(format!("record {i}: {m}")),
@@ -249,7 +270,7 @@ pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>
             check_activity_id(&store.library, &rid).map_err(at)?;
         }
         let payload = if r.kind == "planned_session" { parts(&rid, r.payload.clone(), &[]) } else { r.payload.clone() };
-        let payload = written(store, &r.kind, &rid, payload, None).map_err(at)?;
+        let payload = written(store, &r.kind, &rid, payload, None, zone.as_ref()).map_err(at)?;
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
     }
     check_references(store, &changes, None)?;
@@ -311,7 +332,7 @@ pub fn correct(store: &mut Store, actor: &Value, target: &str, fields: &Map<Stri
     if fields.is_empty() {
         return Err(invalid("nothing left to correct; remove the correction instead"));
     }
-    let fields = times(store, fields)?;
+    let fields = times(store, fields, None, None)?;
     time_order(store, target, fields.get("time"))?;
     let mut body = Map::new();
     body.insert("fields".into(), Value::Object(fields));
@@ -372,7 +393,7 @@ pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Val
     if kind == "planned_session" {
         return replan(store, actor, rid, merged);
     }
-    let payload = written(store, kind, rid, merged, Some(&found["payload"]))?;
+    let payload = written(store, kind, rid, merged, Some(&found["payload"]), None)?;
     Ok(one(store.write(actor, &[put(kind, rid, payload, Some(&found))])?))
 }
 
@@ -430,7 +451,7 @@ fn planned(store: &mut Store, rid: &str, payload: Value, current: Option<&Value>
     let before = current.map(|e| &e["payload"]);
     let old = before.and_then(|p| p["blocks"].as_array()).map_or(&[][..], Vec::as_slice);
     let payload = parts(rid, payload, old);
-    let payload = written(store, "planned_session", rid, payload, before)?;
+    let payload = written(store, "planned_session", rid, payload, before, None)?;
     let change = put("planned_session", rid, payload, current);
     check_references(store, std::slice::from_ref(&change), before)?;
     Ok(change)
@@ -689,7 +710,7 @@ pub fn resolve(store: &mut Store, actor: &Value, kind: &str, rid: &str, choice: 
             let current = store.current(kind, rid)?;
             planned(store, rid, choice.clone(), current.as_ref())?
         }
-        Value::Object(_) => put(kind, rid, written(store, kind, rid, choice.clone(), None)?, None),
+        Value::Object(_) => put(kind, rid, written(store, kind, rid, choice.clone(), None, None)?, None),
         Value::String(c) if c == "remove" => Change { op: "retract".into(), ..put(kind, rid, json!({}), None) },
         Value::String(c) => {
             let Some(picked) = versions.iter().find(|v| v["id"] == *c) else {
