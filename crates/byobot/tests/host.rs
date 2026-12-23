@@ -158,14 +158,18 @@ impl Drop for Server {
 
 /// An account made from an invite, as its person would.
 fn account(home: &Home, server: &Server, name: &str) {
+    set_password(home, server, name, PASSWORD);
+}
+
+fn set_password(home: &Home, server: &Server, name: &str, password: &str) {
     let invite = home.ok(&["--profile", name, "account", "invite"]);
     let link = invite["link"].as_str().unwrap();
     let path = link.strip_prefix(&server.url).unwrap();
     assert_eq!(server.get(path).0, 200);
-    let mut done = server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]);
+    let mut done = server.form(path, &[("password", password), ("again", password)]);
     assert_eq!(done.status(), 200);
     assert!(done.body_mut().read_to_string().unwrap().contains("all set"));
-    assert_eq!(server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]).status(), 404, "used once");
+    assert_eq!(server.form(path, &[("password", password), ("again", password)]).status(), 404, "used once");
 }
 
 const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-long";
@@ -774,6 +778,30 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
     assert_eq!(closed.len(), 2, "once for each account as it closes: {log}");
     assert!(closed[0].contains("account=guest") && closed[1].contains("account=nobody"), "{log}");
     assert!(!log.contains("not the password"), "{log}");
+}
+
+#[test]
+fn a_new_password_shuts_out_sign_ins_already_under_way() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let id = register(&server, RETURN);
+    let attempt = || {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, "guest", PASSWORD);
+        request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
+    };
+    for _ in 0..3 {
+        set_password(&home, &server, "guest", PASSWORD);
+        std::thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| while attempt() == 303 {});
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            set_password(&home, &server, "guest", "another horse battery");
+        });
+        assert_eq!(home.ok(&["--profile", "guest", "app", "list"]), json!({"apps": []}));
+    }
 }
 
 #[test]

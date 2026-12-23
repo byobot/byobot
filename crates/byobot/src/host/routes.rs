@@ -370,7 +370,7 @@ mod tests {
                 a.set_password("guest", "hash")?;
                 let app = App { name: "Example coach".into(), redirect_uris: vec![back.into()], confidential: false };
                 let (id, _) = a.register(&app)?;
-                let code = a.approve("guest", &id, access, &challenge, back)?;
+                let code = a.approve("guest", "hash", &id, access, &challenge, back)?;
                 a.exchange(&code, &id, verifier, None)
             })
             .unwrap();

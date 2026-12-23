@@ -278,23 +278,23 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         Ok(kept) => kept,
         Err(e) => return refusal(&e),
     };
-    let right = signin::hashing(move || match kept {
-        Some(hash) => signin::matches(&hash, &password),
-        None => {
-            if let Ok(hash) = stand_in() {
-                let _ = signin::matches(hash, &password);
-            }
-            false
-        }
+    let right = signin::hashing(move || {
+        let hash = kept.as_deref().or(stand_in().ok())?;
+        signin::matches(hash, &password).then_some(kept).flatten()
     })
     .await
-    .unwrap_or(false);
-    if !right {
+    .flatten();
+    let Some(checked) = right else {
         return sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access);
-    }
-    host.tries.right(&account);
-    match host.accounts(|x| x.approve(&account, &a.app_id, access, &a.challenge, &a.redirect)) {
-        Ok(code) => back_to(&host, &a.redirect, &a.state, &[("code", &code)]),
+    };
+    match host.accounts(|x| x.approve(&account, &checked, &a.app_id, access, &a.challenge, &a.redirect)) {
+        Ok(code) => {
+            host.tries.right(&account);
+            back_to(&host, &a.redirect, &a.state, &[("code", &code)])
+        }
+        Err(Error::Forbidden(_)) => {
+            sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access)
+        }
         Err(e) => refusal(&e),
     }
 }
