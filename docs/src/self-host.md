@@ -60,7 +60,7 @@ sudo systemctl enable --now byobot
 sudo systemctl restart caddy
 ```
 
-Caddy gets a certificate the first time someone opens `https://byobot.example.com`. The server keeps everything in `/var/lib/byobot` and logs to the journal: `journalctl -u byobot`.
+Caddy gets a certificate the first time someone opens `https://byobot.example.com`. The server keeps everything in `/var/lib/byobot` and logs to the journal: `journalctl -u byobot`. The log shows wrong passwords and each app someone approves.
 
 The commands below run as the byobot user on that home. Give that a short name for this shell:
 

@@ -960,6 +960,29 @@ fn a_flood_behind_a_slow_query_is_turned_away_and_an_ordinary_crowd_isnt() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn the_log_shows_wrong_passwords_and_new_approvals() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let id = register(&server, RETURN);
+    for (name, password) in [("guest", "not the password"), ("typed_in_the_wrong_box", "guest")] {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, name, password);
+        assert_eq!(request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status(), 401);
+    }
+    let app = sign_in(&server, "guest", "read write");
+    let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
+    let line = |what: &str| log.lines().find(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what}: {log}"));
+    assert!(line("wrong password").contains("account=guest app=Example coach"), "{log}");
+    assert!(line("wrong username").contains("app=Example coach"), "{log}");
+    assert!(line("approved an app").contains("account=guest app=Example coach access=\"write\""), "{log}");
+    for secret in ["not the password", "typed_in_the_wrong_box", PASSWORD, token(&app), "example-state"] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn password_checks_a_client_gives_up_on_dont_pile_up() {
     let home = Home::new();
     let server = Server::start(&home);
