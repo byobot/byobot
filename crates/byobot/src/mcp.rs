@@ -122,9 +122,7 @@ pub fn read_only() -> Error {
 }
 
 fn text(v: &Value) -> ContentBlock {
-    let body = serde_json::to_string_pretty(v)
-        .unwrap_or_else(|e| serde_json::json!({"error": "store", "message": e.to_string()}).to_string());
-    ContentBlock::text(body)
+    ContentBlock::text(v.to_string())
 }
 
 fn weekly_plan() -> Prompt {
