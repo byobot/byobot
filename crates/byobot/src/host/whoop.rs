@@ -11,7 +11,7 @@ use byobot_core::error::Error;
 use byobot_core::table::plain_text;
 use serde_json::{Value, json};
 
-use super::accounts::{now, secret, when};
+use super::accounts::{Access, now, secret, when};
 use super::pages::{escape, message, page};
 use super::routes::refusal;
 use super::{Host, Pending};
@@ -33,16 +33,25 @@ impl Host {
                 "this server isn't set up for WHOOP yet; its admin adds the server's WHOOP app first".into(),
             ));
         }
+        if self.whoop_at(account).connected()? {
+            return Err(Error::Conflict(format!("a WHOOP is already connected to {account}; disconnect it first")));
+        }
         let sign_in = SignIn::new(&format!("{}{CALLBACK}", self.url))?;
         let code = sign_in.state.clone();
         let expires = Instant::now() + LINK;
         let mut waiting = self.lock_sign_ins()?;
         waiting.retain(|_, p| p.account != account);
         waiting.insert(code.clone(), Pending { account: account.into(), sign_in, expires, browser: None });
-        Ok(
-            json!({"link": format!("{}/whoop/connect/{code}", self.url), "expires_at": when(now() + LINK.as_secs() as i64),
-            "connected": self.whoop_at(account).connected()?}),
-        )
+        Ok(json!({"link": format!("{}/whoop/connect/{code}", self.url),
+            "expires_at": when(now() + LINK.as_secs() as i64)}))
+    }
+
+    /// End the server's access to the account's WHOOP, from the byobot app. What was imported stays.
+    pub fn disconnect_whoop(&self, account: &str, access: Access) -> Result<Value, Error> {
+        if access != Access::Sync {
+            return Err(Error::Forbidden("only the byobot app disconnects WHOOP".into()));
+        }
+        self.whoop_at(account).disconnect()
     }
 
     /// Whether the account's WHOOP is connected, or the server has no WHOOP app.
@@ -191,7 +200,7 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery, 
     }
     let (account, connecting, app) = (pending.account.clone(), host.clone(), app.clone());
     let done = tokio::task::spawn_blocking(move || {
-        connecting.whoop_at(&pending.account).finish(&app, &pending.sign_in, &code)
+        connecting.whoop_at(&pending.account).finish_first(&app, &pending.sign_in, &code)
     })
     .await;
     match done {
@@ -203,6 +212,11 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery, 
             );
             message(StatusCode::OK, "WHOOP is connected", &text)
         }
+        Ok(Err(Error::Conflict(_))) => message(
+            StatusCode::CONFLICT,
+            "A WHOOP is already connected",
+            &format!("Nothing changed. To connect another one to {account}, disconnect the first one in byobot."),
+        ),
         Ok(Err(e)) => {
             tracing::warn!(%account, "connecting WHOOP failed: {}", plain_text(&e.to_string(), 300));
             message(
@@ -288,9 +302,7 @@ mod tests {
     async fn a_link_connects_whoop_to_its_own_account_once() {
         let t = host(true);
         assert_eq!(t.0.whoop_status("guest").unwrap(), "not_connected");
-        let link = t.0.connect_whoop("guest").unwrap();
-        assert_eq!(link["connected"], false);
-        let code = code(&link);
+        let code = code(&t.0.connect_whoop("guest").unwrap());
 
         let (status, page) = shown(&t.0, &code).await;
         assert_eq!(status, StatusCode::OK);
@@ -368,6 +380,34 @@ mod tests {
         assert!(cookie.starts_with("byobot_whoop=") && !cookie.contains("Secure"), "{cookie}");
         let browser = cookie.split(';').next().unwrap();
         assert_eq!(answered(&t.0, &format!("code=c1&state={code}"), browser).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_second_whoop_never_takes_the_first_one_s_place() {
+        let t = host(true);
+        let whoop = |access| {
+            let tokens = json!({"client_id": "app", "client_secret": "secret", "access_token": access,
+                "refresh_token": "r1", "expires_at": now() + 3600});
+            Credentials::in_file(&Home::named(&t.1, "guest").dir, "whoop").save(&tokens).unwrap();
+        };
+        let late = code(&t.0.connect_whoop("guest").unwrap());
+        let cookie = browser(&t.0, &late).await;
+        whoop("the first");
+        assert!(matches!(t.0.connect_whoop("guest"), Err(Error::Conflict(_))), "no link while one is connected");
+        let (status, page) = answered(&t.0, &format!("code=c1&state={late}"), &cookie).await;
+        assert_eq!(status, StatusCode::CONFLICT, "nor does a link made before it");
+        assert!(page.contains("already connected"), "{page}");
+        assert!(t.2.seen().is_empty(), "nothing was traded");
+        let kept = Credentials::in_file(&Home::named(&t.1, "guest").dir, "whoop").load().unwrap().unwrap();
+        assert_eq!(kept["access_token"], "the first");
+
+        for access in [Access::Read, Access::Write] {
+            assert!(matches!(t.0.disconnect_whoop("guest", access), Err(Error::Forbidden(_))));
+        }
+        let out = t.0.disconnect_whoop("guest", Access::Sync).unwrap();
+        assert_eq!(out, json!({"disconnected": true, "revoked_at_whoop": true}));
+        assert_eq!(t.2.seen(), ["DELETE /v2/user/access"]);
+        assert!(t.0.connect_whoop("guest").is_ok(), "then another connects");
     }
 
     #[tokio::test]

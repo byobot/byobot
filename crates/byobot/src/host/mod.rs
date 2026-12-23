@@ -76,7 +76,7 @@ pub struct Tool {
 pub static TOOLS: [Tool; 1] = [Tool {
     name: "connect_whoop",
     summary: "A link for the person to open: it connects their WHOOP to this account, once, within the hour. The \
-              server then imports WHOOP each hour on its own.",
+              server then imports WHOOP each hour on its own. Refused while a WHOOP is connected.",
     writes: true,
     run: Host::connect_whoop,
 }];

@@ -58,6 +58,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/sync", post(sync_with))
         .route("/account", get(account))
         .route("/account/invite", post(invite))
+        .route("/account/whoop/disconnect", post(disconnect_whoop))
         .route("/api/{name}", post(api))
         .route_service("/mcp", mcp_service)
         .layer(DefaultBodyLimit::disable())
@@ -197,6 +198,18 @@ async fn invite(request: Request) -> Response {
     let account = sent["account"].as_str().unwrap_or_default().to_string();
     let Served { host, caller } = served;
     answer(blocking(move || host.invite(&caller.account, caller.access, &account)).await)
+}
+
+/// The byobot app disconnects its account's WHOOP, as `byobot disconnect whoop` does.
+async fn disconnect_whoop(request: Request) -> Response {
+    let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
+        return refusal(&Error::Store("the request wasn't signed in".into()));
+    };
+    if let Err(e) = body_json(request).await {
+        return refusal(&e);
+    }
+    let Served { host, caller } = served;
+    answer(blocking(move || host.disconnect_whoop(&caller.account, caller.access)).await)
 }
 
 /// `f` on a blocking thread.

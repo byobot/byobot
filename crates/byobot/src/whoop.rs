@@ -159,6 +159,7 @@ impl Whoop {
         let sign_in = SignIn::new(&format!("http://localhost:{port}{CALLBACK}"))?;
         show(&self.sign_in_page(app, &sign_in));
         let code = catch(&listeners, &sign_in.state, self.sign_in_wait)?;
+        let _lock = self.saved.lock()?;
         self.finish(app, &sign_in, &code)
     }
 
@@ -177,8 +178,17 @@ impl Whoop {
         format!("{}?{}", self.auth, form(&query))
     }
 
-    /// Trade the code WHOOP's sign-in sent back for tokens, and keep them.
-    pub fn finish(&mut self, app: &App, sign_in: &SignIn, code: &str) -> Result<Value, Error> {
+    /// `finish`, but only while no WHOOP is connected, so a second one never takes the first one's place.
+    pub fn finish_first(&mut self, app: &App, sign_in: &SignIn, code: &str) -> Result<Value, Error> {
+        let _lock = self.saved.lock()?;
+        if self.connected()? {
+            return Err(Error::Conflict("a WHOOP is already connected; disconnect it first".into()));
+        }
+        self.finish(app, sign_in, code)
+    }
+
+    /// Trade the code WHOOP's sign-in sent back for tokens, and keep them. The caller holds the sign-in's lock.
+    fn finish(&mut self, app: &App, sign_in: &SignIn, code: &str) -> Result<Value, Error> {
         let answer = self.post_token(&[
             ("grant_type", "authorization_code"),
             ("code", code),
@@ -198,7 +208,6 @@ impl Whoop {
             expires_at: 0,
         };
         let tokens = blank.renewed(&answer)?;
-        let _lock = self.saved.lock()?;
         self.saved.save(&tokens.json())?;
         let scopes: Vec<&str> = answer["scope"].as_str().unwrap_or(SCOPES).split_whitespace().collect();
         Ok(json!({"connected": true, "scopes": scopes}))

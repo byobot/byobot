@@ -1178,7 +1178,6 @@ fn a_whoop_link_is_for_its_own_account_and_only_apps_that_make_changes() {
     assert_eq!(server.post("/api/connect_whoop", Some(token(&reader)), &json!({})).0, 403);
     let (status, link) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({}));
     assert_eq!(status, 200, "{link}");
-    assert_eq!(link["connected"], false);
     let path = link["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
     let (status, page) = server.get(path);
     assert_eq!(status, 200);
@@ -1228,6 +1227,39 @@ fn whoop_s_answer_counts_only_in_the_browser_that_pressed_continue() {
     assert_eq!(server.get(&guest).0, 200, "neither spent the link");
     assert_eq!(answer(&[("Cookie", &cookie)]), 502, "the right browser gets as far as WHOOP, unreachable here");
     assert_eq!(server.get(&guest).0, 404);
+}
+
+#[test]
+fn a_whoop_is_disconnected_only_from_its_own_account_s_phone() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    for name in ["guest", "guest_2"] {
+        account(&home, &server, name);
+        let folder = home.0.join(format!("profiles/{name}/credentials"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let tokens = json!({"client_id": "example-client", "client_secret": "example-secret", "access_token": "a1",
+            "refresh_token": "r1", "expires_at": 32_503_680_000_i64});
+        std::fs::write(folder.join("whoop.json"), tokens.to_string()).unwrap();
+    }
+    let [reader, writer, phone] = ["read", "read write", "read write sync"].map(|s| sign_in(&server, "guest", s));
+    let other = sign_in(&server, "guest_2", "read write sync");
+    let disconnect = |app: Option<&str>, body: Value| server.post("/account/whoop/disconnect", app, &body);
+    let status = |app: &Value| server.read("/account", token(app)).1["whoop"].clone();
+
+    assert_eq!(server.post("/api/connect_whoop", Some(token(&writer)), &json!({})).0, 409, "one is connected");
+    assert_eq!(disconnect(None, json!({})).0, 401);
+    for app in [&reader, &writer] {
+        assert_eq!(disconnect(Some(token(app)), json!({})).0, 403, "only the byobot app disconnects");
+    }
+    assert_eq!((status(&phone), status(&other)), (json!("connected"), json!("connected")));
+    let answers: Vec<_> = std::thread::scope(|s| {
+        let asks: Vec<_> =
+            (0..8).map(|_| s.spawn(|| disconnect(Some(token(&phone)), json!({"account": "guest_2"})))).collect();
+        asks.into_iter().map(|a| a.join().unwrap()).collect()
+    });
+    assert!(answers.iter().all(|(status, _)| *status == 200), "{answers:?}");
+    assert_eq!((status(&phone), status(&other)), (json!("not_connected"), json!("connected")));
+    assert_eq!(server.post("/api/connect_whoop", Some(token(&writer)), &json!({})).0, 200);
 }
 
 #[test]

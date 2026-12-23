@@ -103,7 +103,7 @@ sudoedit /etc/byobot/host.env
 sudo systemctl restart byobot
 ```
 
-Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server imports from WHOOP for every connected account each hour.
+Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server imports from WHOOP for every connected account each hour. An account keeps one WHOOP. To change it run `byobot-server --profile alex disconnect whoop` first.
 
 ## Backups
 
