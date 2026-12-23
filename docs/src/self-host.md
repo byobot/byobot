@@ -109,6 +109,12 @@ Each person then connects their own WHOOP with Connect WHOOP in the app's Settin
 
 `byobot backup DIR` copies every account and its logbook into a new folder. It's safe to run while the server is up. The backup service runs it every hour and sends an encrypted copy to [restic](https://restic.net). restic keeps hourly copies for two days and daily copies for a month. Sign-ins to services such as WHOOP aren't copied.
 
+restic runs as its own user so the server can't read the secrets for your backups:
+
+```bash
+sudo useradd --system --home-dir /var/cache/byobot-restic --shell /usr/sbin/nologin byobot-backup
+```
+
 Make a bucket at a storage provider restic supports (the example is Backblaze B2's S3 address) and a key for that bucket alone. Then fill in the secrets in a file only root can read:
 
 ```bash
@@ -119,7 +125,7 @@ sudoedit /etc/byobot/backup.env
 `RESTIC_PASSWORD` encrypts every backup. Keep a copy somewhere other than the server because nothing can be restored without it. `BYOBOT_CHECK_URL` is optional. It's a check such as [Healthchecks.io](https://healthchecks.io) that emails you if backups stop. Give restic a short name that runs it with those secrets. Then make the repository and start the timer:
 
 ```bash
-alias byobot-restic='</dev/null sudo systemd-run --pipe --wait --quiet -p User=byobot -p EnvironmentFile=/etc/byobot/backup.env -p StateDirectory=byobot-restore -p CacheDirectory=byobot-backup -E RESTIC_CACHE_DIR=/var/cache/byobot-backup/restic restic'
+alias byobot-restic='</dev/null sudo systemd-run --pipe --wait --quiet -p User=byobot-backup -p EnvironmentFile=/etc/byobot/backup.env -p StateDirectory=byobot-restore -p CacheDirectory=byobot-restic -E RESTIC_CACHE_DIR=/var/cache/byobot-restic restic'
 byobot-restic init
 sudo systemctl enable --now byobot-backup.timer
 sudo systemctl start byobot-backup && byobot-restic snapshots
