@@ -387,3 +387,34 @@ fn a_full_store_takes_erases_and_reads_and_its_phones_wait() {
     settle(&mut phone, &mut server);
     same(&phone, &server);
 }
+
+#[test]
+fn a_server_refuses_an_erase_no_command_can_write() {
+    let d = Scratch::new();
+    let mut server = open(&d, "server");
+    let mut phone = phone_of(&d, &mut server, "phone");
+    let held = effort(&mut phone, 5);
+    let records = [("setting", "home_zone"), ("activity", "barbell_back_squat"), ("activity", "x.example_row")];
+    let mut request = ask(&phone);
+    request["events"] = records
+        .iter()
+        .enumerate()
+        .map(|(n, (kind, rid))| {
+            let mut e = held.clone();
+            e.as_object_mut().unwrap().remove("kind_version");
+            e["id"] = format!("018f0000-0000-7000-8000-00000000000{n}").into();
+            (e["op"], e["payload"], e["record"]) = (json!("erase"), json!({}), json!({"kind": kind, "id": rid}));
+            e
+        })
+        .chain([held.clone()])
+        .collect();
+    let refused = answer(&mut server, &request)["refused"].clone();
+    let reasons: Vec<&str> = refused.as_array().unwrap().iter().map(|r| r["reason"].as_str().unwrap()).collect();
+    assert_eq!(refused[0]["id"], request["events"][0]["id"]);
+    assert!(reasons.len() == 2 && reasons[0].contains("a setting can't be erased"), "{reasons:?}");
+    assert!(reasons[1].contains("a library activity can't be erased"), "{reasons:?}");
+    assert_eq!(server.erased().unwrap(), [("activity".to_string(), "x.example_row".to_string())]);
+    assert!(server.event(held["id"].as_str().unwrap()).unwrap().is_some(), "the rest of the exchange is taken");
+    let zone = New { kind: "setting".into(), id: Some("home_zone".into()), payload: json!({"value": "Europe/Oslo"}) };
+    writes::log(&mut server, &json!({"kind": "human", "id": "me"}), &[zone]).unwrap();
+}

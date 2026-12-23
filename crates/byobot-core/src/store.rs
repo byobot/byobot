@@ -429,8 +429,8 @@ impl Store {
         Ok(self.accept_many(std::slice::from_ref(event))?.remove(0))
     }
 
-    pub fn accept_many(&mut self, events: &[Value]) -> Result<Vec<(Outcome, String)>> {
-        let out = self.transaction(|s| events.iter().map(|e| s.transaction(|s| s.take(e))).collect())?;
+    pub fn accept_many<'a>(&mut self, events: impl IntoIterator<Item = &'a Value>) -> Result<Vec<(Outcome, String)>> {
+        let out = self.transaction(|s| events.into_iter().map(|e| s.transaction(|s| s.take(e))).collect())?;
         self.compact()?;
         Ok(out)
     }
