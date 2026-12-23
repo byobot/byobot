@@ -148,7 +148,7 @@ private struct Controls: View {
             HStack(spacing: 8) {
                 ForEach(controls, id: \.action) { control in
                     let main = control == controls.last
-                    Button(intent: WorkoutControl(control.action)) {
+                    Button(intent: WorkoutControl(control)) {
                         Text(control.title).font(.subheadline.weight(main ? .bold : .semibold))
                             .foregroundStyle(main ? .white : Ink.text)
                             .lineLimit(1)

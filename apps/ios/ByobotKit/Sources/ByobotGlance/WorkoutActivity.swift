@@ -22,17 +22,21 @@ public struct WorkoutActivity: ActivityAttributes {
 public struct WorkoutControl: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Workout control"
     public static let isDiscoverable = false
-    @MainActor public static var run: (@MainActor (Glance.Action) async -> Void)?
+    @MainActor public static var run: (@MainActor (Glance.Control) async -> Void)?
 
     @Parameter(title: "Action") public var action: String
+    @Parameter(title: "Title") public var label: String
 
     public init() {}
 
-    public init(_ action: Glance.Action) { self.action = action.rawValue }
+    public init(_ control: Glance.Control) {
+        action = control.action.rawValue
+        label = control.title
+    }
 
     @MainActor
     public func perform() async throws -> some IntentResult {
-        if let action = Glance.Action(rawValue: action) { await Self.run?(action) }
+        if let action = Glance.Action(rawValue: action) { await Self.run?(.init(action, label)) }
         return .result()
     }
 }

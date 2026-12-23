@@ -48,6 +48,7 @@ final class GlanceTests: XCTestCase {
         XCTAssertEqual(glance.now.caption, "Rest")
         XCTAssertEqual(glance.now.controls.map(\.action), [.addRest, .skipRest])
         XCTAssertEqual(glance.next?.clock, .down(from: rest.endsAt, to: rest.endsAt.addingTimeInterval(120)))
+        XCTAssertEqual(glance.next?.controls.first, .init(.end, "End interval 2"), "so a late press on interval 1's does nothing")
     }
 
     func testADistanceCountsUpAndAPauseStandsStill() {

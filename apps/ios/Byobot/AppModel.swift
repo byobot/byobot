@@ -732,20 +732,26 @@ final class AppModel: ObservableObject {
     private func showOnLockScreen() {
         guard let session = book.activeSession, let start = Timestamp.date(session.startedAt),
               let planned = book.plannedSession(session.plannedSessionId) else { return lockScreen.show(nil) }
-        lockScreen.show(book.workout(planned).glance(rest: rest, clock: cardioClock, heartRate: strap.bpm),
-                        name: planned.name, startedAt: start)
+        lockScreen.show(glance(of: planned), name: planned.name, startedAt: start)
     }
 
-    /// Do what a Lock Screen button says, after whatever ran out while the phone slept.
-    func control(_ action: Glance.Action) async {
+    private func glance(of planned: PlannedSession) -> Glance {
+        book.workout(planned).glance(rest: rest, clock: cardioClock, heartRate: strap.bpm)
+    }
+
+    /// Do what a Lock Screen button says, after whatever ran out while the phone slept. A button the workout has moved
+    /// past, pressed twice or late, does nothing.
+    func control(_ control: Glance.Control) async {
         await opening?.value
-        if let planned = book.activeSession?.plannedSessionId { pickUpCardio(in: planned) }
+        guard let planned = book.plannedSession(book.activeSession?.plannedSessionId) else { return }
+        pickUpCardio(in: planned.id)
         var before: CardioClock?
         repeat {
             before = cardioClock
             tick()
         } while cardioClock != before
-        switch action {
+        guard glance(of: planned).now.controls.contains(control) else { return showOnLockScreen() }
+        switch control.action {
         case .end: endCardioStep()
         case .pause: pauseCardio()
         case .resume: resumeCardio()
