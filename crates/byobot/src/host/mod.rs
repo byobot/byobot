@@ -48,8 +48,10 @@ pub struct Host {
     /// The server's WHOOP app, which every account connects through, once its admin set one.
     whoop: Option<App>,
     whoop_at: Box<dyn Fn(&Path) -> Whoop + Send + Sync>,
-    /// WHOOP sign-ins under way, by the code in their link.
+    /// WHOOP sign-ins under way, by the code in their link, one for each account.
     sign_ins: Mutex<HashMap<String, Pending>>,
+    /// Codes traded with WHOOP, so no account can use up what WHOOP allows the server.
+    trades: Tries,
     /// Accounts waiting for a WHOOP import, and the importer's nudge.
     imports: Mutex<BTreeSet<String>>,
     nudge: Notify,
@@ -116,10 +118,11 @@ impl Host {
             root,
             accounts: Mutex::new(accounts),
             stores: Mutex::default(),
-            tries: Tries::default(),
+            tries: Tries::new("wrong passwords"),
             whoop,
             whoop_at: Box::new(Whoop::new),
             sign_ins: Mutex::default(),
+            trades: Tries::new("WHOOP sign-ins that failed"),
             imports: Mutex::default(),
             nudge: Notify::new(),
             _serving: serving,

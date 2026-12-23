@@ -1235,6 +1235,7 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
     home.ok(&["--profile", "guest", "account", "admin"]);
     let phone = sign_in(&server, "guest", "read write sync");
     for body in [json!({"account": "a".repeat(41)}), json!({"account": 7}), json!([]), json!({"account": "../guest"})] {
@@ -1245,6 +1246,9 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     assert_eq!(server.get(&format!("/whoop/connect/{long}")).0, 404);
     assert_eq!(server.get(&format!("/whoop/callback?code={long}&state={long}")).0, 404);
 
+    let other = sign_in(&server, "guest_2", "read write");
+    let theirs = server.post("/api/connect_whoop", Some(token(&other)), &json!({})).1["link"].clone();
+    let theirs = theirs.as_str().unwrap().strip_prefix(&server.url).unwrap();
     let links: Vec<String> = (0..4)
         .flat_map(|_| {
             std::thread::scope(|s| {
@@ -1262,6 +1266,7 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
         })
         .collect();
     let open = links.iter().filter(|path| server.get(path).0 == 200).count();
-    assert_eq!(open, 100, "at most 100 links wait at once");
+    assert_eq!(open, 1, "an account has one link at a time");
+    assert_eq!(server.get(theirs).0, 200, "and never pushes out another's");
     assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "the server is well");
 }

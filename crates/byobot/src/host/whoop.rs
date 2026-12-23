@@ -21,13 +21,12 @@ use crate::whoop::{CALLBACK, SignIn};
 
 /// How long a link to connect WHOOP works.
 const LINK: Duration = Duration::from_secs(3600);
-/// At most this many links wait at once; a new one pushes out the oldest.
-const WAITING: usize = 100;
 /// How often every connected account is imported.
 const EVERY: Duration = Duration::from_secs(3600);
 
 impl Host {
-    /// A link that connects the person's WHOOP to `account`, once, within the hour.
+    /// A link that connects the person's WHOOP to `account`, once, within the hour. A new one replaces the account's
+    /// last.
     pub fn connect_whoop(&self, account: &str) -> Result<Value, Error> {
         if self.whoop.is_none() {
             return Err(Error::Invalid(
@@ -38,10 +37,7 @@ impl Host {
         let code = sign_in.state.clone();
         let expires = Instant::now() + LINK;
         let mut waiting = self.lock_sign_ins()?;
-        while waiting.len() >= WAITING {
-            let Some(oldest) = waiting.iter().min_by_key(|(_, p)| p.expires).map(|(c, _)| c.clone()) else { break };
-            waiting.remove(&oldest);
-        }
+        waiting.retain(|_, p| p.account != account);
         waiting.insert(code.clone(), Pending { account: account.into(), sign_in, expires, browser: None });
         Ok(
             json!({"link": format!("{}/whoop/connect/{code}", self.url), "expires_at": when(now() + LINK.as_secs() as i64),
@@ -186,6 +182,13 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery, 
         tracing::info!(account = %pending.account, "WHOOP sign-in ended: {}", plain_text(&why, 200));
         return message(StatusCode::OK, "WHOOP isn't connected", &format!("Nothing changed. {AGAIN}"));
     };
+    if !host.trades.start(&pending.account) {
+        return message(
+            StatusCode::TOO_MANY_REQUESTS,
+            "WHOOP isn't connected",
+            "Connecting WHOOP failed too many times. Wait 15 minutes, then try again from the byobot app's settings.",
+        );
+    }
     let (account, connecting, app) = (pending.account.clone(), host.clone(), app.clone());
     let done = tokio::task::spawn_blocking(move || {
         connecting.whoop_at(&pending.account).finish(&app, &pending.sign_in, &code)
@@ -193,6 +196,7 @@ pub async fn callback(State(host): State<Arc<Host>>, RawQuery(query): RawQuery, 
     .await;
     match done {
         Ok(Ok(_)) => {
+            host.trades.right(&account);
             host.queue_import(&account);
             let text = format!(
                 "Your WHOOP data will show up in byobot for {account} within a few minutes. You can close this page."
@@ -409,15 +413,31 @@ mod tests {
     }
 
     #[test]
-    fn links_wait_in_a_bounded_list() {
+    fn a_new_link_replaces_only_its_own_account_s_last() {
         let t = host(true);
-        let first = code(&t.0.connect_whoop("guest").unwrap());
-        for _ in 0..WAITING {
+        Home::named(&t.1, "guest_2").open(true).unwrap();
+        let theirs = code(&t.0.connect_whoop("guest_2").unwrap());
+        for _ in 0..200 {
             t.0.connect_whoop("guest").unwrap();
         }
+        let last = code(&t.0.connect_whoop("guest").unwrap());
         let waiting = t.0.lock_sign_ins().unwrap();
-        assert_eq!(waiting.len(), WAITING);
-        assert!(!waiting.contains_key(&first), "the oldest makes room");
+        assert_eq!(waiting.len(), 2);
+        assert!(waiting.contains_key(&theirs) && waiting.contains_key(&last));
+    }
+
+    #[tokio::test]
+    async fn an_account_whose_sign_ins_keep_failing_stops_asking_whoop() {
+        let t = host_at(true, |_, _, _| (400, "", json!({"error": "invalid_request"}).to_string()));
+        Home::named(&t.1, "guest_2").open(true).unwrap();
+        let mut answers = vec![];
+        for account in [["guest"; 11].as_slice(), &["guest_2"]].concat() {
+            let link = code(&t.0.connect_whoop(account).unwrap());
+            let cookie = browser(&t.0, &link).await;
+            answers.push(answered(&t.0, &format!("code=junk&state={link}"), &cookie).await.0.as_u16());
+        }
+        assert_eq!(answers, [[502; 10].as_slice(), &[429, 502]].concat(), "and nobody else is held up");
+        assert_eq!(t.2.seen().len(), 11);
     }
 
     #[test]
