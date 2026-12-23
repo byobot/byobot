@@ -103,6 +103,9 @@ module sync {
     if (BUG == "seq") true
     else log.length() >= n and log.slice(0, n) == c
 
+  // A server that can't take an exchange, as when its disk or its share of it is full, takes none of it and sends no
+  // answer, so nothing changes. A phone's place moves only with an answer, so it asks the same again.
+  //
   // The server answers one exchange: a phone of another store is told so; otherwise check the head, take up to a
   // batch, refuse what fails its checks, then send back what comes after what the phone has pulled. `taken` below the
   // batch size is a busy store cutting the push short, and `given` below it the answer cut short, as by size.
