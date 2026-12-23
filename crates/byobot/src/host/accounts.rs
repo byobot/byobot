@@ -349,7 +349,7 @@ impl Accounts {
                 issue(&tx, &grant, Some(&presented))
             }
             Some((grant, Some(_), _, _, account, name)) => {
-                tracing::warn!(%account, app = %name, "a spent refresh token came back, so the app was signed out");
+                tracing::warn!(%account, app = name, "a spent refresh token came back, so the app was signed out");
                 tx.execute("DELETE FROM grants WHERE id = ?", [&grant])?;
                 Err(refused("the refresh token was already used, so this app was signed out"))
             }

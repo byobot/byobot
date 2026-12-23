@@ -774,10 +774,9 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
     }
     assert_eq!(attempt("nobody", "not the password"), 429, "an account that isn't there closes the same way");
     let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
-    let closed: Vec<&str> = log.lines().filter(|l| l.contains("wrong passwords")).collect();
-    assert_eq!(closed.len(), 2, "once for each account as it closes: {log}");
-    assert!(closed[0].contains("account=guest") && closed[1].contains("account=nobody"), "{log}");
-    assert!(!log.contains("not the password"), "{log}");
+    assert_eq!(log.matches("10 wrong passwords").count(), 2, "once for each account as it closes: {log}");
+    assert_eq!(log.matches("wrong password account=guest").count(), 10, "{log}");
+    assert!(!log.contains("nobody") && !log.contains("not the password"), "{log}");
 }
 
 #[test]
@@ -1001,9 +1000,8 @@ fn the_log_shows_wrong_passwords_and_new_approvals() {
     let app = sign_in(&server, "guest", "read write");
     let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
     let line = |what: &str| log.lines().find(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what}: {log}"));
-    assert!(line("wrong password").contains("account=guest app=Example coach"), "{log}");
-    assert!(line("wrong username").contains("app=Example coach"), "{log}");
-    assert!(line("approved an app").contains("account=guest app=Example coach access=\"write\""), "{log}");
+    assert!(line("wrong password").contains("account=guest app=\"Example coach\""), "{log}");
+    assert!(line("approved an app").contains("account=guest app=\"Example coach\" access=\"write\""), "{log}");
     for secret in ["not the password", "typed_in_the_wrong_box", PASSWORD, token(&app), "example-state"] {
         assert!(!log.contains(secret), "{log}");
     }

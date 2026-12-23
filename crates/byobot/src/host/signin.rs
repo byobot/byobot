@@ -69,7 +69,7 @@ impl Tries {
         let (n, _) = tries.entry(account.to_string()).or_insert((0, t));
         if *n >= TRIES {
             if *n == TRIES {
-                tracing::warn!(%account, "closed for 15 minutes after {TRIES} {}", self.failures);
+                tracing::warn!("an account is closed for 15 minutes after {TRIES} {}", self.failures);
                 *n += 1;
             }
             return false;

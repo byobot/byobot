@@ -286,16 +286,15 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
     .await
     .flatten();
     let Some(checked) = right else {
-        match known {
-            true => tracing::warn!(%account, app = %a.app.name, "wrong password"),
-            false => tracing::warn!(app = %a.app.name, "wrong username, not shown since it may be a password"),
+        if known {
+            tracing::warn!(%account, app = a.app.name, "wrong password");
         }
         return sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access);
     };
     match host.accounts(|x| x.approve(&account, &checked, &a.app_id, access, &a.challenge, &a.redirect)) {
         Ok(code) => {
             host.tries.right(&account);
-            tracing::warn!(%account, app = %a.app.name, access = access.name(), "approved an app");
+            tracing::warn!(%account, app = a.app.name, access = access.name(), "approved an app");
             back_to(&host, &a.redirect, &a.state, &[("code", &code)])
         }
         Err(Error::Forbidden(_)) => {
