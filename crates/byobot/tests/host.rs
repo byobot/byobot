@@ -460,7 +460,8 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
 }
 
 /// Every command the server offers. A new one is added here and to `hostile`.
-const SERVED: [&str; 30] = [
+const SERVED: [&str; 31] = [
+    "coaching",
     "conflicts",
     "connect_whoop",
     "correct",
@@ -542,7 +543,7 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         "review" => json!({"weeks": 520}),
         "same_as" => json!({"id": record, "other_id": record}),
         "schema" => json!({"name": "sql"}),
-        "status" => json!({}),
+        "coaching" | "status" => json!({}),
         "undo" => json!({"event_id": event["id"]}),
         "validate" => json!({"kind": "event", "document": event}),
         "workout_add" => {
@@ -550,7 +551,7 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         }
         "workout_change" => json!({"id": record, "targets": {"reps": {"value": 1e9}}, "rounds": 1000,
                                      "planned_session": record}),
-        "workout_keep" => json!({"reason": "taken"}),
+        "workout_keep" => json!({"planned_session": record, "reason": "taken"}),
         "workout_move" => json!({"id": record, "to": 200, "planned_session": record}),
         "workout_now" => json!({}),
         "workout_remove" => json!({"id": record, "planned_session": record, "reason": "taken"}),

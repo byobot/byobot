@@ -11,6 +11,7 @@ use crate::contract::{text, truthy};
 use crate::error::{Error, Result, invalid};
 use crate::hlc::Reading;
 use crate::reads::objects;
+use crate::review;
 use crate::store::Store;
 use crate::writes;
 
@@ -268,6 +269,11 @@ pub fn now(store: &Store) -> Result<Value> {
         }
     }
     let changes = after.iter().map(|e| summary(store, e)).collect::<Result<Vec<_>>>()?;
+    if let Some(whole) =
+        plan["links"]["part_of"]["id"].as_str().map(|id| review::plan(store, id)).transpose()?.flatten()
+    {
+        out["plan"] = whole;
+    }
     out["planned_session"] = json!({"id": rid, "name": plan["name"], "blocks": plan["blocks"]});
     out["changes"] = changes.into();
     if store.record("planned_session", &rid)?.is_some_and(|r| r.conflict) {
@@ -537,9 +543,15 @@ pub fn remove(
     writes::replan_from(store, actor, &rid, &current, payload, reason)
 }
 
-/// Copy the workout in progress, as it stands, onto the sessions of the same name still to come in its plan.
-pub fn keep(store: &mut Store, actor: &Value, reason: Option<&str>) -> Result<Vec<Value>> {
-    let Plan { id: rid, current, .. } = plan_of(store, None)?;
+/// Copy the workout in progress, or a planned session not started yet, as it stands onto the sessions of the same
+/// name still to come in its plan.
+pub fn keep(
+    store: &mut Store,
+    actor: &Value,
+    planned_session: Option<&str>,
+    reason: Option<&str>,
+) -> Result<Vec<Value>> {
+    let Plan { id: rid, current, .. } = plan_of(store, planned_session)?;
     let sql = "SELECT plan_id, name, local_date FROM planned_sessions WHERE id = ?";
     let Some(this) = objects(store, sql, &[SqlValue::Text(rid.clone())])?.pop() else {
         return Err(Error::NotFound(format!("no plan {rid}")));

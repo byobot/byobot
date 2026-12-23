@@ -27,6 +27,12 @@ impl Moment {
         self.micros.div_euclid(1000)
     }
 
+    /// The same moment in the offset `zone` has then.
+    pub(crate) fn seen_in(self, zone: &TimeZone) -> Moment {
+        let offset = Timestamp::from_microsecond(self.micros).map(|t| minutes(zone.to_offset(t).seconds()));
+        Moment { offset_minutes: offset.unwrap_or(self.offset_minutes), ..self }
+    }
+
     /// The day the moment falls on in its own offset, if that day is one the calendar has.
     pub fn date(self) -> Option<Date> {
         day(self.wall().div_euclid(DAY))

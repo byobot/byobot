@@ -20,6 +20,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 
 | Command | What it does | For agents |
 |---|---|---|
+| `byobot coaching` | Show how to coach someone with byobot. Your agent reads this before it plans. | `coaching` |
 | `byobot log` | Add something: a plan, a session, a set, a measurement and more. | `log` |
 | `byobot list` | List one kind of thing, newest first. | `list` |
 | `byobot review` | Sum up your recent weeks of training, recovery and sleep. | `review` |
@@ -35,7 +36,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot workout move` | Move an exercise or a superset to another place in the workout you're doing now or a planned one. | `workout_move` |
 | `byobot workout add` | Add an exercise, a set or a warm-up drill to the workout you're doing now or a planned one. | `workout_add` |
 | `byobot workout remove` | Take an exercise or a set you haven't done out of the workout you're doing now or a planned one. | `workout_remove` |
-| `byobot workout keep` | Keep the changes to the workout you're doing now for the coming sessions of its name. | `workout_keep` |
+| `byobot workout keep` | Copy the workout you're doing now or a planned one onto the coming sessions of its name. | `workout_keep` |
 
 ## Fixing
 

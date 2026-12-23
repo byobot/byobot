@@ -201,7 +201,7 @@ fn the_guide_is_a_resource_and_the_weekly_plan_a_prompt() {
     let plan = c.ask("prompts/get", json!({"name": "weekly_plan", "arguments": {"goal": "a first pull-up"}}));
     let text = plan["result"]["messages"][0]["content"]["text"].as_str().unwrap();
     assert!(text.contains("My goal: a first pull-up"));
-    assert!(text.contains("`review`"));
+    assert!(text.contains("`coaching`"));
 }
 
 /// The same mistake gets the same error from the command line and over MCP.
@@ -264,7 +264,7 @@ fn the_log_never_holds_what_a_tool_was_given_or_answered() {
         .unwrap();
     child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Example gym"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("example_gym"));
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(!log.contains("Example gym"), "{log}");
 }

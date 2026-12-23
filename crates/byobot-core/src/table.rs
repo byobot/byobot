@@ -356,8 +356,13 @@ fn planned_session() -> Param {
     )
 }
 
+/// What a write answers: each event it wrote, without the payload its writer just gave.
 fn events(e: Vec<Value>) -> Value {
-    json!({"events": e})
+    let brief = |e: Value| -> Value {
+        let keys = ["id", "ts", "op", "record", "actor", "batch", "reverts", "reason"];
+        keys.iter().filter_map(|k| Some((k.to_string(), e.get(*k)?.clone()))).collect::<Map<_, _>>().into()
+    };
+    json!({"events": e.into_iter().map(brief).collect::<Vec<_>>()})
 }
 
 const NOT_A_BATCH: &str = "a batch is a list of {kind, id?, payload}";
@@ -401,7 +406,7 @@ fn schema(name: &str) -> Result<Value> {
     }
 }
 
-const WRITE_HELP: &str = "Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
+const WRITE_HELP: &str = "`coaching` has a whole plan to copy. Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
                           are a map such as {\"reps\": {\"value\": 5}, \"load\": {\"value\": 100, \"unit\": \"kg\"}}; a \
                           target can be a range ({\"min\": 3, \"max\": 5}); your own codes start with x. Every write \
                           is an attributed event that `undo` can take back. An effort links to its session with \
@@ -422,9 +427,12 @@ fn table() -> Vec<Command> {
     let validated: Vec<&str> = loggable.iter().copied().chain(["event"]).collect();
     let list_kinds = reads::list_kinds();
     vec![
-        command("status", "Show how much the store holds.", vec![], |store, _, _| {
+        command("status", "Show how much the store holds, and the time where you are.", vec![], |store, _, _| {
+            let now = writes::here(store)?.stamp().map_err(|_| invalid("the clock is out of range"))?;
+            let home = store.current("setting", "home_zone")?.map(|e| e["payload"]["value"].clone());
             let counts: Map<String, Value> = store.counts()?.into_iter().map(|(t, n)| (t.into(), n.into())).collect();
-            let mut out = json!({"schema_version": SCHEMA_VERSION, "device_id": store.device_id(), "counts": counts});
+            let mut out = json!({"schema_version": SCHEMA_VERSION, "device_id": store.device_id(), "now": now,
+                "home_zone": home, "counts": counts});
             let warnings: Vec<Value> = store
                 .clock_warnings()?
                 .into_iter()
@@ -435,6 +443,13 @@ fn table() -> Vec<Command> {
             }
             Ok(out)
         })
+        .on_server(),
+        command(
+            "coaching",
+            "How to coach someone with byobot. Read it before you plan or change their training.",
+            vec![],
+            |_, _, _| Ok(json!({"coaching": include_str!("coaching.txt")})),
+        )
         .on_server(),
         command(
             "log",
@@ -450,7 +465,12 @@ fn table() -> Vec<Command> {
                 )
                 .required()
                 .types(&["object", "array"]),
-                param("id", Text, "The record's id. Made up if left out; activities, locations and settings need one."),
+                param(
+                    "id",
+                    Text,
+                    "The record's id. Activities, locations and settings need one, such as home_gym; for the rest it \
+                       is a UUID, made up if left out.",
+                ),
             ],
             |store, actor, args| {
                 let records = records(args.need("kind"), args.json("payload"), args.text("id"))?;
@@ -826,10 +846,10 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout now",
-            "The workout in progress: its plan in order, with each exercise's sets logged so far, and every change \
-             made to the plan since it started, with who made it and when.",
+            "The workout in progress: its plan in order, with each exercise's sets logged so far, every change made to \
+             the plan since it started, with who made it and when, and the goal and notes of the plan it's part of.",
             vec![],
-            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "planned_session", "changes"])),
+            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "plan", "planned_session", "changes"])),
         )
         .about(
             "An exercise swapped since the start has planned_activity_id, the activity it started as. A change's \
@@ -852,7 +872,7 @@ fn table() -> Vec<Command> {
                        had before brings back its targets, and any other swap keeps them but load.")
                 .types(&["object"]),
                 planned_session(),
-                param("reason", Text, "Why, in a few words. The app shows it."),
+                param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
                 let (effort, to) = (args.need("effort"), args.need("to"));
@@ -877,7 +897,7 @@ fn table() -> Vec<Command> {
                        intervals. An exercise alone in its block stands for the block.")
                 .bounds(1, 1000),
                 planned_session(),
-                param("reason", Text, "Why, in a few words. The app shows it."),
+                param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
                 let targets = args.json("targets").as_object();
@@ -902,7 +922,7 @@ fn table() -> Vec<Command> {
                 .positional(),
                 param("to", Integer, "Where it goes, counting from 1.").required().positional().bounds(1, 200),
                 planned_session(),
-                param("reason", Text, "Why, in a few words. The app shows it."),
+                param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
                 let moved = live::move_to(
@@ -934,7 +954,7 @@ fn table() -> Vec<Command> {
                 param("warmup", Boolean, "A warm-up, left out of training totals.").default(false.into()),
                 param("rounds", Integer, "How many sets a new exercise has.").bounds(1, 1000),
                 planned_session(),
-                param("reason", Text, "Why, in a few words. The app shows it."),
+                param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
                 let targets = Some(args.json("targets")).filter(|t| !t.is_null());
@@ -966,7 +986,7 @@ fn table() -> Vec<Command> {
             vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
                 planned_session(),
-                param("reason", Text, "Why, in a few words. The app shows it."),
+                param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
                 Ok(events(vec![live::remove(store, actor, args.text("planned_session"), args.need("id"), args.text("reason"))?]))
@@ -977,10 +997,15 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout keep",
-            "Keep the workout in progress as it now stands for the coming sessions of the same name in its plan, \
-             so swaps, added exercises and new targets carry on.",
-            vec![param("reason", Text, "Why, in a few words. The app shows it.")],
-            |store, actor, args| Ok(events(live::keep(store, actor, args.text("reason"))?)),
+            "Copy the workout in progress, or a planned one, as it now stands onto the later sessions of the same \
+             name in its plan, so swaps, added exercises and new targets carry on. Their own targets go.",
+            vec![
+                param("planned_session", Text, "A planned session not started yet to copy instead, by its id."),
+                param("reason", Text, "Why, in a few words."),
+            ],
+            |store, actor, args| {
+                Ok(events(live::keep(store, actor, args.text("planned_session"), args.text("reason"))?))
+            },
         )
         .writes()
         .on_server(),
@@ -1116,16 +1141,17 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "review",
-            "Summarize recent training: workouts done, planned sessions done and missed, the last two \
+            "Summarize recent training: those weeks' plans with their goals and notes, workouts done, planned sessions done and missed, the last two \
              days of sets for each exercise at each location, weekly sets per muscle, daily recovery, sleep, body, \
-             activity, mobility and vitals, and what is planned from today on. Warm-up sets are left out.",
+             activity, mobility and vitals, and what is planned from today on, the next two weeks in full. Done \
+             warm-up sets are left out.",
             vec![
                 param("weeks", Integer, "How many weeks back to look.").default(4.into()).bounds(1, 520),
-                param("until", Text, "The last day to include, as a date. Defaults to today."),
+                param("until", Text, "The last day to include, as a date. Defaults to today where you are."),
             ],
             |store, _, args| {
                 let found = review::review(store, args.number("weeks") as u32, args.text("until"))?;
-                Ok(untrusted(found, &["workouts", "plan_adherence", "exercises", "upcoming"]))
+                Ok(untrusted(found, &["plans", "workouts", "plan_adherence", "exercises", "upcoming"]))
             },
         )
         .about(

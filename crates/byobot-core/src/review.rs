@@ -3,12 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Span;
+use jiff::civil::Date;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Result, invalid};
 use crate::reads::{metrics, objects, workout_items, workout_metrics};
 use crate::store::{Store, text};
 use crate::time;
+use crate::writes::here;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
 pub fn readable_seconds(seconds: f64) -> String {
@@ -27,10 +29,10 @@ pub fn readable_seconds(seconds: f64) -> String {
     }
 }
 
-/// A number as it reads: whole numbers without a fraction.
+/// A number as it reads: to two decimals, and whole numbers without a fraction.
 fn number(v: &Value) -> String {
     match v.as_f64() {
-        Some(f) => f.to_string(),
+        Some(f) => ((f * 100.0).round() / 100.0).to_string(),
         None => v.as_str().map_or_else(|| v.to_string(), String::from),
     }
 }
@@ -264,18 +266,73 @@ fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<S
     Ok((adherence, planned))
 }
 
+/// Each plan that runs on or after `first`, newest first, with the goal and notes the last writer left the next.
+fn plans(store: &Store, first: &str) -> Result<Vec<Value>> {
+    let sql = "SELECT id FROM plans WHERE ends_on IS NULL OR ends_on >= ? ORDER BY starts_on DESC, id";
+    let ids = objects(store, sql, &[text(first)])?;
+    ids.iter().filter_map(|r| plan(store, r["id"].as_str().unwrap_or_default()).transpose()).collect()
+}
+
+/// The plan `id` as written, with its id, if there is one.
+pub(crate) fn plan(store: &Store, id: &str) -> Result<Option<Value>> {
+    Ok(store.current("plan", id)?.map(|e| {
+        let mut out = json!({"id": id});
+        for key in ["name", "goal", "starts_on", "ends_on", "notes"] {
+            if let Some(v) = e["payload"].get(key) {
+                out[key] = v.clone();
+            }
+        }
+        out
+    }))
+}
+
+/// The planned session `id`'s blocks, each target as one short value.
+fn blocks(store: &Store, id: &str) -> Result<Vec<Value>> {
+    let short = |part: &Value, keys: &[&str]| {
+        let mut out: Map<String, Value> =
+            keys.iter().filter_map(|k| Some((k.to_string(), part.get(k)?.clone()))).collect();
+        if let Some(Value::Object(metrics)) = part.get("metrics") {
+            out.insert("metrics".into(), compact(metrics.clone()).into());
+        }
+        out
+    };
+    let Some(found) = store.current("planned_session", id)? else { return Ok(vec![]) };
+    let blocks = found["payload"]["blocks"].as_array().into_iter().flatten().map(|b| {
+        let efforts = b["efforts"].as_array().into_iter().flatten();
+        let efforts: Vec<_> = efforts.map(|e| short(e, &["id", "activity_id", "side", "warmup"])).collect();
+        let mut block = short(b, &["id", "rounds"]);
+        block.insert("efforts".into(), json!(efforts));
+        block.into()
+    });
+    Ok(blocks.collect())
+}
+
+/// The planned sessions from `today` on, with what's in those of its two weeks.
+fn upcoming(store: &Store, planned: Vec<Map<String, Value>>, today: Date) -> Result<Vec<Value>> {
+    let detailed = today.checked_add(Span::new().weeks(2)).unwrap_or(today).to_string();
+    let today = today.to_string();
+    let mut out = vec![];
+    for mut p in planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(today.as_str())) {
+        if p["local_date"].as_str() < Some(detailed.as_str()) {
+            p.insert("blocks".into(), blocks(store, p["id"].as_str().unwrap_or_default())?.into());
+        }
+        out.push(p.into());
+    }
+    Ok(out)
+}
+
 /// The `weeks` up to `until` (a date; today if None).
 pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
     let last = match until {
         Some(day) => time::date(day)
             .ok_or_else(|| invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day))))?,
-        None => store.now().date().ok_or_else(|| invalid("the clock is out of range"))?,
+        None => here(store)?.date().ok_or_else(|| invalid("the clock is out of range"))?,
     };
     let first = Span::new()
         .try_weeks(weeks)
         .and_then(|w| last.checked_sub(w))
         .map_err(|_| invalid("until is too early for so many weeks"))?;
-    let (first, last) = (first.to_string(), last.to_string());
+    let (first, today, last) = (first.to_string(), last, last.to_string());
     let (exercises, weekly) = exercises(store, &first, &last)?;
     let (adherence, planned) = adherence(store, &first, &last)?;
     let days = daily(store, &first, &last)?;
@@ -290,6 +347,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
     Ok(json!({
         "from": first,
         "to": last,
+        "plans": plans(store, &first)?,
         "workouts": workouts(store, &first, &last)?,
         "plan_adherence": adherence,
         "exercises": exercises,
@@ -299,12 +357,20 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
         "activity": by_day(&days, &ACTIVITY),
         "mobility": by_day(&days, &MOBILITY),
         "vitals": by_day(&days, &VITALS),
-        "upcoming": planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(last.as_str())).collect::<Vec<_>>(),
+        "upcoming": upcoming(store, planned, today)?,
     }))
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_number_reads_to_two_decimals() {
+        let read = [json!(1_824.224_000_1), json!(68.75), json!(60.0), json!(5)].map(|v| super::number(&v));
+        assert_eq!(read, ["1824.22", "68.75", "60", "5"]);
+    }
+
     #[test]
     fn a_week_starts_on_its_monday() {
         let days = ["2026-11-16", "2026-11-18", "2026-11-22", "2026-11-23"].map(super::monday);

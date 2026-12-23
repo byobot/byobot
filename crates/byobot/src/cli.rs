@@ -21,7 +21,10 @@ const ABOUT: &str = "byobot: an open source personal health operating system. yo
 /// `byobot --help` lists the commands in the order someone needs them.
 const SECTIONS: [(&str, &[&str]); 5] = [
     ("start", &["init", "status", "mcp", "connect", "import"]),
-    ("training data", &["log", "list", "review", "describe", "query", "effort", "equipment", "swap", "workout"]),
+    (
+        "training data",
+        &["coaching", "log", "list", "review", "describe", "query", "effort", "equipment", "swap", "workout"],
+    ),
     (
         "fixing",
         &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],

@@ -1,0 +1,19 @@
+{
+  "name": "Bodyweight Squat",
+  "load_type": "bodyweight",
+  "movement_type": "compound",
+  "fatigue": 1,
+  "resistance_curve": {
+    "stretch": 3,
+    "middle": 3,
+    "contract": 1
+  },
+  "targets": {
+    "main": [
+      "quads"
+    ],
+    "synergists": [
+      "glutes"
+    ]
+  }
+}

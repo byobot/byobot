@@ -145,6 +145,33 @@ fn times_without_an_offset_take_the_home_zone() {
 }
 
 #[test]
+fn a_batch_that_sets_the_home_zone_writes_its_times_there() {
+    let d = Scratch::new();
+    let mut s = open(&d, "a");
+    let time = json!({"start": "2026-03-02T00:00:00", "end": "2026-03-03T00:00:00"});
+    let run = json!({"blocks": [{"efforts": [{"activity_id": "treadmill_run"}]}], "name": "Run", "time": time});
+    let batch = [
+        new("planned_session", None, run),
+        new("setting", Some("equipment"), json!({"value": ["barbell"]})),
+        new("setting", Some("home_zone"), json!({"value": "America/New_York"})),
+    ];
+    let written = writes::log(&mut s, &me(), &batch).unwrap();
+    assert_eq!(written[0]["payload"]["time"]["start"], "2026-03-02T00:00:00.000-05:00");
+}
+
+#[test]
+fn a_planned_day_stays_put_when_the_home_zone_is_set_after_it() {
+    let d = Scratch::new();
+    let mut s = open(&d, "a");
+    let time = json!({"start": "2026-03-02T00:00:00.000Z", "end": "2026-03-03T00:00:00.000Z"});
+    let run = json!({"blocks": [{"efforts": [{"activity_id": "treadmill_run"}]}], "name": "Run", "time": time});
+    let run = log(&mut s, "planned_session", None, run);
+    log(&mut s, "setting", Some("home_zone"), json!({"value": "America/New_York"}));
+    let edited = writes::edit(&mut s, &me(), "planned_session", &rid(&run), &json!({"name": "Easy run"})).unwrap();
+    assert_eq!(edited["payload"]["time"], time);
+}
+
+#[test]
 fn a_home_zone_naming_no_zone_is_refused_and_never_falls_back() {
     let d = Scratch::new();
     let mut s = open(&d, "a");
@@ -547,8 +574,9 @@ fn an_overlay_conflict_is_listed_and_resolved() {
     let combined = run(&mut a, "resolve", json!({"kind": "overlay", "id": oid, "choice": {}, "seen": seen}));
     assert!(invalid(combined).starts_with("keep one version of an overlay"));
     let args = json!({"kind": "overlay", "id": oid, "choice": versions[0]["id"], "seen": seen});
-    let kept = run(&mut a, "resolve", args).unwrap();
-    assert_eq!(kept["events"][0]["payload"], versions[0]["payload"]);
+    run(&mut a, "resolve", args).unwrap();
+    let kept = a.current("overlay", oid.as_str().unwrap()).unwrap().unwrap();
+    assert_eq!(kept["payload"], versions[0]["payload"]);
     assert_eq!(run(&mut a, "conflicts", json!({})).unwrap()["count"], 0);
 }
 

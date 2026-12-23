@@ -36,13 +36,15 @@ Apps sign in the way MCP clients do. They register themselves first and then use
 
 ## Instructions and prompts
 
-byobot gives your agent instructions for using the commands and a guide to every table and column it can query. It also gives a `weekly_plan` prompt that your agent lists as Plan my week. That prompt reviews your recent training and plans the next seven days. The plan then shows up in the app.
+byobot gives your agent instructions for using the commands and a guide to every table and column it can query. `byobot coaching` tells it how to coach you: what to ask first, what the app shows and how to write a plan. It also gives a `weekly_plan` prompt that your agent lists as Plan my week. That prompt reviews your recent training and plans the next seven days. The plan then shows up in the app.
+
+Your agent keeps what it learns about you in the plan's notes, such as your days, your equipment and any injury. A new chat reads them there. Ask your agent to show you what it wrote.
 
 ## During a workout
 
 You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. It changes the numbers with `workout change`: reps, load, sets, a pace, a heart rate range or how many intervals. It adds an exercise, a set or a warm-up drill with `workout add` and takes out one you haven't done with `workout remove`. When the changes should last, `workout keep` puts them in the coming sessions of the same name in your plan, as the app's Save does when you finish. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds. Swaps and moves you make in the app show up in `workout now` the same way.
 
-The same commands change a workout you haven't started when they're given its `planned_session`.
+The same commands change a workout you haven't started when they're given its `planned_session`. `workout keep` then copies that one onto the later ones of its name.
 
 ## Who made a change
 

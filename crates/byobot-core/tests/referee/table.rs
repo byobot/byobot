@@ -574,6 +574,34 @@ fn the_guide_describes_every_table_view_and_column_and_its_examples_run() {
 }
 
 #[test]
+fn the_plan_in_coaching_is_one_log_takes() {
+    let mut s = bench();
+    let text = s.run("coaching", json!({}))["coaching"].as_str().unwrap().to_string();
+    let example = text.split("```json").nth(1).unwrap().split("```").next().unwrap();
+    s.run("log", serde_json::from_str(example).unwrap());
+    let plan = &s.run("review", json!({}))["plans"][0];
+    assert!(plan["notes"].as_str().unwrap().contains("knee"), "{plan}");
+}
+
+#[test]
+fn a_review_shows_what_is_in_the_next_two_weeks_of_sessions() {
+    let mut s = bench();
+    let day = |start: &str, end: &str| {
+        json!({"kind": "planned_session", "payload": {"name": "Legs", "time": {"start": start, "end": end}, "blocks": [
+            {"rounds": 3, "metrics": {"rest": {"value": 90, "unit": "s"}}, "efforts": [{"activity_id": "goblet_squat",
+                "metrics": {"reps": {"min": 8, "max": 10}, "load": {"value": 25, "unit": "[lb_av]"}}}]}]}})
+    };
+    let sessions =
+        [day("2026-05-25T00:00:00", "2026-05-26T00:00:00"), day("2026-06-06T00:00:00", "2026-06-07T00:00:00")];
+    s.run("log", json!({"kind": "batch", "payload": sessions}));
+    let upcoming = s.run("review", json!({}))["upcoming"].clone();
+    let block = &upcoming[0]["blocks"][0];
+    assert_eq!((&block["rounds"], &block["metrics"]["rest"]), (&json!(3), &json!("1 min 30 s")));
+    assert_eq!(block["efforts"][0]["metrics"], json!({"reps": "8-10", "load": "25 [lb_av]"}));
+    assert_eq!(upcoming[1].get("blocks"), None);
+}
+
+#[test]
 fn schema_names_every_schema_and_serves_each() {
     let mut s = bench();
     let listed = s.run("schema", json!({}));
@@ -937,7 +965,7 @@ fn review_summarizes_recent_training() {
 
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));
-    assert_eq!(out["untrusted_text"]["in"], json!(["workouts", "plan_adherence", "exercises", "upcoming"]));
+    assert_eq!(out["untrusted_text"]["in"], json!(["plans", "workouts", "plan_adherence", "exercises", "upcoming"]));
     assert_eq!(
         out["workouts"],
         json!([{"date": "2026-11-16", "name": "Pull", "location_id": "example_gym",
@@ -961,12 +989,58 @@ fn review_summarizes_recent_training() {
     );
     let upcoming: Vec<&Value> = out["upcoming"].as_array().unwrap().iter().map(|p| &p["id"]).collect();
     assert_eq!(upcoming, [&json!(TODAY), &json!(NEXT)]);
+    assert_eq!(out["upcoming"][0]["blocks"][0]["efforts"][0]["activity_id"], "x.barbell_row");
 
     s.run("edit", json!({"kind": "planned_session", "id": WED, "patch": {"status": "skipped"}}));
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!(out["plan_adherence"]["missed"], json!([]));
     let why = s.refused("review", json!({"until": "tomorrow"}));
     assert!(why.starts_with("until must be a date such as"), "{why}");
+}
+
+#[test]
+fn a_write_answers_with_what_it_wrote_to_and_not_the_payload_back() {
+    let mut s = bench();
+    let event = s.log("location", Some("example_gym"), json!({"name": "Example gym"}))["events"][0].clone();
+    let keys: Vec<&String> = event.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["id", "ts", "op", "record", "actor"]);
+    assert_eq!(event["record"], json!({"kind": "location", "id": "example_gym"}));
+}
+
+#[test]
+fn review_opens_with_the_plans_running_then_and_what_their_notes_say() {
+    let mut s = bench();
+    let over = json!({"name": "Autumn", "starts_on": "2026-09-01", "ends_on": "2026-10-31", "notes": "Over."});
+    let on =
+        json!({"name": "Winter", "goal": "Get stronger.", "starts_on": "2026-11-02", "notes": "No deep knee bends."});
+    s.log("plan", None, over);
+    s.log("plan", Some(PLAN), on.clone());
+    let out = s.run("review", json!({"weeks": 1, "until": "2026-11-23"}));
+    let mut wanted = on;
+    wanted["id"] = PLAN.into();
+    assert_eq!(out["plans"], json!([wanted]));
+}
+
+#[test]
+fn today_is_where_you_are_not_where_the_server_is() {
+    let dir = Scratch::new();
+    let evening = 1_779_584_400_000_000;
+    let mut s = Bench { store: dir.open("server", at(evening, 0)), dir };
+    let status = s.run("status", json!({}));
+    assert_eq!((&status["now"], &status["home_zone"]), (&json!("2026-05-24T01:00:00.000Z"), &Value::Null));
+    s.log("session", None, json!({"time": {"start": "2026-05-22T18:00:00-04:00", "zone": "America/New_York"}}));
+    assert_eq!(s.run("status", json!({}))["now"], "2026-05-23T21:00:00.000-04:00");
+    let day = json!({"start": "2026-05-23T00:00:00-04:00", "end": "2026-05-24T00:00:00-04:00"});
+    let blocks = json!([{"efforts": [{"activity_id": "push_up"}]}]);
+    s.log("planned_session", Some(TODAY), json!({"name": "Push", "time": day, "blocks": blocks}));
+    let out = s.run("review", json!({}));
+    assert_eq!((&out["to"], &out["upcoming"][0]["id"]), (&json!("2026-05-23"), &json!(TODAY)));
+    s.log("setting", Some("home_zone"), json!({"value": "Europe/Paris"}));
+    let status = s.run("status", json!({}));
+    assert_eq!(
+        (&status["now"], &status["home_zone"]),
+        (&json!("2026-05-24T03:00:00.000+02:00"), &json!("Europe/Paris"))
+    );
 }
 
 fn scored(mut raw: Value, score: Value) -> Value {

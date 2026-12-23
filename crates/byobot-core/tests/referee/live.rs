@@ -105,6 +105,18 @@ fn order(now: &Value) -> Vec<Vec<String>> {
 }
 
 #[test]
+fn a_workout_comes_with_the_goal_and_notes_of_its_plan() {
+    let mut gym = Gym::new();
+    let id = "01a2147e-0000-7000-8000-0000000000a3";
+    let plan = json!({"name": "Winter", "starts_on": "2026-05-18", "notes": "No deep knee bends."});
+    gym.run(&me(), "log", json!({"kind": "plan", "id": id, "payload": plan}));
+    let part_of = json!({"links": {"part_of": {"kind": "plan", "id": id}}});
+    gym.run(&me(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": part_of}));
+    gym.start();
+    assert_eq!((&gym.now()["plan"]["id"], &gym.now()["plan"]["notes"]), (&json!(id), &plan["notes"]));
+}
+
+#[test]
 fn there_is_nothing_to_show_or_change_before_a_workout_starts() {
     let mut gym = Gym::new();
     assert_eq!(gym.refused("workout now", json!({})), "no workout is in progress");
@@ -408,6 +420,25 @@ fn a_changed_workout_is_kept_for_the_coming_sessions_of_its_name() {
     assert_eq!(blocks[0]["id"], "only", "a kept block takes the id at its place");
     let untouched = read(&mut gym, other);
     assert_eq!(untouched["blocks"][0]["efforts"][0]["activity_id"], "walking_lunge");
+}
+
+#[test]
+fn a_planned_session_is_copied_onto_the_later_ones_of_its_name() {
+    let mut gym = Gym::new();
+    let plan = "01a2147e-0000-7000-8000-0000000000b1";
+    let ids = ["01a2147e-0000-7000-8000-0000000000b2", "01a2147e-0000-7000-8000-0000000000b3"];
+    gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": {"name": "Block", "starts_on": "2026-05-18"}}));
+    for (id, day) in ids.into_iter().zip(["2026-05-30", "2026-06-06"]) {
+        let session = json!({"time": {"start": format!("{day}T00:00:00-05:00")}, "name": "Legs",
+            "links": {"part_of": {"kind": "plan", "id": plan}},
+            "blocks": [{"efforts": [{"activity_id": "walking_lunge"}]}]});
+        gym.run(&me(), "log", json!({"kind": "planned_session", "id": id, "payload": session}));
+    }
+    let swap = json!({"effort": format!("{}.0.0", ids[0]), "to": "goblet_squat", "planned_session": ids[0]});
+    gym.run(&me(), "workout swap", swap);
+    gym.run(&me(), "workout keep", json!({"planned_session": ids[0]}));
+    let later = gym.run(&me(), "list", json!({"kind": "planned_session", "id": ids[1], "detail": "payload"}));
+    assert_eq!(later["items"][0]["payload"]["blocks"][0]["efforts"][0]["activity_id"], "goblet_squat");
 }
 
 #[test]
