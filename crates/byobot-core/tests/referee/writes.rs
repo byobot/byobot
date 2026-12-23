@@ -150,8 +150,11 @@ fn a_batch_that_sets_the_home_zone_writes_its_times_there() {
     let mut s = open(&d, "a");
     let time = json!({"start": "2026-03-02T00:00:00", "end": "2026-03-03T00:00:00"});
     let run = json!({"blocks": [{"efforts": [{"activity_id": "treadmill_run"}]}], "name": "Run", "time": time});
-    let batch =
-        [new("planned_session", None, run), new("setting", Some("home_zone"), json!({"value": "America/New_York"}))];
+    let batch = [
+        new("planned_session", None, run),
+        new("setting", Some("equipment"), json!({"value": ["barbell"]})),
+        new("setting", Some("home_zone"), json!({"value": "America/New_York"})),
+    ];
     let written = writes::log(&mut s, &me(), &batch).unwrap();
     assert_eq!(written[0]["payload"]["time"]["start"], "2026-03-02T00:00:00.000-05:00");
 }

@@ -592,7 +592,7 @@ fn a_review_shows_what_is_in_the_next_two_weeks_of_sessions() {
                 "metrics": {"reps": {"min": 8, "max": 10}, "load": {"value": 25, "unit": "[lb_av]"}}}]}]}})
     };
     let sessions =
-        [day("2026-05-25T00:00:00", "2026-05-26T00:00:00"), day("2026-07-25T00:00:00", "2026-07-26T00:00:00")];
+        [day("2026-05-25T00:00:00", "2026-05-26T00:00:00"), day("2026-06-06T00:00:00", "2026-06-07T00:00:00")];
     s.run("log", json!({"kind": "batch", "payload": sessions}));
     let upcoming = s.run("review", json!({}))["upcoming"].clone();
     let block = &upcoming[0]["blocks"][0];
