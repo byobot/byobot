@@ -7,6 +7,7 @@ mod oauth;
 mod pages;
 mod routes;
 pub mod signin;
+mod stalls;
 mod whoop;
 
 use std::collections::{BTreeSet, HashMap};
@@ -32,6 +33,7 @@ use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
 use accounts::{Access, Accounts, Caller, Invite};
 use signin::Tries;
+use stalls::Stalls;
 
 pub const LISTEN: &str = "127.0.0.1:8765";
 /// The most one account's store may take of the disk everyone shares. A year of data is about 30 MiB.
@@ -173,8 +175,9 @@ fn open(home: &Home) -> Result<Store, Error> {
     Ok(store)
 }
 
-/// Connections held at once; more are closed. Behind its HTTPS proxy the server needs few.
-const CONNECTIONS: usize = 64;
+/// Connections held at once; more are closed. Behind its HTTPS proxy the server needs few, though more
+/// than the 64 requests one account may have under way.
+const CONNECTIONS: usize = 256;
 /// How long a connection may wait for a request's headers, including between requests. A proxy's request is lost if the
 /// server closes the idle connection it goes out on, so the proxy has to close it first: Caddy does after 2 minutes.
 const HEADERS: Duration = Duration::from_secs(180);
@@ -218,7 +221,7 @@ async fn connection(stream: impl AsyncRead + AsyncWrite + Unpin, router: Router)
     let _ = http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(HEADERS)
-        .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+        .serve_connection(TokioIo::new(Stalls::new(stream)), TowerToHyperService::new(router))
         .await;
 }
 
@@ -363,7 +366,7 @@ fn public_url(url: &str) -> Result<String, Error> {
 
 #[cfg(test)]
 mod tests {
-    use axum::routing::post;
+    use axum::routing::{get, post};
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
     use super::*;
@@ -494,6 +497,21 @@ mod tests {
             let closed = tokio::time::timeout(HEADERS + Duration::from_secs(1), client.read_to_end(&mut answer));
             assert!(closed.await.is_ok(), "{sent:?}");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_stops_reading_loses_its_connection() {
+        let (mut client, server) = tokio::io::duplex(1024);
+        let answers = Router::new().route("/", get(|| async { "x".repeat(1 << 20) }));
+        let served = tokio::spawn(connection(server, answers));
+        client.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await.unwrap();
+        let mut slowly = [0; 1024];
+        for _ in 0..10 {
+            tokio::time::sleep(stalls::STALLED - Duration::from_secs(1)).await;
+            client.read_exact(&mut slowly).await.unwrap();
+        }
+        assert!(!served.is_finished(), "a slow client keeps its connection");
+        tokio::time::timeout(stalls::STALLED + Duration::from_secs(1), served).await.unwrap().unwrap();
     }
 
     #[test]
