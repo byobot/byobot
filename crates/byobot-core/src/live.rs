@@ -285,7 +285,7 @@ pub fn now(store: &Store) -> Result<Value> {
 /// Do `to` in place of the planned effort `effort`, or of every effort in the block `effort` names when they are all
 /// one activity. Sets already logged keep the activity they were done with; the rest are done as `to`. Targets are
 /// `targets` if given; else swapping back to an activity the effort had before brings back its last targets, and any
-/// other swap keeps them but load, which belongs to the activity.
+/// other swap keeps them but load, which belongs to the activity. So does its note.
 pub fn swap(
     store: &mut Store,
     actor: &Value,
@@ -331,12 +331,8 @@ pub fn swap(
                 m
             }),
         };
-        if let Some(e) = e.as_object_mut() {
-            match metrics.filter(|m| m.as_object().is_some_and(|m| !m.is_empty())) {
-                Some(m) => e.insert("metrics".into(), m),
-                None => e.remove("metrics"),
-            };
-        }
+        take(e, "metrics", metrics.filter(|m| m.as_object().is_some_and(|m| !m.is_empty())));
+        take(e, "notes", back.and_then(|o| o.get("notes")).cloned());
     }
     writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
 }
