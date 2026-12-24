@@ -351,6 +351,36 @@ fn an_app_reaches_only_its_own_account_and_writes_only_if_allowed() {
 }
 
 #[test]
+fn an_app_that_only_reads_finds_its_own_accounts_plan_repeated_by_byobot() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let (reader, writer) = (sign_in(&server, "guest", "read"), sign_in(&server, "guest", "read write"));
+    let other = sign_in(&server, "guest_2", "read");
+    let (plan, legs) = ("01a2147e-0000-7000-8000-0000000000b1", "01a2147e-0000-7000-8000-0000000000b2");
+    let records = json!([
+        {"kind": "plan", "id": plan, "payload": {"name": "Legs", "starts_on": "2026-03-02"}},
+        {"kind": "planned_session", "id": legs, "payload": {"name": "Legs", "time": {"start": "2026-03-02T00:00:00"},
+            "links": {"part_of": {"kind": "plan", "id": plan}},
+            "blocks": [{"efforts": [{"activity_id": "goblet_squat"}]}]}},
+        {"kind": "session", "payload": {"status": "completed",
+            "links": {"answers": {"kind": "planned_session", "id": legs}}}}]);
+    let batch = json!({"kind": "batch", "payload": records});
+    assert_eq!(server.post("/api/log", Some(token(&writer)), &batch).0, 200);
+
+    let planned = |who: &Value| server.post("/api/list", Some(token(who)), &json!({"kind": "planned_session"})).1;
+    let found = planned(&reader);
+    assert_eq!(found["count"], 2, "{found}");
+    let copy = found["items"].as_array().unwrap().iter().find(|s| s["id"] != legs).unwrap();
+    let versions = json!({"kind": "planned_session", "id": copy["id"]});
+    let versions = server.post("/api/versions", Some(token(&reader)), &versions).1;
+    assert_eq!(versions["versions"][0]["actor"], json!({"kind": "agent", "id": "byobot"}));
+    assert_eq!(planned(&reader)["count"], 2, "reading again adds nothing");
+    assert_eq!(planned(&other)["count"], 0);
+}
+
+#[test]
 fn a_spent_refresh_token_used_again_ends_the_approval() {
     let home = Home::new();
     let server = Server::start(&home);
