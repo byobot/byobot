@@ -24,9 +24,12 @@ use super::accounts::Access;
 use super::{Host, Served, TOOLS, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
+use crate::owner::{Owner, WAITING};
 
 /// The largest body a signed-in request may send, and one that isn't signed in yet.
-const BODY: usize = 8 << 20;
+const BODY: usize = WAITING;
+/// The largest body of a signed-in request that doesn't say how large its body is.
+const UNSIZED: usize = 512 << 10;
 const SMALL: usize = 64 << 10;
 /// How long one request may take before it gets an answer. A write already handed to its store still finishes.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -47,7 +50,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/oauth/token", post(oauth::token))
         .route("/oauth/revoke", post(oauth::revoke))
         .route("/invite/{code}", get(oauth::invite).post(oauth::accept))
-        .route("/whoop/connect/{code}", get(whoop::ask))
+        .route("/whoop/connect/{code}", get(whoop::ask).post(whoop::go))
         .route("/whoop/callback", get(whoop::callback))
         .route("/api/openapi.json", get(openapi))
         .layer(DefaultBodyLimit::max(SMALL));
@@ -79,16 +82,33 @@ fn mcp_config(host: &Host) -> StreamableHttpServerConfig {
 }
 
 /// Only a live access token gets past here, and no request from another site, so a page someone visits can't use
-/// a token their browser holds. The body isn't read until both pass.
+/// a token their browser holds. The body isn't read until both pass and there's room for it.
 async fn sign_in(State(host): State<Arc<Host>>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
     match admit(&host, request) {
-        Ok((request, account)) => next.run(request).instrument(tracing::error_span!("request", %account, %path)).await,
+        Ok((request, account)) => {
+            let owner = request.extensions().get::<Reach>().map(|r| r.owner.clone());
+            let response = next.run(request).instrument(tracing::error_span!("request", %account, %path)).await;
+            match owner {
+                Some(owner) => until_sent(owner, response).await,
+                None => response,
+            }
+        }
         Err(mut refused) => {
             // The unread body leaves the connection unusable, so the client mustn't reuse it.
             refused.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
             refused
         }
+    }
+}
+
+/// `response`, counted against its account until the client has taken it.
+async fn until_sent(owner: Owner, response: Response) -> Response {
+    let (head, body) = response.into_parts();
+    let sent = axum::body::to_bytes(body, usize::MAX).await.map_err(|e| Error::Store(format!("the answer: {e}")));
+    match sent.and_then(|body| owner.answered(body)) {
+        Ok(body) => Response::from_parts(head, Body::from(body)),
+        Err(e) => refusal(&e),
     }
 }
 
@@ -127,16 +147,17 @@ fn admit(host: &Arc<Host>, mut request: Request) -> Result<(Request, String), Re
         *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
         return Err(response);
     }
+    let size = length.unwrap_or(UNSIZED);
     let actor = json!({"kind": "agent", "id": plain_text(&caller.app, 100)});
     let account = caller.account.clone();
     request.extensions_mut().insert(Reach {
-        owner: host.store(&caller.account).map_err(|e| refusal(&e))?,
+        owner: host.store(&caller.account).and_then(|s| s.admit(size)).map_err(|e| refusal(&e))?,
         actor: Some(actor),
         write: caller.access >= Access::Write,
         served: Some(Served { host: host.clone(), caller }),
     });
     let body = std::mem::take(request.body_mut());
-    *request.body_mut() = Body::new(Limited::new(body, BODY));
+    *request.body_mut() = Body::new(Limited::new(body, size));
     Ok((request, account))
 }
 
@@ -283,9 +304,10 @@ async fn front(State(host): State<Arc<Host>>) -> Response {
 
 /// A signed-in request's body. Read before any refusal, so the client can reuse the connection.
 async fn body_json(request: Request) -> Result<Value, Error> {
-    let bytes: Bytes = axum::body::to_bytes(request.into_body(), usize::MAX)
-        .await
-        .map_err(|_| Error::Invalid(format!("a request body is at most {} MiB", BODY >> 20)))?;
+    let bytes: Bytes = axum::body::to_bytes(request.into_body(), usize::MAX).await.map_err(|_| {
+        let (most, unsized_most) = (BODY >> 20, UNSIZED >> 10);
+        Error::Invalid(format!("a request body is at most {most} MiB, or {unsized_most} KiB without a Content-Length"))
+    })?;
     if bytes.is_empty() {
         return Ok(Value::Null);
     }
@@ -349,7 +371,7 @@ mod tests {
                 a.set_password("guest", "hash")?;
                 let app = App { name: "Example coach".into(), redirect_uris: vec![back.into()], confidential: false };
                 let (id, _) = a.register(&app)?;
-                let code = a.approve("guest", &id, access, &challenge, back)?;
+                let code = a.approve("guest", "hash", &id, access, &challenge, back)?;
                 a.exchange(&code, &id, verifier, None)
             })
             .unwrap();
@@ -383,6 +405,7 @@ mod tests {
         assert_eq!(reach.served.as_ref().unwrap().caller.access, Access::Read);
         assert!(!reach.write);
         assert_eq!(reach.actor, Some(json!({"kind": "agent", "id": "Example coach"})));
+        drop(admitted);
 
         let bearer = format!("Bearer {token}");
         let own = [(header::AUTHORIZATION, bearer.as_str()), (header::ORIGIN, "https://byobot.example.com")];

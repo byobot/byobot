@@ -1,7 +1,9 @@
 //! The byobot logbook in SQLite: an append-only log of events, a record index over it, and the tables derived
 //! from it.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Arc;
@@ -20,6 +22,7 @@ use crate::hlc::Reading;
 use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
 use crate::library::Library;
+use crate::mappers::RevisionOrder;
 use crate::reducers::{self, Fault};
 use crate::time::Moment;
 use crate::workouts::{self, Key};
@@ -171,6 +174,10 @@ pub struct Store {
     pub library: Arc<Library>,
     wall: Box<dyn FnMut() -> Moment + Send>,
     new_id: Box<dyn FnMut() -> String + Send>,
+    most_bytes: Option<i64>,
+    /// How much of the logbook may be in memory at once, and how much of that is left, if it's limited.
+    most_read: Option<usize>,
+    readable: Cell<Option<usize>>,
 }
 
 impl Store {
@@ -210,10 +217,81 @@ impl Store {
         }
         // Erase must leave nothing behind, so deleted and overwritten content is zeroed, not just unlinked.
         conn.pragma_update(None, "secure_delete", "ON")?;
-        let mut store = Store { conn, contract, library, wall, new_id };
+        let mut store = Store {
+            conn,
+            contract,
+            library,
+            wall,
+            new_id,
+            most_bytes: None,
+            most_read: None,
+            readable: Cell::new(None),
+        };
         store.prepare(device_id.as_deref())?;
         store.compact()?;
         Ok(store)
+    }
+
+    /// From `bytes` on, take only erases of records held, until this store is closed.
+    pub fn limit(&mut self, bytes: i64) {
+        self.most_bytes = Some(bytes);
+    }
+
+    /// Read about `bytes` of memory's worth before each `read_afresh`, then refuse.
+    pub fn limit_reads(&mut self, bytes: usize) {
+        self.most_read = Some(bytes);
+        self.read_afresh();
+    }
+
+    pub fn read_afresh(&self) {
+        self.readable.set(self.most_read);
+    }
+
+    /// Count `text` against what may still be read. Parsed, each value in it takes some 64 bytes.
+    fn reading(&self, text: &str) -> Result<()> {
+        let Some(left) = self.readable.get() else { return Ok(()) };
+        let size = text.len() + 64 * (1 + text.bytes().filter(|b| *b == b',').count());
+        let left = left.checked_sub(size).ok_or_else(|| {
+            invalid("this reads too much of the logbook at once; ask for fewer records or a shorter time")
+        })?;
+        self.readable.set(Some(left));
+        Ok(())
+    }
+
+    fn json(&self, row: &Row, column: usize) -> Result<Value> {
+        let text = row.get_ref(column)?.as_str().map_err(rusqlite::Error::from)?;
+        self.reading(text)?;
+        serde_json::from_str(text).map_err(|e| Error::Store(format!("an event isn't JSON: {e}")))
+    }
+
+    fn envelope(&self, row: &Row) -> Result<Value> {
+        let mut event = self.outline(row)?;
+        event["payload"] = self.json(row, 1)?;
+        Ok(event)
+    }
+
+    /// An event without its payload.
+    fn outline(&self, row: &Row) -> Result<Value> {
+        let mut event = self.json(row, 0)?;
+        if let Some(by) = row.get::<_, Option<String>>(2)? {
+            event["erased_by"] = by.into();
+        }
+        Ok(event)
+    }
+
+    fn check_room(&self, event: &Value, kind: &str, rid: &str) -> Result<()> {
+        let Some(most) = self.most_bytes else { return Ok(()) };
+        let sql = "SELECT (page_count - freelist_count) * page_size \
+                   FROM pragma_page_count, pragma_freelist_count, pragma_page_size";
+        let used: i64 = self.conn.query_row(sql, [], |r| r.get(0))?;
+        if used < most || event["op"] == "erase" && self.record(kind, rid)?.is_some_and(|r| !r.erased) {
+            return Ok(());
+        }
+        Err(Error::Conflict(format!(
+            "this logbook is full: it holds {} MiB, the most this server keeps for an account. Nothing in it is lost, \
+             but new entries wait until the server's admin makes room",
+            most >> 20
+        )))
     }
 
     fn prepare(&mut self, device_id: Option<&str>) -> Result<()> {
@@ -348,21 +426,22 @@ impl Store {
         self.meta("hlc")
     }
 
-    fn clock(&self) -> Reading {
-        Reading::parse(&self.hlc()).unwrap_or(Reading::new(0, 0))
+    /// This store's clock at `wall`: that highest reading, followed at most a week ahead so none can use the clock up.
+    fn clock(&self, wall: Moment) -> Reading {
+        let limit = u64::try_from(wall.millis() + FOLLOWED_MS).unwrap_or(0);
+        let highest = Reading::parse(&self.hlc()).unwrap_or(Reading::new(0, 0));
+        if highest.ms > limit { Reading::new(limit, 0) } else { highest }
     }
 
     // -- the logbook ----------------------------------------------------------------
 
     pub fn event(&self, event_id: &str) -> Result<Option<Value>> {
-        let sql = format!("{SELECT_EVENTS} WHERE id = ?");
-        Ok(self.conn.query_row(&sql, [event_id], envelope).optional()?)
+        Ok(self.select(&format!("{SELECT_EVENTS} WHERE id = ?"), [event_id])?.pop())
     }
 
     fn select(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Value>> {
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map(args, envelope)?.collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
+        stmt.query_and_then(args, |r| self.envelope(r))?.collect()
     }
 
     /// Every event after arrival position `since`, in arrival order.
@@ -389,12 +468,22 @@ impl Store {
         Ok(self.conn.query_row("SELECT chain FROM events WHERE seq = ?", [seq], |r| r.get(0)).optional()?)
     }
 
-    /// Up to `limit` events after arrival position `since`, each with its position.
-    pub(crate) fn after(&self, since: i64, limit: usize) -> Result<Vec<(i64, Value)>> {
+    /// Give `f` up to `limit` events after arrival position `since`, each with its position, until it says to stop.
+    pub(crate) fn after(
+        &self,
+        since: i64,
+        limit: usize,
+        mut f: impl FnMut(i64, Value) -> Result<ControlFlow<()>>,
+    ) -> Result<()> {
         let sql = "SELECT header, payload, erased_by, seq FROM events WHERE seq > ? ORDER BY seq LIMIT ?";
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map(params![since, limit as i64], |r| Ok((r.get(3)?, envelope(r)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut rows = stmt.query(params![since, limit as i64])?;
+        while let Some(row) = rows.next()? {
+            if f(row.get(3)?, self.envelope(row)?)?.is_break() {
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub fn is_empty(&self) -> Result<bool> {
@@ -433,6 +522,7 @@ impl Store {
     }
 
     /// A blank copy of an event not held is taken only with its record's erase, so nothing is blanked without one.
+    /// Reads aren't counted here: taking an event in reads back one payload at a time.
     fn take(&mut self, event: &Value) -> Result<(Outcome, String)> {
         if event.get("erased_by").is_some() {
             let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
@@ -441,7 +531,10 @@ impl Store {
                 return Ok((Outcome::Rejected, "a blank copy without its erase".into()));
             }
         }
-        self.admit(event)
+        let left = self.readable.take();
+        let taken = self.admit(event);
+        self.readable.set(left);
+        taken
     }
 
     fn admit(&mut self, event: &Value) -> Result<(Outcome, String)> {
@@ -482,6 +575,7 @@ impl Store {
         {
             return rejected("broken rule: derived_id");
         }
+        self.check_room(event, kind, rid)?;
         self.insert(event)?;
         if let Some(erase) = self.erase_of(kind, rid)? {
             self.blank(kind, rid, &erase)?;
@@ -542,11 +636,11 @@ impl Store {
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
         let seen = Reading::parse(hlc).unwrap_or(Reading::new(0, 0));
-        if seen > self.clock() {
+        let wall = (self.wall)();
+        if seen > self.clock(wall) {
             self.set("hlc", hlc)?;
         }
-        let wall = (self.wall)();
-        if runaway(&e["ts"], wall) {
+        if runaway(&e["ts"], seen, wall) {
             self.conn.execute(
                 "INSERT INTO clocks VALUES (?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET \
                  hlc = max(hlc, excluded.hlc), seen_at = excluded.seen_at",
@@ -562,8 +656,34 @@ impl Store {
 
     // -- the record index -----------------------------------------------------------
 
+    /// A record's events with what its index needs of them: the latest revision of a source record, which is all that
+    /// counts of those, and any other payload's hash.
+    fn versions(&self, kind: &str, rid: &str) -> Result<Vec<Value>> {
+        let source = kind == "source_record";
+        let mut stmt = self.conn.prepare(&format!("{SELECT_EVENTS} WHERE kind = ? AND record_id = ?"))?;
+        let mut rows = stmt.query([kind, rid])?;
+        let (mut events, mut latest) = (vec![], None::<(RevisionOrder, Value)>);
+        while let Some(row) = rows.next()? {
+            let mut event = if source { self.envelope(row)? } else { self.outline(row)? };
+            if source && event["op"] == "put" {
+                let counts = event.get("erased_by").is_none() && self.contract.understands(&event);
+                let order = RevisionOrder::of(&event);
+                if counts && latest.as_ref().is_none_or(|(o, _)| *o < order) {
+                    latest = Some((order, event));
+                }
+                continue;
+            }
+            if !source {
+                event["payload"] = sha256_hex(&row.get::<_, String>(1)?).into();
+            }
+            events.push(event);
+        }
+        events.extend(latest.map(|(_, event)| event));
+        Ok(events)
+    }
+
     fn reindex(&self, kind: &str, rid: &str) -> Result<()> {
-        let events = self.select(&format!("{SELECT_EVENTS} WHERE kind = ? AND record_id = ?"), [kind, rid])?;
+        let events = self.versions(kind, rid)?;
         let index = Index::of(kind, &events, |e| self.contract.understands(e)).map_err(|_| invalid("not JSON"))?;
         let ids = |v: &[String]| Value::from(v.to_vec()).to_string();
         self.conn.execute(
@@ -583,8 +703,8 @@ impl Store {
         )?;
         if self.contract.version(kind).is_some() {
             let current = index.current.filter(|_| index.live);
-            let payload = events.iter().find(|e| current.as_deref() == e["id"].as_str()).map(|e| &e["payload"]);
-            self.project(kind, rid, payload)?;
+            let shown = current.map(|id| self.event(&id)).transpose()?.flatten();
+            self.project(kind, rid, shown.as_ref().map(|e| &e["payload"]))?;
         }
         Ok(())
     }
@@ -735,8 +855,7 @@ impl Store {
                    r.heads, r.tips FROM records r JOIN events e ON e.id = r.current \
                    WHERE r.live = 1 AND (?1 = '' OR r.kind = ?1) ORDER BY r.kind, r.id";
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map([kind], |r| Ok((record_at(r, 3)?, envelope(r)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        stmt.query_and_then([kind], |r| Ok((record_at(r, 3)?, self.envelope(r)?)))?.collect()
     }
 
     /// Records with more than one current version, each version as held; an empty `kind` or `rid` matches any.
@@ -783,10 +902,14 @@ impl Store {
     pub fn rows(&self, sql: &str, args: &[SqlValue]) -> Result<Vec<Vec<(String, SqlValue)>>> {
         let mut stmt = self.conn.prepare(sql)?;
         let names: Vec<String> = stmt.column_names().map(String::from).collect();
-        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
-            names.iter().enumerate().map(|(i, n)| Ok((n.clone(), r.get(i)?))).collect()
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let cell = |r: &Row, i: usize, name: &String| {
+            self.reading(r.get_ref(i)?.as_str().unwrap_or_default())?;
+            Ok((name.clone(), r.get(i)?))
+        };
+        stmt.query_and_then(rusqlite::params_from_iter(args), |r| {
+            names.iter().enumerate().map(|(i, name)| cell(r, i, name)).collect()
+        })?
+        .collect()
     }
 
     // -- backup ------------------------------------------------------------------------
@@ -934,7 +1057,7 @@ impl Store {
             )));
         }
         let wall = (self.wall)();
-        let reading = self.clock().tick(u64::try_from(wall.millis()).unwrap_or(0));
+        let reading = self.clock(wall).tick(u64::try_from(wall.millis()).unwrap_or(0));
         let hlc = reading.format().map_err(|e| invalid(e.to_string()))?;
         let actor: Map<String, Value> = actor
             .as_object()
@@ -1026,20 +1149,6 @@ fn content(event: &Value, blank: bool) -> Option<String> {
     jcs(&json!([at("record"), at("op"), at("kind_version"), at("prev"), payload])).ok()
 }
 
-fn envelope(row: &Row) -> rusqlite::Result<Value> {
-    let parse = |i: usize| -> rusqlite::Result<Value> {
-        let text: String = row.get(i)?;
-        serde_json::from_str(&text)
-            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, e.into()))
-    };
-    let mut event = parse(0)?;
-    event["payload"] = parse(1)?;
-    if let Some(by) = row.get::<_, Option<String>>(2)? {
-        event["erased_by"] = by.into();
-    }
-    Ok(event)
-}
-
 fn record(row: &Row) -> rusqlite::Result<Record> {
     record_at(row, 0)
 }
@@ -1111,10 +1220,15 @@ fn unhex(text: &str) -> Vec<u8> {
 /// A device more than a day ahead of this one is flagged.
 const RUNAWAY_MS: i64 = 24 * 3600 * 1000;
 
-/// Whether an event's author wrote it with a clock a day or more ahead of `wall`. Judged by its `ts`, its own wall
-/// clock, since a runaway peer drags every later `hlc` with it.
-fn runaway(ts: &Value, wall: Moment) -> bool {
-    moment(ts).is_ok_and(|ts| ts.millis() - wall.millis() > RUNAWAY_MS)
+/// How far ahead of its own wall clock a store follows the readings it sees.
+const FOLLOWED_MS: i64 = 7 * RUNAWAY_MS;
+
+/// Whether an event's author wrote it with a clock more than a day ahead of `wall`. Judged by its `ts`, its own wall
+/// clock, since a runaway peer drags every later `hlc` with it, and by an `hlc` further ahead than that drag goes.
+fn runaway(ts: &Value, hlc: Reading, wall: Moment) -> bool {
+    let ahead = |ms: i64| ms - wall.millis();
+    moment(ts).is_ok_and(|ts| ahead(ts.millis()) > RUNAWAY_MS)
+        || i64::try_from(hlc.ms).is_ok_and(|ms| ahead(ms) > FOLLOWED_MS + RUNAWAY_MS)
 }
 
 /// A store id is a hyphenated UUID and its key 64 lowercase hex digits.
@@ -1132,9 +1246,12 @@ mod tests {
     fn a_day_ahead_is_a_runaway_clock() {
         let wall = Moment { micros: 1_795_100_000_000_000, offset_minutes: 0 };
         let ts = |ms: i64| json!(Moment { micros: ms * 1000, offset_minutes: 60 }.stamp().unwrap());
-        assert!(!runaway(&ts(wall.millis() + 86_400_000), wall));
-        assert!(runaway(&ts(wall.millis() + 86_400_001), wall));
-        assert!(!runaway(&ts(wall.millis() - 86_400_001), wall));
+        let hlc = |ms: i64| Reading::new((wall.millis() + ms) as u64, 0);
+        assert!(!runaway(&ts(wall.millis() + 86_400_000), hlc(0), wall));
+        assert!(runaway(&ts(wall.millis() + 86_400_001), hlc(0), wall));
+        assert!(!runaway(&ts(wall.millis() - 86_400_001), hlc(0), wall));
+        assert!(!runaway(&ts(wall.millis()), hlc(8 * 86_400_000), wall), "a clock dragged as far as one goes");
+        assert!(runaway(&ts(wall.millis()), hlc(8 * 86_400_000 + 1), wall));
     }
 
     #[test]
@@ -1290,6 +1407,72 @@ mod tests {
         assert_eq!(store.store_id(), store_id);
         assert_eq!(current.as_deref(), written[0]["id"].as_str());
         assert_eq!(store.events(0).unwrap(), written);
+    }
+
+    #[test]
+    fn changes_made_at_once_keep_their_order_while_a_clock_far_ahead_is_followed() {
+        let scratch = crate::scratch::Scratch::new();
+        let at = Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 };
+        let mut store =
+            Store::open(&scratch.db(), Options { wall: Box::new(move || at), ..Options::new().unwrap() }).unwrap();
+        store.set("hlc", "7226582400000-000000").unwrap();
+        let change = |id: &str| Change {
+            kind: "location".into(),
+            id: id.into(),
+            op: "put".into(),
+            payload: Some(json!({"name": id})),
+            ..Change::default()
+        };
+        let person = json!({"kind": "human", "id": "me"});
+        let written = store.write(&person, &["gym", "home", "park"].map(change)).unwrap();
+        let clocks: Vec<&str> = written.iter().filter_map(|e| e["hlc"].as_str()).collect();
+        assert!(clocks.is_sorted_by(|a, b| a < b), "{clocks:?}");
+    }
+
+    #[test]
+    fn a_reader_takes_only_as_much_of_the_logbook_as_it_may() {
+        let scratch = crate::scratch::Scratch::new();
+        let mut store = open(&scratch.db());
+        let large = |n: usize| {
+            json!({"id": format!("0193a0b0-0000-7000-8000-{n:012}"), "schema_version": SCHEMA_VERSION + 1,
+                "record": {"kind": "session", "id": format!("0193a0b0-0000-7000-8000-1{n:011}")}, "op": "put",
+                "hlc": format!("{}-000000", 1_772_463_600_000 + n), "prev": [], "payload": {"x": "x".repeat(900_000)}})
+        };
+        let events: Vec<Value> = (0..8).map(large).collect();
+        let taken = store.accept_many(&events).unwrap();
+        assert!(taken.iter().all(|(outcome, _)| *outcome == Outcome::StoredUnprojected), "{taken:?}");
+        store.limit_reads(6 << 20);
+        let sql = "SELECT payload FROM events";
+        assert!(matches!(store.events(0), Err(Error::Invalid(m)) if m.contains("too much")));
+        store.read_afresh();
+        assert!(matches!(store.rows(sql, &[]), Err(Error::Invalid(m)) if m.contains("too much")));
+        store.read_afresh();
+        let ask = json!({"sync": 1, "store_id": store.store_id(), "pulled": 0, "pushed": 0, "events": []});
+        let answer = crate::sync::serve(&mut store, &ask, crate::sync::BATCH).unwrap();
+        assert_eq!(answer["events"].as_array().unwrap().len(), 5, "an exchange reads only what it sends");
+        assert!(matches!(store.events(0), Err(Error::Invalid(_))), "what was read still counts");
+    }
+
+    #[test]
+    fn a_record_with_many_large_versions_still_takes_more_and_shows_its_conflicts() {
+        let scratch = crate::scratch::Scratch::new();
+        let mut store = open(&scratch.db());
+        let note = |n: usize, letter: &str| {
+            let id = |n: usize| format!("0193a0b0-0000-7000-8000-{n:012}");
+            json!({"id": id(100 + n), "device_id": id(1), "schema_version": SCHEMA_VERSION, "kind_version": 1,
+                "actor": {"kind": "human", "id": "me"}, "op": "put", "ts": "2026-03-02T10:00:00-05:00",
+                "record": {"kind": "location", "id": "gym"}, "hlc": format!("{}-000000", 1_772_463_600_000 + n),
+                "prev": if n == 0 { json!([]) } else { json!([id(100)]) },
+                "payload": {"name": "Gym", "notes": letter.repeat(4000)}})
+        };
+        store.limit_reads(10_000);
+        for (n, letter) in ["a", "b", "b", "c", "d", "e"].into_iter().enumerate() {
+            assert_eq!(store.accept(&note(n, letter)).unwrap(), (Outcome::Accepted, String::new()));
+            let conflict = store.record("location", "gym").unwrap().unwrap().conflict;
+            assert_eq!(conflict, n > 2, "the same content twice is one version");
+        }
+        store.read_afresh();
+        assert_eq!(store.current("location", "gym").unwrap().unwrap()["payload"], note(5, "e")["payload"]);
     }
 
     #[test]

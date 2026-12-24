@@ -28,7 +28,8 @@ CREATE INDEX IF NOT EXISTS tokens_by_parent ON tokens (parent);
 CREATE INDEX IF NOT EXISTS grants_by_account ON grants (account);
 ";
 
-pub const INVITE_SECONDS: i64 = 7 * 24 * 3600;
+const INVITE_SECONDS: i64 = 7 * 24 * 3600;
+const RESET_SECONDS: i64 = 24 * 3600;
 const CODE_SECONDS: i64 = 300;
 pub const ACCESS_SECONDS: i64 = 3600;
 const REFRESH_SECONDS: i64 = 90 * 24 * 3600;
@@ -91,6 +92,13 @@ impl Access {
             Access::Sync => "read write sync",
         }
     }
+}
+
+/// A link's code that sets a password.
+pub struct Invite {
+    pub code: String,
+    pub resets: bool,
+    pub expires_at: i64,
 }
 
 /// Who an access token speaks for.
@@ -163,33 +171,38 @@ impl Accounts {
         Ok(())
     }
 
-    /// A code that sets `account`'s password once, within a week.
-    pub fn invite(&self, account: &str) -> Result<String, Error> {
-        let code = secret()?;
-        let sql = "INSERT INTO invites VALUES (?, ?, ?)";
-        self.conn.execute(sql, params![hash(&code), account, now() + INVITE_SECONDS])?;
-        Ok(code)
+    /// A link's code that sets `account`'s password once, within a week, or resets it within a day. It replaces the
+    /// account's open links.
+    pub fn invite(&mut self, account: &str) -> Result<Invite, Error> {
+        self.link(account, true)
     }
 
     /// An invite to an account with no password yet, as the admin's phone makes one, so it never replaces a
     /// password.
-    pub fn invite_new(&mut self, account: &str) -> Result<String, Error> {
-        let tx = self.conn.transaction()?;
-        let taken: bool =
-            tx.query_row("SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?)", [account], |r| r.get(0))?;
-        if taken {
-            return Err(Error::Conflict(format!("{account} already has a password")));
-        }
-        let code = secret()?;
-        tx.execute("INSERT INTO invites VALUES (?, ?, ?)", params![hash(&code), account, now() + INVITE_SECONDS])?;
-        tx.commit()?;
-        Ok(code)
+    pub fn invite_new(&mut self, account: &str) -> Result<Invite, Error> {
+        self.link(account, false)
     }
 
-    /// The account an unexpired invite is for.
-    pub fn invited(&self, code: &str) -> Result<Option<String>, Error> {
-        let sql = "SELECT account FROM invites WHERE hash = ? AND expires_at > ?";
-        Ok(self.conn.query_row(sql, params![hash(code), now()], |r| r.get(0)).optional()?)
+    fn link(&mut self, account: &str, may_reset: bool) -> Result<Invite, Error> {
+        let code = secret()?;
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM invites WHERE account = ?", [account])?;
+        let resets: bool =
+            tx.query_row("SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?)", [account], |r| r.get(0))?;
+        if resets && !may_reset {
+            return Err(Error::Conflict(format!("{account} already has a password")));
+        }
+        let expires_at = now() + if resets { RESET_SECONDS } else { INVITE_SECONDS };
+        tx.execute("INSERT INTO invites VALUES (?, ?, ?)", params![hash(&code), account, expires_at])?;
+        tx.commit()?;
+        Ok(Invite { code, resets, expires_at })
+    }
+
+    /// The account an unexpired invite is for, and whether it resets a password.
+    pub fn invited(&self, code: &str) -> Result<Option<(String, bool)>, Error> {
+        let sql = "SELECT account, EXISTS (SELECT 1 FROM accounts WHERE name = account) FROM invites \
+                   WHERE hash = ? AND expires_at > ?";
+        Ok(self.conn.query_row(sql, params![hash(code), now()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
     }
 
     /// Spend an invite to set its account's password, which ends the account's approvals; the account it was for.
@@ -241,10 +254,12 @@ impl Accounts {
         Ok(kept.flatten().is_some_and(|k| k == hash(secret)))
     }
 
-    /// The account approved the app: a grant, and the one-time code the app trades for its tokens.
+    /// The account approved the app: a grant, and the one-time code the app trades for its tokens. `password` is the
+    /// hash that was checked; refused if it isn't the account's any more.
     pub fn approve(
         &mut self,
         account: &str,
+        password: &str,
         app: &str,
         access: Access,
         challenge: &str,
@@ -252,10 +267,13 @@ impl Accounts {
     ) -> Result<String, Error> {
         let (grant, code) = (grant_id()?, secret()?);
         let tx = self.conn.transaction()?;
-        tx.execute(
-            "INSERT INTO grants VALUES (?, ?, ?, ?, ?, NULL)",
-            params![grant, account, app, access.name(), now()],
+        let added = tx.execute(
+            "INSERT INTO grants SELECT ?, name, ?, ?, ?, NULL FROM accounts WHERE name = ? AND password = ?",
+            params![grant, app, access.name(), now(), account, password],
         )?;
+        if added == 0 {
+            return Err(Error::Forbidden("the password changed".into()));
+        }
         tx.execute(
             "INSERT INTO codes VALUES (?, ?, ?, ?, 0, ?)",
             params![hash(&code), grant, challenge, redirect_uri, now() + CODE_SECONDS],
@@ -331,7 +349,7 @@ impl Accounts {
                 issue(&tx, &grant, Some(&presented))
             }
             Some((grant, Some(_), _, _, account, name)) => {
-                tracing::warn!(%account, app = %name, "a spent refresh token came back, so the app was signed out");
+                tracing::warn!(%account, app = name, "a spent refresh token came back, so the app was signed out");
                 tx.execute("DELETE FROM grants WHERE id = ?", [&grant])?;
                 Err(refused("the refresh token was already used, so this app was signed out"))
             }
@@ -510,7 +528,7 @@ mod tests {
             confidential: false,
         };
         let (id, _) = db.register(&app).unwrap();
-        db.approve("guest", &id, Access::Read, "challenge", "http://127.0.0.1:9/cb").unwrap();
+        db.approve("guest", "a hash", &id, Access::Read, "challenge", "http://127.0.0.1:9/cb").unwrap();
         db.prune().unwrap();
         assert_eq!(db.grants("guest").unwrap().len(), 1, "its code still works");
         db.conn.execute("UPDATE codes SET expires_at = 0", []).unwrap();
@@ -528,7 +546,7 @@ mod tests {
         let (app, _) = accounts.register(&app).unwrap();
         let verifier = "v".repeat(43);
         let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
-        let code = accounts.approve("guest", &app, Access::Read, &challenge, "http://127.0.0.1/cb").unwrap();
+        let code = accounts.approve("guest", "a hash", &app, Access::Read, &challenge, "http://127.0.0.1/cb").unwrap();
         let tokens = accounts.exchange(&code, &app, &verifier, None).unwrap();
         let access = tokens["access_token"].as_str().unwrap();
         accounts.caller(access).unwrap();
@@ -571,7 +589,7 @@ mod tests {
     /// An approved app's tokens.
     fn signed_in(db: &mut Accounts, access: Access) -> (String, Value) {
         let (id, _) = app(db, false);
-        let code = db.approve("guest", &id, access, &challenge(), BACK).unwrap();
+        let code = db.approve("guest", "hash", &id, access, &challenge(), BACK).unwrap();
         (id.clone(), db.exchange(&code, &id, VERIFIER, Some(BACK)).unwrap())
     }
 
@@ -588,7 +606,7 @@ mod tests {
         let db = &mut kept.0;
         let (id, _) = app(db, false);
         let (other, _) = app(db, false);
-        let approve = |db: &mut Accounts| db.approve("guest", &id, Access::Read, &challenge(), BACK).unwrap();
+        let approve = |db: &mut Accounts| db.approve("guest", "hash", &id, Access::Read, &challenge(), BACK).unwrap();
 
         let code = approve(db);
         assert!(refused(db.exchange(&code, &other, VERIFIER, None)).contains("another app"));
@@ -608,11 +626,26 @@ mod tests {
     }
 
     #[test]
+    fn a_password_changed_since_it_was_checked_approves_nothing() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (id, _) = app(db, false);
+        db.set_password("guest", "new").unwrap();
+        for (account, password) in [("guest", "hash"), ("nobody", "hash")] {
+            let approved = db.approve(account, password, &id, Access::Read, &challenge(), BACK);
+            assert!(matches!(approved, Err(Error::Forbidden(_))), "{account}");
+            assert_eq!(db.grants(account).unwrap(), Vec::<Value>::new());
+        }
+        db.approve("guest", "new", &id, Access::Read, &challenge(), BACK).unwrap();
+        assert_eq!(db.grants("guest").unwrap().len(), 1);
+    }
+
+    #[test]
     fn a_code_presented_again_ends_what_it_got() {
         let mut kept = db();
         let db = &mut kept.0;
         let (id, _) = app(db, false);
-        let code = db.approve("guest", &id, Access::Read, &challenge(), BACK).unwrap();
+        let code = db.approve("guest", "hash", &id, Access::Read, &challenge(), BACK).unwrap();
         let tokens = db.exchange(&code, &id, VERIFIER, None).unwrap();
         assert!(refused(db.exchange(&code, &id, VERIFIER, None)).contains("signed out"));
         assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
@@ -793,16 +826,17 @@ mod tests {
     fn an_invite_sets_a_password_once_within_its_week() {
         let mut kept = db();
         let db = &mut kept.0;
-        let code = db.invite("guest_2").unwrap();
+        let Invite { code, resets, expires_at } = db.invite("guest_2").unwrap();
         let expires: i64 = db.conn.query_row("SELECT expires_at FROM invites", [], |r| r.get(0)).unwrap();
+        assert_eq!((expires, resets), (expires_at, false));
         assert!((now() + 7 * 86400 - 60..=now() + 7 * 86400).contains(&expires), "a week");
-        assert_eq!(db.invited(&code).unwrap().as_deref(), Some("guest_2"));
+        assert_eq!(db.invited(&code).unwrap(), Some(("guest_2".into(), false)));
         assert_eq!(db.accept(&code, "new").unwrap(), "guest_2");
         assert_eq!(db.password("guest_2").unwrap().as_deref(), Some("new"));
         assert!(db.invited(&code).unwrap().is_none());
         assert!(matches!(db.accept(&code, "again"), Err(Error::NotFound(_))));
 
-        let late = db.invite("guest_2").unwrap();
+        let late = db.invite("guest_2").unwrap().code;
         db.conn.execute("UPDATE invites SET expires_at = ?", [now()]).unwrap();
         assert!(db.invited(&late).unwrap().is_none());
         assert!(db.accept(&late, "late").is_err());
@@ -810,15 +844,29 @@ mod tests {
     }
 
     #[test]
+    fn a_link_that_resets_a_password_lasts_a_day_and_replaces_the_account_s_last() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let other = db.invite("guest_2").unwrap().code;
+        let first = db.invite("guest").unwrap().code;
+        let Invite { code, resets, expires_at } = db.invite("guest").unwrap();
+        assert!(resets && (now() + 86400 - 60..=now() + 86400).contains(&expires_at));
+        assert_eq!(db.invited(&code).unwrap(), Some(("guest".into(), true)));
+        assert_eq!(db.invited(&first).unwrap(), None);
+        assert!(db.invite_new("guest").is_err());
+        assert!(db.invited(&code).unwrap().is_some() && db.invited(&other).unwrap().is_some());
+    }
+
+    #[test]
     fn a_new_password_voids_only_its_account_s_open_invites() {
         let mut kept = db();
         let db = &mut kept.0;
-        let (mine, other) = (db.invite("guest").unwrap(), db.invite("guest_2").unwrap());
+        let (mine, other) = (db.invite("guest").unwrap().code, db.invite("guest_2").unwrap().code);
         db.set_password("guest", "set at the server").unwrap();
         assert!(db.invited(&mine).unwrap().is_none());
         assert!(db.accept(&mine, "late").is_err());
         assert_eq!(db.password("guest").unwrap().as_deref(), Some("set at the server"));
-        assert_eq!(db.invited(&other).unwrap().as_deref(), Some("guest_2"));
+        assert_eq!(db.invited(&other).unwrap(), Some(("guest_2".into(), false)));
     }
 
     #[test]
@@ -828,7 +876,7 @@ mod tests {
         db.set_password("guest", "hash").unwrap();
         assert!(matches!(db.invite_new("guest"), Err(Error::Conflict(_))));
         assert_eq!(db.password("guest").unwrap().as_deref(), Some("hash"));
-        let code = db.invite_new("guest_2").unwrap();
+        let code = db.invite_new("guest_2").unwrap().code;
         assert_eq!(db.accept(&code, "new").unwrap(), "guest_2");
         assert!(matches!(db.invite_new("guest_2"), Err(Error::Conflict(_))));
     }
@@ -852,9 +900,9 @@ mod tests {
             let (_, tokens) = signed_in(db, Access::Write);
             db.set_password("guest_2", "hash").unwrap();
             let (other, _) = app(db, false);
-            db.approve("guest_2", &other, Access::Read, &challenge(), BACK).unwrap();
+            db.approve("guest_2", "hash", &other, Access::Read, &challenge(), BACK).unwrap();
             if invited {
-                let code = db.invite("guest").unwrap();
+                let code = db.invite("guest").unwrap().code;
                 db.accept(&code, "new").unwrap();
             } else {
                 db.set_password("guest", "new").unwrap();
