@@ -162,9 +162,9 @@ final class SyncTests: XCTestCase {
         config.protocolClasses = [Stub.self]
         let server = try Server(url: URL(string: "https://example.com")!, session: URLSession(configuration: config)) { "t0k" }
 
-        (Stub.status, Stub.body) = (200, #"{"account":"alex","admin":true,"whoop":"not_connected"}"#)
+        (Stub.status, Stub.body) = (200, #"{"account":"alex","admin":true,"whoop":"not_connected","sign_in_key_replaced_at":"2026-01-01T00:00:00.000Z"}"#)
         let account = try await server.account()
-        XCTAssertEqual(account, AccountStatus(account: "alex", admin: true, whoop: .notConnected))
+        XCTAssertEqual(account, AccountStatus(account: "alex", admin: true, whoop: .notConnected, keyReplacedAt: "2026-01-01T00:00:00.000Z"))
         XCTAssertEqual(Stub.last?.httpMethod, "GET")
         XCTAssertEqual(Stub.last?.url?.path, "/account")
 
@@ -180,8 +180,30 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(Stub.last?.url?.path, "/api/connect_whoop")
         XCTAssertEqual(Stub.last?.value(forHTTPHeaderField: "Authorization"), "Bearer t0k")
 
-        (Stub.status, Stub.body) = (409, #"{"error":"conflict","message":"guest already has a password"}"#)
-        await XCTAssertThrows(Refusal(code: "conflict", message: "guest already has a password")) {
+        Stub.body = #"{"account":"alex","link":"https://example.com/invite/c3","expires_at":"2026-01-01T01:00:00.000Z"}"#
+        let key = try await server.newKey(fresh: true)
+        XCTAssertEqual(key, URL(string: "https://example.com/invite/c3"))
+        XCTAssertEqual(Stub.last?.url?.path, "/account/key")
+        for elsewhere in ["https://example.org/invite/c3", "http://example.com/invite/c3", "https://example.com:8443/invite/c3"] {
+            Stub.body = #"{"link":"\#(elsewhere)"}"#
+            await XCTAssertThrows(SyncError.linkElsewhere) { _ = try await server.newKey(fresh: false) }
+        }
+
+        Stub.body = #"{"started_over":true}"#
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        let started = try await core.startOver(on: server)
+        XCTAssertNil(started)
+        XCTAssertEqual(Stub.last?.httpMethod, "POST")
+        XCTAssertEqual(Stub.last?.url?.path, "/account/logbook")
+        Stub.body = #"{"started_over":false,"head":{"seq":4,"chain":"c4"}}"#
+        let ahead = try await core.startOver(on: server)
+        XCTAssertNotNil(ahead)
+        Stub.losing = 1
+        let further = try await core.startOver(on: server, leaving: ahead)
+        XCTAssertEqual(further, ahead, "sent again once its connection was lost")
+
+        (Stub.status, Stub.body) = (409, #"{"error":"conflict","message":"guest already has a sign-in key"}"#)
+        await XCTAssertThrows(Refusal(code: "conflict", message: "guest already has a sign-in key")) {
             _ = try await server.invite("guest")
         }
     }
@@ -190,6 +212,8 @@ final class SyncTests: XCTestCase {
         static var status = 200
         static var body = #"{"ok":true}"#
         static var last: URLRequest?
+        /// How many of the next requests lose their connection.
+        static var losing = 0
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -197,6 +221,11 @@ final class SyncTests: XCTestCase {
 
         override func startLoading() {
             Self.last = request
+            if Self.losing > 0 {
+                Self.losing -= 1
+                client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                return
+            }
             let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(Self.body.utf8))

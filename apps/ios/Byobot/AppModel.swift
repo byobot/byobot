@@ -366,7 +366,7 @@ final class AppModel: ObservableObject {
         serverAccount = try? await withServer { try await $0.account() }
     }
 
-    /// As your server's admin, make an account `name` for a person: the link where they set its password.
+    /// As your server's admin, make an account `name` for a person: the link that gives them their sign-in key.
     func invite(_ name: String) async throws -> URL {
         try await withServer { try await $0.invite(name) }
     }
@@ -377,6 +377,31 @@ final class AppModel: ObservableObject {
             return try await withServer { try await $0.connectWhoop() }
         } catch {
             syncProblem = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// A link to a new sign-in key, which can also sign out every phone and app.
+    func newKeyLink(fresh: Bool) async -> URL? {
+        do {
+            return try await withServer { try await $0.newKey(fresh: fresh) }
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Have your server drop its copy of the logbook and take this phone's. When it has changes this phone doesn't it
+    /// answers how far they go, to give as `leaving` once they may be dropped.
+    func startServerOver(leaving: JSONValue? = nil) async -> JSONValue? {
+        await writing?.value
+        guard let store else { return nil }
+        do {
+            let ahead = try await withServer { try await store.startOver(on: $0, leaving: leaving) }
+            if ahead == nil { await sync() }
+            return ahead
+        } catch {
+            message = error.localizedDescription
             return nil
         }
     }

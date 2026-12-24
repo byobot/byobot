@@ -178,6 +178,13 @@ enum AccessibilityId: String {
     case settingsWhoop = "settings.whoop"
     case settingsWhoopConnected = "settings.whoop_connected"
     case settingsInvite = "settings.invite"
+    case settingsNewKey = "settings.new_key"
+    case settingsLockOut = "settings.lock_out"
+    case settingsLockOutConfirm = "settings.lock_out_confirm"
+    case settingsStartOver = "settings.start_over"
+    case settingsStartOverConfirm = "settings.start_over_confirm"
+    case settingsStartOverLeaving = "settings.start_over_leaving"
+    case settingsKeyReplaced = "settings.key_replaced"
 
     case inviteName = "invite.name"
     case inviteSend = "invite.send"
