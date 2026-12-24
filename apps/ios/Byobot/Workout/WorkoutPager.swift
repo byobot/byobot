@@ -4,7 +4,8 @@ import ByobotKit
 import SwiftUI
 
 /// The workout one page at a time: swipe up for the next exercise or run, down for the one before, the overview a tap
-/// away at the top, and the rest's buttons and the next page's name at the bottom.
+/// away at the top, and the next page's name at the bottom. A page is as tall as the space between those two, which never
+/// changes, so it always comes to rest filling it. Bars that come and go, like the rest's, are part of their page.
 struct WorkoutPager: View {
     static let finishPage = "finish"
 
@@ -27,28 +28,30 @@ struct WorkoutPager: View {
         let stations = workout.stations
         let ids = Self.pages(workout)
         let current = page.flatMap { id in ids.firstIndex(of: id) } ?? 0
-        GeometryReader { box in
-            ScrollView(.vertical) {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
-                        stationPage(station, after: Array(stations.dropFirst(index + 1)))
-                            .frame(height: box.size.height)
-                            .id(station.id)
+        VStack(spacing: 0) {
+            topBar(current: current, count: ids.count)
+            GeometryReader { box in
+                ScrollView(.vertical) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
+                            filling(box.size.height, station.id) {
+                                stationPage(station, after: Array(stations.dropFirst(index + 1)))
+                            }
+                        }
+                        if ids.last == Self.finishPage {
+                            filling(box.size.height, Self.finishPage) {
+                                FinishPage(workout: workout, now: now, finish: finish)
+                            }
+                        }
                     }
-                    if ids.last == Self.finishPage {
-                        FinishPage(workout: workout, now: now, finish: finish)
-                            .frame(height: box.size.height)
-                            .id(Self.finishPage)
-                    }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $page)
+                .scrollIndicators(.hidden)
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $page)
-            .scrollIndicators(.hidden)
+            if ids.count > 1 { nextButton(ids: ids, current: current) }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { topBar(current: current, count: ids.count) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar(ids: ids, current: current) }
         .overlay(alignment: .trailing) { if ids.count > 1 { rail(ids: ids, current: current) } }
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, 120) }
         .finishCheck(on: model.finishes)
@@ -66,6 +69,16 @@ struct WorkoutPager: View {
                 if self.page == page { go(after: page) }
             }
         }
+    }
+
+    /// The page `id` with its bars under it, `height` tall whichever of them show.
+    private func filling<Page: View>(_ height: CGFloat, _ id: String, @ViewBuilder page: () -> Page) -> some View {
+        VStack(spacing: 0) {
+            page()
+            bars(on: id)
+        }
+        .frame(height: height)
+        .id(id)
     }
 
     @ViewBuilder
@@ -114,7 +127,6 @@ struct WorkoutPager: View {
         }
         .padding(.horizontal, Space.page)
         .padding(.bottom, Space.s)
-        .background(Style.background)
     }
 
     /// Time since the first working set, else since the start, as in a workout that starts with cardio.
@@ -126,43 +138,48 @@ struct WorkoutPager: View {
         return now.timeIntervalSince(first ?? start)
     }
 
-    @ViewBuilder
-    private func bottomBar(ids: [String], current: Int) -> some View {
+    /// At the foot of the page `id`: the cardio under way on another, and its rest's buttons.
+    private func bars(on id: String) -> some View {
         VStack(spacing: 0) {
-            if let (plan, step) = model.cardioStep, plan.station.id != page {
+            if let (plan, step) = model.cardioStep, plan.station.id != id {
                 CardioBar(plan: plan, step: step, now: now) {
                     withAnimation(Motion.change) { page = plan.station.id }
                 }
                 .padding(.top, Space.s)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if model.rest != nil, restPage == page {
+            if restPage == id {
                 RestBar(onAdd: { model.addRest() }, onSkip: { withAnimation(Motion.change) { model.endRest() } })
                     .padding(.top, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if current + 1 < ids.count {
-                let next = ids[current + 1]
-                Button {
-                    withAnimation(Motion.change) { page = next }
-                } label: {
-                    Label(nextName(next), systemImage: "arrow.up")
-                        .font(.subheadline)
-                        .foregroundStyle(Style.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .identifier(.workoutNext)
-            } else if ids.count > 1 {
-                Color.clear.frame(height: 56)
-            }
         }
         .padding(.horizontal, Space.page)
-        .background(Style.background)
         .animation(Motion.change, value: model.rest != nil)
+    }
+
+    /// The next page's name, to tap; the last page keeps its space.
+    @ViewBuilder
+    private func nextButton(ids: [String], current: Int) -> some View {
+        if current + 1 < ids.count {
+            let next = ids[current + 1]
+            Button {
+                withAnimation(Motion.change) { page = next }
+            } label: {
+                Label(nextName(next), systemImage: "arrow.up")
+                    .font(.subheadline)
+                    .foregroundStyle(Style.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, Space.page)
+            .identifier(.workoutNext)
+        } else {
+            Color.clear.frame(height: 56)
+        }
     }
 
     private func nextName(_ id: String) -> String {
