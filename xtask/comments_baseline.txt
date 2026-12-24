@@ -4,6 +4,8 @@
 apps/ios/Byobot/AppModel.swift 13
 apps/ios/Byobot/ByobotApp.swift 3
 apps/ios/Byobot/ConflictView.swift 2
+apps/ios/Byobot/ConnectionsView.swift 2
+apps/ios/Byobot/DeleteAccountView.swift 2
 apps/ios/Byobot/Format.swift 2
 apps/ios/Byobot/Generated/Mascot.swift 3
 apps/ios/Byobot/GymMenu.swift 2
@@ -23,6 +25,7 @@ apps/ios/ByobotKit/Package.swift 3
 apps/ios/ByobotKit/Sources/ByobotKit/Book.swift 7
 apps/ios/ByobotKit/Sources/ByobotKit/Clock.swift 3
 apps/ios/ByobotKit/Sources/ByobotKit/Conflicts.swift 2
+apps/ios/ByobotKit/Sources/ByobotKit/Connections.swift 2
 apps/ios/ByobotKit/Sources/ByobotKit/Core.swift 10
 apps/ios/ByobotKit/Sources/ByobotKit/Demo.swift 2
 apps/ios/ByobotKit/Sources/ByobotKit/EffortForm.swift 3

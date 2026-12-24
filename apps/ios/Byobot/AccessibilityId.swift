@@ -177,6 +177,7 @@ enum AccessibilityId: String {
     case settingsProblem = "settings.problem"
     case settingsExport = "settings.export"
     case settingsSignOut = "settings.sign_out"
+    case settingsDeleteAccount = "settings.delete_account"
     case settingsSignOutConfirm = "settings.sign_out_confirm"
     case settingsExportUnsent = "settings.export_unsent"
     case settingsWhoop = "settings.whoop"
@@ -197,6 +198,10 @@ enum AccessibilityId: String {
     case appsRemove = "apps.remove"
     case appsRemoveConfirm = "apps.remove_confirm"
     case appsProblem = "apps.problem"
+
+    case deleteName = "delete.name"
+    case deleteConfirm = "delete.confirm"
+    case deleteProblem = "delete.problem"
 
     case inviteName = "invite.name"
     case inviteSend = "invite.send"

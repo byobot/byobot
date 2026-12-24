@@ -168,6 +168,11 @@ private struct ServerSection: View {
                 .tint(Style.danger)
                 .foregroundStyle(Style.danger)
                 .identifier(.settingsSignOut)
+            if let account = model.serverAccount {
+                NavigationLink("Delete account") { DeleteAccountView(account: account) }
+                    .foregroundStyle(Style.danger)
+                    .identifier(.settingsDeleteAccount)
+            }
         } header: {
             Text("Server")
         } footer: {

@@ -1,5 +1,5 @@
-// The app as a person first uses it: sign in, do today's session as their agent changes it, send it, connect WHOOP
-// and invite someone. CI starts the server, plans the session, plays the agent and checks the server has it all.
+// The app as a person first uses it: sign in, do today's session as their agent changes it, send it, then each server
+// setting. CI starts the server, plans the session, plays the agent and checks the server has it all.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -75,13 +75,22 @@ final class FirstWorkoutTests: XCTestCase {
         wait(for: [synced], timeout: 60)
         driver.shot("9 sent")
 
+        driver.tap("settings.whoop_disconnect", timeout: 30)
+        XCTAssertTrue(driver.find("settings.whoop_disconnect_confirm").waitForExistence(timeout: 15))
+        driver.shot("10 disconnect WHOOP")
+        driver.tap("settings.whoop_disconnect_confirm")
+        XCTAssertTrue(driver.find("alert.ok").waitForExistence(timeout: 60), "this WHOOP can't be reached")
+        XCTAssertTrue(driver.message().contains("may still list byobot"), driver.message())
+        driver.shot("11 WHOOP disconnected")
+        driver.tap("alert.ok")
+
         driver.tap("settings.whoop", timeout: 30)
         let browsers = [driver.app, XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")]
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             browsers.contains { $0.buttons["Continue to WHOOP"].exists }
         }, object: nil)
         wait(for: [shown], timeout: 60)
-        driver.shot("10 whoop")
+        driver.shot("12 whoop")
         let close = try XCTUnwrap(browsers.first { $0.buttons["Close"].exists }, "the browser's Close button")
         close.buttons["Close"].tap()
         driver.tap("settings.invite", timeout: 30)
@@ -91,32 +100,41 @@ final class FirstWorkoutTests: XCTestCase {
         invitee.typeText("guest")
         driver.tap("invite.send")
         XCTAssertTrue(driver.find("invite.link").waitForExistence(timeout: 30), "the link that gives guest a sign-in key")
-        driver.shot("11 invited")
+        driver.shot("13 invited")
         driver.tap("invite.done")
 
         driver.tap("settings.start_over")
         XCTAssertTrue(driver.find("settings.start_over_confirm").waitForExistence(timeout: 15))
-        driver.shot("12 start the server's copy again?")
+        driver.shot("14 start the server's copy again?")
         driver.tap("settings.start_over_confirm")
         driver.showFace()
         let refilled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: driver.find("settings.start_over"))
         wait(for: [refilled], timeout: 60)
-        driver.shot("13 sent again")
+        driver.shot("15 sent again")
 
         driver.tap("settings.apps")
         XCTAssertTrue(driver.find("apps.this").waitForExistence(timeout: 30), "this iPhone, among the account's apps")
-        driver.shot("14 phones and apps")
+        driver.shot("16 phones and apps")
         driver.tap("apps.remove.example_coach")
         XCTAssertTrue(driver.find("apps.remove_confirm").waitForExistence(timeout: 15))
-        driver.shot("15 remove an app")
+        driver.shot("17 remove an app")
         driver.tap("apps.remove_confirm")
         driver.gone("apps.remove.example_coach", timeout: 30)
+        driver.app.navigationBars.buttons.firstMatch.tap()
+
+        driver.tap("settings.delete_account")
+        let typed = driver.find("delete.name")
+        XCTAssertTrue(typed.waitForExistence(timeout: 10))
+        XCTAssertFalse(driver.find("delete.confirm").isEnabled, "not before the username is typed")
+        typed.tap()
+        typed.typeText(account)
+        driver.shot("18 delete account")
         driver.app.navigationBars.buttons.firstMatch.tap()
 
         driver.tap("settings.new_key")
         driver.showFace()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
-        driver.shot("16 new sign-in key")
+        driver.shot("19 new sign-in key")
     }
 }
