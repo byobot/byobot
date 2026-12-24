@@ -886,7 +886,7 @@ fn table() -> Vec<Command> {
             |store, actor, args| {
                 let (effort, to) = (args.need("effort"), args.need("to"));
                 let targets = Some(args.json("targets")).filter(|t| !t.is_null());
-                Ok(events(vec![live::swap(store, actor, args.text("planned_session"), effort, to, targets, args.text("reason"))?]))
+                Ok(events(live::swap(store, actor, args.text("planned_session"), effort, to, targets, args.text("reason"))?))
             },
         )
         .about("`swap list` has the swaps the app offers.")
@@ -895,8 +895,8 @@ fn table() -> Vec<Command> {
         command(
             "workout change",
             "Change the targets of an exercise or block in the workout in progress or a planned one, such as reps, \
-             load, pace or a heart rate range, or how many rounds a block has. Sets already logged stay as they were \
-             done.",
+             load, pace or a heart rate range, how many rounds a block has, or an exercise's note. Sets already \
+             logged stay as they were done.",
             vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
                 param("targets", Json, "Targets to change, as metrics. Each one given replaces that target and a \
@@ -905,13 +905,17 @@ fn table() -> Vec<Command> {
                 param("rounds", Integer, "How many rounds the block has: its sets, or the rounds of a superset or \
                        intervals. An exercise alone in its block stands for the block.")
                 .bounds(1, 1000),
+                param("notes", Text, "The exercise's note, which the app shows on its page, such as how to do it. It \
+                       goes on each of its sets that had the same note, here and in the coming sessions of the same \
+                       name in the plan. Empty, it takes the note out."),
                 planned_session(),
                 param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
                 let targets = args.json("targets").as_object();
                 let (id, rounds, reason) = (args.need("id"), args.whole("rounds"), args.text("reason"));
-                Ok(events(vec![live::change(store, actor, args.text("planned_session"), id, targets, rounds, reason)?]))
+                let (planned, notes) = (args.text("planned_session"), args.text("notes"));
+                Ok(events(live::change(store, actor, planned, id, targets, rounds, notes, reason)?))
             },
         )
         .about(
@@ -942,7 +946,7 @@ fn table() -> Vec<Command> {
                     args.number("to"),
                     args.text("reason"),
                 )?;
-                Ok(events(vec![moved]))
+                Ok(events(moved))
             },
         )
         .writes()
@@ -979,7 +983,7 @@ fn table() -> Vec<Command> {
                     args.whole("rounds"),
                     args.text("reason"),
                 )?;
-                Ok(events(vec![added]))
+                Ok(events(added))
             },
         )
         .about(
@@ -998,7 +1002,7 @@ fn table() -> Vec<Command> {
                 param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
-                Ok(events(vec![live::remove(store, actor, args.text("planned_session"), args.need("id"), args.text("reason"))?]))
+                Ok(events(live::remove(store, actor, args.text("planned_session"), args.need("id"), args.text("reason"))?))
             },
         )
         .about("Fewer sets of a whole block is `workout change` with `rounds`.")

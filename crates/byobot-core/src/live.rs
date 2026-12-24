@@ -294,7 +294,7 @@ pub fn swap(
     to: &str,
     targets: Option<&Value>,
     reason: Option<&str>,
-) -> Result<Value> {
+) -> Result<Vec<Value>> {
     let Plan { id: rid, current, called, .. } = plan_of(store, planned_session)?;
     let mut history = store.history("planned_session", &rid)?;
     history.sort_by_key(order_key);
@@ -338,7 +338,7 @@ pub fn swap(
             };
         }
     }
-    writes::replan_from(store, actor, &rid, &current, payload, reason)
+    writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
 }
 
 /// Move what `id` names to `position`, counting from 1: a block, with every exercise in it, among the blocks; an
@@ -350,7 +350,7 @@ pub fn move_to(
     id: &str,
     position: i64,
     reason: Option<&str>,
-) -> Result<Value> {
+) -> Result<Vec<Value>> {
     let Plan { id: rid, current, called, .. } = plan_of(store, planned_session)?;
     let mut payload = current["payload"].clone();
     let Some(blocks) = payload.get_mut("blocks").and_then(Value::as_array_mut) else {
@@ -376,12 +376,85 @@ pub fn move_to(
     }
     let moved = list.remove(at);
     list.insert(to, moved);
-    writes::replan_from(store, actor, &rid, &current, payload, reason)
+    writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
 }
 
-/// Change the targets of `id`, a block or planned effort, or its block's rounds. Each target given replaces that one,
-/// a null removes it, and the rest stay; a block's targets are per round. Rounds belong to the block: name it, or an
-/// exercise alone in it. They never go below the sets already logged.
+/// The sessions of the same name as planned session `rid` still to come in its plan, not started.
+fn coming(store: &Store, rid: &str) -> Result<Vec<String>> {
+    let sql = "SELECT later.id FROM planned_sessions this JOIN planned_sessions later ON later.plan_id = this.plan_id \
+               AND later.name = this.name AND later.local_date > this.local_date \
+               WHERE this.id = ? AND (later.status IS NULL OR later.status = 'planned') \
+               AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.planned_session_id = later.id) \
+               ORDER BY later.start_ms, later.id";
+    Ok(objects(store, sql, &[SqlValue::Text(rid.into())])?.iter().map(|r| text(&r["id"])).collect())
+}
+
+fn take(part: &mut Value, key: &str, value: Option<Value>) {
+    let Some(part) = part.as_object_mut() else { return };
+    match value {
+        Some(v) => part.insert(key.into(), v),
+        None => part.shift_remove(key),
+    };
+}
+
+/// The ids of the planned efforts of `activity`, by each place it comes up: blocks in a row of it alone are one, as the
+/// app's pages have them, unless it's cardio, where each block is a step of its own.
+fn places(payload: &Value, activity: &str, cardio: bool) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = vec![];
+    let mut joins = false;
+    for block in payload["blocks"].as_array().into_iter().flatten() {
+        let efforts = block["efforts"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let its: Vec<String> =
+            efforts.iter().filter(|e| text(&e["activity_id"]) == activity).map(|e| text(&e["id"])).collect();
+        let alone = !cardio && its.len() == efforts.len();
+        match out.last_mut().filter(|_| joins && alone) {
+            _ if its.is_empty() => {}
+            Some(place) => place.extend(its),
+            None => out.push(its),
+        }
+        joins = alone;
+    }
+    out
+}
+
+/// A change to an exercise's note, at one of the places it comes up. Either may be none.
+struct Note<'a> {
+    activity: String,
+    cardio: bool,
+    place: usize,
+    from: Option<String>,
+    to: Option<&'a str>,
+}
+
+impl<'a> Note<'a> {
+    fn new(store: &Store, payload: &Value, id: &str, to: &'a str) -> Result<Note<'a>> {
+        let e = efforts(payload).find(|e| text(&e["id"]) == id).unwrap_or(&Value::Null);
+        let activity = text(&e["activity_id"]);
+        let sql = "SELECT 1 FROM activities, json_each(tags) WHERE activities.id = ? AND json_each.value = 'cardio'";
+        let cardio = !objects(store, sql, &[SqlValue::Text(activity.clone())])?.is_empty();
+        let place = places(payload, &activity, cardio).iter().position(|p| p.iter().any(|e| e == id));
+        let to = Some(to).filter(|t| !t.trim().is_empty());
+        Ok(Note { activity, cardio, place: place.unwrap_or_default(), from: e["notes"].as_str().map(String::from), to })
+    }
+
+    /// `payload` with the note on each set there that had the one before; None if that changes nothing.
+    fn on(&self, payload: &Value) -> Option<Value> {
+        let place = places(payload, &self.activity, self.cardio).into_iter().nth(self.place)?;
+        let mut out = payload.clone();
+        for e in efforts_mut(&mut out).filter(|e| place.contains(&text(&e["id"]))) {
+            if e["notes"].as_str() == self.from.as_deref() {
+                take(e, "notes", self.to.map(Value::from));
+            }
+        }
+        (out != *payload).then_some(out)
+    }
+}
+
+/// Change the targets or the note of `id`, a block or planned effort, or its block's rounds. Each target given replaces
+/// that one, a null removes it, and the rest stay; a block's targets are per round. Rounds belong to the block: name it,
+/// or an exercise alone in it. They never go below the sets already logged. A note is the exercise's, so it goes on
+/// each of its sets that had the same one, here and in the coming sessions of the same name; an empty one takes it out.
+#[allow(clippy::too_many_arguments)]
 pub fn change(
     store: &mut Store,
     actor: &Value,
@@ -389,10 +462,11 @@ pub fn change(
     id: &str,
     targets: Option<&Map<String, Value>>,
     rounds: Option<i64>,
+    notes: Option<&str>,
     reason: Option<&str>,
-) -> Result<Value> {
-    if targets.is_none() && rounds.is_none() {
-        return Err(invalid("give targets, rounds or both"));
+) -> Result<Vec<Value>> {
+    if targets.is_none() && rounds.is_none() && notes.is_none() {
+        return Err(invalid("give targets, rounds or notes"));
     }
     let Plan { id: rid, current, done, called } = plan_of(store, planned_session)?;
     let mut payload = current["payload"].clone();
@@ -412,6 +486,9 @@ pub fn change(
             return Err(invalid(format!("{most} sets of {block_id} are done, so it needs at least {most} rounds")));
         }
         block["rounds"] = rounds.into();
+    }
+    if notes.is_some() && block_id == id && members.len() > 1 {
+        return Err(invalid(format!("{id} has several exercises or sets: give the note to one of them")));
     }
     if let Some(targets) = targets {
         let part = if block_id == id {
@@ -437,10 +514,23 @@ pub fn change(
             part.insert("metrics".into(), metrics.into());
         }
     }
+    let part = members.first().filter(|_| block_id == id).map_or(id, String::as_str);
+    let note = notes.map(|to| Note::new(store, &payload, part, to)).transpose()?;
+    payload = note.as_ref().and_then(|n| n.on(&payload)).unwrap_or(payload);
     if payload == current["payload"] {
         return Err(invalid(format!("that changes nothing in {id}")));
     }
-    writes::replan_from(store, actor, &rid, &current, payload, reason)
+    let mut next = vec![(rid.clone(), current, payload)];
+    if let Some(note) = note {
+        for id in coming(store, &rid)? {
+            if let Some(then) = store.current("planned_session", &id)?
+                && let Some(payload) = note.on(&then["payload"])
+            {
+                next.push((id, then, payload));
+            }
+        }
+    }
+    writes::replan_from(store, actor, next, reason)
 }
 
 /// Add `activity` to the workout: as a set at `at` among the efforts of block `to`, or as an exercise in
@@ -457,7 +547,7 @@ pub fn add(
     warmup: bool,
     rounds: Option<i64>,
     reason: Option<&str>,
-) -> Result<Value> {
+) -> Result<Vec<Value>> {
     let Plan { id: rid, current, called, .. } = plan_of(store, planned_session)?;
     let mut effort = json!({"id": crate::ids::uuid7(), "activity_id": activity});
     if let Some(t) = targets.filter(|t| t.as_object().is_some_and(|m| !m.is_empty())) {
@@ -503,7 +593,7 @@ pub fn add(
             .ok_or_else(|| invalid(format!("position runs from 1 to {}", list.len() + 1)))?,
     };
     list.insert(at, item);
-    writes::replan_from(store, actor, &rid, &current, payload, reason)
+    writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
 }
 
 /// Take `id`, a block or a planned effort with no sets logged, out of the workout. A block left with no efforts goes
@@ -514,7 +604,7 @@ pub fn remove(
     planned_session: Option<&str>,
     id: &str,
     reason: Option<&str>,
-) -> Result<Value> {
+) -> Result<Vec<Value>> {
     let Plan { id: rid, current, done, called } = plan_of(store, planned_session)?;
     let mut payload = current["payload"].clone();
     let Some(blocks) = payload.get_mut("blocks").and_then(Value::as_array_mut) else {
@@ -540,7 +630,7 @@ pub fn remove(
     if blocks.is_empty() {
         return Err(invalid("a workout keeps at least one exercise"));
     }
-    writes::replan_from(store, actor, &rid, &current, payload, reason)
+    writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
 }
 
 /// Copy the workout in progress, or a planned session not started yet, as it stands onto the sessions of the same
@@ -552,28 +642,25 @@ pub fn keep(
     reason: Option<&str>,
 ) -> Result<Vec<Value>> {
     let Plan { id: rid, current, .. } = plan_of(store, planned_session)?;
-    let sql = "SELECT plan_id, name, local_date FROM planned_sessions WHERE id = ?";
+    let sql = "SELECT plan_id, name FROM planned_sessions WHERE id = ?";
     let Some(this) = objects(store, sql, &[SqlValue::Text(rid.clone())])?.pop() else {
         return Err(Error::NotFound(format!("no plan {rid}")));
     };
     let name = text(&this["name"]);
-    let Some(plan) = this.get("plan_id").filter(|p| truthy(p)).map(text) else {
+    if !this.get("plan_id").is_some_and(truthy) {
         return Err(invalid(format!("{name} isn't part of a plan, so there are no coming sessions to keep it for")));
-    };
-    let sql = "SELECT id FROM planned_sessions WHERE plan_id = ? AND name = ? AND local_date > ? AND id != ? \
-               AND (status IS NULL OR status = 'planned') ORDER BY start_ms, id";
-    let args = [plan, name.clone(), text(&this["local_date"]), rid.clone()].map(SqlValue::Text);
-    let coming: Vec<String> = objects(store, sql, &args)?.iter().map(|r| text(&r["id"])).collect();
+    }
+    let coming = coming(store, &rid)?;
     if coming.is_empty() {
         return Err(invalid(format!("there are no coming {name} sessions in its plan to keep the changes for")));
     }
     let blocks = writes::without_ids(&current["payload"]["blocks"]);
-    let mut out = vec![];
+    let mut next = vec![];
     for id in coming {
         let Some(then) = store.current("planned_session", &id)? else { continue };
         let mut payload = then["payload"].clone();
         payload["blocks"] = blocks.clone();
-        out.push(writes::replan_from(store, actor, &id, &then, payload, reason)?);
+        next.push((id, then, payload));
     }
-    Ok(out)
+    writes::replan_from(store, actor, next, reason)
 }

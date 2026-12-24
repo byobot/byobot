@@ -449,18 +449,20 @@ pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Re
     Ok(one(store.write(actor, &[change])?))
 }
 
-/// A planned session's next version, written over `current` (an event) for `reason`.
+/// Planned sessions' next versions, each from its id, its current event and its new payload, written together for
+/// `reason`.
 pub(crate) fn replan_from(
     store: &mut Store,
     actor: &Value,
-    rid: &str,
-    current: &Value,
-    payload: Value,
+    next: Vec<(String, Value, Value)>,
     reason: Option<&str>,
-) -> Result<Value> {
-    let mut change = planned(store, rid, payload, Some(current))?;
-    change.reason = reason.map(String::from);
-    Ok(one(store.write(actor, &[change])?))
+) -> Result<Vec<Value>> {
+    let mut changes = vec![];
+    for (rid, current, payload) in next {
+        let change = planned(store, &rid, payload, Some(&current))?;
+        changes.push(Change { reason: reason.map(String::from), ..change });
+    }
+    store.write(actor, &changes)
 }
 
 /// A planned session's version made from `current` (an event): parts keep their ids, and only what it names that
@@ -550,6 +552,18 @@ pub(crate) fn without_ids(blocks: &Value) -> Value {
         }
     }
     blocks
+}
+
+/// A planned session's payload without its exercises' notes.
+pub(crate) fn without_notes(payload: &Value) -> Value {
+    let mut out = payload.clone();
+    let blocks = out.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten();
+    for effort in blocks.flat_map(|b| b.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten()) {
+        if let Some(e) = effort.as_object_mut() {
+            e.shift_remove("notes");
+        }
+    }
+    out
 }
 
 /// The payload of planned session `rid` for the same session as `from`, `days` later. It is planned again even if
