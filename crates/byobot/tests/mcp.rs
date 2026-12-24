@@ -204,7 +204,7 @@ fn the_guide_is_a_resource_and_the_weekly_plan_a_prompt() {
     assert!(text.contains("`coaching`"));
 }
 
-/// How to train is for the person and their agent. What byobot tells an agent only says how byobot works.
+/// How to train is for the person and their agent. What byobot tells an agent is how to use byobot.
 #[test]
 fn nothing_an_agent_is_told_says_how_to_train() {
     const ADVICE: [&str; 8] = [
