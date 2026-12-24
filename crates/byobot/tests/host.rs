@@ -482,6 +482,29 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
     }
 }
 
+#[test]
+fn a_request_that_doesnt_say_its_size_is_taken_up_to_512_kib() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let app = sign_in(&server, "guest", "read");
+    let ask = |spaces: usize| {
+        let body = format!("{}{{}}", " ".repeat(spaces));
+        server.raw(
+            format!(
+                "POST /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\
+                 Transfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+                token(&app),
+                body.len()
+            )
+            .as_bytes(),
+        )
+    };
+    assert!(ask(500 << 10).starts_with("HTTP/1.1 200"));
+    let refused = ask(600 << 10);
+    assert!(refused.starts_with("HTTP/1.1 400") && refused.contains("512 KiB without a Content-Length"), "{refused}");
+}
+
 /// Every command the server offers. A new one is added here and to `hostile`.
 const SERVED: [&str; 31] = [
     "coaching",
