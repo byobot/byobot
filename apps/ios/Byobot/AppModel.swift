@@ -74,11 +74,19 @@ final class AppModel: ObservableObject {
     static let backgroundSync = "io.github.byobot.sync"
 
     private init() {
-        let account = Keychain.account()
+        let account = Self.installedAccount()
         signedIn = SignedIn(account) { try Keychain.save($0) }
         server = account?.server
         opening = Task { await open() }
         strap.onBeat = { [weak self] in self?.beat($0) }
+    }
+
+    /// The account this phone is signed in with. The Keychain outlives a deleted app, so one from before this install
+    /// is forgotten: its logbook went with the app.
+    private static func installedAccount() -> Account? {
+        guard let dir = url(directory), !FileManager.default.fileExists(atPath: dir.path) else { return Keychain.account() }
+        try? Keychain.save(nil)
+        return nil
     }
 
     static var version: String? { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String }
@@ -282,6 +290,7 @@ final class AppModel: ObservableObject {
         syncSoon?.cancel()
         clearWorkout()
         store = nil
+        syncRun?.cancel()
         await syncRun?.value
         hasLogbook = false
         book = Book()
