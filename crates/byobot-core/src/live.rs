@@ -2,11 +2,12 @@
 //! plan once the session started are the workout's changes; the plan as it stood then is what they change from. The
 //! same changes can be made to a planned session before its workout starts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Map, Value, json};
 
+use crate::combine::{self, Next};
 use crate::contract::{text, truthy};
 use crate::error::{Error, Result, invalid};
 use crate::hlc::Reading;
@@ -70,7 +71,7 @@ fn plan_of(store: &Store, planned_session: Option<&str>) -> Result<Plan> {
             (id.clone(), logged(store, "planned_session_id", id.clone())?, format!("planned_session {id}"))
         }
     };
-    if store.record("planned_session", &id)?.is_some_and(|r| r.conflict) {
+    if combine::versions(store, &id)?.is_none() {
         return Err(Error::Conflict(format!("planned_session {id} has a conflict; `resolve` it first")));
     }
     let current = store.current("planned_session", &id)?.ok_or_else(|| Error::NotFound(format!("no plan {id}")))?;
@@ -86,7 +87,7 @@ fn changes(store: &Store, live: &Live, rid: &str) -> Result<(Option<Value>, Vec<
     Ok((base, after))
 }
 
-fn efforts(payload: &Value) -> impl Iterator<Item = &Value> {
+pub(crate) fn efforts(payload: &Value) -> impl Iterator<Item = &Value> {
     payload["blocks"].as_array().into_iter().flatten().flat_map(|b| b["efforts"].as_array().into_iter().flatten())
 }
 
@@ -140,7 +141,7 @@ fn summary(store: &Store, event: &Value) -> Result<Value> {
     Ok(out)
 }
 
-fn efforts_mut(payload: &mut Value) -> impl Iterator<Item = &mut Value> {
+pub(crate) fn efforts_mut(payload: &mut Value) -> impl Iterator<Item = &mut Value> {
     let blocks = payload.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten();
     blocks.flat_map(|b| b.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten())
 }
@@ -180,7 +181,7 @@ fn targeted(before: &Value, after: &Value) -> Vec<Value> {
         let (from, to) = (&then["metrics"], &now["metrics"]);
         let codes = [from, to].into_iter().filter_map(Value::as_object).flat_map(Map::keys);
         let diff: Map<String, Value> = codes
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .filter(|code| from.get(*code) != to.get(*code))
             .map(|code| (code.clone(), json!({"from": from.get(code), "to": to.get(code)})))
@@ -268,7 +269,12 @@ pub fn now(store: &Store) -> Result<Value> {
             e["planned_activity_id"] = own.clone().into();
         }
     }
-    let changes = after.iter().map(|e| summary(store, e)).collect::<Result<Vec<_>>>()?;
+    let mut batches = BTreeSet::new();
+    let written = after
+        .iter()
+        .filter(|e| !combine::wrote(e))
+        .filter(|e| e["batch"].is_null() || batches.insert(text(&e["batch"])));
+    let changes = written.map(|e| summary(store, e)).collect::<Result<Vec<_>>>()?;
     if let Some(whole) =
         plan["links"]["part_of"]["id"].as_str().map(|id| review::plan(store, id)).transpose()?.flatten()
     {
@@ -303,7 +309,7 @@ pub fn swap(
     let ids: Vec<String> = match block {
         Some(block) => {
             let parts: Vec<&Value> = block["efforts"].as_array().into_iter().flatten().collect();
-            let kinds: std::collections::BTreeSet<String> = parts.iter().map(|e| text(&e["activity_id"])).collect();
+            let kinds: BTreeSet<String> = parts.iter().map(|e| text(&e["activity_id"])).collect();
             if kinds.len() > 1 {
                 return Err(invalid(format!("{effort} is a superset: swap one of its exercises")));
             }
@@ -331,10 +337,10 @@ pub fn swap(
                 m
             }),
         };
-        take(e, "metrics", metrics.filter(|m| m.as_object().is_some_and(|m| !m.is_empty())));
-        take(e, "notes", back.and_then(|o| o.get("notes")).cloned());
+        put_or_take(e, "metrics", metrics.filter(|m| m.as_object().is_some_and(|m| !m.is_empty())));
+        put_or_take(e, "notes", back.and_then(|o| o.get("notes")).cloned());
     }
-    writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
+    writes::replan_from(store, actor, vec![Next::new(store, rid, current, payload, &[])?], reason)
 }
 
 /// Move what `id` names to `position`, counting from 1: a block, with every exercise in it, among the blocks; an
@@ -372,7 +378,7 @@ pub fn move_to(
     }
     let moved = list.remove(at);
     list.insert(to, moved);
-    writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
+    writes::replan_from(store, actor, vec![Next::new(store, rid, current, payload, &[])?], reason)
 }
 
 /// The sessions of the same name as planned session `rid` still to come in its plan, not started.
@@ -385,7 +391,8 @@ fn coming(store: &Store, rid: &str) -> Result<Vec<String>> {
     Ok(objects(store, sql, &[SqlValue::Text(rid.into())])?.iter().map(|r| text(&r["id"])).collect())
 }
 
-fn take(part: &mut Value, key: &str, value: Option<Value>) {
+/// `part` with `value` at `key`, or without the key.
+pub(crate) fn put_or_take(part: &mut Value, key: &str, value: Option<Value>) {
     let Some(part) = part.as_object_mut() else { return };
     match value {
         Some(v) => part.insert(key.into(), v),
@@ -413,36 +420,38 @@ fn places(payload: &Value, activity: &str, cardio: bool) -> Vec<Vec<String>> {
     out
 }
 
-/// A change to an exercise's note, at one of the places it comes up. Either may be none.
+/// A change to an exercise's note, at one of the places it comes up.
 struct Note<'a> {
     activity: String,
     cardio: bool,
     place: usize,
-    from: Option<String>,
+    /// What it was: more than one while two writers' notes differ, and null for none.
+    from: Vec<Value>,
     to: Option<&'a str>,
 }
 
 impl<'a> Note<'a> {
-    fn new(store: &Store, payload: &Value, id: &str, to: &'a str) -> Result<Note<'a>> {
-        let e = efforts(payload).find(|e| text(&e["id"]) == id).unwrap_or(&Value::Null);
-        let activity = text(&e["activity_id"]);
+    fn new(store: &Store, plan: &str, payload: &Value, id: &str, to: &'a str) -> Result<Note<'a>> {
+        let activity = activities(payload).remove(id).unwrap_or_default();
         let sql = "SELECT 1 FROM activities, json_each(tags) WHERE activities.id = ? AND json_each.value = 'cardio'";
         let cardio = !objects(store, sql, &[SqlValue::Text(activity.clone())])?.is_empty();
         let place = places(payload, &activity, cardio).iter().position(|p| p.iter().any(|e| e == id));
+        let versions = combine::versions(store, plan)?.unwrap_or_default();
+        let from = versions.iter().filter_map(|v| combine::notes(&v["payload"]).remove(id)).collect();
         let to = Some(to).filter(|t| !t.trim().is_empty());
-        Ok(Note { activity, cardio, place: place.unwrap_or_default(), from: e["notes"].as_str().map(String::from), to })
+        Ok(Note { activity, cardio, place: place.unwrap_or_default(), from, to })
     }
 
-    /// `payload` with the note on each set there that had the one before; None if that changes nothing.
-    fn on(&self, payload: &Value) -> Option<Value> {
-        let place = places(payload, &self.activity, self.cardio).into_iter().nth(self.place)?;
-        let mut out = payload.clone();
+    /// `payload` with the note on each set there that had the one before, and those sets.
+    fn on(&self, payload: Value) -> (Value, Vec<String>) {
+        let mut place = places(&payload, &self.activity, self.cardio).into_iter().nth(self.place).unwrap_or_default();
+        let before = combine::notes(&payload);
+        place.retain(|id| before.get(id).is_some_and(|n| self.from.contains(n)));
+        let mut out = payload;
         for e in efforts_mut(&mut out).filter(|e| place.contains(&text(&e["id"]))) {
-            if e["notes"].as_str() == self.from.as_deref() {
-                take(e, "notes", self.to.map(Value::from));
-            }
+            put_or_take(e, "notes", self.to.map(Value::from));
         }
-        (out != *payload).then_some(out)
+        (out, place)
     }
 }
 
@@ -511,21 +520,20 @@ pub fn change(
         }
     }
     let part = members.first().filter(|_| block_id == id).map_or(id, String::as_str);
-    let note = notes.map(|to| Note::new(store, &payload, part, to)).transpose()?;
-    payload = note.as_ref().and_then(|n| n.on(&payload)).unwrap_or(payload);
-    if payload == current["payload"] {
+    let note = notes.map(|to| Note::new(store, &rid, &payload, part, to)).transpose()?;
+    let (payload, noted) = note.as_ref().map_or((payload.clone(), vec![]), |n| n.on(payload));
+    let mut next = vec![Next::new(store, rid.clone(), current, payload, &noted)?];
+    if next[0].changes_nothing() {
         return Err(invalid(format!("that changes nothing in {id}")));
     }
-    let mut next = vec![(rid.clone(), current, payload)];
     if let Some(note) = note {
         for id in coming(store, &rid)? {
-            if let Some(then) = store.current("planned_session", &id)?
-                && let Some(payload) = note.on(&then["payload"])
-            {
-                next.push((id, then, payload));
-            }
+            let Some(then) = store.current("planned_session", &id)? else { continue };
+            let (payload, noted) = note.on(then["payload"].clone());
+            next.push(Next::new(store, id, then, payload, &noted)?);
         }
     }
+    next.retain(|n| !n.changes_nothing());
     writes::replan_from(store, actor, next, reason)
 }
 
@@ -589,7 +597,7 @@ pub fn add(
             .ok_or_else(|| invalid(format!("position runs from 1 to {}", list.len() + 1)))?,
     };
     list.insert(at, item);
-    writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
+    writes::replan_from(store, actor, vec![Next::new(store, rid, current, payload, &[])?], reason)
 }
 
 /// Take `id`, a block or a planned effort with no sets logged, out of the workout. A block left with no efforts goes
@@ -626,7 +634,7 @@ pub fn remove(
     if blocks.is_empty() {
         return Err(invalid("a workout keeps at least one exercise"));
     }
-    writes::replan_from(store, actor, vec![(rid, current, payload)], reason)
+    writes::replan_from(store, actor, vec![Next::new(store, rid, current, payload, &[])?], reason)
 }
 
 /// Copy the workout in progress, or a planned session not started yet, as it stands onto the sessions of the same
@@ -656,7 +664,7 @@ pub fn keep(
         let Some(then) = store.current("planned_session", &id)? else { continue };
         let mut payload = then["payload"].clone();
         payload["blocks"] = blocks.clone();
-        next.push((id, then, payload));
+        next.push(Next::new(store, id, then, payload, &[])?);
     }
     writes::replan_from(store, actor, next, reason)
 }

@@ -27,7 +27,9 @@ Phone clocks drift and people log on planes. byobot can't order changes by the c
 
 ## Conflicts
 
-Each change names the version it started from. Two changes can start from the same version. Say your phone is offline while your agent edits the same plan. byobot then keeps both and marks a conflict. Reads show the newer change with a flag on it until you choose one. Neither change is thrown away.
+Each change names the version it started from. Two changes can start from the same version. Say your phone is offline while you rename a gym and your agent renames it too. byobot then keeps both and marks a conflict. Reads show the newer change with a flag on it until you choose one. Neither change is thrown away.
+
+A planned workout has many parts. When two changes touch different parts your server combines them. You can write a note on your squats while your agent lowers their weight and both stay. You choose only when both changed the same part.
 
 ## Plans that repeat
 

@@ -13,6 +13,7 @@ mod scale;
 mod scenarios;
 mod world;
 
+mod combine;
 mod convergence;
 mod crash;
 mod durability;
