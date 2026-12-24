@@ -32,7 +32,7 @@ HealthKit works with a free or paid Apple developer account. Xcode signs the wid
 
 ## TestFlight
 
-Build from a commit on main whose iPhone workflow run passed. With a paid account, pick Any iOS Device, then Product > Archive. In the Organizer, Distribute App > TestFlight Internal Only uploads it. `Byobot/PrivacyInfo.xcprivacy` declares the system APIs the app and its SQLite use, which App Store Connect checks on upload.
+Build from a commit on main whose iPhone workflow run passed. With a paid account, pick Any iOS Device, then Product > Archive. In the Organizer, Distribute App > App Store Connect uploads it. A build uploaded as TestFlight Internal Only can never go to testers outside your team. `Byobot/PrivacyInfo.xcprivacy` declares what the app sends to your server and the system APIs it and its SQLite use. App Store Connect checks it on upload.
 
 **Look around with sample data**, on Today or in Settings, opens a sample plan and history in a store of its own, for App Review or a first look. Settings has Leave the demo.
 
