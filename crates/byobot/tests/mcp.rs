@@ -201,7 +201,49 @@ fn the_guide_is_a_resource_and_the_weekly_plan_a_prompt() {
     let plan = c.ask("prompts/get", json!({"name": "weekly_plan", "arguments": {"goal": "a first pull-up"}}));
     let text = plan["result"]["messages"][0]["content"]["text"].as_str().unwrap();
     assert!(text.contains("My goal: a first pull-up"));
-    assert!(text.contains("`coaching`"));
+    assert!(text.contains("`planning`"));
+}
+
+/// How to train is for the person and their agent. What byobot tells an agent is how to use byobot.
+#[test]
+fn nothing_an_agent_is_told_says_how_to_train() {
+    const ADVICE: [&str; 8] = [
+        "adding work",
+        "balance weekly",
+        "cautious",
+        "ease off",
+        "lighter",
+        "my coach",
+        "progress an exercise",
+        "raise weights",
+    ];
+    let advice = |text: &str| ADVICE.into_iter().filter(|a| text.to_lowercase().contains(a)).collect::<Vec<_>>();
+    for planted in [
+        "Look at sleep and recovery before adding work.",
+        "Balance weekly sets per muscle.",
+        "Give it a load, even a cautious first guess.",
+        "Ease off after poor recovery.",
+        "At a new gym start lighter.",
+        "You are my coach.",
+        "Progress an exercise from its sets there.",
+        "Raise weights or distance from week to week.",
+    ] {
+        assert_eq!(advice(planted).len(), 1, "{planted}");
+    }
+
+    let home = Home::new();
+    let (mut c, info) = Client::start(&home, &[], LATEST);
+    let guide = Client::answer(&c.call("planning", json!({})));
+    let told = [
+        ("the instructions", info["result"]["instructions"].to_string()),
+        ("the tools", c.ask("tools/list", json!({}))["result"].to_string()),
+        ("the guide to plans", guide["planning"].to_string()),
+        ("the guide to tables", c.ask("resources/read", json!({"uri": "byobot://guide"}))["result"].to_string()),
+        ("the prompt", c.ask("prompts/get", json!({"name": "weekly_plan"}))["result"].to_string()),
+    ];
+    for (what, text) in told {
+        assert_eq!(advice(&text), Vec::<&str>::new(), "{what}");
+    }
 }
 
 /// The same mistake gets the same error from the command line and over MCP.

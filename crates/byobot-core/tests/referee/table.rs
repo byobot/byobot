@@ -574,9 +574,9 @@ fn the_guide_describes_every_table_view_and_column_and_its_examples_run() {
 }
 
 #[test]
-fn the_plan_in_coaching_is_one_log_takes() {
+fn the_guide_s_plan_is_one_log_takes() {
     let mut s = bench();
-    let text = s.run("coaching", json!({}))["coaching"].as_str().unwrap().to_string();
+    let text = s.run("planning", json!({}))["planning"].as_str().unwrap().to_string();
     let example = text.split("```json").nth(1).unwrap().split("```").next().unwrap();
     s.run("log", serde_json::from_str(example).unwrap());
     let plan = &s.run("review", json!({}))["plans"][0];
