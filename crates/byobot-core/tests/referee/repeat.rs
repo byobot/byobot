@@ -236,6 +236,15 @@ fn a_session_taken_out_stays_out() {
 }
 
 #[test]
+fn a_session_taken_out_on_its_day_is_back_the_week_after() {
+    let mut w = a_week();
+    w.at("12-07T07:00");
+    w.remove("12-07 legs");
+    w.at("12-10T07:00");
+    assert_eq!(w.at("12-14T07:00"), ["12-10 run", "12-14 legs", "12-17 run", "12-21 legs"]);
+}
+
+#[test]
 fn a_week_off_is_each_session_moved_a_week_on() {
     let mut w = a_week();
     w.at("12-10T07:00");
