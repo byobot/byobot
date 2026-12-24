@@ -100,29 +100,16 @@ struct WorkoutOverview: View {
 
     @ViewBuilder
     private func warmUpCard(_ station: Station) -> some View {
-        OverviewHeader(title: "Warm-up")
-        let done = station.slots.filter { $0.logged != nil }.count
-        let meta = station.done ? "\(Format.drills(station.slots.count)) · done"
-            : (running && done > 0 ? "\(done)/\(station.slots.count) drills"
-               : (warmUpSkipped ? "Skipped" : Format.drills(station.slots.count)))
-        OverviewRow(number: 0, name: "Warm-up", meta: meta, done: station.done)
-            .contentShape(Rectangle())
-            .onTapGesture { open(station.id) }
-            .cardRow(top: true, bottom: false, divider: true)
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if editable && !station.started && !workout.rows.isEmpty {
-                    Button("Delete", role: .destructive) {
-                        model.remove([station.id], in: plannedId, saying: "Warm-up removed")
-                    }
-                    .tint(Style.dangerFill)
-                }
-            }
-            .identifier(.workoutWarmUp)
+        OverviewHeader(title: "Warm-up", trailing: drillCount(station)).identifier(.workoutWarmUp)
         ForEach(Array(station.slots.enumerated()), id: \.element.id) { index, slot in
             DrillRow(workout: workout, slot: slot, swap: editable ? swap : nil) {
-                if editable && slot.logged == nil { typing = workout.targets(of: slot.effort).first }
+                if running {
+                    open(station.id)
+                } else if editable {
+                    typing = workout.targets(of: slot.effort).first
+                }
             }
-            .cardRow(top: false, bottom: !editable && index == station.slots.count - 1,
+            .cardRow(top: index == 0, bottom: !editable && index == station.slots.count - 1,
                      divider: editable || index < station.slots.count - 1)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if editable && slot.logged == nil {
@@ -145,6 +132,13 @@ struct WorkoutOverview: View {
                 .cardRow(top: false, bottom: true)
                 .identifier(.workoutAddDrill)
         }
+    }
+
+    private func drillCount(_ station: Station) -> String {
+        let done = station.slots.filter { $0.logged != nil }.count
+        let drills = Format.drills(station.slots.count)
+        if warmUpSkipped && done == 0 { return "Skipped" }
+        return running ? "\(done)/\(drills)" : drills
     }
 
     private func setCount(_ rows: [WorkoutRow]) -> String {
@@ -285,13 +279,12 @@ private struct RowView: View {
     }
 }
 
-/// A warm-up drill under the warm-up's row, in from the number column.
+/// A warm-up drill, its name in line with the exercises'.
 private struct DrillRow: View {
     let workout: Workout
     let slot: Slot
     let swap: ((Swapping) -> Void)?
-    /// Tapped to type its time or reps.
-    let type: () -> Void
+    let tap: () -> Void
 
     var body: some View {
         HStack(spacing: Space.m) {
@@ -308,7 +301,7 @@ private struct DrillRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture(perform: type)
+            .onTapGesture(perform: tap)
             .accessibilityElement(children: .combine)
             .identifier(AccessibilityId.child(.workoutDrill, slot.effort.id))
             if let swap {
