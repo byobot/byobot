@@ -19,6 +19,11 @@ rusqlite.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.0"
 uuid = { version = "1.26.1", features = ["v5", "v7"] }
+zeroize = "1.9.2"
+
+[features]
+# Stores encrypted under a key, which a server keeps. A phone's store lies under iOS's own file protection.
+locked = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 
 [lints]
 workspace = true

@@ -69,7 +69,7 @@ impl Store {
     /// main thread.
     #[uniffi::constructor]
     pub fn open(path: String) -> Result<Arc<Store>, Failure> {
-        let store = table::open(path.as_ref())?;
+        let store = table::open(path)?;
         Ok(Arc::new(Store { store: Mutex::new(store), generation: AtomicU64::new(0) }))
     }
 
@@ -171,7 +171,7 @@ mod tests {
         }
 
         fn server(&self, name: &str) -> table::Store {
-            table::open(&self.0.join(format!("{name}.db"))).unwrap()
+            table::open(self.0.join(format!("{name}.db"))).unwrap()
         }
     }
 

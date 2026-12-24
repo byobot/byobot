@@ -1023,7 +1023,7 @@ fn a_store_is_readable_by_its_owner_alone() {
 #[test]
 fn each_new_store_gets_its_own_key_and_device_id() {
     let d = Scratch::new();
-    let open = |name: &str| Store::open(&d.0.join(name), Options::new().unwrap()).unwrap();
+    let open = |name: &str| Store::open(d.0.join(name), Options::new().unwrap()).unwrap();
     let (a, b) = (open("a.db"), open("b.db"));
     assert_ne!(a.store_key(), b.store_key());
     assert_eq!(a.store_key().len(), 32);

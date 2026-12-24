@@ -9,6 +9,7 @@ pub mod error;
 mod hlc;
 pub mod ids;
 mod index;
+pub(crate) mod key;
 pub mod library;
 mod live;
 mod mappers;
