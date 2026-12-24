@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use tracing::Instrument;
 
 use super::accounts::Access;
-use super::{Host, Served, TOOLS, oauth, whoop};
+use super::{Host, Served, TOOLS, connections, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
 use crate::owner::{Owner, WAITING};
@@ -60,6 +60,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/account/invite", post(invite))
         .route("/api/{name}", post(api))
         .route_service("/mcp", mcp_service)
+        .merge(connections::routes())
         .layer(DefaultBodyLimit::disable())
         .layer(middleware::from_fn_with_state(host.clone(), sign_in));
     Router::new().merge(open).merge(signed_in).layer(middleware::from_fn(deadline)).with_state(host)
@@ -214,7 +215,7 @@ async fn invite(request: Request) -> Response {
 }
 
 /// `f` on a blocking thread.
-async fn blocking(f: impl FnOnce() -> Result<Value, Error> + Send + 'static) -> Result<Value, Error> {
+pub async fn blocking(f: impl FnOnce() -> Result<Value, Error> + Send + 'static) -> Result<Value, Error> {
     tokio::task::spawn_blocking(f).await.unwrap_or_else(|_| Err(Error::Store("the request stopped".into())))
 }
 
@@ -303,7 +304,7 @@ async fn front(State(host): State<Arc<Host>>) -> Response {
 }
 
 /// A signed-in request's body. Read before any refusal, so the client can reuse the connection.
-async fn body_json(request: Request) -> Result<Value, Error> {
+pub async fn body_json(request: Request) -> Result<Value, Error> {
     let bytes: Bytes = axum::body::to_bytes(request.into_body(), usize::MAX).await.map_err(|_| {
         let (most, unsized_most) = (BODY >> 20, UNSIZED >> 10);
         Error::Invalid(format!("a request body is at most {most} MiB, or {unsized_most} KiB without a Content-Length"))
@@ -314,7 +315,7 @@ async fn body_json(request: Request) -> Result<Value, Error> {
     serde_json::from_slice(&bytes).map_err(|e| Error::Invalid(format!("the body isn't JSON: {e}")))
 }
 
-fn answer(result: Result<Value, Error>) -> Response {
+pub fn answer(result: Result<Value, Error>) -> Response {
     match result {
         Ok(out) => Json(out).into_response(),
         Err(e) => refusal(&e),
