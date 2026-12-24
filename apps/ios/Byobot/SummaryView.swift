@@ -13,18 +13,22 @@ struct SummaryView: View {
     var body: some View {
         List {
             Section {
-                VStack(spacing: 16) {
-                    Turtle(face: .happy, cell: 3)
-                    HStack {
-                        if summary.total > 0 {
-                            Stat(value: "\(summary.done)/\(summary.total)", label: "sets", identifier: .summarySets)
-                        }
-                        if let duration = summary.duration {
-                            Stat(value: CardioFormat.duration(duration), label: "time", identifier: .summaryTime)
-                        }
+                HStack {
+                    if summary.total > 0 {
+                        Stat(value: "\(summary.done)/\(summary.total)", label: "sets", identifier: .summarySets)
+                    }
+                    if let duration = summary.duration {
+                        Stat(value: CardioFormat.duration(duration), label: "time", identifier: .summaryTime)
                     }
                 }
                 .frame(maxWidth: .infinity)
+            } header: {
+                HStack(alignment: .lastTextBaseline, spacing: Space.m) {
+                    Text("Done!").font(.screenTitle).foregroundStyle(Style.text).accessibilityAddTraits(.isHeader)
+                    Turtle(face: .happy, cell: 2)
+                }
+                .textCase(nil)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.m, trailing: 0))
             }
             ForEach(summary.cardio) { cardio in
                 Section(cardio.name) {
@@ -58,7 +62,7 @@ struct SummaryView: View {
                 }
             }
         }
-        .navigationTitle("done")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             SheetButton("Close", .confirmationAction, id: .summaryClose) { dismiss() }
         }
