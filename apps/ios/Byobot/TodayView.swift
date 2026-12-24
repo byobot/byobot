@@ -42,7 +42,7 @@ struct TodayView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if let next {
-                    BottomAction {
+                    BottomAction(aboveTabBar: true) {
                         Button {
                             model.start(next)
                             path.append(next.id)

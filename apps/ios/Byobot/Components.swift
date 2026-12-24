@@ -187,15 +187,16 @@ struct SheetButton: ToolbarContent {
     }
 }
 
-/// A screen's main action, pinned above the tab bar with the page fading in behind it.
+/// A screen's main action, pinned at the bottom with the page fading in behind it.
 struct BottomAction<Content: View>: View {
+    var aboveTabBar = false
     @ViewBuilder var content: Content
 
     var body: some View {
         content
             .padding(.horizontal, Space.page)
             .padding(.top, Space.xl)
-            .padding(.bottom, Space.s)
+            .padding(.bottom, aboveTabBar ? Space.tabBar : Space.s)
             .background(LinearGradient(stops: [.init(color: Style.background.opacity(0), location: 0),
                                                .init(color: Style.background, location: 0.34)],
                                        startPoint: .top, endPoint: .bottom))
