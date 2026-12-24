@@ -102,8 +102,8 @@ fn activities(payload: &Value) -> BTreeMap<String, String> {
     efforts(payload).map(|e| (text(&e["id"]), text(&e["activity_id"]))).collect()
 }
 
-/// What one change did: the exercises it swapped, the targets it changed, whether it moved any, and whether it
-/// changed anything else.
+/// What one change did: the exercises it swapped, the targets and notes it changed, whether it moved any, and whether
+/// it changed anything else.
 fn summary(store: &Store, event: &Value) -> Result<Value> {
     let prev = event["prev"].as_array().and_then(|p| p.first()).map(text);
     let before = match prev {
@@ -131,10 +131,14 @@ fn summary(store: &Store, event: &Value) -> Result<Value> {
     let moved = same && order(&before) != order(after);
     let swaps = swaps_taken(&before, after);
     let targeted = targeted(&swaps, after);
-    let edited = same && without_order(&targets_taken(&swaps, after)) != without_order(after);
+    let rest = |payload: &Value| writes::without_notes(&without_order(payload));
+    let edited = same && rest(&targets_taken(&swaps, after)) != rest(after);
+    let (said, says) = (combine::notes(&swaps), combine::notes(after));
+    let noted: Vec<&String> =
+        says.iter().filter(|(id, n)| said.get(*id).is_some_and(|was| was != *n)).map(|(id, _)| id).collect();
     let mut out = json!({"event_id": event["id"], "at": event["ts"], "by": event["actor"],
         "device_id": event["device_id"], "swapped": swapped, "targeted": targeted, "added": added,
-        "removed": removed, "moved": moved, "edited": edited});
+        "removed": removed, "moved": moved, "noted": noted, "edited": edited});
     if let Some(reason) = event.get("reason").filter(|r| truthy(r)) {
         out["reason"] = reason.clone();
     }

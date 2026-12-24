@@ -573,7 +573,8 @@ fn a_note_goes_on_an_exercise_s_sets_here_and_in_the_coming_sessions() {
         assert_eq!(notes(&mut gym, id), all, "the bench's page, not the row or the bench later on");
     }
     assert_eq!(gym.now()["changes"].as_array().unwrap().len(), 1);
-    assert_eq!(gym.now()["changes"][0]["edited"], true);
+    let change = &gym.now()["changes"][0];
+    assert_eq!((&change["noted"], &change["edited"]), (&json!(["bench", "warm"]), &json!(false)));
 
     gym.run(&me(), "undo", json!({"event_id": out["events"][0]["id"]}));
     for id in [PLAN, LATER[0], LATER[1]] {
