@@ -1,0 +1,282 @@
+//! Changes two writers made at once to a planned session, combined part by part: a block, an exercise, a target. What
+//! only one of them changed stands, so your note and your agent's new weight both do. Where both changed one part in
+//! different ways it stays a conflict, except an exercise's note: the rest combines, and the session keeps a version
+//! for each note until you pick one.
+//!
+//! The server does it as it takes a phone's events, so the phone gets what they come to with the answer.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use serde_json::{Map, Value, json};
+
+use crate::canonical::same;
+use crate::contract::text;
+use crate::error::Result;
+use crate::live::{efforts, efforts_mut, put_or_take};
+use crate::store::{Change, Store};
+use crate::writes::without_notes;
+
+const KIND: &str = "planned_session";
+const REASON: &str = "changes made at once, combined";
+
+fn byobot() -> Value {
+    json!({"kind": "agent", "id": "byobot"})
+}
+
+/// Whether byobot wrote this version by combining others.
+pub(crate) fn wrote(event: &Value) -> bool {
+    event["actor"] == byobot() && event["reason"] == REASON
+}
+
+/// The planned session's current versions, the one that shows last, when they say the same but for their exercises'
+/// notes; None while they differ in more.
+pub(crate) fn versions(store: &Store, id: &str) -> Result<Option<Vec<Value>>> {
+    let heads = store.record(KIND, id)?.map(|r| r.heads).unwrap_or_default();
+    let held: Vec<Value> = heads.iter().filter_map(|h| store.event(h).transpose()).collect::<Result<_>>()?;
+    let rest = |e: &Value| without_notes(&e["payload"]);
+    let agree = held.iter().all(|e| e["op"] == "put") && held.windows(2).all(|w| same(&rest(&w[0]), &rest(&w[1])));
+    Ok(agree.then_some(held))
+}
+
+/// A planned session's next version, made from the one that shows; or, while notes for an exercise differ, one for each
+/// version it has, so each keeps its note.
+pub(crate) struct Next {
+    pub id: String,
+    /// The version each was made from, and what it says now.
+    pub made: Vec<(Value, Value)>,
+}
+
+impl Next {
+    /// `payload` is what `current` comes to. The notes of the efforts `noted` are as it has them in every version.
+    pub(crate) fn new(store: &Store, id: String, current: Value, payload: Value, noted: &[String]) -> Result<Next> {
+        let versions = versions(store, &id)?.unwrap_or_else(|| vec![current.clone()]);
+        let before = notes(&current["payload"]);
+        let made = versions.into_iter().map(|version| {
+            let theirs = notes(&version["payload"]);
+            let mut out = payload.clone();
+            for e in efforts_mut(&mut out) {
+                let id = text(&e["id"]);
+                let kept = !noted.contains(&id) && before.get(&id) == Some(&e["notes"]);
+                if let Some(note) = theirs.get(&id).filter(|_| kept) {
+                    put_or_take(e, "notes", Some(note.clone()).filter(|n| !n.is_null()));
+                }
+            }
+            (version, out)
+        });
+        Ok(Next { id, made: made.collect() })
+    }
+
+    pub(crate) fn changes_nothing(&self) -> bool {
+        self.made.iter().all(|(version, payload)| same(&version["payload"], payload))
+    }
+}
+
+/// Each planned effort's note, null where it has none, by its id.
+pub(crate) fn notes(payload: &Value) -> BTreeMap<String, Value> {
+    efforts(payload).map(|e| (text(&e["id"]), e["notes"].clone())).collect()
+}
+
+/// Combine what can be of the planned sessions `events` changed. One that can't be written, as when the disk is full or
+/// it grows too long, stays a conflict for the person.
+pub(crate) fn catch_up(store: &mut Store, events: &[Value]) {
+    let records = events.iter().map(|e| &e["record"]).filter(|r| r["kind"] == KIND);
+    for id in records.map(|r| text(&r["id"])).collect::<BTreeSet<_>>() {
+        settle(store, id).ok();
+    }
+}
+
+fn settle(store: &mut Store, id: String) -> Result<()> {
+    let Some(record) = store.record(KIND, &id)?.filter(|r| r.conflict && r.heads == r.tips) else { return Ok(()) };
+    let Some(payloads) = combined(&store.history(KIND, &id)?, &record.heads) else { return Ok(()) };
+    let change = |payload| Change {
+        kind: KIND.into(),
+        id: id.clone(),
+        op: "put".into(),
+        payload: Some(payload),
+        prev: Some(record.heads.clone()),
+        reason: Some(REASON.into()),
+        ..Change::default()
+    };
+    store.write(&byobot(), &payloads.into_iter().map(change).collect::<Vec<_>>()).map(drop)
+}
+
+/// What the versions `heads` in a record's `history` come to: one payload, or one for each note both changed. None when
+/// they can't be combined any further.
+fn combined(history: &[Value], heads: &[String]) -> Option<Vec<Value>> {
+    let held: BTreeMap<String, &Value> = history.iter().map(|e| (text(&e["id"]), e)).collect();
+    let payload = |id: &String| held.get(id).filter(|e| e["op"] == "put").map(|e| &e["payload"]);
+    let now: Vec<Option<&Value>> = heads.iter().map(|h| payload(h).map(Some)).collect::<Option<_>>()?;
+    let bases: Vec<Option<&Value>> = shared(&held, heads)
+        .iter()
+        .map(|b| payload(b).map(Some))
+        .collect::<Option<_>>()
+        .filter(|b: &Vec<_>| !b.is_empty())?;
+    let mut out: Vec<Value> = vec![];
+    for own in 0..now.len() {
+        let made = part(Shape::Session, &bases, &now, own).ok()??;
+        if !unique_ids(&made) {
+            return None;
+        }
+        if !out.iter().any(|o| same(o, &made)) {
+            out.push(made);
+        }
+    }
+    let nothing_new = out.iter().all(|o| now.iter().flatten().any(|n| same(o, n)));
+    (out.len() < now.len() || !nothing_new).then_some(out)
+}
+
+/// The latest versions that every one of `heads` was made from.
+fn shared(held: &BTreeMap<String, &Value>, heads: &[String]) -> Vec<String> {
+    let before = |from: &str| {
+        let (mut seen, mut stack) = (HashSet::new(), vec![from.to_string()]);
+        while let Some(id) = stack.pop() {
+            for prev in held.get(&id).into_iter().flat_map(|e| e["prev"].as_array().into_iter().flatten()) {
+                if seen.insert(text(prev)) {
+                    stack.push(text(prev));
+                }
+            }
+        }
+        seen
+    };
+    let mut all: Vec<HashSet<String>> = heads.iter().map(|h| before(h)).collect();
+    let mut common = all.pop().unwrap_or_default();
+    common.retain(|id| all.iter().all(|seen| seen.contains(id)));
+    let older: HashSet<String> = common.iter().flat_map(|id| before(id)).collect();
+    let mut latest: Vec<String> = common.into_iter().filter(|id| !older.contains(id)).collect();
+    latest.sort();
+    latest
+}
+
+fn unique_ids(payload: &Value) -> bool {
+    let mut seen = HashSet::new();
+    efforts(payload).all(|e| seen.insert(text(&e["id"])))
+}
+
+/// Both changed one part, in different ways.
+struct Clash;
+
+/// What a part comes to, none when it's gone.
+type Combined = std::result::Result<Option<Value>, Clash>;
+
+/// What a part of a planned session is made of.
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Session,
+    /// Blocks or efforts, each known by its id.
+    List,
+    Block,
+    Effort,
+    Targets,
+    Note,
+    /// One value, such as a target or a day.
+    Whole,
+}
+
+impl Shape {
+    fn of(self, key: &str) -> Shape {
+        match (self, key) {
+            (Shape::Session, "blocks") | (Shape::Block, "efforts") => Shape::List,
+            (Shape::Block | Shape::Effort, "metrics") => Shape::Targets,
+            (Shape::Effort, "notes") => Shape::Note,
+            _ => Shape::Whole,
+        }
+    }
+}
+
+type Held<'a> = Option<&'a Value>;
+
+fn among(values: &[Held], v: Held) -> bool {
+    values.iter().any(|b| match (b, v) {
+        (Some(b), Some(v)) => same(b, v),
+        (None, None) => true,
+        _ => false,
+    })
+}
+
+/// What one part comes to: what the versions `now` that changed it say, `bases` being what they were made from. Each may
+/// lack it. A note they each rewrote comes to the one in the version at `own`.
+fn part(shape: Shape, bases: &[Held], now: &[Held], own: usize) -> Combined {
+    let mut changed: Vec<Held> = vec![];
+    for v in now.iter().filter(|v| !among(bases, **v)) {
+        if !among(&changed, *v) {
+            changed.push(*v);
+        }
+    }
+    match changed[..] {
+        [] if now.iter().all(|v| among(&now[..1], *v)) => return Ok(now[0].cloned()),
+        [one] => return Ok(one.cloned()),
+        _ => {}
+    }
+    let swapped =
+        |vs: &[Held]| vs.windows(2).any(|w| w[0].map(|e| &e["activity_id"]) != w[1].map(|e| &e["activity_id"]));
+    match shape {
+        Shape::Note => {
+            let written = changed.iter().copied().flatten().next();
+            Ok(now[own].filter(|n| written.is_none() || !among(bases, Some(n))).or(written).cloned())
+        }
+        Shape::Effort if swapped(now) => Err(Clash),
+        Shape::Whole => Err(Clash),
+        Shape::List => list(bases, now, own),
+        _ => fields(shape, bases, now, own),
+    }
+}
+
+/// An object, each of its fields a part of its own.
+fn fields(shape: Shape, bases: &[Held], now: &[Held], own: usize) -> Combined {
+    let now: Vec<&Map<String, Value>> =
+        now.iter().map(|v| v.and_then(Value::as_object)).collect::<Option<_>>().ok_or(Clash)?;
+    let mut out = Map::new();
+    let keys = now.iter().flat_map(|m| m.keys());
+    for key in keys.collect::<BTreeSet<_>>() {
+        let was: Vec<Held> = bases.iter().map(|b| b.and_then(|b| b.get(key))).collect();
+        let is: Vec<Held> = now.iter().map(|n| n.get(key)).collect();
+        if let Some(v) = part(shape.of(key), &was, &is, own)? {
+            out.insert(key.clone(), v);
+        }
+    }
+    Ok(Some(out.into()))
+}
+
+/// The ids in a list of blocks or efforts, in order.
+fn ids(list: Held<'_>) -> Option<Vec<&str>> {
+    list?.as_array()?.iter().map(|i| i["id"].as_str()).collect()
+}
+
+fn with_id<'a>(list: Held<'a>, id: &str) -> Held<'a> {
+    list?.as_array()?.iter().find(|i| i["id"] == id)
+}
+
+/// Blocks or efforts by id. One a version added goes after what it followed there, or last if it was last. One it took
+/// out goes, and an order only one version changed stands.
+fn list(bases: &[Held], now: &[Held], own: usize) -> Combined {
+    let orders: Vec<Vec<&str>> = now.iter().map(|v| ids(*v)).collect::<Option<_>>().ok_or(Clash)?;
+    let mut made: BTreeMap<&str, Value> = BTreeMap::new();
+    for id in orders.iter().flatten().copied().collect::<BTreeSet<_>>() {
+        let was: Vec<Held> = bases.iter().map(|b| with_id(*b, id)).collect();
+        let is: Vec<Held> = now.iter().map(|n| with_id(*n, id)).collect();
+        let shape = if is.iter().flatten().any(|v| v.get("efforts").is_some()) { Shape::Block } else { Shape::Effort };
+        if let Some(v) = part(shape, &was, &is, own)? {
+            made.insert(id, v);
+        }
+    }
+    let shared = |id: &&str| made.contains_key(id) && orders.iter().all(|o| o.contains(id));
+    let order = |o: &[&str]| json!(o.iter().copied().filter(|id| shared(id)).collect::<Vec<_>>());
+    let was: Vec<Value> = bases.iter().filter_map(|b| ids(*b)).map(|o| order(&o)).collect();
+    let is: Vec<Value> = orders.iter().map(|o| order(o)).collect();
+    let (was, is): (Vec<Held>, Vec<Held>) = (was.iter().map(Some).collect(), is.iter().map(Some).collect());
+    let agreed = part(Shape::Whole, &was, &is, own)?.unwrap_or_default();
+    let mut placed: Vec<&str> = agreed.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    for theirs in &orders {
+        let mut at = 0;
+        for (i, id) in theirs.iter().enumerate().filter(|(_, id)| made.contains_key(*id)) {
+            let there = placed.iter().position(|p| p == id).unwrap_or_else(|| {
+                let last = !theirs[i..].iter().any(|next| placed.contains(next));
+                let to = if last { placed.len() } else { at };
+                placed.insert(to, id);
+                to
+            });
+            at = there + 1;
+        }
+    }
+    Ok(Some(placed.iter().filter_map(|id| made.remove(id)).collect()))
+}

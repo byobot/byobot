@@ -7,9 +7,11 @@ use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
 use crate::canonical::same;
+use crate::combine::Next;
 use crate::contract::{instant, text, truthy};
 use crate::error::{Error, Result, invalid};
 use crate::library::Library;
+use crate::live::{efforts_mut, put_or_take};
 use crate::mappers;
 use crate::query;
 use crate::reads::objects;
@@ -449,18 +451,31 @@ pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Re
     Ok(one(store.write(actor, &[change])?))
 }
 
-/// Planned sessions' next versions, each from its id, its current event and its new payload, written together for
-/// `reason`.
+/// Write planned sessions' next versions together, for `reason`.
 pub(crate) fn replan_from(
     store: &mut Store,
     actor: &Value,
-    next: Vec<(String, Value, Value)>,
+    next: Vec<Next>,
     reason: Option<&str>,
 ) -> Result<Vec<Value>> {
-    let mut changes = vec![];
-    for (rid, current, payload) in next {
-        let change = planned(store, &rid, payload, Some(&current))?;
-        changes.push(Change { reason: reason.map(String::from), ..change });
+    let mut changes: Vec<Change> = vec![];
+    for Next { id, made } in next {
+        let ids: Vec<String> = made.iter().map(|(from, _)| text(&from["id"])).collect();
+        let first = changes.len();
+        for (from, payload) in made.into_iter().rev() {
+            if changes[first..].iter().any(|c| c.payload.as_ref().is_some_and(|p| same(p, &payload))) {
+                continue;
+            }
+            let own = text(&from["id"]);
+            let others = ids.iter().filter(|i| **i != own).cloned();
+            let prev = Some(std::iter::once(own.clone()).chain(others).collect());
+            changes.push(Change {
+                prev,
+                reason: reason.map(String::from),
+                ..planned(store, &id, payload, Some(&from))?
+            });
+        }
+        changes[first..].reverse();
     }
     store.write(actor, &changes)
 }
@@ -557,12 +572,7 @@ pub(crate) fn without_ids(blocks: &Value) -> Value {
 /// A planned session's payload without its exercises' notes.
 pub(crate) fn without_notes(payload: &Value) -> Value {
     let mut out = payload.clone();
-    let blocks = out.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten();
-    for effort in blocks.flat_map(|b| b.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten()) {
-        if let Some(e) = effort.as_object_mut() {
-            e.shift_remove("notes");
-        }
-    }
+    efforts_mut(&mut out).for_each(|e| put_or_take(e, "notes", None));
     out
 }
 
