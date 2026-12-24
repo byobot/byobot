@@ -245,14 +245,24 @@ final class AppModel: ObservableObject {
             let days = HealthMapping.days(totals, since: from, sent: before.days, readAt: now)
             let samples = changes.readings.compactMap { HealthMapping.sample($0) } + days.samples
             let deleted = changes.deleted.map { HealthMapping.deletion($0.0, type: $0.1) } + days.deleted
-            var read = before
-            read.anchors = changes.anchors
-            read.days = days.sent
-            read.readAt = Timestamp.string(now)
-            let after = read
-            await write { core, _ in try await core.ingest(samples: samples, deleted: deleted, health: after) }.value
+            await write { core, book in
+                var read = book.health
+                read.anchors = changes.anchors
+                read.days = days.sent
+                read.readAt = Timestamp.string(now)
+                try await core.ingest(samples: samples, deleted: deleted, health: read)
+            }.value
         } catch {
             message = error.localizedDescription
+        }
+    }
+
+    /// Read nothing more. What was read stays in your logbook.
+    func stopHealth() {
+        write { core, book in
+            var health = book.health
+            health.enabled = false
+            try await core.setHealth(health)
         }
     }
 
