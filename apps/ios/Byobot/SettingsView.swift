@@ -8,6 +8,8 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+    private static let privacy = URL(string: "https://docs.byobot.app/privacy.html")!
+
     @EnvironmentObject var model: AppModel
     @State private var export: URL?
     @State private var leaving: UInt64?
@@ -60,6 +62,9 @@ struct SettingsView: View {
                 ServerSection(export: $export, leaving: $leaving, inviting: $inviting)
                 ConnectionsSection(whoop: $whoop)
                 if model.server != nil { SignInKeySection() }
+            }
+            Section {
+                Link("Privacy policy", destination: Self.privacy).identifier(.settingsPrivacy)
             }
         }
         .navigationTitle("Settings")
