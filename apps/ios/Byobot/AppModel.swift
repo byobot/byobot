@@ -474,6 +474,12 @@ final class AppModel: ObservableObject {
         try await withServer { try await $0.remove(app: app.id) }
     }
 
+    /// Delete your account `name` from your server for good, then this phone's copy.
+    func deleteAccount(_ name: String) async throws {
+        try await withServer { try await $0.deleteAccount(name) }
+        await signOut()
+    }
+
     /// While a workout is on screen, take in what your agent changed in it every few seconds, until cancelled. Each
     /// sync runs on its own, so cancelling this never cuts one short.
     func followWorkout() async {

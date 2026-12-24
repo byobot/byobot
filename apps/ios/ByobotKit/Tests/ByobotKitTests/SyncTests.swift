@@ -243,6 +243,11 @@ final class SyncTests: XCTestCase {
         XCTAssertFalse(told)
         XCTAssertEqual(Stub.last?.url?.path, "/account/whoop/disconnect")
 
+        Stub.body = #"{"deleted":"alex","whoop":{"disconnected":false}}"#
+        try await server.deleteAccount("alex")
+        XCTAssertEqual(Stub.last?.httpMethod, "POST")
+        XCTAssertEqual(Stub.last?.url?.path, "/account/delete")
+
         Stub.body = #"{"account":"alex","link":"https://example.com/invite/c3","expires_at":"2026-01-01T01:00:00.000Z"}"#
         let key = try await server.newKey(fresh: true)
         XCTAssertEqual(key, URL(string: "https://example.com/invite/c3"))

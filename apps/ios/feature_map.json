@@ -71,8 +71,8 @@
     },
     {
       "id": "settings",
-      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the body map's figure, Man or Woman, then the sample's Leave the demo. The server's Sync now is at the end, then Connect WHOOP if the server offers it, and Invite someone for the server's admin. Under them are New sign-in key, Lock everyone out and Start my server copy again, which open the server's pages or ask first. Once gym.menu has a gym, each piece of equipment is a switch, settings.equipment.<id>. strap.connect looks for a heart rate strap and lists each as strap.found.<name>.",
-      "identifiers": ["settings.open", "settings.appearance", "settings.figure", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.health", "settings.health_goes", "settings.erasing", "settings.sign_out", "settings.export", "settings.whoop", "settings.whoop_disconnect", "settings.apps", "settings.invite", "settings.new_key", "settings.lock_out", "settings.lock_out_confirm", "settings.start_over", "settings.start_over_confirm", "settings.start_over_leaving", "settings.key_replaced", "gym.menu", "strap.connect", "strap.searching", "strap.device", "strap.forget", "strap.problem"]
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the body map's figure, Man or Woman, then the sample's Leave the demo. The server's Sync now is near the end, with Invite someone for the server's admin. Connections is under it: Connect WHOOP if the server offers it, then Phones and apps. Last are New sign-in key, Lock everyone out and Start my server copy again, which open the server's pages or ask first. Once gym.menu has a gym, each piece of equipment is a switch, settings.equipment.<id>. strap.connect looks for a heart rate strap and lists each as strap.found.<name>.",
+      "identifiers": ["settings.open", "settings.appearance", "settings.figure", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.health", "settings.health_goes", "settings.erasing", "settings.sign_out", "settings.delete_account", "settings.export", "settings.whoop", "settings.whoop_disconnect", "settings.apps", "settings.invite", "settings.new_key", "settings.lock_out", "settings.lock_out_confirm", "settings.start_over", "settings.start_over_confirm", "settings.start_over_leaving", "settings.key_replaced", "gym.menu", "strap.connect", "strap.searching", "strap.device", "strap.forget", "strap.problem"]
     },
     {
       "id": "erase",
@@ -83,6 +83,11 @@
       "id": "apps",
       "entry": "Phones and apps in Settings, once signed in: every phone and app signed in to the account, this iPhone first.",
       "identifiers": ["apps.this", "apps.remove_confirm", "apps.problem"]
+    },
+    {
+      "id": "delete",
+      "entry": "Delete account in Settings, once signed in. It deletes the account from the server for good, so only on a made-up account.",
+      "identifiers": ["delete.name", "delete.confirm", "delete.problem"]
     },
     {
       "id": "invite",

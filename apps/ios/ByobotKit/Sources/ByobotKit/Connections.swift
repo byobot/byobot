@@ -1,4 +1,4 @@
-// What your account is connected to: the phones and apps signed in to it, and your WHOOP. How to end each.
+// What your account is connected to: the phones and apps signed in to it, and your WHOOP. How to end each, or the account itself.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -37,6 +37,11 @@ extension Server {
     /// Sign out the phone or app `id`. A phone keeps the copy it has.
     public func remove(app id: String) async throws {
         _ = try await send("account/apps/remove", try JSONEncoder().encode(["id": id]))
+    }
+
+    /// Delete your account `name`, its logbook with it, for good.
+    public func deleteAccount(_ name: String) async throws {
+        _ = try await send("account/delete", try JSONEncoder().encode(["account": name]))
     }
 
     /// End the server's access to your WHOOP. False if WHOOP didn't answer, so it may still list byobot.

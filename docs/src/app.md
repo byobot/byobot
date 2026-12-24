@@ -72,8 +72,9 @@ When two devices change the same thing at once (or you and your agent do) the ap
 - **Start my server copy again from this phone** replaces your server's copy of your logbook with the phone's. Use it if your server's copy is damaged or something was erased there by mistake. If another phone erased it, sign that phone out first.
 - **Export logbook** shares your whole logbook as a file. It holds the key that protects your logbook. Keep it private.
 - **Sign out** removes the phone's copy of your logbook and ends the app's access to your server. The app tells you first if some changes haven't reached the server yet.
+- **Delete account** deletes your account and its logbook from your server and this phone for good. You type your username first.
 
-New sign-in key, Lock everyone out and Start my server copy again each ask for Face ID or Touch ID first.
+New sign-in key, Lock everyone out, Start my server copy again and Delete account each ask for Face ID or Touch ID first.
 
 **Connections** below them shows what your account is connected to:
 

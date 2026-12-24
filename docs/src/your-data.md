@@ -38,6 +38,6 @@ This works in a logbook on your own computer. One on a server is locked and the 
 
 - **On your phone**, **Sign out** in Settings removes the app's copy of your logbook. Deleting the app does too.
 - **On your computer**, delete the byobot home. That's `~/.byobot` unless you set `BYOBOT_HOME`.
-- **On a server**, the admin stops the server and runs `byobot account remove` for your account. It deletes the account and its logbook for good.
+- **On a server**, **Delete account** in the app's Settings deletes your account and its logbook for good. The admin can also stop the server and run `byobot account remove`.
 
 Server backups keep copies for a while after that. See [backups](self-host.md#backups).

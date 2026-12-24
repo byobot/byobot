@@ -66,8 +66,8 @@ jobs:
           esac || echo "mac=true" >> "$GITHUB_OUTPUT"
 
   # The app as a person uses it on the simulator. One test signs in to a real server, does today's session, sends it,
-  # invites someone and removes an app; the server must then hold the set and the account. The others follow
-  # apps/ios/feature_map.json on the sample data. Screenshots from every test are the run's artifact.
+  # disconnects WHOOP, invites someone and removes an app; the server must then hold the set and the account. The others
+  # follow apps/ios/feature_map.json on the sample data. Screenshots from every test are the run's artifact.
   ios:
     # Naming the copy keeps GitHub from adding it, so a normal run reads just "iPhone app tests".
     name: iPhone app tests${{ inputs.copies > 1 && format(' ({0})', matrix.copy) || '' }}
@@ -83,6 +83,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       BYOBOT_HOME: ${{ github.workspace }}/target/server
       BYOBOT_PROFILE: example
+      BYOBOT_CREDENTIALS: file
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,7 +121,12 @@ jobs:
               "efforts": [{"id": "e1", "activity_id": "barbell_back_squat",
               "metrics": {"reps": {"value": 5}, "load": {"value": 60, "unit": "kg"}}}]}]}'
           done
-          BYOBOT_WHOOP_CLIENT_ID=example-client BYOBOT_WHOOP_CLIENT_SECRET=example-secret \
+          # A made-up WHOOP for the app to disconnect. The proxy leads nowhere, so nothing here reaches the real one.
+          saved="$BYOBOT_HOME/profiles/example/credentials"
+          mkdir -p "$saved"
+          echo '{"client_id": "example-client", "client_secret": "example-secret", "access_token": "a1",
+            "refresh_token": "r1", "expires_at": 32503680000}' > "$saved/whoop.json"
+          BYOBOT_WHOOP_CLIENT_ID=example-client BYOBOT_WHOOP_CLIENT_SECRET=example-secret ALL_PROXY=http://127.0.0.1:9 \
             nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
           caddy start --config apps/ios/ByobotUITests/Caddyfile
           until curl -fsS -o /dev/null http://127.0.0.1:8765/; do sleep 1; done
