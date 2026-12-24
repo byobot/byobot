@@ -629,3 +629,17 @@ fn a_note_belongs_to_one_exercise_of_a_superset_and_has_to_say_something_new() {
     let why = gym.refused("workout change", json!({"id": "row", "notes": "x".repeat(4001)}));
     assert!(why.contains("notes"), "{why}");
 }
+
+#[test]
+fn a_swap_leaves_the_note_with_its_exercise() {
+    let mut gym = Gym::new();
+    gym.start();
+    gym.run(&me(), "workout change", json!({"id": "squat_1", "notes": "Deep"}));
+    let targets = json!({"reps": {"value": 10}});
+    gym.run(&me(), "workout swap", json!({"effort": "squat_1", "to": "goblet_squat", "targets": targets}));
+    assert_eq!(notes(&mut gym, PLAN)[0], Value::Null);
+    gym.run(&me(), "workout swap", json!({"effort": "squat_1", "to": "barbell_back_squat"}));
+    assert_eq!(notes(&mut gym, PLAN)[0], "Deep", "swapping back brings back its note");
+    gym.run(&me(), "workout swap", json!({"effort": "squat_1", "to": "barbell_back_squat", "targets": targets}));
+    assert_eq!(notes(&mut gym, PLAN)[0], "Deep", "new targets alone leave it");
+}

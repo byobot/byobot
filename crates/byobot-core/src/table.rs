@@ -878,7 +878,8 @@ fn table() -> Vec<Command> {
                 .positional(),
                 param("to", Text, "The activity to do instead.").required().positional(),
                 param("targets", Json, "New targets as metrics. Left out, swapping back to an activity it \
-                       had before brings back its targets, and any other swap keeps them but load.")
+                       had before brings back its targets, and any other swap keeps them but load. A note goes \
+                       with its activity either way.")
                 .types(&["object"]),
                 planned_session(),
                 param("reason", Text, "Why, in a few words."),
