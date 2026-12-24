@@ -151,11 +151,25 @@ fn written(
 ) -> Result<Value> {
     let payload = timed(store, kind, payload, before, zone)?;
     let mut refused = store.contract.payload_errors(kind, &payload, Some(rid));
+    refused.extend(too_large("", &payload));
     if let Some(before) = before.filter(|b| truthy(b)) {
-        let held = store.contract.refusals(kind, before);
+        let held = [store.contract.refusals(kind, before), too_large("", before)].concat();
         refused.retain(|r| !held.contains(r));
     }
     if refused.is_empty() { Ok(payload) } else { Err(invalid(refused.join("; "))) }
+}
+
+/// Past this, 2^53, a whole number doesn't fit every reader, such as the iPhone app.
+const LARGEST: f64 = 9_007_199_254_740_992.0;
+
+/// A refusal for each number in `v` past `LARGEST`, with where it is.
+fn too_large(at: &str, v: &Value) -> Vec<String> {
+    match v {
+        Value::Object(fields) => fields.iter().flat_map(|(k, v)| too_large(&format!("{at}/{k}"), v)).collect(),
+        Value::Array(items) => items.iter().enumerate().flat_map(|(n, v)| too_large(&format!("{at}/{n}"), v)).collect(),
+        Value::Number(n) if n.as_f64().is_some_and(|n| n.abs() > LARGEST) => vec![format!("{at}: {n} is too large")],
+        _ => vec![],
+    }
 }
 
 /// A record for `log` to create; without an id, it gets a new one.
