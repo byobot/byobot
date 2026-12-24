@@ -13,6 +13,7 @@ use crate::library::Library;
 use crate::mappers;
 use crate::query;
 use crate::reads::objects;
+use crate::repeat;
 use crate::store::{Change, Store};
 use crate::time::{self, Moment};
 
@@ -269,6 +270,9 @@ pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>
         if r.kind == "activity" {
             check_activity_id(&store.library, &rid).map_err(at)?;
         }
+        if r.kind == SCHEDULED && repeat::is_copy(&rid) {
+            return Err(at(invalid(format!("{rid} is an id byobot gives a repeated session; leave the id out"))));
+        }
         let payload = if r.kind == "planned_session" { parts(&rid, r.payload.clone(), &[]) } else { r.payload.clone() };
         let payload = written(store, &r.kind, &rid, payload, None, zone.as_ref()).map_err(at)?;
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
@@ -516,6 +520,45 @@ fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
     let out = Value::Array(out.collect());
     payload.insert("blocks".into(), out);
     Value::Object(payload)
+}
+
+/// `blocks` without their ids or their efforts', to be written into another session.
+pub(crate) fn without_ids(blocks: &Value) -> Value {
+    let mut blocks = blocks.clone();
+    for block in blocks.as_array_mut().into_iter().flatten() {
+        if let Some(b) = block.as_object_mut() {
+            b.remove("id");
+        }
+        for effort in block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(e) = effort.as_object_mut() {
+                e.remove("id");
+            }
+        }
+    }
+    blocks
+}
+
+/// The payload of planned session `rid` for the same session as `from`, `days` later. It is planned again even if
+/// `from` was skipped.
+pub(crate) fn planned_later(store: &mut Store, from: &str, rid: &str, days: i64) -> Result<Option<Value>> {
+    let Some(source) = store.current(SCHEDULED, from)? else { return Ok(None) };
+    let source = &source["payload"];
+    let mut payload = source.clone();
+    let zone = match source["time"]["zone"].as_str().and_then(time::zone) {
+        Some(zone) => Some(zone),
+        None => home_zone(store)?,
+    };
+    for key in ["start", "end"] {
+        if let Some(at) = source["time"][key].as_str() {
+            let at = time::days_after(at, days, zone.as_ref()).map_err(|_| invalid(format!("{at} is out of range")))?;
+            payload["time"][key] = at.into();
+        }
+    }
+    if let Some(p) = payload.as_object_mut() {
+        p.remove("status");
+        p.insert("blocks".into(), without_ids(&source["blocks"]));
+    }
+    written(store, SCHEDULED, rid, parts(rid, payload, &[]), Some(source), None).map(Some)
 }
 
 /// `{"id": id, **fields}`: the id first, unless `fields` gives its own.

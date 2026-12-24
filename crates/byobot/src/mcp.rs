@@ -152,7 +152,7 @@ fn weekly_plan_text(given: &JsonObject) -> String {
 {known}
 `planning` says how byobot stores a plan and what the app shows. `review` has my recent training and what's already \
 planned. Show me the week and wait for my yes before you write it. Leave sessions already planned as they are unless \
-I ask you to change them.
+I ask you to change them or they're marked `repeated`.
 "
     )
 }

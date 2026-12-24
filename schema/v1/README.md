@@ -18,7 +18,7 @@ A record is `kind` + `id`. Each event writes exactly one; its type is `<kind>.<o
 | Kinds | Record id |
 |---|---|
 | `activity`, `location`, `setting` | A slug. Library activity ids never change. |
-| `plan`, `planned_session`, `session`, `effort`, `observation` | A UUIDv7, minted when the record is created. |
+| `plan`, `planned_session`, `session`, `effort`, `observation` | A UUIDv7, minted when the record is created; a repeated `planned_session` has a UUIDv5 (see "Repeated sessions"). |
 | `source_record`, `overlay` | A UUIDv5 derived as below, so two devices produce the same id. |
 
 Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of an array, with the namespace from `registry.json`. Numbers are doubles: a payload is refused if a number isn't finite, or is written without a fraction or exponent and its double doesn't write it back the same, in full or as ECMAScript writes it (`9007199254740993` is refused; `9007199254740993.0` reads as `9007199254740992`). [`canonical.json`](../fixtures/v1/canonical.json) has test vectors, and [`ids.json`](../fixtures/v1/ids.json) the ids of example payloads.
@@ -90,6 +90,16 @@ Writing a planned session gives each block and planned effort without an `id` on
 - A block takes the id of the block at its position before, else `<record id>.<block>`.
 - First, each planned effort takes the id of the one at its position before, if that has the same `activity_id` and its id isn't taken.
 - Then each one still without an id takes the id of the first planned effort before with the same `activity_id` whose id isn't taken, else `<record id>.<block>.<effort>`, with `.2`, `.3`, … added until no planned effort before has it and it isn't taken.
+
+## Repeated sessions
+
+A plan's sessions come back week after week. A store that isn't a phone's copy writes them, before it answers a command or a sync, as `{"kind": "agent", "id": "byobot"}`. A phone takes them in like any other event.
+
+- The plan that repeats is the one with the latest `starts_on`, then the one written last. Each earlier plan ends the day before the next one starts, and any plan ends on its `ends_on`.
+- A planned session is due once its local date comes or a session answers it. It waits until an hour has passed since anyone wrote a session of its plan, unless it was started.
+- A due session is written again seven days later, or as many weeks later as it takes to reach today, at the same local time and with its current content less its `status` and part ids. Its record id is the UUIDv5 of `["next week"]` in the namespace of the due session's own id, so each is repeated once. No one else writes a planned session with a UUIDv5.
+- None is written for a day that lies within a stretch someone wrote: the days sessions of the plan were first written for, each no more than seven days after the one before. A session removed before the due one was written doesn't count.
+- A repeated session someone removed isn't written again. One dated past its plan's end, or whose plan was removed, is retracted unless it was started, and written again if the plan goes on after all.
 
 ## Rules beyond the schemas
 
