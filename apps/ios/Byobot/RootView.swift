@@ -30,7 +30,7 @@ struct RootView: View {
         .alert("byobot", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}.identifier(.alertOk)
         } message: {
-            Text(model.message ?? "").identifier(.alertMessage)
+            Text(model.message ?? "")
         }
         .background(EraseAlert())
         .preferredColorScheme(appearance.scheme)

@@ -73,8 +73,12 @@ final class AppDriver: NSObject {
             RunLoop.current.run(until: Date().addingTimeInterval(1))
             notify_post("com.apple.BiometricKit_Sim.pearl.match")
         }
-        let problem = find("alert.message")
-        XCTAssertFalse(problem.exists, problem.exists ? problem.label : "", file: file, line: line)
+        XCTAssertFalse(find("alert.ok").exists, message(), file: file, line: line)
+    }
+
+    /// What the app's alert says. SwiftUI drops an identifier on an alert's text, so only its button has one.
+    func message() -> String {
+        app.alerts.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: ": ")
     }
 
     /// `name` is a key of the map's `tabs` object: today, week or progress.

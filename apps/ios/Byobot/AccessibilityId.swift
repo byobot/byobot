@@ -219,7 +219,6 @@ enum AccessibilityId: String {
     case eraseLater = "erase.later"
 
     case alertOk = "alert.ok"
-    case alertMessage = "alert.message"
     case loadingLabel = "loading.label"
 
     /// `prefix.suffix`, with the suffix in lowercase and anything else turned into `_`.
