@@ -17,7 +17,8 @@ final class FirstWorkoutTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
         let account = try XCTUnwrap(env["BYOBOT_ACCOUNT"], "the account to sign in to")
-        let password = try XCTUnwrap(env["BYOBOT_PASSWORD"], "its password")
+        let key = try XCTUnwrap(env["BYOBOT_KEY"], "its sign-in key")
+        driver.enrollFace()
         driver.launch("fresh")
 
         let address = driver.find("sign_in.address")
@@ -31,9 +32,9 @@ final class FirstWorkoutTests: XCTestCase {
         let name = page.textFields.firstMatch
         let secret = page.secureTextFields.firstMatch
         XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in a browser outside the app")
-        // The keyboard covers the password field once it's up, so fill that first, then the account above it.
+        // The keyboard covers the key's field once it's up, so fill that first, then the account above it.
         secret.tap()
-        secret.typeText(password)
+        secret.typeText(key)
         name.tap()
         name.typeText(account)
         driver.shot("2 sign in")
@@ -86,8 +87,27 @@ final class FirstWorkoutTests: XCTestCase {
         invitee.tap()
         invitee.typeText("guest")
         driver.tap("invite.send")
-        XCTAssertTrue(driver.find("invite.link").waitForExistence(timeout: 30), "the link for guest to set a password")
+        XCTAssertTrue(driver.find("invite.link").waitForExistence(timeout: 30), "the link that gives guest a sign-in key")
         driver.shot("10 invited")
         driver.tap("invite.done")
+
+        driver.tap("settings.start_over")
+        XCTAssertTrue(driver.find("settings.start_over_confirm").waitForExistence(timeout: 15))
+        driver.shot("11 start the server's copy again?")
+        driver.tap("settings.start_over_confirm")
+        driver.showAnotherFace()
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        driver.tap("settings.start_over")
+        driver.tap("settings.start_over_confirm")
+        driver.showFace()
+        let refilled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: driver.find("settings.start_over"))
+        wait(for: [refilled], timeout: 60)
+        driver.shot("12 sent again")
+
+        driver.tap("settings.new_key")
+        driver.showFace()
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
+        driver.shot("13 new sign-in key")
     }
 }
