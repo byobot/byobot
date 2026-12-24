@@ -249,6 +249,27 @@ fn an_edit_keeps_what_the_registry_refuses_but_adds_nothing_new() {
 }
 
 #[test]
+fn a_number_past_what_every_reader_holds_is_refused() {
+    let d = Scratch::new();
+    let mut s = open(&d, "here");
+    let file = |bytes: f64| {
+        let mut payload = effort(5);
+        payload["attachments"] =
+            json!([{"id": "a1", "media_type": "image/png", "bytes": bytes, "sha256": "0".repeat(64)}]);
+        payload
+    };
+    let mut far = effort(5);
+    far["metrics"]["rest"] = json!({"value": 1e300, "unit": "s"});
+    for (payload, at) in [(far, "/metrics/rest/value"), (file(3e20), "/attachments/0/bytes")] {
+        let why = invalid(writes::log(&mut s, &me(), &[new("effort", None, payload)]));
+        assert!(why.contains(at) && why.contains("too large"), "{why}");
+    }
+    let held = log(&mut s, "effort", None, file(9_007_199_254_740_992.0));
+    let patch = json!({"metrics": {"reps": {"value": -1e20}}});
+    assert!(invalid(writes::edit(&mut s, &me(), "effort", &rid(&held), &patch)).contains("too large"));
+}
+
+#[test]
 fn a_planned_session_gets_ids_for_its_parts() {
     let d = Scratch::new();
     let mut s = open(&d, "a");
