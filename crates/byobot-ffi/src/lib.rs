@@ -3,6 +3,7 @@
 
 #![warn(clippy::panic, clippy::print_stdout, clippy::print_stderr)]
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -55,6 +56,8 @@ pub enum Applied {
     Reset,
     /// The server holds another store; the phone keeps everything and counts it unsent.
     OtherStore,
+    /// Nothing was taken in: the answer erases `records` the phone holds, more than the person agreed to.
+    Erases { records: u64 },
 }
 
 #[derive(uniffi::Object)]
@@ -100,15 +103,20 @@ impl Store {
         Ok(json!({"events": events}).to_string())
     }
 
-    /// The next request to send the server.
-    pub fn sync_request(&self) -> Result<String, Failure> {
-        Ok(table::request(&self.lock(), table::BATCH)?.to_string())
+    /// The next request to send the server. One that isn't `sending` carries no events: it only asks whether the
+    /// server holds this phone's store.
+    pub fn sync_request(&self, sending: bool) -> Result<String, Failure> {
+        Ok(table::request(&self.lock(), if sending { table::BATCH } else { 0 })?.to_string())
     }
 
-    /// Apply the server's answer to the last request.
-    pub fn sync_apply(&self, answer: String) -> Result<Applied, Failure> {
+    /// Apply the server's answer to the last request, unless it erases more than `erasing` records the phone holds.
+    pub fn sync_apply(&self, answer: String, erasing: u64) -> Result<Applied, Failure> {
         let answer = parsed("answer", &answer)?;
         let mut store = self.lock();
+        let records = erases(&store, &answer)?;
+        if records > erasing {
+            return Ok(Applied::Erases { records });
+        }
         let before = store.head()?;
         let applied = table::apply(&mut store, &answer)?;
         if store.head()? != before {
@@ -148,6 +156,19 @@ impl Store {
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
     }
+}
+
+/// How many records an answer would erase that the phone still holds.
+fn erases(store: &table::Store, answer: &Value) -> Result<u64, Failure> {
+    let events = answer["events"].as_array().into_iter().flatten().filter(|e| e["op"] == "erase");
+    let records: BTreeSet<_> =
+        events.filter_map(|e| Some((e["record"]["kind"].as_str()?, e["record"]["id"].as_str()?))).collect();
+    let mut count = 0;
+    for (kind, id) in records {
+        let held = store.history(kind, id)?;
+        count += u64::from(held.iter().any(|e| e["op"] != "erase" && e.get("erased_by").is_none()));
+    }
+    Ok(count)
 }
 
 impl Store {
@@ -231,9 +252,9 @@ mod tests {
     /// A server in the same process: exchanges until the phone has nothing more, returning the last outcome.
     fn sync_with(phone: &Store, server: &mut table::Store) -> Applied {
         loop {
-            let request: Value = serde_json::from_str(&phone.sync_request().unwrap()).unwrap();
+            let request: Value = serde_json::from_str(&phone.sync_request(true).unwrap()).unwrap();
             let answer = table::serve(server, &request, table::BATCH).unwrap();
-            match phone.sync_apply(answer.to_string()).unwrap() {
+            match phone.sync_apply(answer.to_string(), 0).unwrap() {
                 Applied::Synced { more: true } | Applied::Reset => continue,
                 done => return done,
             }
@@ -263,14 +284,95 @@ mod tests {
         assert_eq!(sync_with(&phone, &mut home), Applied::Synced { more: false });
         assert_eq!((phone.generation(), phone.unsent().unwrap()), (2, 0), "nothing new came back");
         assert_eq!(home.records("location").unwrap().len(), 2);
-        assert!(phone.sync_apply("{}".into()).is_err(), "not an answer");
+        assert!(phone.sync_apply("{}".into(), 0).is_err(), "not an answer");
 
         let generation = phone.generation();
         let reset = json!({"sync": 1, "status": "reset", "store_id": home.store_id()});
-        assert_eq!(phone.sync_apply(reset.to_string()).unwrap(), Applied::Reset);
-        let request: Value = serde_json::from_str(&phone.sync_request().unwrap()).unwrap();
+        assert_eq!(phone.sync_apply(reset.to_string(), 0).unwrap(), Applied::Reset);
+        let request: Value = serde_json::from_str(&phone.sync_request(true).unwrap()).unwrap();
         assert_eq!((&request["pulled"], request.get("head")), (&json!(0), None));
         assert_eq!(phone.generation(), generation);
+    }
+
+    #[test]
+    fn a_phone_erases_what_it_holds_only_once_the_person_agrees() {
+        let d = Dir::new();
+        let phone = d.phone();
+        let mut home = d.server("home");
+        for id in ["gym", "park", "pool"] {
+            log_location(&mut home, id, "Example");
+        }
+        sync_with(&phone, &mut home);
+        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+        let answered = |server: &mut table::Store| {
+            let request: Value = serde_json::from_str(&phone.sync_request(true).unwrap()).unwrap();
+            table::serve(server, &request, table::BATCH).unwrap().to_string()
+        };
+        answered(&mut home);
+        let erase = table::command_named("erase").unwrap();
+        for id in ["gym", "park", "home"] {
+            let args = json!({"kind": "location", "id": id}).as_object().unwrap().clone();
+            erase.run(&mut home, &json!({"kind": "human", "id": "me"}), args).unwrap();
+        }
+
+        let answer = answered(&mut home);
+        let generation = phone.generation();
+        for agreed in 0..3 {
+            assert_eq!(phone.sync_apply(answer.clone(), agreed).unwrap(), Applied::Erases { records: 3 });
+        }
+        assert_eq!((phone.generation(), phone.unsent().unwrap()), (generation, 1), "nothing was taken in");
+        assert_eq!(phone.lock().records("location").unwrap().len(), 4);
+        assert_eq!(phone.sync_apply(answer.clone(), 3).unwrap(), Applied::Synced { more: false });
+        assert!(matches!(phone.sync_apply(answer, 0).unwrap(), Applied::Synced { .. }), "the same answer asks nothing");
+        assert_eq!(phone.lock().records("location").unwrap().len(), 1);
+        assert_eq!(phone.sync_apply(answered(&mut home), 0).unwrap(), Applied::Synced { more: false }, "asked once");
+
+        let fresh = Store::open(d.0.join("fresh.db").to_string_lossy().into()).unwrap();
+        assert_eq!(sync_with(&fresh, &mut home), Applied::Synced { more: false }, "it never held them");
+    }
+
+    #[test]
+    fn a_first_request_after_signing_in_sends_no_events() {
+        let d = Dir::new();
+        let phone = d.phone();
+        let (mut home, mut other) = (d.server("home"), d.server("other"));
+        sync_with(&phone, &mut home);
+        phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
+        let first: Value = serde_json::from_str(&phone.sync_request(false).unwrap()).unwrap();
+        assert_eq!(first["events"], json!([]));
+        let answer = table::serve(&mut other, &first, table::BATCH).unwrap();
+        assert_eq!(phone.sync_apply(answer.to_string(), 0).unwrap(), Applied::OtherStore);
+        let answer = table::serve(&mut home, &first, table::BATCH).unwrap();
+        assert_eq!(phone.sync_apply(answer.to_string(), 0).unwrap(), Applied::Synced { more: true }, "then it sends");
+        sync_with(&phone, &mut home);
+        assert_eq!(phone.unsent().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_server_started_over_from_a_phone_gets_everything_back() {
+        let d = Dir::new();
+        let phone = d.phone();
+        let mut home = d.server("home");
+        log_location(&mut home, "gym", "Gym");
+        sync_with(&phone, &mut home);
+
+        let args = json!({"kind": "location", "id": "gym"}).as_object().unwrap().clone();
+        table::command_named("erase").unwrap().run(&mut home, &json!({"kind": "human", "id": "me"}), args).unwrap();
+        let asks: Value = serde_json::from_str(&phone.sync_request(true).unwrap()).unwrap();
+        let answer = table::serve(&mut home, &asks, table::BATCH).unwrap();
+        assert_eq!(phone.sync_apply(answer.to_string(), 0).unwrap(), Applied::Erases { records: 1 }, "refused");
+
+        let names = |leaving| serde_json::from_str::<Value>(&phone.start_over(leaving).unwrap()).unwrap();
+        let ahead = table::unseen(&home, &names(None)).unwrap().expect("the erase isn't on the phone");
+        let names = names(Some(ahead.to_string()));
+        assert_eq!(table::unseen(&home, &names).unwrap(), None);
+        let mut emptied = d.server("emptied");
+        emptied.adopt(names["store_id"].as_str().unwrap(), names["store_key"].as_str().unwrap()).unwrap();
+        let asks: Value = serde_json::from_str(&phone.sync_request(false).unwrap()).unwrap();
+        let answer = table::serve(&mut emptied, &asks, table::BATCH).unwrap();
+        assert_eq!(phone.sync_apply(answer.to_string(), 0).unwrap(), Applied::Reset);
+        assert_eq!(sync_with(&phone, &mut emptied), Applied::Synced { more: false });
+        assert_eq!(emptied.records("location").unwrap().len(), 1);
     }
 
     #[test]
@@ -278,7 +380,7 @@ mod tests {
         let d = Dir::new();
         let phone = d.phone();
         phone.run("log".into(), r#"{"kind": "location", "id": "home", "payload": {"name": "Home"}}"#.into()).unwrap();
-        let Err(Failure::Refused { code, .. }) = phone.sync_request() else { panic!("asked with its own events") };
+        let Err(Failure::Refused { code, .. }) = phone.sync_request(true) else { panic!("asked with its own events") };
         assert_eq!(code, "conflict");
     }
 
