@@ -218,9 +218,11 @@ fn left_over(store: &Store, plans: &[Plan], today: Date) -> Result<Vec<Change>> 
 }
 
 /// Bring the plan up to date. What can't be written now, as while another program writes, is due again at the next
-/// command, so it never stands in the way of an answer.
+/// command, so it never stands in the way of an answer. A debug build stops on anything else.
 pub(crate) fn catch_up(store: &mut Store) {
-    let _ = repeat(store);
+    if let Err(e) = repeat(store) {
+        debug_assert!(matches!(e.to_json()["error"].as_str(), Some("busy" | "conflict")), "the plan can't repeat: {e}");
+    }
 }
 
 fn repeat(store: &mut Store) -> Result<()> {
