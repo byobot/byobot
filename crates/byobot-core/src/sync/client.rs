@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::{VERSION, checked, outgoing};
 use crate::error::{Error, Result, invalid};
+use crate::ids::hex;
 use crate::store::Store;
 
 /// A server's refusal reason is kept to this many characters.
@@ -38,6 +39,18 @@ pub fn request(store: &Store, limit: usize) -> Result<Value> {
         out["head"] = state["head"].clone();
     }
     Ok(out)
+}
+
+/// What tells a server which store this phone holds, to start its own copy over from it: the server makes an empty one,
+/// answers the next request with a reset and takes everything again. `pulled` and `head` are how far this phone has seen,
+/// or the server's `leaving` head when its person drops what the phone never took, such as an erase they didn't want.
+pub fn start_over(store: &Store, leaving: Option<&Value>) -> Result<Value> {
+    let seen = match leaving {
+        Some(head) => json!({"pulled": head["seq"], "head": head}),
+        None => state(store)?.unwrap_or_default(),
+    };
+    Ok(json!({"store_id": store.store_id(), "store_key": hex(&store.store_key()), "pulled": seen["pulled"],
+        "head": seen["head"]}))
 }
 
 /// Apply a server's answer. A store that has never synced takes the server's store from its first one. A late or

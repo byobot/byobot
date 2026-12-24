@@ -294,7 +294,7 @@ impl Store {
         }
         Err(Error::Conflict(format!(
             "this logbook is full: it holds {} MiB, the most this server keeps for an account. Nothing in it is lost, \
-             but new entries wait until the server's admin makes room",
+             but it takes no new entries",
             most >> 20
         )))
     }

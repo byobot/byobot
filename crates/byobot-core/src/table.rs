@@ -22,7 +22,7 @@ pub use crate::reads::guide;
 pub use crate::sources::{ingest, ingest_samples, last_start, plain_text};
 /// The store a command runs on. Open one with [`open`].
 pub use crate::store::Store;
-pub use crate::sync::{Applied, BATCH, apply, request, synced, unsent};
+pub use crate::sync::{Applied, BATCH, apply, request, start_over, synced, unseen, unsent};
 pub use crate::time::Moment;
 
 /// Open the store `at` a place, making it if there is none.
