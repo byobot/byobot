@@ -173,6 +173,10 @@ jobs:
             Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist; do
             plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$data/$settings"
           done
+          # Push and live logs, which no test uses, take a third of the Mac for as long as the simulator runs.
+          for service in apsd diagnosticd; do
+            xcrun simctl spawn "$SIMULATOR" launchctl disable "system/com.apple.$service"
+          done
           xcrun simctl shutdown "$SIMULATOR"
           xcrun simctl bootstatus "$SIMULATOR" -b
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
