@@ -23,7 +23,7 @@ Everything you read comes from the logbook: the tables your agent queries, `byob
 
 ## The order of changes
 
-Phone clocks drift and people log on planes. byobot can't order changes by the clock alone. Each event carries a hybrid logical clock. It's the writer's clock in milliseconds but never earlier than the newest event that writer has seen. That way every device puts changes in the same order even when their clocks disagree. A workout still shows the time you gave it in its own time zone.
+Phone clocks drift and people log on planes. byobot can't order changes by the clock alone. Each event carries a hybrid logical clock. It's the writer's clock in milliseconds but never earlier than the newest event that writer has seen. It never follows another clock more than a week ahead of its own. That way every device puts changes in the same order even when their clocks disagree. A workout still shows the time you gave it in its own time zone.
 
 ## Conflicts
 

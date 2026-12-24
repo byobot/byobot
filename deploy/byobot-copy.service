@@ -1,0 +1,31 @@
+[Unit]
+Description=Copy byobot's logbooks for the backup
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=byobot
+Group=byobot-backup
+Environment=BYOBOT_HOME=/var/lib/byobot
+CacheDirectory=byobot-backup
+CacheDirectoryMode=0750
+ReadWritePaths=/var/lib/byobot
+ExecStartPre=rm -rf /var/cache/byobot-backup/copy /var/cache/byobot-backup/copy.partial
+ExecStart=byobot backup /var/cache/byobot-backup/copy
+ExecStartPost=chmod -R g+rX /var/cache/byobot-backup/copy
+ExecStop=rm -rf /var/cache/byobot-backup/copy
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

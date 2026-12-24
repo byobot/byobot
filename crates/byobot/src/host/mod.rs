@@ -7,6 +7,7 @@ mod oauth;
 mod pages;
 mod routes;
 pub mod signin;
+mod stalls;
 mod whoop;
 
 use std::collections::{BTreeSet, HashMap};
@@ -18,6 +19,7 @@ use std::time::Duration;
 
 use axum::Router;
 use byobot_core::error::Error;
+use byobot_core::table::Store;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
@@ -29,10 +31,15 @@ use tokio::sync::{Notify, Semaphore};
 use crate::home::{Home, tilde};
 use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
-use accounts::{Access, Accounts, Caller};
+use accounts::{Access, Accounts, Caller, Invite};
 use signin::Tries;
+use stalls::Stalls;
 
 pub const LISTEN: &str = "127.0.0.1:8765";
+/// The most one account's store may take of the disk everyone shares. A year of data is about 30 MiB.
+const ACCOUNT_BYTES: i64 = 1 << 30;
+/// How much of its logbook one request may read into memory.
+const READS: usize = 256 << 20;
 
 pub struct Host {
     /// Where people and apps reach the server, such as https://byobot.example.com: no path and no slash at the end, so
@@ -45,8 +52,10 @@ pub struct Host {
     /// The server's WHOOP app, which every account connects through, once its admin set one.
     whoop: Option<App>,
     whoop_at: Box<dyn Fn(&Path) -> Whoop + Send + Sync>,
-    /// WHOOP sign-ins under way, by the code in their link.
+    /// WHOOP sign-ins under way, by the code in their link, one for each account.
     sign_ins: Mutex<HashMap<String, Pending>>,
+    /// Codes traded with WHOOP, so no account can use up what WHOOP allows the server.
+    trades: Tries,
     /// Accounts waiting for a WHOOP import, and the importer's nudge.
     imports: Mutex<BTreeSet<String>>,
     nudge: Notify,
@@ -71,7 +80,7 @@ pub struct Tool {
 pub static TOOLS: [Tool; 1] = [Tool {
     name: "connect_whoop",
     summary: "A link for the person to open: it connects their WHOOP to this account, once, within the hour. The \
-              server then imports WHOOP each hour on its own.",
+              server then imports WHOOP each hour on its own. Refused while a WHOOP is connected.",
     writes: true,
     run: Host::connect_whoop,
 }];
@@ -97,6 +106,8 @@ struct Pending {
     account: String,
     sign_in: SignIn,
     expires: std::time::Instant,
+    /// What the browser that pressed Continue holds; WHOOP's answer counts only from that browser.
+    browser: Option<String>,
 }
 
 impl Host {
@@ -111,10 +122,11 @@ impl Host {
             root,
             accounts: Mutex::new(accounts),
             stores: Mutex::default(),
-            tries: Tries::default(),
+            tries: Tries::new("wrong passwords"),
             whoop,
             whoop_at: Box::new(Whoop::new),
             sign_ins: Mutex::default(),
+            trades: Tries::new("WHOOP sign-ins that failed"),
             imports: Mutex::default(),
             nudge: Notify::new(),
             _serving: serving,
@@ -142,8 +154,7 @@ impl Host {
             return Err(Error::Invalid("a username is 1 to 40 lowercase letters, digits and underscores".into()));
         }
         Home::named(&self.root, account).open(true)?;
-        let code = self.accounts(|a| a.invite_new(account))?;
-        Ok(invite_link(&self.url, account, &code))
+        Ok(invite_link(&self.url, account, &self.accounts(|a| a.invite_new(account))?))
     }
 
     fn accounts<T>(&self, f: impl FnOnce(&mut Accounts) -> Result<T, Error>) -> Result<T, Error> {
@@ -155,12 +166,21 @@ impl Host {
     fn store(&self, account: &str) -> Result<Owner, Error> {
         let mut stores = self.stores.lock().map_err(|_| Error::Store("the stores lock was poisoned".into()))?;
         let home = Home::named(&self.root, account);
-        Ok(stores.entry(account.to_string()).or_insert_with(|| Owner::start(move || home.open(false))).clone())
+        Ok(stores.entry(account.to_string()).or_insert_with(|| Owner::start(move || open(&home))).clone())
     }
 }
 
-/// Connections held at once; more are closed. Behind its HTTPS proxy the server needs few.
-const CONNECTIONS: usize = 64;
+/// An account's store, taking no more than its share of the disk and of memory.
+fn open(home: &Home) -> Result<Store, Error> {
+    let mut store = home.open(false)?;
+    store.limit(ACCOUNT_BYTES);
+    store.limit_reads(READS);
+    Ok(store)
+}
+
+/// Connections held at once; more are closed. Behind its HTTPS proxy the server needs few, though more
+/// than the 64 requests one account may have under way.
+const CONNECTIONS: usize = 256;
 /// How long a connection may wait for a request's headers, including between requests. A proxy's request is lost if the
 /// server closes the idle connection it goes out on, so the proxy has to close it first: Caddy does after 2 minutes.
 const HEADERS: Duration = Duration::from_secs(180);
@@ -204,7 +224,7 @@ async fn connection(stream: impl AsyncRead + AsyncWrite + Unpin, router: Router)
     let _ = http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(HEADERS)
-        .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+        .serve_connection(TokioIo::new(Stalls::new(stream)), TowerToHyperService::new(router))
         .await;
 }
 
@@ -240,18 +260,17 @@ fn host_db(home: &Home) -> Result<Accounts, Error> {
 /// A link that lets someone set their account's password, for `byobot account invite`.
 pub fn invite(home: &Home) -> Result<Value, Error> {
     let account = account(home)?;
-    let db = host_db(home)?;
+    let mut db = host_db(home)?;
     let url = db.setting("url")?.ok_or_else(|| {
         Error::Invalid("start the server once with `byobot host --url ...`, so invites know its address".into())
     })?;
     home.open(true)?;
-    let code = db.invite(account)?;
-    Ok(invite_link(&url, account, &code))
+    Ok(invite_link(&url, account, &db.invite(account)?))
 }
 
-fn invite_link(url: &str, account: &str, code: &str) -> Value {
-    json!({"account": account, "link": format!("{url}/invite/{code}"),
-        "expires_at": accounts::when(accounts::now() + accounts::INVITE_SECONDS)})
+fn invite_link(url: &str, account: &str, invite: &Invite) -> Value {
+    json!({"account": account, "link": format!("{url}/invite/{}", invite.code), "resets_password": invite.resets,
+        "expires_at": accounts::when(invite.expires_at)})
 }
 
 /// `byobot account password`, typed at the server.
@@ -350,7 +369,7 @@ fn public_url(url: &str) -> Result<String, Error> {
 
 #[cfg(test)]
 mod tests {
-    use axum::routing::post;
+    use axum::routing::{get, post};
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
     use super::*;
@@ -481,6 +500,21 @@ mod tests {
             let closed = tokio::time::timeout(HEADERS + Duration::from_secs(1), client.read_to_end(&mut answer));
             assert!(closed.await.is_ok(), "{sent:?}");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_stops_reading_loses_its_connection() {
+        let (mut client, server) = tokio::io::duplex(1024);
+        let answers = Router::new().route("/", get(|| async { "x".repeat(1 << 20) }));
+        let served = tokio::spawn(connection(server, answers));
+        client.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await.unwrap();
+        let mut slowly = [0; 1024];
+        for _ in 0..10 {
+            tokio::time::sleep(stalls::STALLED - Duration::from_secs(1)).await;
+            client.read_exact(&mut slowly).await.unwrap();
+        }
+        assert!(!served.is_finished(), "a slow client keeps its connection");
+        tokio::time::timeout(stalls::STALLED + Duration::from_secs(1), served).await.unwrap().unwrap();
     }
 
     #[test]

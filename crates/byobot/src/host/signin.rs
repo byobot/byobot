@@ -12,7 +12,7 @@ use super::accounts::now;
 
 pub const SHORTEST: usize = 10;
 pub const LONGEST: usize = 200;
-/// Wrong passwords an account takes in one window before it refuses more until the window ends.
+/// Failed tries an account takes in one window before it refuses more until the window ends.
 const TRIES: u32 = 10;
 const WINDOW_SECONDS: i64 = 15 * 60;
 /// Password hashes and checks at once. Each takes about 19 MiB, and goes on after its request is dropped.
@@ -47,22 +47,29 @@ pub fn matches(hash: &str, password: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
 }
 
-/// Tries per account name in the current window, whether or not the account exists, so being closed doesn't
+/// Failed tries per account name in the current window, whether or not the account exists, so being closed doesn't
 /// tell a stranger it does.
-#[derive(Default)]
-pub struct Tries(Mutex<HashMap<String, (u32, i64)>>);
+pub struct Tries {
+    /// What fails, as the log names it.
+    failures: &'static str,
+    counts: Mutex<HashMap<String, (u32, i64)>>,
+}
 
 impl Tries {
-    /// Count a try at `account`'s password before it's checked, so tries at once can't pass the cap; false if the
-    /// account is closed until its window ends.
+    pub fn new(failures: &'static str) -> Tries {
+        Tries { failures, counts: Mutex::default() }
+    }
+
+    /// Count a try for `account` before it's checked, so tries at once can't pass the cap; false if the account is
+    /// closed until its window ends.
     pub fn start(&self, account: &str) -> bool {
-        let Ok(mut tries) = self.0.lock() else { return false };
+        let Ok(mut tries) = self.counts.lock() else { return false };
         let t = now();
         tries.retain(|_, &mut (_, since)| t - since < WINDOW_SECONDS);
         let (n, _) = tries.entry(account.to_string()).or_insert((0, t));
         if *n >= TRIES {
             if *n == TRIES {
-                tracing::warn!(%account, "closed for 15 minutes after {TRIES} wrong passwords");
+                tracing::warn!("an account is closed for 15 minutes after {TRIES} {}", self.failures);
                 *n += 1;
             }
             return false;
@@ -72,7 +79,7 @@ impl Tries {
     }
 
     pub fn right(&self, account: &str) {
-        if let Ok(mut tries) = self.0.lock() {
+        if let Ok(mut tries) = self.counts.lock() {
             tries.remove(account);
         }
     }
@@ -94,7 +101,7 @@ mod tests {
 
     #[test]
     fn ten_wrong_tries_close_an_account_for_a_while() {
-        let tries = Tries::default();
+        let tries = Tries::new("wrong passwords");
         for _ in 0..TRIES {
             assert!(tries.start("guest"));
         }
@@ -106,11 +113,11 @@ mod tests {
 
     #[test]
     fn a_window_that_ended_starts_the_count_again() {
-        let tries = Tries::default();
-        tries.0.lock().unwrap().insert("guest".into(), (TRIES, now() - 15 * 60));
+        let tries = Tries::new("wrong passwords");
+        tries.counts.lock().unwrap().insert("guest".into(), (TRIES, now() - 15 * 60));
         assert!(tries.start("guest"));
-        assert_eq!(tries.0.lock().unwrap()["guest"].0, 1);
-        tries.0.lock().unwrap().insert("guest".into(), (TRIES, now() - 15 * 60 + 60));
+        assert_eq!(tries.counts.lock().unwrap()["guest"].0, 1);
+        tries.counts.lock().unwrap().insert("guest".into(), (TRIES, now() - 15 * 60 + 60));
         assert!(!tries.start("guest"));
     }
 

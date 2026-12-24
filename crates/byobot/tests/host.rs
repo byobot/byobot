@@ -11,7 +11,7 @@
 
 mod support;
 
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
@@ -49,6 +49,7 @@ impl Server {
             .args(["host", "--url", &url, "--listen", &format!("127.0.0.1:{port}")])
             .env("BYOBOT_WHOOP_CLIENT_ID", "example-client")
             .env("BYOBOT_WHOOP_CLIENT_SECRET", "example-secret")
+            .env("ALL_PROXY", "http://127.0.0.1:9")
             .stdout(Stdio::null())
             .stderr(log)
             .spawn()
@@ -69,6 +70,16 @@ impl Server {
             Ok(mut r) => (r.status().as_u16(), r.body_mut().read_to_string().unwrap()),
             Err(_) => (0, String::new()),
         }
+    }
+
+    /// A page fetched, or a form with no fields posted to it, with a browser's `headers`.
+    fn browse(&self, method: &str, path: &str, headers: &[(&str, &str)]) -> ureq::http::Response<ureq::Body> {
+        let url = format!("{}{path}", self.url);
+        if method == "POST" {
+            let request = headers.iter().fold(self.agent.post(url), |r, (k, v)| r.header(*k, *v));
+            return request.send_empty().unwrap();
+        }
+        headers.iter().fold(self.agent.get(url), |r, (k, v)| r.header(*k, *v)).call().unwrap()
     }
 
     fn form(&self, path: &str, fields: &[(&str, &str)]) -> ureq::http::Response<ureq::Body> {
@@ -128,6 +139,14 @@ impl Server {
         let _ = stream.read_to_end(&mut out);
         String::from_utf8_lossy(&out).into()
     }
+
+    /// A number from the server process's /proc status, such as its threads.
+    #[cfg(target_os = "linux")]
+    fn proc(&self, name: &str) -> usize {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", self.child.id())).unwrap();
+        let line = status.lines().find_map(|l| l.strip_prefix(name)).unwrap();
+        line.split_whitespace().next().unwrap().parse().unwrap()
+    }
 }
 
 impl Drop for Server {
@@ -139,14 +158,18 @@ impl Drop for Server {
 
 /// An account made from an invite, as its person would.
 fn account(home: &Home, server: &Server, name: &str) {
+    set_password(home, server, name, PASSWORD);
+}
+
+fn set_password(home: &Home, server: &Server, name: &str, password: &str) {
     let invite = home.ok(&["--profile", name, "account", "invite"]);
     let link = invite["link"].as_str().unwrap();
     let path = link.strip_prefix(&server.url).unwrap();
     assert_eq!(server.get(path).0, 200);
-    let mut done = server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]);
+    let mut done = server.form(path, &[("password", password), ("again", password)]);
     assert_eq!(done.status(), 200);
     assert!(done.body_mut().read_to_string().unwrap().contains("all set"));
-    assert_eq!(server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]).status(), 404, "used once");
+    assert_eq!(server.form(path, &[("password", password), ("again", password)]).status(), 404, "used once");
 }
 
 const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-long";
@@ -459,6 +482,29 @@ fn a_signed_in_client_keeps_its_connection_after_a_refusal() {
     }
 }
 
+#[test]
+fn a_request_that_doesnt_say_its_size_is_taken_up_to_512_kib() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let app = sign_in(&server, "guest", "read");
+    let ask = |spaces: usize| {
+        let body = format!("{}{{}}", " ".repeat(spaces));
+        server.raw(
+            format!(
+                "POST /api/status HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\
+                 Transfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+                token(&app),
+                body.len()
+            )
+            .as_bytes(),
+        )
+    };
+    assert!(ask(500 << 10).starts_with("HTTP/1.1 200"));
+    let refused = ask(600 << 10);
+    assert!(refused.starts_with("HTTP/1.1 400") && refused.contains("512 KiB without a Content-Length"), "{refused}");
+}
+
 /// Every command the server offers. A new one is added here and to `hostile`.
 const SERVED: [&str; 31] = [
     "coaching",
@@ -606,6 +652,8 @@ fn every_served_command_keeps_to_its_own_account_and_its_app_s_access() {
     assert_eq!(events(&victim), before, "the other account's logbook is as it was");
 }
 
+const ENDLESS: &str = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n";
+
 #[test]
 fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
     let home = Home::new();
@@ -631,8 +679,7 @@ fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
 
     let started = Instant::now();
     let endless = std::thread::scope(|s| {
-        let endless =
-            s.spawn(|| query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"));
+        let endless = s.spawn(|| query(ENDLESS));
         std::thread::sleep(Duration::from_millis(500));
         let other = sign_in(&server, "guest_2", "read");
         assert_eq!(server.post("/api/status", Some(token(&other)), &json!({})).0, 200, "other accounts aren't held up");
@@ -646,7 +693,7 @@ fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
                SELECT printf('%.*c', 900000, 'x') FROM n";
     let (status, answer) = query(big);
     assert_eq!(status, 400);
-    assert!(answer["message"].as_str().unwrap().contains("the answer is over 16 MiB"), "{answer}");
+    assert!(answer["message"].as_str().unwrap().contains("the answer is over 8 MiB"), "{answer}");
 }
 
 #[test]
@@ -750,10 +797,79 @@ fn ten_wrong_passwords_close_an_account_for_a_while() {
     }
     assert_eq!(attempt("nobody", "not the password"), 429, "an account that isn't there closes the same way");
     let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
-    let closed: Vec<&str> = log.lines().filter(|l| l.contains("wrong passwords")).collect();
-    assert_eq!(closed.len(), 2, "once for each account as it closes: {log}");
-    assert!(closed[0].contains("account=guest") && closed[1].contains("account=nobody"), "{log}");
-    assert!(!log.contains("not the password"), "{log}");
+    assert_eq!(log.matches("10 wrong passwords").count(), 2, "once for each account as it closes: {log}");
+    assert_eq!(log.matches("wrong password account=guest").count(), 10, "{log}");
+    assert!(!log.contains("nobody") && !log.contains("not the password"), "{log}");
+}
+
+#[test]
+fn a_new_password_opens_an_account_wrong_tries_closed() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let id = register(&server, RETURN);
+    let attempt = |account: &str, password: &str| {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, account, password);
+        request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
+    };
+    for name in ["guest", "guest_2"] {
+        (0..10).for_each(|_| assert_eq!(attempt(name, "not the password"), 401));
+        assert_eq!(attempt(name, PASSWORD), 429);
+    }
+    set_password(&home, &server, "guest", "another horse battery");
+    assert_eq!(attempt("guest", "another horse battery"), 303);
+    assert_eq!(attempt("guest_2", PASSWORD), 429, "only the account it was for");
+}
+
+#[test]
+fn a_link_to_reset_a_password_says_so_and_retires_the_ones_before_it() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let link = |name: &str| {
+        let made = home.ok(&["--profile", name, "account", "invite"]);
+        let path = made["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string();
+        (path, made["resets_password"].clone())
+    };
+    let (invited, resets) = link("guest");
+    assert_eq!(resets, false);
+    assert!(server.get(&invited).1.contains("You're invited"));
+    account(&home, &server, "guest");
+    let (other, _) = link("guest_2");
+    let ((old, _), (new, resets)) = (link("guest"), link("guest"));
+    assert_eq!(resets, true);
+    let taken = [("password", "another horse battery"), ("again", "another horse battery")];
+    for old in [&invited, &old] {
+        assert_eq!((server.get(old).0, server.form(old, &taken).status().as_u16()), (404, 404), "a newer one is out");
+    }
+    sign_in(&server, "guest", "read");
+    let (status, page) = server.get(&new);
+    assert!(status == 200 && page.contains("resets the password of <strong>guest</strong>"), "{page}");
+    assert_eq!(server.get(&other).0, 200, "another account's link still works");
+}
+
+#[test]
+fn a_new_password_shuts_out_sign_ins_already_under_way() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let id = register(&server, RETURN);
+    let attempt = || {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, "guest", PASSWORD);
+        request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
+    };
+    for _ in 0..3 {
+        set_password(&home, &server, "guest", PASSWORD);
+        std::thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| while attempt() == 303 {});
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            set_password(&home, &server, "guest", "another horse battery");
+        });
+        assert_eq!(home.ok(&["--profile", "guest", "app", "list"]), json!({"apps": []}));
+    }
 }
 
 #[test]
@@ -823,8 +939,10 @@ fn the_server_describes_itself_to_apps() {
     assert_eq!(status, 200);
     let resource: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(resource["resource"], format!("{}/mcp", server.url));
+    assert_eq!(resource["scopes_supported"], json!(["read", "write"]), "sync is only for the byobot app");
     let metadata: Value = serde_json::from_str(&server.get("/.well-known/oauth-authorization-server").1).unwrap();
     assert_eq!(metadata["code_challenge_methods_supported"], json!(["S256"]));
+    assert_eq!(metadata["scopes_supported"], json!(["read", "write"]));
     let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
     assert!(api["paths"]["/api/log"]["post"]["requestBody"].is_object());
     assert!(home.err(&["account", "invite"])["message"].as_str().unwrap().contains("--profile"));
@@ -832,13 +950,138 @@ fn the_server_describes_itself_to_apps() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_flood_behind_a_slow_query_is_turned_away_and_an_ordinary_crowd_isnt() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let (reader, syncer) = (sign_in(&server, "guest", "read"), sign_in(&server, "guest", "sync"));
+    let other = sign_in(&server, "guest_2", "read");
+    let slow = || server.post("/api/query", Some(token(&reader)), &json!({"sql": ENDLESS})).0;
+    let slowly = || std::thread::sleep(Duration::from_millis(500));
+    let padded = json!({"pad": vec![1; 1 << 20]});
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "status", "arguments": padded}});
+    let sent = [("/api/status", padded.to_string()), ("/mcp", call.to_string())].map(|(path, body)| {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\n\
+             Accept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            token(&reader),
+            body.len()
+        )
+    });
+    std::thread::scope(|s| {
+        s.spawn(slow);
+        slowly();
+        let flood: Vec<_> = (0..40)
+            .map(|n| {
+                let (address, sent) = (server.url.trim_start_matches("http://"), &sent[n % 2]);
+                s.spawn(move || {
+                    let mut stream = TcpStream::connect(address).unwrap();
+                    let taken = stream.write_all(sent.as_bytes()).is_ok();
+                    let mut status = [0; 12];
+                    taken && stream.read_exact(&mut status).is_ok() && status != *b"HTTP/1.1 503"
+                })
+            })
+            .collect();
+        std::thread::sleep(Duration::from_secs(5));
+        assert_eq!(server.post("/api/status", Some(token(&other)), &json!({})).0, 200, "other accounts aren't held up");
+        let taken = flood.into_iter().map(|f| f.join().unwrap()).filter(|taken| *taken).count();
+        let most = server.proc("VmHWM:");
+        assert!((1..4).contains(&taken) && most < 900 << 10, "{taken} of 40 taken, {most} kB held at most");
+    });
+
+    let mut phone = phone(&home, "phone");
+    settle(&server, token(&syncer), &mut phone);
+    std::thread::scope(|s| {
+        s.spawn(slow);
+        slowly();
+        let calls: Vec<_> =
+            (0..30).map(|_| s.spawn(|| server.post("/api/status", Some(token(&reader)), &json!({})))).collect();
+        for n in 0..3 {
+            effort(&mut phone, n);
+            settle(&server, token(&syncer), &mut phone);
+        }
+        for call in calls {
+            assert_eq!(call.join().unwrap().0, 200);
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_log_shows_wrong_passwords_and_new_approvals() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let id = register(&server, RETURN);
+    for (name, password) in [("guest", "not the password"), ("typed_in_the_wrong_box", "guest")] {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, name, password);
+        assert_eq!(request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status(), 401);
+    }
+    let app = sign_in(&server, "guest", "read write");
+    let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
+    let line = |what: &str| log.lines().find(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what}: {log}"));
+    assert!(line("wrong password").contains("account=guest app=\"Example coach\""), "{log}");
+    assert!(line("approved an app").contains("account=guest app=\"Example coach\" access=\"write\""), "{log}");
+    for secret in ["not the password", "typed_in_the_wrong_box", PASSWORD, token(&app), "example-state"] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn answers_nobody_reads_dont_pile_up() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let (reader, writer) = (sign_in(&server, "guest", "read"), sign_in(&server, "guest", "read write"));
+    let other = sign_in(&server, "guest_2", "read");
+    let sql = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 8) \
+               SELECT printf('%.*c', 990000, 'x') AS x FROM n";
+    let query = json!({"sql": sql});
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "query", "arguments": query}});
+    let unread: Vec<_> = (0..40)
+        .map(|n| {
+            let (path, body) = if n % 2 == 0 { ("/api/query", &query) } else { ("/mcp", &call) };
+            let body = body.to_string();
+            let sent = format!(
+                "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\n\
+                 Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+                token(&reader),
+                body.len()
+            );
+            let mut stream = TcpStream::connect(server.url.trim_start_matches("http://")).unwrap();
+            stream.write_all(sent.as_bytes()).unwrap();
+            stream
+        })
+        .collect();
+    let started = Instant::now();
+    while server.post("/api/query", Some(token(&reader)), &query).1["error"] != "busy" {
+        assert!(started.elapsed() < Duration::from_secs(20), "unread answers don't count");
+    }
+    assert_eq!(server.post("/api/query", Some(token(&other)), &query).0, 200, "other accounts aren't held up");
+    let effort = json!({"kind": "effort", "payload": {"activity_id": "barbell_back_squat",
+        "time": {"start": "2026-03-01T10:00:00-05:00"}, "metrics": {"reps": {"value": 5}}}});
+    let (status, answer) = server.post("/api/log", Some(token(&writer)), &effort);
+    assert_eq!(status, 200, "a change is still answered: {answer}");
+    let most = server.proc("VmHWM:");
+    assert!(most < 400 << 10, "{most} kB held at most");
+    drop(unread);
+    while server.post("/api/query", Some(token(&reader)), &query).0 != 200 {
+        assert!(started.elapsed() < Duration::from_secs(40), "the room comes back");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn password_checks_a_client_gives_up_on_dont_pile_up() {
     let home = Home::new();
     let server = Server::start(&home);
-    let threads = || {
-        let status = std::fs::read_to_string(format!("/proc/{}/status", server.child.id())).unwrap();
-        status.lines().find_map(|l| l.strip_prefix("Threads:")).unwrap().trim().parse::<usize>().unwrap()
-    };
+    let threads = || server.proc("Threads:");
     let id = register(&server, RETURN);
     let before = threads();
     for n in 0..100 {
@@ -1011,6 +1254,50 @@ fn big_events_sync_in_exchanges_the_server_takes() {
     assert_eq!(ids(&other), ids(&mine));
 }
 
+/// Grow a closed store to 1 GiB without writing that much: SQLite takes its size in pages from the file's header.
+fn grow(path: &std::path::Path) {
+    let mut file = std::fs::File::options().read(true).write(true).open(path).unwrap();
+    let mut header = [0; 100];
+    file.read_exact(&mut header).unwrap();
+    let page = i64::from(u16::from_be_bytes([header[16], header[17]]));
+    file.set_len(1 << 30).unwrap();
+    file.seek(SeekFrom::Start(28)).unwrap();
+    file.write_all(&u32::try_from((1 << 30) / page).unwrap().to_be_bytes()).unwrap();
+}
+
+#[test]
+fn a_full_account_is_told_so_and_the_others_write_on() {
+    let home = Home::new();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let server = Server::at(&home, port);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let (writer, syncer) = (sign_in(&server, "guest", "read write"), sign_in(&server, "guest", "sync"));
+    let other = sign_in(&server, "guest_2", "read write");
+    let mut phone = phone(&home, "phone");
+    settle(&server, token(&syncer), &mut phone);
+    effort(&mut phone, 1);
+    settle(&server, token(&syncer), &mut phone);
+    drop(server);
+    run(&mut kept(&home), "status", json!({}));
+    grow(&home.0.join("profiles/guest/byobot.db"));
+
+    let server = Server::at(&home, port);
+    let gym = json!({"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}});
+    let (status, answer) = server.post("/api/log", Some(token(&writer)), &gym);
+    assert!(status == 409 && answer["message"].as_str().unwrap().contains("logbook is full"), "{status} {answer}");
+    assert_eq!(server.post("/api/log", Some(token(&other)), &gym).0, 200);
+    let (status, listed) = server.post("/api/list", Some(token(&writer)), &json!({"kind": "event"}));
+    assert_eq!((status, listed["count"].as_i64()), (200, Some(1)));
+    effort(&mut phone, 2);
+    assert_eq!(server.post("/sync", Some(token(&syncer)), &request(&phone, BATCH).unwrap()).0, 409);
+
+    let gone = phone.records("effort").unwrap()[0].0.id.clone();
+    home.ok(&["--profile", "guest", "erase", "effort", &gone]);
+    drop(server);
+    assert_eq!(kept(&home).erased().unwrap(), [("effort".to_string(), gone)]);
+}
+
 #[test]
 fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
     let home = Home::new();
@@ -1057,17 +1344,59 @@ fn a_whoop_link_is_for_its_own_account_and_only_apps_that_make_changes() {
     assert_eq!(server.post("/api/connect_whoop", Some(token(&reader)), &json!({})).0, 403);
     let (status, link) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({}));
     assert_eq!(status, 200, "{link}");
-    assert_eq!(link["connected"], false);
     let path = link["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
     let (status, page) = server.get(path);
     assert_eq!(status, 200);
-    assert!(page.contains("<strong>guest</strong>") && page.contains("https://api.prod.whoop.com/oauth/"), "{page}");
-    assert!(page.contains("client_id=example-client") && !page.contains("example-secret"), "{page}");
+    assert!(page.contains("<strong>guest</strong>") && !page.contains("whoop.com"), "{page}");
+    let pressed = server.browse("POST", path, &[("Sec-Fetch-Site", "same-origin")]);
+    assert_eq!(pressed.status(), 303);
+    let to = pressed.headers()["location"].to_str().unwrap();
+    assert!(to.starts_with("https://api.prod.whoop.com/oauth/"), "{to}");
+    assert!(to.contains("client_id=example-client") && !to.contains("example-secret"), "{to}");
     let called = server.mcp(token(&writer), "connect_whoop", json!({}));
     assert!(called["result"]["structuredContent"]["link"].as_str().unwrap().contains("/whoop/connect/"), "{called}");
     assert_eq!(server.get("/whoop/callback?code=stolen&state=guessed").0, 404);
     let (status, refused) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({"account": "guest_2"}));
+    let path = called["result"]["structuredContent"]["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
+    assert_eq!(server.get(path).0, 200);
+    set_password(&home, &server, "guest", "another password");
+    assert_eq!(server.get(path).0, 404, "a new password ends the links made before it");
     assert_eq!((status, refused["error"].as_str()), (400, Some("invalid")), "a link is only for its own account");
+}
+
+#[test]
+fn whoop_s_answer_counts_only_in_the_browser_that_pressed_continue() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let link = |name: &str| {
+        account(&home, &server, name);
+        let app = sign_in(&server, name, "read write");
+        let link = server.post("/api/connect_whoop", Some(token(&app)), &json!({})).1["link"].clone();
+        link.as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
+    };
+    let (guest, other) = (link("guest"), link("guest_2"));
+
+    for site in [&[][..], &[("Sec-Fetch-Site", "cross-site")], &[("Sec-Fetch-Site", "same-site")]] {
+        let mut refused = server.browse("POST", &guest, site);
+        assert!(refused.status() == 403 && refused.headers().get("set-cookie").is_none(), "{site:?}");
+        assert!(refused.body_mut().read_to_string().unwrap().contains("another browser"), "{site:?}");
+    }
+    let press = |path: &str| {
+        let pressed = server.browse("POST", path, &[("Sec-Fetch-Site", "same-origin")]);
+        assert_eq!(pressed.status(), 303);
+        let cookie = pressed.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+        let to = pressed.headers()["location"].to_str().unwrap().to_string();
+        (to.split(['?', '&']).find_map(|p| p.strip_prefix("state=")).unwrap().to_string(), cookie)
+    };
+    let ((state, cookie), (_, other)) = (press(&guest), press(&other));
+    let answer = |cookie: &[(&str, &str)]| {
+        server.browse("GET", &format!("/whoop/callback?code=example&state={state}"), cookie).status().as_u16()
+    };
+    assert_eq!(answer(&[]), 404, "WHOOP's address, opened in another browser");
+    assert_eq!(answer(&[("Cookie", &other)]), 404, "in a browser that pressed another person's link");
+    assert_eq!(server.get(&guest).0, 200, "neither spent the link");
+    assert_eq!(answer(&[("Cookie", &cookie)]), 502, "the right browser gets as far as WHOOP, unreachable here");
+    assert_eq!(server.get(&guest).0, 404);
 }
 
 #[test]
@@ -1075,6 +1404,7 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
     home.ok(&["--profile", "guest", "account", "admin"]);
     let phone = sign_in(&server, "guest", "read write sync");
     for body in [json!({"account": "a".repeat(41)}), json!({"account": 7}), json!([]), json!({"account": "../guest"})] {
@@ -1085,6 +1415,9 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     assert_eq!(server.get(&format!("/whoop/connect/{long}")).0, 404);
     assert_eq!(server.get(&format!("/whoop/callback?code={long}&state={long}")).0, 404);
 
+    let other = sign_in(&server, "guest_2", "read write");
+    let theirs = server.post("/api/connect_whoop", Some(token(&other)), &json!({})).1["link"].clone();
+    let theirs = theirs.as_str().unwrap().strip_prefix(&server.url).unwrap();
     let links: Vec<String> = (0..4)
         .flat_map(|_| {
             std::thread::scope(|s| {
@@ -1102,6 +1435,7 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
         })
         .collect();
     let open = links.iter().filter(|path| server.get(path).0 == 200).count();
-    assert_eq!(open, 100, "at most 100 links wait at once");
+    assert_eq!(open, 1, "an account has one link at a time");
+    assert_eq!(server.get(theirs).0, 200, "and never pushes out another's");
     assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "the server is well");
 }

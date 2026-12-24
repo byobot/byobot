@@ -348,3 +348,42 @@ fn an_exchange_stops_adding_events_past_four_mib() {
     let bytes: usize = sent.iter().map(|e| e.to_string().len()).sum();
     assert!(sent.len() < 200 && (4 << 20..5 << 20).contains(&bytes), "{} events, {bytes} bytes", sent.len());
 }
+
+#[test]
+fn a_full_store_takes_erases_and_reads_and_its_phones_wait() {
+    let d = Scratch::new();
+    let mut server = open(&d, "server");
+    let mut phone = phone_of(&d, &mut server, "phone");
+    let held = effort(&mut phone, 5);
+    settle(&mut phone, &mut server);
+    server.limit(1);
+    let full = |e: Error| matches!(e, Error::Conflict(m) if m.contains("this logbook is full"));
+
+    let me = json!({"kind": "human", "id": "me"});
+    let new = New { kind: "effort".into(), id: None, payload: held["payload"].clone() };
+    assert!(full(writes::log(&mut server, &me, &[new]).unwrap_err()));
+    effort(&mut phone, 6);
+    assert!(full(sync::serve(&mut server, &ask(&phone), LIMIT).unwrap_err()));
+    let erase = |rid: &str, id: &str| {
+        let mut e = held.clone();
+        e.as_object_mut().unwrap().remove("kind_version");
+        for (key, value) in [("id", json!(id)), ("op", json!("erase")), ("payload", json!({}))] {
+            e[key] = value;
+        }
+        e["record"]["id"] = rid.into();
+        e
+    };
+    let other = "018f0000-0000-7000-8000-000000000001";
+    let unknown = erase(other, "018f0000-0000-7000-8000-000000000002");
+    assert!(full(server.accept(&unknown).unwrap_err()), "erases of anything else would still fill it");
+    assert_eq!(answer(&mut server, &sync::request(&phone, 0).unwrap())["status"], "ok", "it still sends what it holds");
+    assert_eq!(server.export().unwrap().len(), 2);
+    let rid = held["record"]["id"].as_str().unwrap();
+    writes::erase(&mut server, &me, "effort", rid, false).unwrap();
+    let again = erase(rid, "018f0000-0000-7000-8000-000000000003");
+    assert!(full(server.accept(&again).unwrap_err()), "a record is erased once");
+
+    server.limit(1 << 30);
+    settle(&mut phone, &mut server);
+    same(&phone, &server);
+}

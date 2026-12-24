@@ -60,7 +60,7 @@ sudo systemctl enable --now byobot
 sudo systemctl restart caddy
 ```
 
-Caddy gets a certificate the first time someone opens `https://byobot.example.com`. The server keeps everything in `/var/lib/byobot` and logs to the journal: `journalctl -u byobot`.
+Caddy gets a certificate the first time someone opens `https://byobot.example.com`. The server keeps everything in `/var/lib/byobot` and logs to the journal: `journalctl -u byobot`. The log shows wrong passwords and each app someone approves.
 
 The commands below run as the byobot user on that home. Give that a short name for this shell:
 
@@ -90,7 +90,9 @@ byobot-server --profile alex restore /var/lib/byobot/byobot-export.jsonl
 sudo rm /var/lib/byobot/byobot-export.jsonl byobot-export.jsonl
 ```
 
-Sign in from the iPhone app with `https://byobot.example.com`. Then use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They set their password there and sign in from the app the same way. They add `https://byobot.example.com/mcp` to their agent as a connector. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
+Sign in from the iPhone app with `https://byobot.example.com`. Then use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They set their password there and sign in from the app the same way. They add `https://byobot.example.com/mcp` to their agent as a connector. If someone forgets their password `byobot-server --profile alex account invite` makes a link that resets it and lasts a day. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
+
+A logbook on a server can grow to 1 GiB. A year of data is about 30 MB. A full one can still be read. Phones keep new entries to themselves until you make room with `byobot-server --profile alex erase`.
 
 ## WHOOP
 
@@ -101,11 +103,17 @@ sudoedit /etc/byobot/host.env
 sudo systemctl restart byobot
 ```
 
-Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server imports from WHOOP for every connected account each hour.
+Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server imports from WHOOP for every connected account each hour. An account keeps one WHOOP. To change it run `byobot-server --profile alex disconnect whoop` first.
 
 ## Backups
 
 `byobot backup DIR` copies every account and its logbook into a new folder. It's safe to run while the server is up. The backup service runs it every hour and sends an encrypted copy to [restic](https://restic.net). restic keeps hourly copies for two days and daily copies for a month. Sign-ins to services such as WHOOP aren't copied.
+
+restic runs as its own user so the server can't read the secrets for your backups:
+
+```bash
+sudo useradd --system --home-dir /var/cache/byobot-restic --shell /usr/sbin/nologin byobot-backup
+```
 
 Make a bucket at a storage provider restic supports (the example is Backblaze B2's S3 address) and a key for that bucket alone. Then fill in the secrets in a file only root can read:
 
@@ -117,7 +125,7 @@ sudoedit /etc/byobot/backup.env
 `RESTIC_PASSWORD` encrypts every backup. Keep a copy somewhere other than the server because nothing can be restored without it. `BYOBOT_CHECK_URL` is optional. It's a check such as [Healthchecks.io](https://healthchecks.io) that emails you if backups stop. Give restic a short name that runs it with those secrets. Then make the repository and start the timer:
 
 ```bash
-alias byobot-restic='</dev/null sudo systemd-run --pipe --wait --quiet -p User=byobot -p EnvironmentFile=/etc/byobot/backup.env -p StateDirectory=byobot-restore -p CacheDirectory=byobot-backup -E RESTIC_CACHE_DIR=/var/cache/byobot-backup/restic restic'
+alias byobot-restic='</dev/null sudo systemd-run --pipe --wait --quiet -p User=byobot-backup -p EnvironmentFile=/etc/byobot/backup.env -p StateDirectory=byobot-restore -p CacheDirectory=byobot-restic -E RESTIC_CACHE_DIR=/var/cache/byobot-restic restic'
 byobot-restic init
 sudo systemctl enable --now byobot-backup.timer
 sudo systemctl start byobot-backup && byobot-restic snapshots

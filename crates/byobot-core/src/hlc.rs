@@ -1,4 +1,5 @@
-//! Hybrid logical clocks: `ms-counter` readings that only move forward and never fall behind a seen event.
+//! Hybrid logical clocks: `ms-counter` readings that move forward past the events seen, though a store follows none
+//! more than a week ahead of its wall clock.
 
 use std::fmt;
 

@@ -26,15 +26,15 @@ const STYLE: &str = ":root{color-scheme:light dark;--bg:#FFFFFF;--fg:#18191E;--a
      body{font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;max-width:30rem;margin:0 auto;\
      padding:2.5rem 1.25rem;overflow-wrap:anywhere;background:var(--bg);color:var(--fg)}\
      svg{display:block;width:18rem;max-width:100%;height:auto;margin:0 auto 2.5rem}\
-     h1{font-size:1.5rem;line-height:1.25;margin:0 0 1.25rem}a{color:var(--accent)}\
+     h1{font-size:1.5rem;line-height:1.25;margin:0 0 1.25rem}\
      label{display:block;font-weight:bold}\
      label:has([type=checkbox]){display:flex;gap:.6rem;align-items:center;font-weight:normal}\
      input{font:inherit;color:inherit;background:var(--bg);width:100%;box-sizing:border-box;padding:.6rem;\
      margin:.35rem 0 1.25rem;border:2px solid var(--fg);border-radius:0}\
      input[type=checkbox]{flex:none;width:1.25rem;height:1.25rem;margin:0;accent-color:#E11273}\
-     button,.button{font:inherit;font-weight:bold;display:inline-block;padding:.6rem 1.25rem;\
+     button{font:inherit;font-weight:bold;display:inline-block;padding:.6rem 1.25rem;\
      margin:.25rem 1rem .5rem 0;border:2px solid var(--fg);border-radius:0;background:#E11273;color:#FFFFFF;\
-     text-decoration:none;box-shadow:4px 4px 0 var(--fg);cursor:pointer}\
+     box-shadow:4px 4px 0 var(--fg);cursor:pointer}\
      button+button{background:var(--bg);color:var(--fg)}\
      :focus-visible{outline:3px solid var(--accent);outline-offset:3px}\
      .wrong{color:var(--wrong);font-weight:bold}";

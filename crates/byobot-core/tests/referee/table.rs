@@ -882,7 +882,7 @@ fn a_query_is_held_to_its_size_and_time() {
     let big = format!("{}SELECT printf('%.*c', 900000, 'x') AS x FROM n", n(20));
     assert_eq!(
         refused(&big, 10.0),
-        "query refused: the answer is over 16 MiB; select fewer rows, columns or characters"
+        "query refused: the answer is over 8 MiB; select fewer rows, columns or characters"
     );
     let cross_join_of_the_counter = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) \
          SELECT sum((a.i * b.i) % (a.i + b.i)) FROM n a, n b";
