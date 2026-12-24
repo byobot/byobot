@@ -12,6 +12,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::canonical::same;
 use crate::error::{Result, invalid};
 use crate::ids;
 use crate::store::{Change, Store};
@@ -36,9 +37,11 @@ fn wrote(event: &Value, reason: &str) -> bool {
     event["actor"] == byobot() && event["reason"] == reason
 }
 
-/// Whether this version of a planned session is a copy nobody has changed since.
-pub(crate) fn untouched(event: &Value) -> bool {
-    wrote(event, REPEATED)
+/// Whether the planned session `id`, whose current event is `now`, is still as byobot copied it, but for its notes.
+pub(crate) fn untouched(store: &Store, id: &str, now: &Value) -> Result<bool> {
+    let now = writes::without_notes(&now["payload"]);
+    let copied = |e: &Value| wrote(e, REPEATED) && same(&writes::without_notes(&e["payload"]), &now);
+    Ok(is_copy(id) && store.history(KIND, id)?.iter().any(copied))
 }
 
 /// The id of the session that comes a week after `id`. It is the only UUIDv5 a planned session has, so each is copied

@@ -308,14 +308,15 @@ fn blocks(planned: &Value) -> Vec<Value> {
 }
 
 /// The planned sessions from `today` on, with what's in those of its two weeks. One that byobot repeated from the week
-/// before, and nobody has changed since, is marked `repeated`.
+/// before, and nobody has changed since but for a note, is marked `repeated`.
 fn upcoming(store: &Store, planned: Vec<Map<String, Value>>, today: Date) -> Result<Vec<Value>> {
     let detailed = today.checked_add(Span::new().weeks(2)).unwrap_or(today).to_string();
     let today = today.to_string();
     let mut out = vec![];
     for mut p in planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(today.as_str())) {
-        let planned = store.current("planned_session", p["id"].as_str().unwrap_or_default())?.unwrap_or_default();
-        if repeat::untouched(&planned) {
+        let id = p["id"].as_str().unwrap_or_default();
+        let planned = store.current("planned_session", id)?.unwrap_or_default();
+        if repeat::untouched(store, id, &planned)? {
             p.insert("repeated".into(), true.into());
         }
         if p["local_date"].as_str() < Some(detailed.as_str()) {
