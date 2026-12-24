@@ -60,9 +60,7 @@ struct SummaryView: View {
         }
         .navigationTitle("done")
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Close") { dismiss() }.identifier(.summaryClose)
-            }
+            SheetButton("Close", .confirmationAction, id: .summaryClose) { dismiss() }
         }
     }
 }

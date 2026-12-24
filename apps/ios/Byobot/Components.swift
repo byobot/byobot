@@ -166,6 +166,27 @@ extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
 }
 
+/// A button in a sheet's bar, in the text color: pink is hard to read on the bar's glass.
+struct SheetButton: ToolbarContent {
+    let placement: ToolbarItemPlacement
+    let title: String
+    let id: AccessibilityId
+    let action: () -> Void
+
+    init(_ title: String, _ placement: ToolbarItemPlacement, id: AccessibilityId, action: @escaping () -> Void) {
+        self.title = title
+        self.placement = placement
+        self.id = id
+        self.action = action
+    }
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: placement) {
+            Button(title, action: action).tint(Style.text).identifier(id)
+        }
+    }
+}
+
 /// A screen's main action, pinned above the tab bar with the page fading in behind it.
 struct BottomAction<Content: View>: View {
     @ViewBuilder var content: Content

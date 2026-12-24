@@ -106,8 +106,8 @@ struct LogEffortView: View {
         .navigationTitle(editing == nil ? "log" : "edit")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.identifier(.logCancel) }
-            ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.identifier(.logSave) }
+            SheetButton("Cancel", .cancellationAction, id: .logCancel) { dismiss() }
+            SheetButton("Save", .confirmationAction, id: .logSave) { save() }
         }
     }
 

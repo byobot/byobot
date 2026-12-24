@@ -235,9 +235,7 @@ private struct InviteSheet: View {
             .navigationTitle("invite someone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.identifier(.inviteDone)
-                }
+                SheetButton("Done", .confirmationAction, id: .inviteDone) { dismiss() }
             }
         }
     }

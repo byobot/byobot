@@ -74,9 +74,7 @@ struct SwapSheet: View {
             .navigationTitle(model.book.name(of: item.activityId))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.identifier(.swapCancel)
-                }
+                SheetButton("Cancel", .cancellationAction, id: .swapCancel) { dismiss() }
             }
             .task(id: "\(original)@\(model.book.currentLocationId ?? "")") {
                 alternatives = await model.alternatives(to: original)
