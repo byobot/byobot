@@ -126,7 +126,7 @@
    }
   },
   "planned_sessions": {
-   "about": "Sessions planned: for a whole day, from local midnight to the next, or from a set start, such as a class.",
+   "about": "Sessions planned: for a whole day, from local midnight to the next, or from a set start, such as a class. The newest plan's repeat a week later until it ends.",
    "columns": {
     "id": "Its id.",
     "plan_id": "plans.id, or NULL.",

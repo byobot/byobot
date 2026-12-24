@@ -12,6 +12,7 @@ use crate::error::{Error, Result, invalid};
 use crate::live;
 use crate::query;
 use crate::reads::{self, Detail};
+use crate::repeat;
 use crate::review;
 use crate::sources;
 use crate::sync;
@@ -21,12 +22,18 @@ pub use crate::reads::guide;
 pub use crate::sources::{ingest, ingest_samples, last_start, plain_text};
 /// The store a command runs on. Open one with [`open`].
 pub use crate::store::Store;
-pub use crate::sync::{Applied, BATCH, apply, request, serve, synced, unsent};
+pub use crate::sync::{Applied, BATCH, apply, request, synced, unsent};
 pub use crate::time::Moment;
 
 /// Open the store at `path`, making it if there is none.
 pub fn open(path: &Path) -> Result<Store> {
     Store::open(path, crate::store::Options::new()?)
+}
+
+/// Answer one exchange with a phone, its plan brought up to date first.
+pub fn serve(store: &mut Store, request: &Value, limit: usize) -> Result<Value> {
+    repeat::catch_up(store);
+    sync::serve(store, request, limit)
 }
 
 /// How long `query` and `describe` may run.
@@ -269,6 +276,7 @@ impl Command {
             return Err(Error::Forbidden(format!("{} is for people only, not agents", self.name)));
         }
         let args = self.check(args)?;
+        repeat::catch_up(store);
         (self.handler)(store, actor, &Args(args))
     }
 

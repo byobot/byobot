@@ -3,9 +3,9 @@
 //! (`.github/workflows/agent.yml`), and `an_agent_answers_every_question` grades it.
 //!
 //! Nov 2 to 20, 2026, in UTC-05:00. Squat, bench press and row on Mondays, Wednesdays and Fridays, all at
-//! example_gym but Wednesday Nov 11 at home. A plan for every one of those days; Friday Nov 20 was missed. Apple
-//! Health gives resting heart rate, steps, sleep and weekly weight; WHOOP gives Nov 18's sleep and recovery and a
-//! workout that is the same as that day's session.
+//! example_gym but Wednesday Nov 11 at home. A plan for every one of those days, which ends there so it doesn't repeat;
+//! Friday Nov 20 was missed. Apple Health gives resting heart rate, steps, sleep and weekly weight; WHOOP gives Nov 18's
+//! sleep and recovery and a workout that is the same as that day's session.
 
 #![allow(
     clippy::unwrap_used,
@@ -90,7 +90,11 @@ fn build(path: &Path) {
         ),
         new("location", Some("example_gym".into()), json!({"name": "Example gym"})),
         new("location", Some("home".into()), json!({"name": "Home"})),
-        new("plan", Some(plan.clone()), json!({"name": "Base block", "starts_on": "2026-11-02"})),
+        new(
+            "plan",
+            Some(plan.clone()),
+            json!({"name": "Base block", "starts_on": "2026-11-02", "ends_on": "2026-11-20"}),
+        ),
     ];
     for day in TRAINING {
         records.push(new(
