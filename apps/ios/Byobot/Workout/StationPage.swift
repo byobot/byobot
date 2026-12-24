@@ -152,6 +152,9 @@ private struct ExercisePage: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let noted = mine.noted {
+                NoteButton(effort: noted, name: name, plannedId: workout.session.id)
+            }
             Button {
                 swap(swapping)
             } label: {
@@ -525,10 +528,10 @@ private struct SetRow: View {
     let warmUp: Bool
     let beat: Bool
     let on: Bool
+    var side: Side?
 
     var body: some View {
         HStack(spacing: 12) {
-    var side: Side?
             Text(label)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Style.tertiary)
@@ -538,13 +541,13 @@ private struct SetRow: View {
                 Text(text)
                     .font(warmUp ? .subheadline : .body)
                     .foregroundStyle(done ? (warmUp ? Style.secondary : Style.text) : Style.tertiary)
-                if beat { BeatArrow() }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
                 if let side {
                     Text(side == .left ? "Left" : "Right").font(.subheadline)
                         .foregroundStyle(done ? Style.secondary : Style.tertiary)
                 }
+                if beat { BeatArrow() }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(previous ?? "").font(.subheadline).foregroundStyle(Style.tertiary).frame(width: 64, alignment: .trailing)
             Group {
                 if done { RowCheck() } else { Color.clear }

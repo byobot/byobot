@@ -117,7 +117,8 @@ public actor Core {
             generation: generation, activities: try list("activity"), locations: try list("location"),
             settings: Dictionary(settings.map { ($0.id, $0.value) }, uniquingKeysWith: { a, _ in a }),
             plannedSessions: planned, sessions: sessions, efforts: try list("effort", ["since": day(-30)]),
-            conflicts: try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items,
+            conflicts: try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items
+                .filter { !$0.onlyNotesDiffer },
             health: prefs.health)
         book.asPlanned = prefs.asPlanned ?? [:]
         book.unreadable = unreadable
@@ -127,7 +128,8 @@ public actor Core {
         if let active = book.activeSession, let planned = book.plannedSession(active.plannedSessionId) {
             let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
             book.swappedFrom = now.swappedFrom
-            book.changedSinceStart = !(now.changes ?? []).isEmpty
+            book.changedSinceStart = (now.changes ?? []).contains { !$0.onlyNotes }
+            book.differingNotes = now.differingNotes
             book.highestHeartRate = try highestHeartRate(since: LocalDate.adding(days: -365))
             for id in Set(book.workout(planned).slots.map(\.activityId)) {
                 book.lastTimes[id] = try lastTime(id, at: book.currentLocationId, before: active.startedAt)
@@ -347,6 +349,12 @@ public actor Core {
         return try change(workout, "change", args)
     }
 
+    /// Write the note of a planned effort's exercise, here and in the coming sessions; an empty one takes it out. The
+    /// event that did it, to undo.
+    public func note(_ notes: String, on effortId: String, in workout: Workout) throws -> String? {
+        try change(workout, "change", ["id": .string(effortId), "notes": .string(notes)])
+    }
+
     /// Keep the workout in progress, as it now stands, for the coming sessions of its name in its plan.
     public func keep() throws {
         try run("workout keep")
@@ -521,12 +529,22 @@ private struct WorkoutNow: Decodable {
     struct Effort: Decodable {
         var id: String
         var plannedActivityId: String?
+        var differingNotes: [NoteChoice]?
         enum CodingKeys: String, CodingKey {
             case id
             case plannedActivityId = "planned_activity_id"
+            case differingNotes = "differing_notes"
         }
     }
-    struct Change: Decodable {}
+    struct Change: Decodable {
+        var swapped, targeted, added, removed: [JSONValue]
+        var moved, edited: Bool
+
+        /// It changed what the exercises say and nothing you do.
+        var onlyNotes: Bool {
+            [swapped, targeted, added, removed].allSatisfy(\.isEmpty) && !moved && !edited
+        }
+    }
     var plannedSession: Plan?
     var changes: [Change]?
     enum CodingKeys: String, CodingKey {
@@ -534,11 +552,16 @@ private struct WorkoutNow: Decodable {
         case changes
     }
 
+    private var efforts: [Effort] { (plannedSession?.blocks ?? []).flatMap(\.efforts) }
+
     /// Each planned effort swapped since the workout started, to the activity it started with.
     var swappedFrom: [String: String] {
-        let efforts = (plannedSession?.blocks ?? []).flatMap(\.efforts)
-        return Dictionary(efforts.compactMap { e in e.plannedActivityId.map { (e.id, $0) } },
-                          uniquingKeysWith: { a, _ in a })
+        Dictionary(efforts.compactMap { e in e.plannedActivityId.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// The notes to pick between, by planned effort.
+    var differingNotes: [String: [NoteChoice]] {
+        Dictionary(efforts.compactMap { e in e.differingNotes.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
     }
 }
 

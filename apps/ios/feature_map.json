@@ -33,6 +33,11 @@
       "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warm_up", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.swap", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warm_up_set", "workout.warm_up_sets", "workout.skip_warm_up", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.question", "save_changes.once", "save_changes.save", "add.cancel"]
     },
     {
+      "id": "note",
+      "entry": "note.open beside Swap on an exercise's page, or beside the name on the cardio's, and note.line under an exercise's numbers in the overview before Start. It shows the exercise's note with Edit, or a field to write one. When you and your agent each wrote one at once it shows both to pick from.",
+      "identifiers": ["note.open", "note.text", "note.edit", "note.field", "note.save", "note.cancel", "note.keep"]
+    },
+    {
       "id": "swap",
       "entry": "Swap on an exercise's page, or beside an exercise or drill in the overview: exercises that work the same muscles, ones the gym has the equipment for first.",
       "identifiers": ["swap.back", "swap.none", "swap.cancel"]
@@ -115,6 +120,7 @@
     {"prefix": "add.item", "suffix": "the activity id, or warm_up, intervals, steady or cool_down for the cardio"},
     {"prefix": "workout.nudge.minus", "suffix": "the metric name"},
     {"prefix": "workout.nudge.plus", "suffix": "the metric name"},
+    {"prefix": "note.line", "suffix": "the planned effort id"},
     {"prefix": "swap.alternative", "suffix": "the activity id"},
     {"prefix": "log.field", "suffix": "the metric name"},
     {"prefix": "apps.remove", "suffix": "the app's name, lowercase, other characters as underscores"},
@@ -209,6 +215,18 @@
         "workout.rest shows; tap workout.rest_skip."
       ],
       "identifiers": ["workout.log_set", "workout.effort", "workout.rest", "workout.rest_skip"]
+    },
+    {
+      "id": "exercise_note",
+      "summary": "Write a note on the sample's squats, change it, take it out and undo that.",
+      "steps": [
+        "Launch sample, tap today.start, workout.continue and workout.skip_warm_up.",
+        "Tap note.open, type into note.field and tap note.save.",
+        "Tap note.open: note.text shows it. Tap note.edit, change it and tap note.save.",
+        "Edit it once more to nothing and save. Tap workout.undo and it's back.",
+        "Tap workout.overview: the squat's row has a note."
+      ],
+      "identifiers": ["today.start", "workout.continue", "workout.skip_warm_up", "note.open", "note.field", "note.save", "note.text", "note.edit", "workout.undo", "workout.overview", "workout.exercise"]
     },
     {
       "id": "finish_session",
