@@ -35,9 +35,6 @@ CREATE TABLE IF NOT EXISTS tokens (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL
 CREATE INDEX IF NOT EXISTS tokens_by_parent ON tokens (parent);
 CREATE INDEX IF NOT EXISTS grants_by_account ON grants (account);
 ";
-/// What version 1 kept that opens no locked logbook: its passwords and everything approved with one.
-const UNLOCKED: &str =
-    "DROP TABLE invites; DROP TABLE codes; DROP TABLE tokens; DROP TABLE grants; DROP TABLE accounts;";
 
 const INVITE_SECONDS: i64 = 7 * 24 * 3600;
 /// How long a phone's link to a new sign-in key works.
@@ -59,9 +56,6 @@ const UNAPPROVED: i64 = 500;
 /// a token they caught. Answers each account and its file.
 pub fn for_backup(path: &Path) -> Result<Vec<(String, String)>, Error> {
     let conn = Connection::open(path)?;
-    if conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < VERSION {
-        return Ok(vec![]);
-    }
     conn.execute_batch("DELETE FROM tokens; DELETE FROM codes; DELETE FROM links; DELETE FROM grants; VACUUM;")?;
     Accounts { conn }.files()
 }
@@ -185,8 +179,11 @@ impl Accounts {
         if version > VERSION {
             return Err(Error::Store(format!("host.db is from a newer byobot (version {version})")));
         }
-        if version == 1 {
-            conn.execute_batch(UNLOCKED)?;
+        if version != 0 && version < VERSION {
+            return Err(Error::Store(format!(
+                "host.db is from an older byobot (version {version}); move it out of the byobot home and invite every \
+                 account again, their logbooks stay"
+            )));
         }
         conn.execute_batch(SCHEMA)?;
         conn.pragma_update(None, "user_version", VERSION)?;
@@ -916,13 +913,15 @@ pub mod tests {
     }
 
     #[test]
-    fn a_host_db_from_a_newer_byobot_is_left_alone() {
+    fn a_host_db_from_another_version_is_left_alone() {
         let kept = db();
         let path = kept.1.join("host.db");
         assert!(Accounts::open(&path).is_ok(), "its own version opens again");
-        kept.0.conn.pragma_update(None, "user_version", VERSION + 1).unwrap();
-        let Err(e) = Accounts::open(&path) else { panic!("opened a newer host.db") };
-        assert_eq!(e.to_string(), format!("host.db is from a newer byobot (version {})", VERSION + 1));
+        for (version, from) in [(VERSION + 1, "a newer"), (VERSION - 1, "an older")] {
+            kept.0.conn.pragma_update(None, "user_version", version).unwrap();
+            let Err(e) = Accounts::open(&path) else { panic!("opened {from} host.db") };
+            assert!(e.to_string().starts_with(&format!("host.db is from {from} byobot (version {version})")), "{e}");
+        }
     }
 
     #[test]
@@ -1230,44 +1229,6 @@ pub mod tests {
     }
 
     #[test]
-    fn a_host_db_with_passwords_keeps_its_settings_and_apps() {
-        let kept = db();
-        let path = kept.1.join("before").join("host.db");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let old = Connection::open(&path).unwrap();
-        old.execute_batch(
-            "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-             CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY, password TEXT NOT NULL) STRICT;
-             CREATE TABLE IF NOT EXISTS invites (hash BLOB PRIMARY KEY, account TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
-             CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, secret BLOB,
-               created_at INTEGER NOT NULL) STRICT;
-             CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
-               app TEXT NOT NULL REFERENCES apps ON DELETE CASCADE, access TEXT NOT NULL, created_at INTEGER NOT NULL,
-               used_at INTEGER) STRICT;
-             CREATE TABLE IF NOT EXISTS codes (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
-               challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, spent INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;
-             CREATE TABLE IF NOT EXISTS tokens (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
-               refresh INTEGER NOT NULL, parent BLOB, used_at INTEGER, expires_at INTEGER NOT NULL) STRICT;
-             CREATE INDEX IF NOT EXISTS tokens_by_parent ON tokens (parent);
-             CREATE INDEX IF NOT EXISTS grants_by_account ON grants (account);
-             INSERT INTO settings VALUES ('admin', 'guest');
-             INSERT INTO accounts VALUES ('guest', 'a hash');
-             INSERT INTO apps VALUES ('app', 'Example coach', '[]', NULL, 1);
-             INSERT INTO grants VALUES ('g', 'guest', 'app', 'read', 1, NULL);
-             INSERT INTO tokens VALUES (x'01', 'g', 1, NULL, NULL, 1);
-             PRAGMA user_version = 1;",
-        )
-        .unwrap();
-        drop(old);
-        for _ in 0..2 {
-            let mut db = Accounts::open(&path).unwrap();
-            assert_eq!(db.admin().unwrap().as_deref(), Some("guest"));
-            assert!(db.app("app").unwrap().is_some() && db.names().unwrap().is_empty());
-            db.invite("guest").unwrap();
-        }
-    }
-
-    #[test]
     fn a_backup_signs_nobody_in() {
         let mut kept = db();
         let (_, tokens) = signed_in(&mut kept.0, Access::Sync);
@@ -1277,15 +1238,6 @@ pub mod tests {
         let restored = Accounts::open(&copy).unwrap();
         assert!(restored.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
         assert!(restored.sign_in("guest", KEY).unwrap().is_some(), "its person still signs in");
-    }
-
-    #[test]
-    fn a_backup_of_accounts_with_passwords_lists_no_locked_logbooks() {
-        let kept = db();
-        let copy = kept.1.join("copy.db");
-        kept.0.conn.execute("VACUUM INTO ?", [copy.to_string_lossy()]).unwrap();
-        Connection::open(&copy).unwrap().pragma_update(None, "user_version", 1).unwrap();
-        assert!(for_backup(&copy).unwrap().is_empty());
     }
 
     #[test]
