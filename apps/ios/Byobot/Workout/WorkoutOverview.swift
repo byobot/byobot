@@ -148,10 +148,9 @@ struct WorkoutOverview: View {
     }
 
     private func setCount(_ rows: [WorkoutRow]) -> String {
-        let sets = rows.filter { $0.part == nil }.flatMap(\.station.working)
-        guard !sets.isEmpty else { return "" }
-        let done = sets.filter { $0.logged != nil }.count
-        return running ? "\(done)/\(sets.count) sets" : "\(sets.count) sets"
+        let slots = rows.filter { $0.part == nil }.flatMap(\.station.working)
+        guard !slots.isEmpty else { return "" }
+        return running ? "\(slots.setsDone)/\(slots.sets.count) sets" : "\(slots.sets.count) sets"
     }
 
     private func primaryLabel(_ stations: [Station]) -> String {
@@ -342,12 +341,17 @@ enum WorkoutNames {
         }
     }
 
-    /// `4 sets · 5–8 reps`, or `swapped` beside it.
+    /// `4 sets · 5–8 reps` or `2 sets · 30 s each side`, with `swapped` beside it once it was.
     static func meta(_ slots: [Slot], swapped: Bool) -> String {
         let reps = slots.compactMap { $0.effort.metrics?["reps"]?.startingNumber }
-        var parts = [slots.count == 1 ? "1 set" : "\(slots.count) sets"]
+        let sided = slots.contains { $0.side != nil || $0.perSide }
+        let sets = slots.sets.count
+        var parts = [sets == 1 ? "1 set" : "\(sets) sets"]
         if let low = reps.min(), let high = reps.max() {
-            parts.append(low == high ? "\(Int(capped: low)) reps" : "\(Int(capped: low))–\(Int(capped: high)) reps")
+            let each = low == high ? "\(Int(capped: low)) reps" : "\(Int(capped: low))–\(Int(capped: high)) reps"
+            parts.append(each + (sided ? " each side" : ""))
+        } else if sided, let first = slots.first {
+            parts.append(target(first.effort.metrics) + " each side")
         }
         if swapped { parts.append("swapped") }
         return parts.joined(separator: " · ")

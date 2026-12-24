@@ -254,7 +254,7 @@ private struct FinishPage: View {
                 .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(Style.text)
             HStack(spacing: 10) {
-                StatTile(label: "Sets", value: "\(done.count)", of: "\(working.count)")
+                StatTile(label: "Sets", value: "\(working.setsDone)", of: "\(working.sets.count)")
                 StatTile(label: "Time", value: Format.clock(elapsed))
                 StatTile(label: "Volume", value: volume > 0 ? Self.compact(volume) : "–")
             }

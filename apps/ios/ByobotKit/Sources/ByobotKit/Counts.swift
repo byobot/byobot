@@ -7,7 +7,7 @@ extension Workout {
     /// Lifting sets done and planned. Cardio has none.
     public var sets: (done: Int, total: Int) {
         let slots = stations.filter { $0.kind != .cardio }.flatMap(\.slots)
-        return (slots.filter { $0.logged != nil }.count, slots.count)
+        return (slots.setsDone, slots.sets.count)
     }
 
     public var cardio: [CardioPlan] { stations.compactMap { CardioPlan($0, in: self) } }

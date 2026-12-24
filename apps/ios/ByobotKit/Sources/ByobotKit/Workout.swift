@@ -17,10 +17,14 @@ public struct Slot: Identifiable, Equatable, Sendable {
     public var lastInRound: Bool
     /// A timed hold done on each side in turn.
     public var perSide: Bool
+    /// The set it's part of: its own, or one it shares with the other side.
+    public var set: String
 
     public var id: String { "\(effort.id):\(round)" }
     public var activityId: String { effort.activityId }
     public var isTimed: Bool { effort.metrics?["duration"] != nil && effort.metrics?["reps"] == nil }
+    /// The side it's done on, when that's one of the two.
+    public var side: Side? { effort.side == .left || effort.side == .right ? effort.side : nil }
     /// How long its work lasts on a clock: its own duration, else the block's per round (an EMOM).
     public var workSeconds: TimeInterval? {
         (isTimed ? effort.metrics?["duration"]?.seconds : nil) ?? block.metrics?["duration"]?.seconds
@@ -84,7 +88,12 @@ public struct Workout: Sendable {
                     let unilateral = activity(effort.activityId)?.tags?.contains("unilateral") ?? false
                     var slot = Slot(block: block, effort: effort, round: round, rounds: rounds,
                                     plannedActivityId: swappedFrom[effort.id], logged: logged[effort.id]?[round],
-                                    lastInRound: i == block.efforts.count - 1, perSide: false)
+                                    lastInRound: i == block.efforts.count - 1, perSide: false,
+                                    set: "\(effort.id):\(round)")
+                    if slot.side != nil {
+                        let before = block.efforts[..<i].filter { $0.side == effort.side && $0.activityId == effort.activityId }
+                        slot.set = "\(block.id):\(effort.activityId):\(before.count):\(round)"
+                    }
                     slot.perSide = slot.isTimed && unilateral && (effort.side ?? .both) == .both
                     out.append(slot)
                 }
