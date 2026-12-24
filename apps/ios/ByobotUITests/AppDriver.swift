@@ -1,5 +1,6 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import notify
 import XCTest
 
 /// `feature_map.json`, for the launch arguments the debug app accepts and each tab's title.
@@ -48,6 +49,25 @@ final class AppDriver: NSObject {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), id, file: file, line: line)
         for _ in 0..<6 where !element.isHittable { app.swipeUp() }
         element.tap()
+    }
+
+    /// Give the simulator a face to know, before the app launches.
+    func enrollFace() {
+        let name = "com.apple.BiometricKit.enrollmentChanged"
+        var token = NOTIFY_TOKEN_INVALID
+        notify_register_check(name, &token)
+        notify_set_state(token, 1)
+        notify_post(name)
+    }
+
+    /// Show Face ID that face for as long as it may take to ask, and see that the app did what it was for.
+    func showFace(file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<15 {
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            notify_post("com.apple.BiometricKit_Sim.pearl.match")
+        }
+        let problem = find("alert.message")
+        XCTAssertFalse(problem.exists, problem.exists ? problem.label : "", file: file, line: line)
     }
 
     /// `name` is a key of the map's `tabs` object: today, week or progress.
