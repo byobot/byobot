@@ -180,7 +180,9 @@ enum AccessibilityId: String {
     case settingsSignOutConfirm = "settings.sign_out_confirm"
     case settingsExportUnsent = "settings.export_unsent"
     case settingsWhoop = "settings.whoop"
-    case settingsWhoopConnected = "settings.whoop_connected"
+    case settingsWhoopDisconnect = "settings.whoop_disconnect"
+    case settingsWhoopDisconnectConfirm = "settings.whoop_disconnect_confirm"
+    case settingsApps = "settings.apps"
     case settingsInvite = "settings.invite"
     case settingsNewKey = "settings.new_key"
     case settingsLockOut = "settings.lock_out"
@@ -189,6 +191,11 @@ enum AccessibilityId: String {
     case settingsStartOverConfirm = "settings.start_over_confirm"
     case settingsStartOverLeaving = "settings.start_over_leaving"
     case settingsKeyReplaced = "settings.key_replaced"
+
+    case appsThis = "apps.this"
+    case appsRemove = "apps.remove"
+    case appsRemoveConfirm = "apps.remove_confirm"
+    case appsProblem = "apps.problem"
 
     case inviteName = "invite.name"
     case inviteSend = "invite.send"

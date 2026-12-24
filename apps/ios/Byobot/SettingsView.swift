@@ -1,4 +1,4 @@
-// The look and body map, the demo, conflicts, your gym and equipment, Apple Health, your server and who's on it.
+// The look and body map, the demo, conflicts, your gym and equipment, Apple Health, your server and who's on it, and what's connected.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -57,7 +57,8 @@ struct SettingsView: View {
             StrapSection()
             if !model.demo {
                 HealthSection()
-                ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
+                ServerSection(export: $export, leaving: $leaving, inviting: $inviting)
+                ConnectionsSection(whoop: $whoop)
                 if model.server != nil { SignInKeySection() }
             }
         }
@@ -129,7 +130,6 @@ private struct ServerSection: View {
     @Binding var export: URL?
     @Binding var leaving: UInt64?
     @Binding var inviting: Bool
-    @Binding var whoop: URL?
 
     var body: some View {
         Section {
@@ -149,15 +149,6 @@ private struct ServerSection: View {
                         .tint(Style.danger)
                         .foregroundStyle(Style.danger)
                         .identifier(.settingsErasing)
-                }
-                switch model.serverAccount?.whoop {
-                case .notConnected:
-                    Button("Connect WHOOP") { Task { whoop = await model.whoopLink() } }
-                        .identifier(.settingsWhoop)
-                case .connected:
-                    LabeledContent("WHOOP", value: "Connected").identifier(.settingsWhoopConnected)
-                case .notOffered, nil:
-                    EmptyView()
                 }
                 if model.serverAccount?.admin == true {
                     Button("Invite someone") { inviting = true }

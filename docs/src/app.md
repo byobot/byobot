@@ -66,7 +66,6 @@ When two devices change the same thing at once (or you and your agent do) the ap
 
 ## Server settings
 
-- **Connect WHOOP** links your WHOOP account if your server is set up for it. Your server then imports from WHOOP when you or one of your agents connects and at most once an hour.
 - **Invite someone** lets the server's admin make an account for another person. It gives you a link to send them.
 - **New sign-in key** opens a page that gives you another key. Use it if you lost yours. The old key works for 7 more days. If someone else made the new one, sign in with the old key and choose **Keep this key**.
 - **Lock everyone out and start fresh** signs out every phone and agent and gives you a new key. Use it if someone else may have your key or a phone of yours. It asks for your sign-in key first.
@@ -75,6 +74,11 @@ When two devices change the same thing at once (or you and your agent do) the ap
 - **Sign out** removes the phone's copy of your logbook and ends the app's access to your server. The app tells you first if some changes haven't reached the server yet.
 
 New sign-in key, Lock everyone out and Start my server copy again each ask for Face ID or Touch ID first.
+
+**Connections** below them shows what your account is connected to:
+
+- **Connect WHOOP** links your WHOOP account if your server is set up for it. Your server then imports from WHOOP when you or one of your agents connects and at most once an hour. **Disconnect** ends that. What was imported stays in your logbook.
+- **Phones and apps** lists every phone and AI app signed in to your account. **Remove** signs one out. A phone you remove gets nothing new but the copy of your logbook on it stays there.
 
 If something is erased on your server the app asks before it erases the phone's copy too. If you didn't erase it choose **Not now**. Then **Start my server copy again from this phone** brings it back.
 

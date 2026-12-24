@@ -222,6 +222,27 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(Stub.last?.url?.path, "/api/connect_whoop")
         XCTAssertEqual(Stub.last?.value(forHTTPHeaderField: "Authorization"), "Bearer t0k")
 
+        Stub.body = """
+            {"apps":[{"id":"a1b2c3d4","name":"byobot for iPhone","access":"sync","approved_at":"2026-01-01T00:00:00.000Z",
+            "used_at":"2026-01-02T00:00:00.000Z","this":true},{"id":"e5f6a7b8","name":"Example coach","access":"write",
+            "approved_at":"2026-01-01T00:00:00.000Z","used_at":null,"this":false}]}
+            """
+        let apps = try await server.apps()
+        XCTAssertEqual(apps.map(\.access), [.sync, .write])
+        XCTAssertEqual(apps.map(\.this), [true, false])
+        XCTAssertNil(apps[1].usedAt)
+        XCTAssertEqual(Stub.last?.url?.path, "/account/apps")
+
+        Stub.body = #"{"removed":"e5f6a7b8"}"#
+        try await server.remove(app: "e5f6a7b8")
+        XCTAssertEqual(Stub.last?.httpMethod, "POST")
+        XCTAssertEqual(Stub.last?.url?.path, "/account/apps/remove")
+
+        Stub.body = #"{"disconnected":true,"revoked_at_whoop":false}"#
+        let told = try await server.disconnectWhoop()
+        XCTAssertFalse(told)
+        XCTAssertEqual(Stub.last?.url?.path, "/account/whoop/disconnect")
+
         Stub.body = #"{"account":"alex","link":"https://example.com/invite/c3","expires_at":"2026-01-01T01:00:00.000Z"}"#
         let key = try await server.newKey(fresh: true)
         XCTAssertEqual(key, URL(string: "https://example.com/invite/c3"))

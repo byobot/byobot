@@ -44,7 +44,7 @@ final class AppDriver: NSObject {
         scroll(to: id, timeout: timeout, file: file, line: line).tap()
     }
 
-    /// The element with `id`, after scrolling down to it.
+    /// The element with `id`, after scrolling to it: down the page, then back up.
     @discardableResult
     func scroll(to id: String, timeout: TimeInterval = 15, file: StaticString = #filePath,
                 line: UInt = #line) -> XCUIElement {
@@ -54,6 +54,7 @@ final class AppDriver: NSObject {
         }
         XCTAssertTrue(element.waitForExistence(timeout: timeout), id, file: file, line: line)
         for _ in 0..<6 where !element.isHittable { app.swipeUp() }
+        for _ in 0..<12 where !element.isHittable { app.swipeDown() }
         return element
     }
 

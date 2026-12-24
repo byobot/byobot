@@ -83,7 +83,7 @@ public struct Server: Sendable {
     }
 
     /// A POST of `body` to `path`, or a GET without one, signed in.
-    private func send(_ path: String, _ body: Data?) async throws -> Data {
+    func send(_ path: String, _ body: Data?) async throws -> Data {
         var request = URLRequest(url: url.appendingPathComponent(path))
         if let body {
             request.httpMethod = "POST"

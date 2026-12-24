@@ -66,11 +66,14 @@ final class FirstWorkoutTests: XCTestCase {
         driver.tap("summary.close")
 
         driver.openSettings()
+        let goes = driver.scroll(to: "settings.health_goes")
+        XCTAssertTrue(goes.label.contains("go to localhost"), goes.label)
+        driver.shot("8 where Health data goes")
         let sync = driver.find("settings.sync")
         driver.tap("settings.sync")
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
-        driver.shot("8 sent")
+        driver.shot("9 sent")
 
         driver.tap("settings.whoop", timeout: 30)
         let browsers = [driver.app, XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")]
@@ -78,7 +81,7 @@ final class FirstWorkoutTests: XCTestCase {
             browsers.contains { $0.buttons["Continue to WHOOP"].exists }
         }, object: nil)
         wait(for: [shown], timeout: 60)
-        driver.shot("9 whoop")
+        driver.shot("10 whoop")
         let close = try XCTUnwrap(browsers.first { $0.buttons["Close"].exists }, "the browser's Close button")
         close.buttons["Close"].tap()
         driver.tap("settings.invite", timeout: 30)
@@ -88,22 +91,32 @@ final class FirstWorkoutTests: XCTestCase {
         invitee.typeText("guest")
         driver.tap("invite.send")
         XCTAssertTrue(driver.find("invite.link").waitForExistence(timeout: 30), "the link that gives guest a sign-in key")
-        driver.shot("10 invited")
+        driver.shot("11 invited")
         driver.tap("invite.done")
 
         driver.tap("settings.start_over")
         XCTAssertTrue(driver.find("settings.start_over_confirm").waitForExistence(timeout: 15))
-        driver.shot("11 start the server's copy again?")
+        driver.shot("12 start the server's copy again?")
         driver.tap("settings.start_over_confirm")
         driver.showFace()
         let refilled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: driver.find("settings.start_over"))
         wait(for: [refilled], timeout: 60)
-        driver.shot("12 sent again")
+        driver.shot("13 sent again")
+
+        driver.tap("settings.apps")
+        XCTAssertTrue(driver.find("apps.this").waitForExistence(timeout: 30), "this iPhone, among the account's apps")
+        driver.shot("14 phones and apps")
+        driver.tap("apps.remove.example_coach")
+        XCTAssertTrue(driver.find("apps.remove_confirm").waitForExistence(timeout: 15))
+        driver.shot("15 remove an app")
+        driver.tap("apps.remove_confirm")
+        driver.gone("apps.remove.example_coach", timeout: 30)
+        driver.app.navigationBars.buttons.firstMatch.tap()
 
         driver.tap("settings.new_key")
         driver.showFace()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
-        driver.shot("13 new sign-in key")
+        driver.shot("16 new sign-in key")
     }
 }

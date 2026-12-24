@@ -26,7 +26,7 @@ Your agent opens your server's sign-in page the first time. Sign in with your us
 
 On a server an agent can reach only your own logbook. It can also give you a link to connect WHOOP. A few commands that only make sense on your own computer aren't available there. Importing a logbook from a file is one.
 
-Run `byobot --profile NAME app list` on the server to see the apps you've allowed. `byobot --profile NAME app remove ID` removes one. **Lock everyone out and start fresh** in the app's Settings signs them all out.
+**Phones and apps** in the iPhone app's Settings lists the apps you've allowed and removes any of them. On the server `byobot --profile NAME app list` and `byobot --profile NAME app remove ID` do the same. **Lock everyone out and start fresh** in the app's Settings signs them all out.
 
 ## Over HTTP
 
