@@ -5,6 +5,11 @@
 import ByobotKit
 import Foundation
 
+extension URL {
+    /// A server as people know it: its host.
+    var serverName: String { host() ?? absoluteString }
+}
+
 enum Format {
     /// `Reps 5 · Load 100 kg · RPE 8`, in registry order.
     static func metrics(_ metrics: Metrics?) -> String {
