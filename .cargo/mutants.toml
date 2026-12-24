@@ -30,6 +30,8 @@ exclude_re = [
     'replace limit_time -> rusqlite::Result<\(\)> with Ok\(\(\)\)$',
     # A plan's event is never the session's own, so its order key never equals the session's.
     'live\.rs:\d+:\d+: replace < with <= in changes$',
+    # Whatever keeps the folder from being made keeps the file in it from being opened.
+    'replace match guard .* with true in Credentials::make_folder$',
     # Telling a terminal from none takes a terminal, which tests don't have.
     'replace && with \|\| in typed_name$',
     # No two events have the same clock reading.

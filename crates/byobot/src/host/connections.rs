@@ -75,7 +75,7 @@ async fn start_over(request: Request) -> Response {
 }
 
 /// What `f` answers for the caller's account, given the JSON it sent. Only the byobot app may ask.
-async fn from_phone(
+pub async fn from_phone(
     request: Request,
     f: impl FnOnce(&Host, &Caller, Value) -> Result<Value, Error> + Send + 'static,
 ) -> Response {
@@ -87,7 +87,7 @@ async fn from_phone(
         Err(e) => return refusal(&e),
     };
     if caller.access != Access::Sync {
-        return refusal(&Error::Forbidden("only the byobot app changes what its account is connected to".into()));
+        return refusal(&Error::Forbidden("only the byobot app does this".into()));
     }
     answer(blocking(move || f(&host, &caller, sent)).await)
 }

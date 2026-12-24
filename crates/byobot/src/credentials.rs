@@ -151,12 +151,15 @@ impl Credentials {
         Ok(file)
     }
 
+    /// Never the profile's own folder, so a sign-in saved late can't bring a deleted account's back.
     fn make_folder(&self) -> std::io::Result<()> {
         let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(self.folder())
+        match builder.create(self.folder()) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            made => made,
+        }
     }
 
     fn unreadable(&self) -> Error {
@@ -189,7 +192,9 @@ mod tests {
     fn temp() -> PathBuf {
         let mut n = [0u8; 8];
         getrandom::fill(&mut n).unwrap();
-        std::env::temp_dir().join(format!("byobot-credentials-{}", HEXLOWER.encode(&n)))
+        let dir = std::env::temp_dir().join(format!("byobot-credentials-{}", HEXLOWER.encode(&n)));
+        std::fs::create_dir(&dir).unwrap();
+        dir
     }
 
     #[test]
