@@ -76,4 +76,8 @@ When two devices change the same thing at once (or you and your agent do) the ap
 
 New sign-in key, Lock everyone out and Start my server copy again each ask for Face ID or Touch ID first.
 
+If something is erased on your server the app asks before it erases the phone's copy too. If you didn't erase it choose **Not now**. Then **Start my server copy again from this phone** brings it back.
+
+A logbook stays with one server. To use another server sign out first.
+
 The phone's backups don't include the app's copy of your logbook. The copy that lasts is the one on your server.

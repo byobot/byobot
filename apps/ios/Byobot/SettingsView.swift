@@ -123,7 +123,7 @@ private struct ServerSection: View {
     var body: some View {
         Section {
             if let server = model.server {
-                LabeledContent("Signed in to", value: server.host() ?? server.absoluteString)
+                LabeledContent("Signed in to", value: server.serverName)
                     .identifier(.settingsSignedIn)
                 LabeledContent("Last synced", value: Format.ago(model.syncedAt))
                     .identifier(.settingsLastSynced)
@@ -132,6 +132,12 @@ private struct ServerSection: View {
                     .identifier(.settingsSync)
                 if let problem = model.syncProblem {
                     Text(problem).foregroundStyle(Style.danger).identifier(.settingsProblem)
+                }
+                if let erasing = model.erasing {
+                    Button("Your server erased \(Format.entries(erasing))") { model.asksToErase = true }
+                        .tint(Style.danger)
+                        .foregroundStyle(Style.danger)
+                        .identifier(.settingsErasing)
                 }
                 switch model.serverAccount?.whoop {
                 case .notConnected:

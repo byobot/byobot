@@ -203,6 +203,9 @@ enum AccessibilityId: String {
     case gymAddConfirm = "gym.add_confirm"
     case gymCancel = "gym.cancel"
 
+    case eraseConfirm = "erase.confirm"
+    case eraseLater = "erase.later"
+
     case alertOk = "alert.ok"
     case alertMessage = "alert.message"
     case loadingLabel = "loading.label"

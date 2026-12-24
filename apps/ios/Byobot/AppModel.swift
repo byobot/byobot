@@ -51,6 +51,12 @@ final class AppModel: ObservableObject {
     /// Your account as your server sees it, read after each sync.
     @Published private(set) var serverAccount: AccountStatus?
     var syncing: Bool { syncRun != nil }
+    /// How much of what this phone holds your server erased, waiting for your yes.
+    @Published private(set) var erasing: UInt64?
+    /// Ask about it now.
+    @Published var asksToErase = false
+    /// How much you said yes to, for the next sync.
+    private var mayErase: UInt64 = 0
 
     let health = HealthKitReader()
     let strap = Strap()
@@ -299,6 +305,7 @@ final class AppModel: ObservableObject {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        forgetErases()
         do {
             if let dir = Self.url(Self.directory) { try FileManager.default.removeItem(at: dir) }
             store = try await Self.open(Self.directory, origin: origin)
@@ -332,18 +339,45 @@ final class AppModel: ObservableObject {
     }
 
     private func syncOnce() async {
-        guard let store, await signedIn.account != nil else { return }
+        guard let store, let account = await signedIn.account else { return }
+        if let home = await store.prefs.server, home != account.server {
+            syncProblem = "This phone's logbook belongs to \(home.serverName). Sign in there, or sign out first."
+            await signedIn.signOut()
+            server = nil
+            return
+        }
+        let agreed = mayErase
         do {
-            try await withServer { try await store.sync(with: $0) }
+            try await withServer { try await store.sync(with: $0, erasing: agreed) }
+            try await store.settle(on: account.server)
+            forgetErases()
             syncedAt = Timestamp.string(Date())
             syncProblem = nil
             await readAccount()
+        } catch let question as EraseQuestion {
+            asksToErase = asksToErase || erasing != question.records
+            erasing = question.records
+            if mayErase == agreed { mayErase = 0 }
+            syncProblem = nil
         } catch {
             if !Task.isCancelled { syncProblem = error.localizedDescription }
         }
         hasLogbook = (try? await store.synced()) ?? false
         server = await signedIn.account?.server
         await refresh()
+    }
+
+    private func forgetErases() {
+        erasing = nil
+        asksToErase = false
+        mayErase = 0
+    }
+
+    /// Take in the erases your server asked about.
+    func eraseHere() {
+        guard let erasing else { return }
+        mayErase = erasing
+        Task { await sync() }
     }
 
     /// `call` your server, and once more with a fresh access token if the server turned the first one down: a
@@ -398,7 +432,10 @@ final class AppModel: ObservableObject {
         guard let store else { return nil }
         do {
             let ahead = try await withServer { try await store.startOver(on: $0, leaving: leaving) }
-            if ahead == nil { await sync() }
+            if ahead == nil {
+                forgetErases()
+                await sync()
+            }
             return ahead
         } catch {
             message = error.localizedDescription

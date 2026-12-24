@@ -89,6 +89,48 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(unsent, 1)
     }
 
+    func testTheFirstExchangeAfterAFailureSendsNothingUntilTheServerIsKnown() async throws {
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        try await core.sync { try Script([Self.first]).exchange($0) }
+        try await core.run("log", Self.home)
+        await XCTAssertThrows(SyncError.signedOut) { try await core.sync { _ in throw SyncError.signedOut } }
+        let script = Script([Self.ok(), Self.ok(pushed: 1)])
+        try await core.sync { try script.exchange($0) }
+        XCTAssertEqual(script.requests.map { $0["events"]?.array.count }, [0, 1])
+        let unsent = try await core.unsent()
+        XCTAssertEqual(unsent, 0)
+    }
+
+    func testAnEraseWaitsForAYes() async throws {
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        try await core.sync { try Script([Self.first]).exchange($0) }
+        try await core.run("log", Self.home)
+        guard case .object(var answer) = Self.ok(pushed: 1) else { fatalError() }
+        answer["events"] = .array([.object([
+            "schema_version": .number(1), "op": "erase", "prev": .array([]), "payload": .object([:]),
+            "id": "0193b2a0-0000-7000-8000-000000000101",
+            "hlc": "1772400000000-000000", "ts": "2026-03-02T09:00:00Z",
+            "device_id": "0193b2a0-0000-7000-8000-000000000009", "actor": .object(["kind": "human", "id": "me"]),
+            "record": .object(["kind": "location", "id": "home"]),
+        ])])
+        let erase = JSONValue.object(answer)
+        await XCTAssertThrows(EraseQuestion(records: 1)) { try await core.sync { try Script([erase]).exchange($0) } }
+        var places = try await core.book().locations.count
+        XCTAssertEqual(places, 1, "still here")
+        try await core.sync(erasing: 1) { try Script([erase]).exchange($0) }
+        places = try await core.book().locations.count
+        XCTAssertEqual(places, 0)
+    }
+
+    func testALogbookRemembersItsServer() async throws {
+        let server = try XCTUnwrap(URL(string: "https://example.com"))
+        let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        try await core.settle(on: server)
+        let again = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
+        let kept = await again.prefs.server
+        XCTAssertEqual(kept, server)
+    }
+
     func testACancelledSyncStopsBeforeItsNextExchange() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         let script = Script([Self.first])

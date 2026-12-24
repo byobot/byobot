@@ -40,15 +40,21 @@ final class AppDriver: NSObject {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id)).firstMatch
     }
 
-
     func tap(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+        scroll(to: id, timeout: timeout, file: file, line: line).tap()
+    }
+
+    /// The element with `id`, after scrolling down to it.
+    @discardableResult
+    func scroll(to id: String, timeout: TimeInterval = 15, file: StaticString = #filePath,
+                line: UInt = #line) -> XCUIElement {
         let element = find(id)
         if !element.waitForExistence(timeout: 2) {
             for _ in 0..<6 where !element.exists { app.swipeUp() }
         }
         XCTAssertTrue(element.waitForExistence(timeout: timeout), id, file: file, line: line)
         for _ in 0..<6 where !element.isHittable { app.swipeUp() }
-        element.tap()
+        return element
     }
 
     /// Give the simulator a face to know, before the app launches.
