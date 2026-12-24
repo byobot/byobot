@@ -70,8 +70,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | Command | What it does | For agents |
 |---|---|---|
 | `byobot host` | Serve each named profile as an account. | — |
-| `byobot account invite` | Make a link for a person to set their password. | — |
-| `byobot account password` | Set an account's password. This signs out its apps. | — |
+| `byobot account invite` | Make a link that gives a new person their sign-in key. | — |
 | `byobot account admin` | Make an account the admin, who can invite people from the app. | — |
 | `byobot account list` | List every account. | — |
 | `byobot account remove` | Delete an account and its logbook for good. The server must be stopped. | — |

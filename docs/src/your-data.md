@@ -30,7 +30,9 @@ Removing something keeps its history so you can bring it back. Erasing destroys 
 byobot erase session SESSION_ID --efforts
 ```
 
-`--efforts` erases the session's sets too. You can't undo an erase. It reaches your phone the next time it syncs. Any export made before the erase still has what was erased.
+This works in a logbook on your own computer. One on a server is locked and the app can't erase from it yet.
+
+`--efforts` erases the session's sets too. You can't undo an erase. Any export made before the erase still has what was erased.
 
 ## Delete everything
 

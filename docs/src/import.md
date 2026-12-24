@@ -6,7 +6,7 @@ byobot imports from devices and services you already use. It keeps each import e
 
 byobot imports recovery, sleep, strain and workouts from WHOOP. It signs in through a WHOOP developer app of your own. Making one is free.
 
-**On a server** the server's admin sets up one WHOOP app for everyone as [Run your own server](self-host.md#whoop) describes. Each person then taps **Connect WHOOP** in the app's Settings or asks their agent for a link. The server imports their WHOOP every hour.
+**On a server** the server's admin sets up one WHOOP app for everyone as [Run your own server](self-host.md#whoop) describes. Each person then taps **Connect WHOOP** in the app's Settings or asks their agent for a link. The server imports their WHOOP when they or one of their agents connects and at most once an hour.
 
 **On your computer** make an app in [WHOOP's developer dashboard](https://developer.whoop.com/docs/developing/getting-started) with the redirect URL `http://localhost:8766/whoop/callback` and the recovery, cycles, sleep and workout scopes. Then sign in from a terminal:
 
