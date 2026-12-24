@@ -32,4 +32,6 @@ exclude_re = [
     'live\.rs:\d+:\d+: replace < with <= in changes$',
     # Telling a terminal from none takes a terminal, which tests don't have.
     'replace && with \|\| in typed_name$',
+    # No two events have the same clock reading.
+    'replace > with >= in in_a_stretch$',
 ]

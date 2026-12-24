@@ -227,6 +227,14 @@ fn repeat(store: &mut Store) -> Result<()> {
     if sync::synced(store)? {
         return Ok(());
     }
+    let changes = changes(store)?;
+    if !changes.is_empty() {
+        store.write(&byobot(), &changes)?;
+    }
+    Ok(())
+}
+
+fn changes(store: &mut Store) -> Result<Vec<Change>> {
     let plans = plans(store)?;
     let now = writes::here(store)?;
     let today = now.date().ok_or_else(|| invalid("the clock is out of range"))?;
@@ -234,8 +242,39 @@ fn repeat(store: &mut Store) -> Result<()> {
     for plan in plans.iter().filter(|p| p.runs(today)) {
         changes.extend(copies(store, plan, now, today)?);
     }
-    if !changes.is_empty() {
-        store.write(&byobot(), &changes)?;
+    Ok(changes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Options;
+    use crate::writes::{New, log};
+
+    #[test]
+    fn a_copy_made_by_another_program_since_the_check_is_not_written_over() {
+        let scratch = crate::scratch::Scratch::new();
+        let path = scratch.db();
+        let open = || Store::open(&path, Options::new().unwrap()).unwrap();
+        let (mut cli, mut host) = (open(), open());
+        let me = json!({"kind": "human", "id": "me"});
+        let new = |kind: &str, id: &str, payload| New { kind: kind.into(), id: Some(id.into()), payload };
+        let (plan, legs) = (ids::uuid7(), ids::uuid7());
+        let records = [
+            new("plan", &plan, json!({"name": "Legs", "starts_on": "2026-03-02"})),
+            new(
+                KIND,
+                &legs,
+                json!({"name": "Legs", "time": {"start": "2026-03-02T00:00:00"},
+                    "links": {"part_of": {"kind": "plan", "id": plan}},
+                    "blocks": [{"efforts": [{"activity_id": "goblet_squat"}]}]}),
+            ),
+            new("session", &ids::uuid7(), json!({"links": {"answers": {"kind": KIND, "id": legs}}})),
+        ];
+        log(&mut cli, &me, &records).unwrap();
+        let late = changes(&mut cli).unwrap();
+        catch_up(&mut host);
+        let copy = next_id(&legs).unwrap();
+        assert_eq!(cli.write(&byobot(), &late).unwrap_err().to_string(), format!("{KIND} {copy} already exists"));
     }
-    Ok(())
 }

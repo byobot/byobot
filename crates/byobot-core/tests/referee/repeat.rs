@@ -192,6 +192,8 @@ fn a_missed_session_still_comes_back() {
 fn after_weeks_away_the_plan_picks_up_from_today() {
     let mut w = a_week();
     assert_eq!(w.at("12-23T07:00"), ["12-07 legs", "12-10 run", "12-24 run", "12-28 legs"]);
+    let mut w = a_week();
+    assert_eq!(w.at("12-21T07:00"), ["12-07 legs", "12-10 run", "12-21 legs", "12-24 run"], "today is not too late");
 }
 
 #[test]
