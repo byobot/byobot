@@ -236,6 +236,16 @@ fn a_session_taken_out_stays_out() {
 }
 
 #[test]
+fn an_app_that_calls_itself_byobot_removes_a_copy_like_any_other() {
+    let mut w = a_week();
+    w.at("12-07T07:00");
+    let id = w.id("12-14 legs");
+    let args = json!({"kind": "planned_session", "id": id});
+    w.run_as(json!({"kind": "agent", "id": "byobot"}), "remove", args);
+    assert_eq!(w.shown(), ["12-07 legs", "12-10 run"]);
+}
+
+#[test]
 fn a_session_taken_out_on_its_day_is_back_the_week_after() {
     let mut w = a_week();
     w.at("12-07T07:00");

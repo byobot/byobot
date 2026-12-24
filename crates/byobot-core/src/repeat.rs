@@ -24,13 +24,21 @@ const WEEK: i64 = 7;
 /// How long after the last session was written to wait for more of the plan, since agents write one at a time.
 const SETTLED_MS: i64 = 60 * 60 * 1000;
 
+const REPEATED: &str = "the week before, repeated";
+const TAKEN_BACK: &str = "its plan ends before then";
+
 fn byobot() -> Value {
     json!({"kind": "agent", "id": "byobot"})
 }
 
-/// Whether byobot wrote this version of a record, so nobody has changed it since.
+/// Whether byobot wrote this version for `reason`. An app may call itself byobot too, but gives no such reason.
+fn wrote(event: &Value, reason: &str) -> bool {
+    event["actor"] == byobot() && event["reason"] == reason
+}
+
+/// Whether this version of a planned session is a copy nobody has changed since.
 pub(crate) fn untouched(event: &Value) -> bool {
-    event["actor"] == byobot()
+    wrote(event, REPEATED)
 }
 
 /// The id of the session that comes a week after `id`. It is the only UUIDv5 a planned session has, so each is copied
@@ -147,7 +155,7 @@ fn due(store: &Store, plan: &str, today: Date) -> Result<Vec<Due>> {
 fn taken_out(store: &Store, id: &str) -> Result<bool> {
     let Some(found) = store.record(KIND, id)? else { return Ok(false) };
     let last = found.current.map(|e| store.event(&e)).transpose()?.flatten();
-    Ok(!last.is_some_and(|e| untouched(&e)))
+    Ok(!last.is_some_and(|e| wrote(&e, TAKEN_BACK)))
 }
 
 /// The day a session was first written for, and the clock reading then.
@@ -182,7 +190,7 @@ fn copies(store: &mut Store, plan: &Plan, now: Moment, today: Date) -> Result<Ve
                 id: s.next,
                 op: "put".into(),
                 payload: Some(payload),
-                reason: Some("the week before, repeated".into()),
+                reason: Some(REPEATED.into()),
                 create: true,
                 ..Change::default()
             });
@@ -202,7 +210,7 @@ fn left_over(store: &Store, plans: &[Plan], today: Date) -> Result<Vec<Change>> 
         let (id, plan, day): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
         let runs = plans.iter().any(|p| p.id == plan && time::date(&day).is_some_and(|day| p.runs(day)));
         if is_copy(&id) && !runs {
-            let reason = Some("its plan ends before then".into());
+            let reason = Some(TAKEN_BACK.into());
             out.push(Change { kind: KIND.into(), id, op: "retract".into(), reason, ..Change::default() });
         }
     }
