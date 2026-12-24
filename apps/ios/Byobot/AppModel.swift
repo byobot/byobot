@@ -739,8 +739,8 @@ final class AppModel: ObservableObject {
         book.workout(planned).glance(rest: rest, clock: cardioClock, heartRate: strap.bpm)
     }
 
-    /// Do what a Lock Screen button says, after whatever ran out while the phone slept. A button the workout has moved
-    /// past, pressed twice or late, does nothing.
+    /// Do what a Lock Screen button says, after whatever ran out while the phone slept, and show it before the logbook
+    /// has it. A button the workout has moved past, pressed twice or late, does nothing.
     func control(_ control: Glance.Control) async {
         await opening?.value
         guard let planned = book.plannedSession(book.activeSession?.plannedSessionId) else { return }
@@ -758,6 +758,7 @@ final class AppModel: ObservableObject {
         case .addRest: addRest()
         case .skipRest: endRest()
         }
+        showOnLockScreen()
         await writing?.value
         showOnLockScreen()
         await lockScreen.settle()

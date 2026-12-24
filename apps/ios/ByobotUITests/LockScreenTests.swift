@@ -28,7 +28,7 @@ final class LockScreenTests: XCTestCase {
         driver.shot("40 Dynamic Island")
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
         XCUIDevice.shared.press(.home)
-        let pause = springboard.buttons["Pause"]
+        let pause = control("Pause")
         XCTAssertTrue(pause.waitForExistence(timeout: 20), "the interval on the Lock Screen")
         driver.shot("41 Lock Screen")
         let allow = springboard.buttons["Allow"]
@@ -44,7 +44,7 @@ final class LockScreenTests: XCTestCase {
         press("Resume", until: "Pause")
         press("End interval 1", until: "Skip rest")
         driver.shot("43 Dynamic Island, rest")
-        springboard.buttons["+30s"].tap()
+        control("+30s").tap()
         press("Skip rest", until: "End interval 2")
 
         driver.app.activate()
@@ -57,10 +57,17 @@ final class LockScreenTests: XCTestCase {
         driver.tap("cardio.summary_done")
     }
 
+    /// A button on the card, which iOS lists as a button or as a switch.
+    private func control(_ name: String) -> XCUIElement {
+        let either = NSPredicate(format: "label == %@ AND (elementType == %lu OR elementType == %lu)", name,
+                                 XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.switch.rawValue)
+        return springboard.descendants(matching: .any).matching(either).firstMatch
+    }
+
     /// Press a button in the open Dynamic Island until `shown` takes its place. The simulator holds a press made while it
     /// is locked, and a busy one can take most of a minute to run any.
     private func press(_ name: String, until shown: String, line: UInt = #line) {
-        let button = springboard.buttons[name], after = springboard.buttons[shown]
+        let button = control(name), after = control(shown)
         for _ in 0..<3 {
             open(for: button, or: after)
             if after.exists { return }

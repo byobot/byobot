@@ -34,7 +34,7 @@ struct WorkoutWidget: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 10) {
                         ClockLine(phase: phase, size: 34)
-                        Controls(controls: phase.controls)
+                        Controls(controls: phase.controls).id(phase)
                     }
                 }
             } compactLeading: {
@@ -78,7 +78,7 @@ private struct LockScreenView: View {
             }
             .lineLimit(1)
             ClockLine(phase: phase, size: 38)
-            Controls(controls: phase.controls)
+            Controls(controls: phase.controls).id(phase)
         }
         .padding(14)
     }
@@ -139,7 +139,8 @@ private struct HeartRateText: View {
     }
 }
 
-/// Up to two buttons, the pink one on the right.
+/// Up to two buttons, the pink one on the right. Each is a Toggle, which iOS shows as pressed at once and until the app's
+/// next update, where a Button would look untouched while iOS wakes the app.
 private struct Controls: View {
     let controls: [Glance.Control]
 
@@ -147,20 +148,29 @@ private struct Controls: View {
         if !controls.isEmpty {
             HStack(spacing: 8) {
                 ForEach(controls, id: \.action) { control in
-                    let main = control == controls.last
-                    Button(intent: WorkoutControl(control)) {
-                        Text(control.title).font(.subheadline.weight(main ? .bold : .semibold))
-                            .foregroundStyle(main ? .white : Ink.text)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(main ? Ink.accentFill : Ink.raised,
-                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
+                    Toggle(isOn: false, intent: WorkoutControl(control)) { Text(control.title) }
+                        .toggleStyle(ControlStyle(main: control == controls.last))
+                        .accessibilityRemoveTraits(.isToggle)
+                        .accessibilityAddTraits(.isButton)
                 }
             }
         }
+    }
+}
+
+private struct ControlStyle: ToggleStyle {
+    let main: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(main ? .bold : .semibold))
+            .foregroundStyle(main ? .white : Ink.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(main ? Ink.accentFill : Ink.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(configuration.isOn ? 0.4 : 1)
     }
 }
 
