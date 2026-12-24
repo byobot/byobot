@@ -145,13 +145,16 @@ pub fn device(name: &str) -> String {
     rid("device", name)
 }
 
-/// The id a test's short name stands for: itself for kinds named by slug, else a UUID made from it.
+/// The id a test's short name stands for: itself for kinds named by slug, else a UUID made from it, marked version 7 as
+/// every written id is.
 pub fn rid(kind: &str, name: &str) -> String {
     if byobot_core::contract::SLUG_KINDS.contains(&kind) {
         return name.into();
     }
     let ns = Uuid::from_u128(0x6f1d3c52_8a27_4f0e_9b61_2d7c0e5a9f14);
-    Uuid::new_v5(&ns, format!("{kind}:{name}").as_bytes()).to_string()
+    let mut id = Uuid::new_v5(&ns, format!("{kind}:{name}").as_bytes()).into_bytes();
+    id[6] = id[6] & 0x0f | 0x70;
+    Uuid::from_bytes(id).to_string()
 }
 
 /// The contract of an install that knows `version` of efforts, meals and the field a newer effort has.
