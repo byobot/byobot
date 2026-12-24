@@ -80,6 +80,8 @@ New sign-in key, Lock everyone out and Start my server copy again each ask for F
 - **Connect WHOOP** links your WHOOP account if your server is set up for it. Your server then imports from WHOOP when you or one of your agents connects and at most once an hour. **Disconnect** ends that. What was imported stays in your logbook.
 - **Phones and apps** lists every phone and AI app signed in to your account. **Remove** signs one out. A phone you remove gets nothing new but the copy of your logbook on it stays there.
 
+**Privacy policy** at the bottom opens [byobot's privacy page](privacy.md).
+
 If something is erased on your server the app asks before it erases the phone's copy too. If you didn't erase it choose **Not now**. Then **Start my server copy again from this phone** brings it back.
 
 A logbook stays with one server. To use another server sign out first.

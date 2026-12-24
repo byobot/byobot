@@ -183,6 +183,7 @@ enum AccessibilityId: String {
     case settingsWhoopDisconnect = "settings.whoop_disconnect"
     case settingsWhoopDisconnectConfirm = "settings.whoop_disconnect_confirm"
     case settingsApps = "settings.apps"
+    case settingsPrivacy = "settings.privacy"
     case settingsInvite = "settings.invite"
     case settingsNewKey = "settings.new_key"
     case settingsLockOut = "settings.lock_out"
