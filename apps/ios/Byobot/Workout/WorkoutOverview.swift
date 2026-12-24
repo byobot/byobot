@@ -56,7 +56,7 @@ struct WorkoutOverview: View {
         .safeAreaInset(edge: .bottom) {
             BottomAction {
                 Button(action: primary) {
-                    Text(primaryLabel(stations)).lineLimit(1)
+                    Text(primaryLabel(stations))
                 }
                 .buttonStyle(.primary)
                 .disabled(!running && model.book.activeSession != nil)

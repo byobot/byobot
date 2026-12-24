@@ -47,7 +47,7 @@ struct TodayView: View {
                             model.start(next)
                             path.append(next.id)
                         } label: {
-                            Label("Start \(next.name)", systemImage: "play.fill").lineLimit(1)
+                            Label("Start \(next.name)", systemImage: "play.fill")
                         }
                         .buttonStyle(.primary)
                         .identifier(.todayStart)

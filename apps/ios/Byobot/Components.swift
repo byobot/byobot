@@ -137,6 +137,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .foregroundStyle(.white)
+            .buttonLabel()
             .frame(maxWidth: .infinity, minHeight: 56)
             .background(Style.accentFill, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
             .opacity(configuration.isPressed ? 0.88 : 1)
@@ -151,6 +152,7 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .foregroundStyle(Style.accent)
+            .buttonLabel()
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
             .opacity(configuration.isPressed ? 0.7 : 1)
