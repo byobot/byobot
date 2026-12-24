@@ -589,6 +589,7 @@ fn a_review_shows_what_is_in_the_next_two_weeks_of_sessions() {
     let day = |start: &str, end: &str| {
         json!({"kind": "planned_session", "payload": {"name": "Legs", "time": {"start": start, "end": end}, "blocks": [
             {"rounds": 3, "metrics": {"rest": {"value": 90, "unit": "s"}}, "efforts": [{"activity_id": "goblet_squat",
+                "notes": "Heels down",
                 "metrics": {"reps": {"min": 8, "max": 10}, "load": {"value": 25, "unit": "[lb_av]"}}}]}]}})
     };
     let sessions =
@@ -598,6 +599,7 @@ fn a_review_shows_what_is_in_the_next_two_weeks_of_sessions() {
     let block = &upcoming[0]["blocks"][0];
     assert_eq!((&block["rounds"], &block["metrics"]["rest"]), (&json!(3), &json!("1 min 30 s")));
     assert_eq!(block["efforts"][0]["metrics"], json!({"reps": "8-10", "load": "25 [lb_av]"}));
+    assert_eq!(block["efforts"][0]["notes"], "Heels down");
     assert_eq!(upcoming[1].get("blocks"), None);
 }
 
