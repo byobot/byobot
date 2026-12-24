@@ -17,8 +17,12 @@ final class SampleFlowTests: XCTestCase {
         let name = driver.find("today.session_name")
         XCTAssertTrue(name.waitForExistence(timeout: 30))
         XCTAssertEqual(name.label, "Lower body")
-        XCTAssertTrue(driver.find("today.start").exists)
+        let start = driver.find("today.start")
+        XCTAssertTrue(start.exists)
         driver.shot("01 today")
+        let tab = driver.app.tabBars.buttons["Today"].frame
+        XCTAssertEqual(tab.minY - start.frame.maxY, driver.app.frame.maxY - tab.maxY, accuracy: 2,
+                       "as far above the tab bar as the bar is above the bottom: \(start.frame), \(tab), \(driver.app.frame)")
     }
 
     func testLoggingASetAndFinishingTheSession() {
@@ -26,6 +30,7 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("today.start", timeout: 30)
         XCTAssertTrue(driver.find("workout.warm_up").waitForExistence(timeout: 15))
         driver.shot("02 overview")
+        XCTAssertFalse(driver.app.staticTexts["00"].exists, "a row that repeats the warm-up's label")
         driver.tap("workout.continue")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"), "the warm-up comes first")
         driver.shot("03 warm-up")
@@ -53,6 +58,53 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(map.waitForExistence(timeout: 10))
         XCTAssertTrue(map.label.contains("quads 0.8 sets"), "a quarter set a week more for one squat set, none for the warm-up: \(map.label)")
         driver.shot("09 progress, warm-up left out")
+    }
+
+    func testEachPageComesToRestWhereASwipeLeavesIt() {
+        continueAfterFailure = true
+        driver.launch("sample", dark: true)
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        driver.tapShowing("workout.timer")
+        let title = "workout.page_title", squat = "Barbell Back Squat"
+        let moved = driver.restingTop(title, label: squat)
+        driver.shot("50 the next exercise, by itself")
+        driver.app.swipeDown()
+        XCTAssertNotNil(driver.showing(title, label: "Warm-up"))
+        driver.app.swipeUp()
+        let swiped = driver.restingTop(title, label: squat)
+        XCTAssertEqual(moved, swiped, accuracy: 1, "the page the app moved to by itself")
+        for set in 1...3 {
+            driver.tapShowing("workout.log_set")
+            driver.tapShowing("workout.effort.solid")
+            XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 10))
+            let page = set < 3 ? squat : "Barbell Romanian Deadlift"
+            XCTAssertEqual(driver.restingTop(title, label: page), swiped, accuracy: 1, "\(page), resting after set \(set)")
+            driver.shot("51 resting after set \(set)")
+            driver.tap("workout.rest_skip")
+            driver.gone("workout.rest")
+        }
+        driver.shot("52 superset")
+        driver.tapShowing("workout.next")
+        let finish = driver.restingTop("workout.finish")
+        driver.shot("53 the last page, tapped to")
+        driver.app.swipeDown()
+        XCTAssertNotNil(driver.showing(title, label: "Barbell Romanian Deadlift"))
+        driver.app.swipeUp()
+        XCTAssertEqual(finish, driver.restingTop("workout.finish"), accuracy: 1, "the page tapped to at the bottom")
+        driver.tap("workout.overview")
+        XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 10))
+        driver.shot("54 overview, a long name on its button")
+        driver.tap("workout.swap.walking_lunge")
+        XCTAssertTrue(driver.find("swap.cancel").waitForExistence(timeout: 15))
+        driver.shot("55 swaps")
+        driver.tap("swap.cancel")
+        driver.tap("workout.continue")
+        driver.page(to: "workout.finish")
+        driver.tapShowing("workout.finish")
+        XCTAssertTrue(driver.find("summary.sets").waitForExistence(timeout: 15))
+        driver.shot("56 summary")
+        XCTAssertTrue(driver.app.staticTexts["Done!"].exists)
     }
 
     func testASwapShowsWhatItTookThePlaceOf() {

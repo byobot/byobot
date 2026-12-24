@@ -65,6 +65,7 @@ final class LockScreenTests: XCTestCase {
             open(for: button, or: after)
             if after.exists { return }
             button.tap()
+            driver.shot("42 \(name), just pressed")
             for _ in 0..<12 where !after.waitForExistence(timeout: 5) { open(for: button, or: after) }
             if after.exists { return }
         }
