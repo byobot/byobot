@@ -9,6 +9,7 @@ public enum SyncError: LocalizedError, Equatable {
     case signedOut
     case resetAgain
     case otherStore
+    case linkElsewhere
     case server(status: Int)
 
     public var errorDescription: String? {
@@ -16,7 +17,8 @@ public enum SyncError: LocalizedError, Equatable {
         case .notHTTPS: "A server's address starts with https://."
         case .signedOut: "Sign in to your server again."
         case .resetAgain: "The server keeps starting the sync over."
-        case .otherStore: "Your server holds another logbook than this phone's. Export this phone's logbook and restore it on your server, or sign out."
+        case .otherStore: "Your server holds another logbook than this phone's. Start its copy again from this phone, or sign out."
+        case .linkElsewhere: "Your server sent a link to somewhere else."
         case .server(let status): "The server answered \(status)."
         }
     }
@@ -45,14 +47,32 @@ public struct Server: Sendable {
         try JSONDecoder().decode(AccountStatus.self, from: try await send("account", nil))
     }
 
-    /// The server's admin invites a person to a new account `name`: the link where they set its password.
+    /// The server's admin invites a person to a new account `name`: the link that gives them their sign-in key.
     public func invite(_ name: String) async throws -> URL {
-        try JSONDecoder().decode(Link.self, from: try await send("account/invite", try JSONEncoder().encode(["account": name]))).link
+        try link(try await send("account/invite", try JSONEncoder().encode(["account": name])))
     }
 
     /// A link that connects your WHOOP to your account, once, within the hour.
     public func connectWhoop() async throws -> URL {
-        try JSONDecoder().decode(Link.self, from: try await send("api/connect_whoop", Data("{}".utf8))).link
+        try link(try await send("api/connect_whoop", Data("{}".utf8)))
+    }
+
+    /// A link to a new sign-in key, once, within the hour. A `fresh` one also signs out every phone and app.
+    public func newKey(fresh: Bool) async throws -> URL {
+        try link(try await send("account/key", try JSONEncoder().encode(["fresh": fresh])))
+    }
+
+    /// Nil once it has, or else how far the server's copy goes.
+    func startOver(_ body: Data) async throws -> JSONValue? {
+        struct Answer: Decodable { let head: JSONValue? }
+        return try JSONDecoder().decode(Answer.self, from: try await send("account/logbook", body)).head
+    }
+
+    /// A link the server made to one of its own pages.
+    private func link(_ data: Data) throws -> URL {
+        let link = try JSONDecoder().decode(Link.self, from: data).link
+        guard link.scheme == "https", link.host == url.host, link.port == url.port else { throw SyncError.linkElsewhere }
+        return link
     }
 
     /// A POST of `body` to `path`, or a GET without one, signed in.
@@ -81,11 +101,18 @@ public struct Server: Sendable {
     }
 }
 
-/// Your account on the server: its name, whether you're the server's admin, and whether WHOOP is connected.
+/// Your account on the server: its name, whether you're the server's admin, whether WHOOP is connected, and
+/// when your sign-in key was replaced if the one before it still works.
 public struct AccountStatus: Decodable, Equatable, Sendable {
     public let account: String
     public let admin: Bool
     public let whoop: Whoop
+    public var keyReplacedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case account, admin, whoop
+        case keyReplacedAt = "sign_in_key_replaced_at"
+    }
 
     public enum Whoop: String, Decodable, Sendable {
         /// The server has no WHOOP app set up.

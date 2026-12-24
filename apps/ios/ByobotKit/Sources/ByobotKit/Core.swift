@@ -429,6 +429,13 @@ public actor Core {
         }
     }
 
+    /// Have the server empty its copy of the logbook, which this phone fills again as it next syncs. A server that has
+    /// changes this phone doesn't keeps its copy and says how far it goes. Give that as `leaving` to drop them.
+    public func startOver(on server: Server, leaving: JSONValue? = nil) async throws -> JSONValue? {
+        let leaving = try leaving.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+        return try await server.startOver(Data(try refusing { try store.startOver(leaving: leaving) }.utf8))
+    }
+
     /// Whether this phone holds its server's logbook, from its first sync on.
     public func synced() throws -> Bool {
         try refusing { try store.synced() }

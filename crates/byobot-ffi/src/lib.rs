@@ -121,6 +121,13 @@ impl Store {
         })
     }
 
+    /// What to send the server so it starts its copy over from this phone's, `leaving` what it holds up to the head it
+    /// answered with.
+    pub fn start_over(&self, leaving: Option<String>) -> Result<String, Failure> {
+        let leaving = leaving.map(|head| parsed("head", &head)).transpose()?;
+        Ok(table::start_over(&self.lock(), leaving.as_ref())?.to_string())
+    }
+
     /// Whether this store has synced with a server, and so holds that server's store.
     pub fn synced(&self) -> Result<bool, Failure> {
         Ok(table::synced(&self.lock())?)
