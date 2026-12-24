@@ -29,7 +29,7 @@ fn byobot() -> Value {
 }
 
 /// Whether byobot wrote this version of a record, so nobody has changed it since.
-fn untouched(event: &Value) -> bool {
+pub(crate) fn untouched(event: &Value) -> bool {
     event["actor"] == byobot()
 }
 

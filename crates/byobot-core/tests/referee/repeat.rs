@@ -363,6 +363,19 @@ fn a_session_outside_a_plan_happens_once() {
 }
 
 #[test]
+fn a_review_marks_a_repeated_session_until_someone_changes_it() {
+    let mut w = a_week();
+    w.at("12-10T07:00");
+    let marks = |w: &mut Weeks| -> Vec<bool> {
+        let out = w.run("review", json!({}));
+        out["upcoming"].as_array().unwrap().iter().map(|p| p["repeated"] == true).collect()
+    };
+    assert_eq!(marks(&mut w), [false, true, true]);
+    w.set_load("12-14 legs", 30);
+    assert_eq!(marks(&mut w), [false, false, true]);
+}
+
+#[test]
 fn a_phone_gets_the_copies_from_its_server_and_makes_none() {
     let mut w = a_week();
     let mut phone = open(&w.dir, "phone", &w.clock);
