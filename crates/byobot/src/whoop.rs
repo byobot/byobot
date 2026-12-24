@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use byobot_core::error::Error;
+use byobot_core::table::{Key, Place};
 use byobot_core::table::{Moment, Store, ingest, last_start, plain_text};
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
@@ -129,7 +130,40 @@ impl Tokens {
     }
 }
 
+/// What an import read from WHOOP.
+pub struct Fetched {
+    since: String,
+    found: Vec<(String, String, Value)>,
+}
+
+impl Fetched {
+    pub fn keep(&self, store: &mut Store) -> Result<Value, Error> {
+        let written = ingest(store, NAME, &self.found, &[])?;
+        Ok(json!({"since": self.since, "fetched": self.found.len(), "written": written.len(), "whoop_api": version()}))
+    }
+}
+
+const DAY: i64 = 86_400_000_000;
+
+/// Where an import into `store` starts.
+pub fn since(store: &Store, days: Option<i64>) -> Result<Moment, Error> {
+    let now = Moment::now().micros;
+    let micros = match (days, last_start(store, NAME)?) {
+        (None, Some(last)) => last.micros.min(now) - 7 * DAY,
+        (days, _) => now - days.unwrap_or(90) * DAY,
+    };
+    Ok(Moment { micros, offset_minutes: 0 })
+}
+
 impl Whoop {
+    /// WHOOP for an account on a server, whose sign-in is sealed under the key of its logbook at `place`.
+    pub fn sealed(place: &Place) -> Whoop {
+        let dir = place.path.parent().unwrap_or(Path::new("."));
+        let saved =
+            place.key.as_ref().map_or_else(|| Credentials::new(dir, NAME), |k| Credentials::sealed(dir, NAME, k));
+        Whoop { saved, ..Whoop::new(dir) }
+    }
+
     /// WHOOP itself, for the profile whose store is in `dir`.
     pub fn new(dir: &Path) -> Whoop {
         let config = ureq::Agent::config_builder()
@@ -220,6 +254,15 @@ impl Whoop {
         Ok(json!({"connected": true, "scopes": scopes}))
     }
 
+    /// Seal the sign-in this keeps in the open for an account whose logbook was just locked with `key`.
+    pub fn seal(&self, dir: &Path, key: &Key) -> Result<(), Error> {
+        if let Some(tokens) = self.saved.load()? {
+            Credentials::sealed(dir, NAME, key).save(&tokens)?;
+            self.saved.delete()?;
+        }
+        Ok(())
+    }
+
     /// Whether a WHOOP sign-in is kept.
     pub fn connected(&self) -> Result<bool, Error> {
         Ok(self.saved.load()?.is_some())
@@ -238,16 +281,14 @@ impl Whoop {
 
     /// Import since a week before the latest record held, so rescores are picked up; or `days` back; else 90 days.
     pub fn import(&mut self, store: &mut Store, days: Option<i64>) -> Result<Value, Error> {
-        const DAY: i64 = 86_400_000_000;
-        let now = Moment::now().micros;
-        let since = match (days, last_start(store, NAME)?) {
-            (None, Some(last)) => last.micros.min(now) - 7 * DAY,
-            (days, _) => now - days.unwrap_or(90) * DAY,
-        };
-        let most = (now - since) / DAY + SPARE_PAGES;
-        let since = Moment { micros: since, offset_minutes: 0 }
-            .stamp()
-            .map_err(|_| Error::Store("the clock is out of range".into()))?;
+        let since = since(store, days)?;
+        self.fetch(since)?.keep(store)
+    }
+
+    /// Every record since `since`, without a store.
+    pub fn fetch(&mut self, since: Moment) -> Result<Fetched, Error> {
+        let most = (Moment::now().micros - since.micros) / DAY + SPARE_PAGES;
+        let since = since.stamp().map_err(|_| Error::Store("the clock is out of range".into()))?;
         let mut found = vec![];
         for (source_type, path, schema) in COLLECTIONS {
             for record in self.pages(path, schema, &since, most)? {
@@ -259,8 +300,7 @@ impl Whoop {
                 found.push((source_type.to_string(), id, record));
             }
         }
-        let written = ingest(store, NAME, &found, &[])?;
-        Ok(json!({"since": since, "fetched": found.len(), "written": written.len(), "whoop_api": version()}))
+        Ok(Fetched { since, found })
     }
 
     /// Every record since `start`, on `most` pages or fewer, each page checked before any record is used.
@@ -658,7 +698,17 @@ pub(crate) mod tests {
     }
 
     /// WHOOP at the stand-in, for the profile in `dir`, at full speed.
-    pub(crate) fn whoop(dir: &Path, w: &StandIn) -> Whoop {
+    fn whoop(dir: &Path, w: &StandIn) -> Whoop {
+        signing_in(Credentials::in_file(dir, NAME), w)
+    }
+
+    /// WHOOP at a stand-in for an account on a server.
+    pub(crate) fn whoop_at(place: &Place, w: &StandIn) -> Whoop {
+        let dir = place.path.parent().unwrap();
+        signing_in(Credentials::sealed(dir, NAME, place.key.as_ref().unwrap()), w)
+    }
+
+    fn signing_in(saved: Credentials, w: &StandIn) -> Whoop {
         Whoop {
             http: ureq::Agent::config_builder()
                 .http_status_as_error(false)
@@ -675,7 +725,7 @@ pub(crate) mod tests {
             backoff: Duration::ZERO,
             last: None,
             waited: Duration::ZERO,
-            saved: Credentials::in_file(dir, NAME),
+            saved,
             signed_in: None,
         }
     }
@@ -737,7 +787,7 @@ pub(crate) mod tests {
     }
 
     fn open(dir: &Path) -> Store {
-        table::open(&dir.join("byobot.db")).unwrap()
+        table::open(dir.join("byobot.db")).unwrap()
     }
 
     fn held(store: &mut Store) -> Value {

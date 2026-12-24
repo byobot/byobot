@@ -1,11 +1,14 @@
-//! One thread owns a store and runs what's asked of it in turn, so async code never shares the connection.
+//! One thread owns a store and runs what's asked of it in turn, so async code never shares the connection. A server's
+//! locked store is open only while a request that brought its key is being answered.
 
+use std::fs::File;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
 use axum::body::Bytes;
 use byobot_core::error::Error;
+use byobot_core::table::Place;
 use byobot_core::table::Store;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
@@ -21,9 +24,17 @@ const BRIEF: usize = 64 << 10;
 
 type Job = Box<dyn FnOnce(Result<&mut Store, Error>) + Send>;
 
+/// An open store, and what's held for as long as it's open.
+pub struct Opened {
+    pub store: Store,
+    pub _held: Option<File>,
+}
+
 #[derive(Clone)]
 pub struct Owner {
-    jobs: mpsc::Sender<Job>,
+    jobs: mpsc::Sender<(Option<Arc<Place>>, Job)>,
+    /// Where the store is and its key, on a server.
+    at: Option<Arc<Place>>,
     room: Arc<Semaphore>,
     unread: Arc<Semaphore>,
     /// The room a server's request takes, which each of its jobs keeps until it's done.
@@ -31,14 +42,15 @@ pub struct Owner {
 }
 
 impl Owner {
-    /// The store is opened by `open` for the first job, and again for the next if that failed or panicked.
-    pub fn start(mut open: impl FnMut() -> Result<Store, Error> + Send + 'static) -> Owner {
-        let (jobs, inbox) = mpsc::channel::<Job>();
+    /// The store is opened by `open` for the first job, and again for the next if that failed or panicked. One opened at
+    /// a place that came with its job is closed after it.
+    pub fn start(mut open: impl FnMut(Option<&Place>) -> Result<Opened, Error> + Send + 'static) -> Owner {
+        let (jobs, inbox) = mpsc::channel::<(Option<Arc<Place>>, Job)>();
         thread::spawn(move || {
-            let mut store: Option<Store> = None;
-            for job in inbox {
+            let mut store: Option<Opened> = None;
+            for (at, job) in inbox {
                 if store.is_none() {
-                    match open() {
+                    match open(at.as_deref()) {
                         Ok(s) => store = Some(s),
                         Err(e) => {
                             job(Err(e));
@@ -46,18 +58,24 @@ impl Owner {
                         }
                     }
                 }
-                let Some(opened) = store.as_mut() else {
+                let Some(Opened { store: opened, .. }) = store.as_mut() else {
                     job(Err(Error::Store("the store didn't open".into())));
                     continue;
                 };
                 opened.read_afresh();
                 // A job that panics loses only its own answer; the store is opened again for the next.
-                if panic::catch_unwind(AssertUnwindSafe(|| job(Ok(opened)))).is_err() {
+                if panic::catch_unwind(AssertUnwindSafe(|| job(Ok(opened)))).is_err() || at.is_some() {
                     store = None;
                 }
             }
         });
-        Owner { jobs, room: Arc::new(Semaphore::new(WAITING)), unread: Arc::new(Semaphore::new(UNREAD)), held: None }
+        let (room, unread) = (Arc::new(Semaphore::new(WAITING)), Arc::new(Semaphore::new(UNREAD)));
+        Owner { jobs, at: None, room, unread, held: None }
+    }
+
+    /// This owner for jobs that open the store `at` a place.
+    pub fn at(&self, place: Arc<Place>) -> Owner {
+        Owner { at: Some(place), ..self.clone() }
     }
 
     /// This owner for a request with a body of up to `bytes`, refused if too much is waiting already. The room is free
@@ -93,7 +111,7 @@ impl Owner {
             let _ = reply.send(store.and_then(f));
             drop(held);
         });
-        self.jobs.send(job).map_err(|_| failed())?;
+        self.jobs.send((self.at.clone(), job)).map_err(|_| failed())?;
         answer.await.map_err(|_| failed())?
     }
 }
@@ -120,7 +138,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("byobot-owner-{}", crate::host::accounts::secret().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("byobot.db");
-        let owner = Owner::start(move || table::open(&path));
+        let owner = Owner::start(move |_| Ok(Opened { store: table::open(&path)?, _held: None }));
         assert!(owner.run(|_| -> Result<(), Error> { panic!("a bug") }).await.is_err());
         assert!(owner.run(|store| store.is_empty()).await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();
@@ -128,7 +146,7 @@ mod tests {
 
     #[test]
     fn an_answer_keeps_its_room_until_its_sent() {
-        let owner = Owner::start(|| Err(Error::NotFound("no store".into())));
+        let owner = Owner::start(|_| Err(Error::NotFound("no store".into())));
         let request = || owner.admit(0).unwrap();
         let unread = request().answered(Bytes::from(vec![0; UNREAD])).unwrap();
         assert!(matches!(request().answered(Bytes::from(vec![0; BRIEF + 1])), Err(Error::Busy(_))));
@@ -143,7 +161,7 @@ mod tests {
     #[tokio::test]
     async fn a_request_keeps_its_room_until_its_job_is_done() {
         let (go, wait) = mpsc::channel::<()>();
-        let owner = Owner::start(move || {
+        let owner = Owner::start(move |_| {
             wait.recv().unwrap();
             Err(Error::NotFound("no store".into()))
         });

@@ -1,4 +1,4 @@
-//! The server's few web pages: signing in to approve an app, and setting a password from an invite.
+//! The server's few web pages: signing in to approve an app, and saving a sign-in key from a link.
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
