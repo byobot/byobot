@@ -65,8 +65,8 @@ jobs:
             *) false ;;
           esac || echo "mac=true" >> "$GITHUB_OUTPUT"
 
-  # The app as a person uses it on the simulator. One test signs in to a real server, does today's session, sends it
-  # and invites someone; the server must then hold the set and the account. The others follow
+  # The app as a person uses it on the simulator. One test signs in to a real server, does today's session, sends it,
+  # invites someone and removes an app; the server must then hold the set and the account. The others follow
   # apps/ios/feature_map.json on the sample data. Screenshots from every test are the run's artifact.
   ios:
     # Naming the copy keeps GitHub from adding it, so a normal run reads just "iPhone app tests".
@@ -208,6 +208,7 @@ jobs:
       - name: The server started its copy over from the phone and has the set, the finished session and the invited account
         run: |
           grep -q "started a logbook over from a phone" target/host.log
+          byobot app list | jq -e '.apps | length == 1 and .[0].access == "sync"'
           . apps/ios/ByobotUITests/account.sh
           AGENT=$(connect example "$TEST_RUNNER_BYOBOT_KEY")
           agent list '{"kind": "effort"}' | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 3

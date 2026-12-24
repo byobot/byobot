@@ -453,6 +453,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// End your server's access to your WHOOP.
+    func disconnectWhoop() async {
+        do {
+            if try await !withServer({ try await $0.disconnectWhoop() }) {
+                message = "Your server no longer has access to your WHOOP. WHOOP itself didn't answer, so it may still list byobot."
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+        await readAccount()
+    }
+
+    /// The phones and apps signed in to your account.
+    func connectedApps() async throws -> [ConnectedApp] {
+        try await withServer { try await $0.apps() }
+    }
+
+    func remove(_ app: ConnectedApp) async throws {
+        try await withServer { try await $0.remove(app: app.id) }
+    }
+
     /// While a workout is on screen, take in what your agent changed in it every few seconds, until cancelled. Each
     /// sync runs on its own, so cancelling this never cuts one short.
     func followWorkout() async {
