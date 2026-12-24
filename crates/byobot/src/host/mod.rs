@@ -3,6 +3,7 @@
 //! machine; HTTPS comes from what sits in front of it, such as Caddy or Tailscale.
 
 pub mod accounts;
+mod connections;
 mod oauth;
 mod pages;
 mod routes;

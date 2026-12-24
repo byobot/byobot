@@ -1399,6 +1399,88 @@ fn whoop_s_answer_counts_only_in_the_browser_that_pressed_continue() {
     assert_eq!(server.get(&guest).0, 404);
 }
 
+/// A signed-in WHOOP kept for `name`, as if they had connected it.
+fn connect_whoop(home: &Home, name: &str) {
+    let folder = home.0.join(format!("profiles/{name}/credentials"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let tokens = json!({"client_id": "example-client", "client_secret": "example-secret", "access_token": "a1",
+        "refresh_token": "r1", "expires_at": 32_503_680_000_i64});
+    std::fs::write(folder.join("whoop.json"), tokens.to_string()).unwrap();
+}
+
+#[test]
+fn a_phone_lists_and_removes_only_its_own_accounts_apps() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    let [reader, writer, phone] = ["read", "read write", "sync"].map(|scope| sign_in(&server, "guest", scope));
+    let other = sign_in(&server, "guest_2", "sync");
+    let list = |app: &Value| server.read("/account/apps", token(app));
+    let ids = |app: &Value| -> Vec<Value> {
+        list(app).1["apps"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect()
+    };
+    let remove = |app: &Value, id: &Value| server.post("/account/apps/remove", Some(token(app)), &json!({"id": id})).0;
+    let known = ids(&phone);
+    let lost = sign_in(&server, "guest", "sync");
+    let lost_id = ids(&phone).into_iter().find(|id| !known.contains(id)).unwrap();
+    let theirs = ids(&other).remove(0);
+
+    let (status, listed) = list(&phone);
+    assert_eq!(status, 200, "{listed}");
+    assert_eq!(listed, home.ok(&["--profile", "guest", "app", "list"]), "as the command shows them");
+    assert_eq!(listed["apps"].as_array().unwrap().len(), 4);
+    for app in [&reader, &writer] {
+        assert_eq!((list(app).0, remove(app, &lost_id)), (403, 403), "only the byobot app");
+    }
+    assert_eq!(server.post("/account/apps/remove", None, &json!({"id": lost_id})).0, 401);
+    let long = json!("a".repeat(100_000));
+    for id in [&theirs, &long, &json!(""), &json!("%"), &json!("________"), &json!(null), &json!([lost_id])] {
+        assert_eq!(remove(&phone, id), 404);
+    }
+    assert_eq!(server.post("/account/apps/remove", Some(token(&phone)), &json!([lost_id])).0, 404);
+    assert_eq!((ids(&phone).len(), ids(&other)), (4, vec![theirs]), "none of those removed anything");
+
+    let answers: Vec<u16> = std::thread::scope(|s| {
+        let asks: Vec<_> = (0..8).map(|_| s.spawn(|| remove(&phone, &lost_id))).collect();
+        asks.into_iter().map(|a| a.join().unwrap()).collect()
+    });
+    assert_eq!(answers.iter().filter(|s| **s == 200).count(), 1, "removed once: {answers:?}");
+    assert_eq!(server.read("/account", token(&lost)).0, 401, "the lost phone is signed out");
+    let (refresh, id) = (lost["refresh_token"].as_str().unwrap(), lost["client_id"].as_str().unwrap());
+    let fields = [("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", id)];
+    assert_eq!(server.form("/oauth/token", &fields).status(), 400, "for good");
+    assert_eq!(ids(&phone), known);
+}
+
+#[test]
+fn a_whoop_is_disconnected_only_from_its_own_accounts_phone() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    for name in ["guest", "guest_2"] {
+        account(&home, &server, name);
+        connect_whoop(&home, name);
+    }
+    let [reader, writer, phone] = ["read", "read write", "sync"].map(|scope| sign_in(&server, "guest", scope));
+    let other = sign_in(&server, "guest_2", "sync");
+    let disconnect = |app: Option<&str>, body: Value| server.post("/account/whoop/disconnect", app, &body);
+    let status = |app: &Value| server.read("/account", token(app)).1["whoop"].clone();
+
+    assert_eq!(disconnect(None, json!({})).0, 401);
+    for app in [&reader, &writer] {
+        assert_eq!(disconnect(Some(token(app)), json!({})).0, 403, "only the byobot app");
+    }
+    assert_eq!((status(&phone), status(&other)), (json!("connected"), json!("connected")));
+    let answers: Vec<_> = std::thread::scope(|s| {
+        let asks: Vec<_> =
+            (0..8).map(|_| s.spawn(|| disconnect(Some(token(&phone)), json!({"account": "guest_2"})))).collect();
+        asks.into_iter().map(|a| a.join().unwrap()).collect()
+    });
+    assert!(answers.iter().all(|(status, _)| *status == 200), "{answers:?}");
+    assert_eq!((status(&phone), status(&other)), (json!("not_connected"), json!("connected")));
+    assert_eq!(server.post("/api/connect_whoop", Some(token(&writer)), &json!({})).0, 200, "then another connects");
+}
+
 #[test]
 fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     let home = Home::new();
