@@ -299,7 +299,7 @@ fn blocks(planned: &Value) -> Vec<Value> {
     };
     let blocks = planned["payload"]["blocks"].as_array().into_iter().flatten().map(|b| {
         let efforts = b["efforts"].as_array().into_iter().flatten();
-        let efforts: Vec<_> = efforts.map(|e| short(e, &["id", "activity_id", "side", "warmup"])).collect();
+        let efforts: Vec<_> = efforts.map(|e| short(e, &["id", "activity_id", "side", "warmup", "notes"])).collect();
         let mut block = short(b, &["id", "rounds"]);
         block.insert("efforts".into(), json!(efforts));
         block.into()
