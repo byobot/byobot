@@ -25,9 +25,14 @@ struct CardioPage: View {
     var body: some View {
         let clock = onClock == nil ? nil : model.cardioClock
         VStack(spacing: Space.s) {
-            Text(plan.name).font(.title3.bold()).foregroundStyle(Style.text).lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .identifier(.workoutPageTitle)
+            HStack(spacing: Space.m) {
+                Text(plan.name).font(.title3.bold()).foregroundStyle(Style.text).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .identifier(.workoutPageTitle)
+                if let step {
+                    NoteButton(effort: step.slot.effort, name: step.name, plannedId: workout.session.id)
+                }
+            }
             ForEach(plan.finished.suffix(2)) { step in
                 FinishedStepRow(step: step)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

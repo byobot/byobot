@@ -224,7 +224,8 @@ private struct RowView: View {
         if let part = row.part {
             let canSwap = swappable && !part.started && !part.steps.contains { $0.id == timing } && !part.steps[0].slot.isWarmUp
             VStack(spacing: 0) {
-                OverviewRow(number: row.number, name: part.name, meta: part.meta, done: part.done,
+                OverviewRow(number: row.number, name: part.name, meta: part.meta,
+                            noted: part.steps.map(\.slot).noted?.notes != nil, done: part.done,
                             nameId: AccessibilityId.child(.cardioPart, part.id),
                             swapId: AccessibilityId.child(.cardioSwap, part.id),
                             onSwap: canSwap ? {
@@ -233,7 +234,7 @@ private struct RowView: View {
                             } : nil)
                     .contentShape(Rectangle())
                     .onTapGesture { tap(row.id) }
-                numbers(row.id)
+                numbers(row.id, note: part.steps.map(\.slot).noted)
             }
         } else if row.station.kind == .superset {
             VStack(spacing: 0) {
@@ -243,6 +244,7 @@ private struct RowView: View {
                         let first = slots.first
                         OverviewRow(number: item.number, name: workout.name(item.id),
                                     meta: WorkoutNames.meta(slots, swapped: first?.plannedActivityId != nil),
+                                    noted: slots.noted?.notes != nil,
                                     done: !slots.isEmpty && slots.allSatisfy { $0.logged != nil }, grouped: true,
                                     nameId: AccessibilityId.child(.workoutExercise, row.id + "_" + item.id),
                                     swapId: AccessibilityId.child(.workoutSwap, item.id),
@@ -255,20 +257,22 @@ private struct RowView: View {
                             .onTapGesture { tap(key(item.id)) }
                     }
                 }
-                ForEach(row.station.activities, id: \.id) { numbers(key($0.id), of: $0.id) }
+                ForEach(row.station.activities, id: \.id) { item in
+                    numbers(key(item.id), of: item.id, note: row.station.slots.filter { $0.activityId == item.id }.noted)
+                }
             }
         } else if let item = row.station.activities.first {
             VStack(spacing: 0) {
                 OverviewRow(number: item.number, name: workout.name(item.id),
                             meta: WorkoutNames.meta(row.station.working,
                                                     swapped: row.station.slots.first?.plannedActivityId != nil),
-                            done: row.station.done,
+                            noted: row.station.slots.noted?.notes != nil, done: row.station.done,
                             nameId: AccessibilityId.child(.workoutExercise, row.id),
                             swapId: AccessibilityId.child(.workoutSwap, item.id),
                             onSwap: swappable ? { swap(.exercise(row.station)) } : nil)
                     .contentShape(Rectangle())
                     .onTapGesture { tap(row.id) }
-                numbers(row.id)
+                numbers(row.id, note: row.station.slots.noted)
             }
         }
     }
@@ -276,10 +280,15 @@ private struct RowView: View {
     private func key(_ activityId: String) -> String { "\(row.id)/\(activityId)" }
 
     @ViewBuilder
-    private func numbers(_ key: String, of activityId: String? = nil) -> some View {
+    private func numbers(_ key: String, of activityId: String? = nil, note: PlannedEffort?) -> some View {
         if changing == key {
-            TargetChips(rows: workout.targets(of: row, activityId: activityId), type: type)
-                .transition(.opacity)
+            VStack(spacing: 0) {
+                TargetChips(rows: workout.targets(of: row, activityId: activityId), type: type)
+                if let note {
+                    NoteLine(effort: note, name: workout.name(note.activityId), plannedId: workout.session.id)
+                }
+            }
+            .transition(.opacity)
         }
     }
 }
