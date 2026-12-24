@@ -5,6 +5,7 @@
 
 pub mod accounts;
 mod connections;
+mod deletion;
 mod links;
 pub mod locks;
 pub mod logbooks;
@@ -146,6 +147,7 @@ impl Host {
             _serving: serving,
         };
         host.clear_plain()?;
+        deletion::finish(&host.root)?;
         Ok(host)
     }
 

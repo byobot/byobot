@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use tracing::Instrument;
 
 use super::accounts::Access;
-use super::{Host, Served, TOOLS, connections, links, oauth, whoop};
+use super::{Host, Served, TOOLS, connections, deletion, links, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
 use crate::owner::{Owner, WAITING};
@@ -61,6 +61,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/api/{name}", post(api))
         .route_service("/mcp", mcp_service)
         .merge(connections::routes())
+        .merge(deletion::routes())
         .layer(DefaultBodyLimit::disable())
         .layer(middleware::from_fn_with_state(host.clone(), sign_in));
     Router::new().merge(open).merge(signed_in).layer(middleware::from_fn(deadline)).with_state(host)
