@@ -103,6 +103,13 @@ public enum Scalar: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+extension Int {
+    /// `n` rounded, held within a million billion either way: a number from elsewhere can be past what an Int holds.
+    public init(capped n: Double) {
+        self = n.isNaN ? 0 : Int(Swift.max(-1e15, Swift.min(1e15, n.rounded())))
+    }
+}
+
 /// A number without a trailing `.0`, and at most three decimals.
 public func formatNumber(_ n: Double) -> String {
     if n.rounded() == n, abs(n) < 1e15 { return String(Int64(n)) }

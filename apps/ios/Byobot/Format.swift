@@ -31,7 +31,7 @@ enum Format {
 
     /// `1:30`, or `12:05` past ten minutes.
     static func clock(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds.rounded(.up)))
+        let total = max(0, Int(capped: seconds.rounded(.up)))
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
