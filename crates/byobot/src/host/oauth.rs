@@ -323,10 +323,7 @@ fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Respon
     let (title, ask, changes, button) = match access {
         Access::Sync => (
             "Sign in to byobot".to_string(),
-            format!(
-                "<p>{} will keep a copy of your whole logbook. It can change anything in it as you.</p>",
-                escape(&a.app.name)
-            ),
+            format!("<p>{} will keep your whole logbook and can change it as you.</p>", escape(&a.app.name)),
             String::new(),
             "Sign in",
         ),
@@ -342,11 +339,11 @@ fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Respon
     };
     let back = back(&a.redirect);
     let body = format!(
-        "{ask}<p>Afterwards you'll go back to {back}.</p><p>Go on only if you just started this yourself. If someone \
-         sent you here press Cancel.</p>{wrong}<form method=\"post\" action=\"/oauth/authorize\">{fields}\
+        "{ask}{wrong}<form method=\"post\" action=\"/oauth/authorize\">{fields}\
          <label>Username<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required>\
          </label><label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" \
-         required></label>{changes}<p><button name=\"decision\" value=\"allow\">{button}</button>\
+         required></label>{changes}<p>Afterwards you'll go back to {back}.</p><p>Go on only if you just started this \
+         yourself. If someone sent you here press Cancel.</p><p><button name=\"decision\" value=\"allow\">{button}</button>\
          <button name=\"decision\" value=\"deny\" formnovalidate>Cancel</button></p></form>",
         fields = hidden(&a.fields),
     );
@@ -805,7 +802,7 @@ mod tests {
                     status == StatusCode::OK && page.contains("Sign in to byobot") && !page.contains("changes"),
                     "{page}"
                 );
-                assert!(page.contains("a copy of your whole logbook") && page.contains("change anything"), "{page}");
+                assert!(page.contains("will keep your whole logbook and can change it as you"), "{page}");
                 assert!(page.contains("the app that opens <strong>com.example.phone</strong>"), "{page}");
                 assert!(page.contains("only if you just started this yourself"), "{page}");
                 let body = format!("{asked}&account=guest&password=correct+horse+battery&decision=allow");
