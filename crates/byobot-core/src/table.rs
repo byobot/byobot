@@ -863,7 +863,8 @@ fn table() -> Vec<Command> {
         .about(
             "An exercise swapped since the start has planned_activity_id, the activity it started as. One that two \
              writers gave different notes at once has differing_notes until `workout change` sets its note. A change's \
-             targeted lists the targets and rounds it changed, each from and to. Change the workout with `workout \
+             targeted lists the targets and rounds it changed, each from and to, and noted the efforts whose note it \
+             changed. Change the workout with `workout \
              swap`, `workout change`, `workout move`, `workout add` and `workout remove`; the app shows each change as it \
              syncs.",
         )

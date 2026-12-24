@@ -80,7 +80,7 @@ pub(crate) fn differing_notes(store: &Store, id: &str) -> Result<BTreeMap<String
     }
     let mut history = store.history(KIND, id)?;
     history.sort_by_key(|e| (text(&e["hlc"]), text(&e["id"])));
-    for (effort, note) in versions.iter().flatten() {
+    for (effort, note) in versions.iter().flatten().filter(|(_, note)| !note.is_null()) {
         let said = out.entry(effort.clone()).or_default();
         let first = history.iter().find(|e| notes(&e["payload"]).get(effort) == Some(note));
         if let Some(e) = first.filter(|_| !said.iter().any(|s| s["notes"] == *note)) {
