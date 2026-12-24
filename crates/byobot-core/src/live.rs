@@ -261,12 +261,16 @@ pub fn now(store: &Store) -> Result<Value> {
         .map(|r| (text(&r["id"]), r["name"].clone()))
         .collect();
     let mut plan = current["payload"].clone();
+    let mut differing = combine::differing_notes(store, &rid)?;
     for e in efforts_mut(&mut plan) {
         let (id, activity) = (text(&e["id"]), text(&e["activity_id"]));
         e["name"] = names.get(&activity).cloned().unwrap_or(Value::Null);
         e["sets_logged"] = logged.get(&id).copied().unwrap_or_default().into();
         if let Some(own) = planned.get(&id).filter(|own| **own != activity) {
             e["planned_activity_id"] = own.clone().into();
+        }
+        if let Some(notes) = differing.remove(&id) {
+            e["differing_notes"] = notes.into();
         }
     }
     let mut batches = BTreeSet::new();

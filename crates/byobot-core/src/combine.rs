@@ -71,6 +71,26 @@ impl Next {
     }
 }
 
+/// The exercises two writers gave different notes at once, by planned effort: each note, who wrote it and when.
+pub(crate) fn differing_notes(store: &Store, id: &str) -> Result<BTreeMap<String, Vec<Value>>> {
+    let versions: Vec<_> = versions(store, id)?.unwrap_or_default().iter().map(|v| notes(&v["payload"])).collect();
+    let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    if versions.len() < 2 {
+        return Ok(out);
+    }
+    let mut history = store.history(KIND, id)?;
+    history.sort_by_key(|e| (text(&e["hlc"]), text(&e["id"])));
+    for (effort, note) in versions.iter().flatten() {
+        let said = out.entry(effort.clone()).or_default();
+        let first = history.iter().find(|e| notes(&e["payload"]).get(effort) == Some(note));
+        if let Some(e) = first.filter(|_| !said.iter().any(|s| s["notes"] == *note)) {
+            said.push(json!({"notes": note, "by": e["actor"], "at": e["ts"]}));
+        }
+    }
+    out.retain(|_, said| said.len() > 1);
+    Ok(out)
+}
+
 /// Each planned effort's note, null where it has none, by its id.
 pub(crate) fn notes(payload: &Value) -> BTreeMap<String, Value> {
     efforts(payload).map(|e| (text(&e["id"]), e["notes"].clone())).collect()

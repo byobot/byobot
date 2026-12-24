@@ -17,9 +17,12 @@ struct Pair {
     _dir: Scratch,
 }
 
+/// Run a command as whose store it is: the person on the phone, their agent on the server.
 fn run(store: &mut Store, name: &str, args: Value) -> Value {
-    let me = json!({"kind": "human", "id": "me"});
-    command_named(name).unwrap().run(store, &me, args.as_object().unwrap().clone()).unwrap()
+    let phone = store.path().to_string_lossy().contains("phone");
+    let actor =
+        if phone { json!({"kind": "human", "id": "me"}) } else { json!({"kind": "agent", "id": "Example coach"}) };
+    command_named(name).unwrap().run(store, &actor, args.as_object().unwrap().clone()).unwrap()
 }
 
 /// A `workout` command on the session.
@@ -131,6 +134,12 @@ fn the_workout_lists_each_change_once_and_not_their_combining() {
     let now = run(&mut pair.phone, "workout now", json!({}));
     let changes = now["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 5, "a change written over two notes is one change");
+    let press = &now["planned_session"]["blocks"][1]["efforts"][0];
+    let said = press["differing_notes"].as_array().unwrap();
+    let mut said: Vec<_> =
+        said.iter().map(|n| (n["notes"].as_str().unwrap(), n["by"]["id"].as_str().unwrap())).collect();
+    said.sort();
+    assert_eq!(said, [("Elbows in", "me"), ("Feet flat", "Example coach")], "each with who wrote it");
     assert_eq!((&changes[4]["edited"], changes[4]["targeted"].as_array().unwrap().len()), (&json!(false), 1));
 }
 
