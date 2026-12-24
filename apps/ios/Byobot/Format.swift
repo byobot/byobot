@@ -19,6 +19,11 @@ enum Format {
         (exercise.total > 1 ? "\(exercise.total) × " : "") + metrics(exercise.effort.metrics)
     }
 
+    /// `3 entries`, or `1 entry`.
+    static func entries(_ count: some BinaryInteger) -> String {
+        count == 1 ? "1 entry" : "\(count) entries"
+    }
+
     /// `5 drills`, or `1 drill`.
     static func drills(_ count: Int) -> String {
         count == 1 ? "1 drill" : "\(count) drills"
