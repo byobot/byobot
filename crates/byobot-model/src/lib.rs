@@ -5,7 +5,8 @@
 //! it.
 //!
 //! * Every write changes one record and names what its author had seen of that record (`prior`), with a hybrid
-//!   logical clock above everything the author held. No clock reads 2200 or later.
+//!   logical clock above everything the author held, though never pulled more than a week ahead of the author's own
+//!   wall clock. No clock reads 2200 or later.
 //! * A record's heads are its writes no other held write had seen. More than one distinct head is a visible
 //!   conflict; reads show the head with the highest clock meanwhile.
 //! * Undo writes the previous content back, only while the undone writes are the record's heads. Remove is a
@@ -40,6 +41,8 @@ pub const NEW_KIND: (&str, u32) = ("meal", 2);
 pub const RAISED: &str = "effort";
 /// 2200-01-01: a clock reading from then on is refused, whether written here or delivered.
 pub const CEILING_MS: i64 = 7_258_118_400_000;
+/// How far ahead of its wall clock a replica follows the clocks it sees.
+const FOLLOWED_MS: i64 = 7 * 86_400_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Op {
@@ -238,7 +241,9 @@ impl Replica {
 
     fn clock(&self, at: &str) -> Result<(i64, u32)> {
         let wall = time::millis(at).ok_or_else(|| Refused(format!("{at} isn't a time")))?;
-        Ok(if wall > self.floor.0 { (wall, 0) } else { (self.floor.0, self.floor.1 + 1) })
+        let limit = wall + FOLLOWED_MS;
+        let floor = if self.floor.0 > limit { (limit, 0) } else { self.floor };
+        Ok(if wall > floor.0 { (wall, 0) } else { (floor.0, floor.1 + 1) })
     }
 
     pub fn held(&self, record: &str) -> impl Iterator<Item = &Write> {

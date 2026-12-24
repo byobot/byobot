@@ -18,6 +18,8 @@ pub enum Error {
     Hinted(String, Value),
     /// A service byobot reads from failed or answered with something it can't read, such as WHOOP.
     Upstream(String),
+    /// Too much is waiting for this store already; the same call works once some of it is done.
+    Busy(String),
 }
 
 impl Error {
@@ -25,6 +27,7 @@ impl Error {
     pub fn to_json(&self) -> Value {
         let code = match self {
             Error::Sqlite(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => "busy",
+            Error::Busy(_) => "busy",
             Error::Sqlite(_) => "internal",
             Error::Store(_) => "store",
             Error::Conflict(_) => "conflict",
@@ -51,7 +54,8 @@ impl std::fmt::Display for Error {
             | Error::Forbidden(m)
             | Error::Invalid(m)
             | Error::Hinted(m, _)
-            | Error::Upstream(m) => f.write_str(m),
+            | Error::Upstream(m)
+            | Error::Busy(m) => f.write_str(m),
         }
     }
 }

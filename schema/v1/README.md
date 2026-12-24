@@ -32,7 +32,7 @@ The store key is 32 random bytes created with the store. It never enters the log
 
 ## Order and time
 
-- Events order by `hlc`, then `id`. A writer sets `hlc` to the larger of its wall clock in ms and the highest `hlc` it has seen, raising the counter when the milliseconds don't move. Receiving an event raises the highest seen.
+- Events order by `hlc`, then `id`. A writer sets `hlc` to the larger of its wall clock in ms and the highest `hlc` it has seen, raising the counter when the milliseconds don't move. Receiving an event raises the highest seen. A writer never follows it more than a week ahead of its own wall clock, so one clock far in the future can't drag the others along.
 - An `hlc` at or past 2200-01-01T00:00:00Z (7258118400000 ms) is rejected, whatever the event's `schema_version`.
 - `ts` is the author's wall time, for display. Neither `ts` nor arrival order decides anything.
 - Instants compare as instants, never as text. A record's local date comes from its own offset (or its `zone`); anything without one uses the `home_zone` setting, never the reading machine's zone. [`times.json`](../fixtures/v1/times.json) has timestamps and dates to read, and the instant each one names.
@@ -70,6 +70,7 @@ A phone and its server are replicas of one store (`request` and `answer` in `syn
 - Each exchange sends up to 500 events each way, in arrival order, fewer once they pass 4 MiB. `pulled` is a position in the server's log, `pushed` one in the phone's own.
 - Each event's `chain` is the SHA-256 of the previous event's chain followed by its id (the first's is of its id alone). The phone sends the server's last `seq` and `chain` it saw as `head`; if the server's log no longer has that chain there, as after a restore from an older backup, it answers `reset` and the phone sends and takes everything again by id.
 - The server checks what it takes like any delivery and refuses nothing else: a well-formed erase from a phone of its store is always taken. Refused events come back with a reason, which the phone keeps in its `refused` table and `sync refused` lists.
+- A server can limit how large a store grows. Past that it takes only erases of records it holds, and an exchange that brings anything else is an error, so the phone keeps those events and sends them again once there's room.
 - A phone that has never synced names no store and sends nothing; the server answers with its store id and key, and the phone holds that store from then on. The app logs nothing before this.
 - A phone of another store, as after the server's store was replaced, is answered `other_store`. It keeps every event and counts them all unsent; `byobot restore` or `import logbook` of its export brings them to the server.
 

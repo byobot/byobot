@@ -184,10 +184,13 @@ jobs:
           persist-credentials: false
       - name: Lint
         run: shellcheck deploy/byobot-update deploy/test-byobot-update
-      - name: The timer and service are valid
+      - name: The timers and services are valid and the server's keeps it apart from the rest of the machine
         run: |
           sudo install -m 0755 deploy/byobot-update /usr/local/bin/byobot-update
-          systemd-analyze verify deploy/byobot-update.service deploy/byobot-update.timer
+          sudo install -m 0755 /usr/bin/true /usr/local/bin/byobot
+          sudo install -m 0755 /usr/bin/true /usr/local/bin/restic
+          systemd-analyze verify deploy/*.service deploy/*.timer
+          systemd-analyze security --offline=true --threshold=20 deploy/byobot.service
       - name: It builds what passed, leaves what runs and puts back what doesn't come up
         run: deploy/test-byobot-update
 
