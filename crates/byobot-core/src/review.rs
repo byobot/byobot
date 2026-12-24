@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::error::{Result, invalid};
 use crate::reads::{metrics, objects, workout_items, workout_metrics};
+use crate::repeat;
 use crate::store::{Store, text};
 use crate::time;
 use crate::writes::here;
@@ -286,8 +287,8 @@ pub(crate) fn plan(store: &Store, id: &str) -> Result<Option<Value>> {
     }))
 }
 
-/// The planned session `id`'s blocks, each target as one short value.
-fn blocks(store: &Store, id: &str) -> Result<Vec<Value>> {
+/// The blocks of `planned`, a planned session's current event, each target as one short value.
+fn blocks(planned: &Value) -> Vec<Value> {
     let short = |part: &Value, keys: &[&str]| {
         let mut out: Map<String, Value> =
             keys.iter().filter_map(|k| Some((k.to_string(), part.get(k)?.clone()))).collect();
@@ -296,25 +297,29 @@ fn blocks(store: &Store, id: &str) -> Result<Vec<Value>> {
         }
         out
     };
-    let Some(found) = store.current("planned_session", id)? else { return Ok(vec![]) };
-    let blocks = found["payload"]["blocks"].as_array().into_iter().flatten().map(|b| {
+    let blocks = planned["payload"]["blocks"].as_array().into_iter().flatten().map(|b| {
         let efforts = b["efforts"].as_array().into_iter().flatten();
         let efforts: Vec<_> = efforts.map(|e| short(e, &["id", "activity_id", "side", "warmup"])).collect();
         let mut block = short(b, &["id", "rounds"]);
         block.insert("efforts".into(), json!(efforts));
         block.into()
     });
-    Ok(blocks.collect())
+    blocks.collect()
 }
 
-/// The planned sessions from `today` on, with what's in those of its two weeks.
+/// The planned sessions from `today` on, with what's in those of its two weeks. One that byobot repeated from the week
+/// before, and nobody has changed since, is marked `repeated`.
 fn upcoming(store: &Store, planned: Vec<Map<String, Value>>, today: Date) -> Result<Vec<Value>> {
     let detailed = today.checked_add(Span::new().weeks(2)).unwrap_or(today).to_string();
     let today = today.to_string();
     let mut out = vec![];
     for mut p in planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(today.as_str())) {
+        let planned = store.current("planned_session", p["id"].as_str().unwrap_or_default())?.unwrap_or_default();
+        if repeat::untouched(&planned) {
+            p.insert("repeated".into(), true.into());
+        }
         if p["local_date"].as_str() < Some(detailed.as_str()) {
-            p.insert("blocks".into(), blocks(store, p["id"].as_str().unwrap_or_default())?.into());
+            p.insert("blocks".into(), blocks(&planned).into());
         }
         out.push(p.into());
     }

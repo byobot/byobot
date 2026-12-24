@@ -29,6 +29,14 @@ Phone clocks drift and people log on planes. byobot can't order changes by the c
 
 Each change names the version it started from. Two changes can start from the same version. Say your phone is offline while your agent edits the same plan. byobot then keeps both and marks a conflict. Reads show the newer change with a flag on it until you choose one. Neither change is thrown away.
 
+## Plans that repeat
+
+Your newest plan repeats each week. On the day of a workout byobot puts the same one on your plan for the week after. One you miss comes back too. When your agent has written out several weeks, byobot leaves those as they are and repeats the last one.
+
+A change to a coming workout carries into the weeks after it. A change on the day of the workout is for that day unless you save it for the coming ones. A workout you remove stays removed.
+
+The plan stops repeating on its end date or when a newer plan starts. A workout outside a plan happens once.
+
 ## Sources
 
 byobot keeps what a source sends exactly as sent. It stores your changes to it as overlays on top. Your changes stay when the source sends the same data again. Nothing is imported twice. byobot shows a workout once even when several sources have it. Each value comes from your own change if you made one. Otherwise it comes from the sources in the order you prefer.

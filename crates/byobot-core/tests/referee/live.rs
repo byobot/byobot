@@ -390,7 +390,8 @@ fn a_changed_workout_is_kept_for_the_coming_sessions_of_its_name() {
     let mut gym = Gym::new();
     let plan = "01a2147e-0000-7000-8000-0000000000b1";
     let (next, other) = ("01a2147e-0000-7000-8000-0000000000b2", "01a2147e-0000-7000-8000-0000000000b3");
-    gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": {"name": "Block", "starts_on": "2026-05-18"}}));
+    let ends = json!({"name": "Block", "starts_on": "2026-05-18", "ends_on": "2026-05-23"});
+    gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": ends}));
     let part_of = json!({"part_of": {"kind": "plan", "id": plan}});
     gym.run(&me(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": {"links": part_of}}));
     let why = gym.refused("workout keep", json!({}));

@@ -567,17 +567,7 @@ pub fn keep(
     if coming.is_empty() {
         return Err(invalid(format!("there are no coming {name} sessions in its plan to keep the changes for")));
     }
-    let mut blocks = current["payload"]["blocks"].clone();
-    for block in blocks.as_array_mut().into_iter().flatten() {
-        if let Some(b) = block.as_object_mut() {
-            b.remove("id");
-        }
-        for effort in block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten() {
-            if let Some(e) = effort.as_object_mut() {
-                e.remove("id");
-            }
-        }
-    }
+    let blocks = writes::without_ids(&current["payload"]["blocks"]);
     let mut out = vec![];
     for id in coming {
         let Some(then) = store.current("planned_session", &id)? else { continue };

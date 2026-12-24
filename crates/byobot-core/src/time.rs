@@ -167,6 +167,15 @@ pub(crate) fn local(ts: &str, zone: Option<&TimeZone>) -> Result<Option<String>,
     if year.is_some_and(|y| (0..=9999).contains(&y)) { Ok(Some(moment.exact()?)) } else { Err(OutOfRange) }
 }
 
+/// The same time of day `days` after `ts`: in `zone`, else at the offset it was written with.
+pub(crate) fn days_after(ts: &str, days: i64, zone: Option<&TimeZone>) -> Result<String, OutOfRange> {
+    let at = parse(ts).ok_or(OutOfRange)?;
+    let wall = at.wall + days * DAY;
+    let there = zone.map(|z| offset_at_wall(z, wall).map(minutes).ok_or(OutOfRange)).transpose()?;
+    let offset = there.or(at.offset).ok_or(OutOfRange)?;
+    Moment { micros: wall - i64::from(offset) * MINUTE, offset_minutes: offset }.exact()
+}
+
 /// An offset in whole minutes, as RFC 3339 writes one.
 fn minutes(seconds: i32) -> i32 {
     seconds / 60
@@ -251,6 +260,16 @@ mod tests {
         assert_eq!(Moment { micros: 0, offset_minutes: 330 }.stamp().unwrap(), "1970-01-01T05:30:00.000+05:30");
         assert_eq!(Moment { micros: -1, offset_minutes: 0 }.stamp().unwrap(), "1969-12-31T23:59:59.999Z");
         assert_eq!(Moment { micros: -1, offset_minutes: 0 }.millis(), -1);
+    }
+
+    #[test]
+    fn days_after_keeps_the_time_of_day_across_a_clock_change() {
+        let ny = zone("America/New_York").unwrap();
+        let after = |ts, days, zone| days_after(ts, days, zone).unwrap();
+        assert_eq!(after("2026-03-05T00:00:00.000-05:00", 7, Some(&ny)), "2026-03-12T00:00:00.000-04:00");
+        assert_eq!(after("2026-10-30T18:00:00-04:00", 7, Some(&ny)), "2026-11-06T18:00:00.000-05:00");
+        assert_eq!(after("2026-03-05T00:00:00-05:00", 7, None), "2026-03-12T00:00:00.000-05:00");
+        assert_eq!(days_after("9999-12-30T00:00:00Z", 7, None), Err(OutOfRange));
     }
 
     #[test]

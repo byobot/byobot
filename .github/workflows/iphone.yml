@@ -138,7 +138,7 @@ jobs:
             byobot --actor agent:Example-coach workout change e1 --rounds 2 --reason "Go lighter today" \
               --targets "{\"reps\": {\"value\": 3}, \"load\": {\"value\": 50, \"unit\": \"kg\"}}"' \
             > target/agent.log 2>&1 &
-      - name: A simulator that trusts the server
+      - name: The simulator's iPhone
         run: |
           # The SDK's own iOS: macOS can swap an older one's disk image out from under a running simulator.
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
@@ -146,39 +146,56 @@ jobs:
             | jq -r --arg v "$sdk" '[.runtimes[] | select(.isAvailable and .version == $v and (.buildversion | test("[a-z]$") | not))][0].identifier')
           udid=$(xcrun simctl list devices available --json \
             | jq -r --arg r "$runtime" '[.devices[$r][]? | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl bootstatus "$udid" -b
+          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
+      - name: Generate the Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+      # Before the simulator starts, so the two don't share the Mac's three cores.
+      - name: The app and its tests
+        working-directory: apps/ios
+        run: >
+          xcodebuild build-for-testing
+          -project Byobot.xcodeproj
+          -scheme Byobot
+          -destination "id=$SIMULATOR"
+          -derivedDataPath build
+          CODE_SIGN_IDENTITY=-
+          CODE_SIGN_STYLE=Manual
+          SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+      - name: A simulator that trusts the server
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR" -b
           # Password AutoFill off, so iOS never offers to save the test's password while the sign-in waits on it.
-          data="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data"
+          data="$HOME/Library/Developer/CoreSimulator/Devices/$SIMULATOR/data"
           for settings in \
             Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist \
             Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
             Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist; do
             plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$data/$settings"
           done
-          xcrun simctl shutdown "$udid"
-          xcrun simctl bootstatus "$udid" -b
+          # Push and live logs, which no test uses, take a third of the Mac for as long as the simulator runs.
+          for service in apsd diagnosticd; do
+            xcrun simctl spawn "$SIMULATOR" launchctl disable "system/com.apple.$service"
+          done
+          xcrun simctl shutdown "$SIMULATOR"
+          xcrun simctl bootstatus "$SIMULATOR" -b
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
           until [ -f "$root" ]; do sleep 1; done
-          xcrun simctl keychain "$udid" add-root-cert "$root"
-          echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
-      - name: Generate the Xcode project
-        working-directory: apps/ios
-        run: xcodegen generate
+          xcrun simctl keychain "$SIMULATOR" add-root-cert "$root"
+          # A simulator that just started keeps every core busy for minutes, and the app stalls if the tests start then.
+          until sysctl -n vm.loadavg | awk '{exit $2 > 20}'; do sleep 5; done
       - name: Use the app on the simulator
         working-directory: apps/ios
         env:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443
           TEST_RUNNER_BYOBOT_ACCOUNT: example
         run: >
-          xcodebuild test
+          xcodebuild test-without-building
           -project Byobot.xcodeproj
           -scheme Byobot
           -destination "id=$SIMULATOR"
           -derivedDataPath build
           -resultBundlePath "$RUNNER_TEMP/ui.xcresult"
-          CODE_SIGN_IDENTITY=-
-          CODE_SIGN_STYLE=Manual
-          SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
       - name: The app ships its privacy manifest and Apple Health purpose strings under byobot's app id
         working-directory: apps/ios/build/Build/Products/Debug-iphonesimulator/Byobot.app
         run: |

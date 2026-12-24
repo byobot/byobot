@@ -12,6 +12,7 @@ use crate::error::{Error, Result, invalid};
 use crate::live;
 use crate::query;
 use crate::reads::{self, Detail};
+use crate::repeat;
 use crate::review;
 use crate::sources;
 use crate::sync;
@@ -21,12 +22,18 @@ pub use crate::reads::guide;
 pub use crate::sources::{ingest, ingest_samples, last_start, plain_text};
 /// The store a command runs on. Open one with [`open`].
 pub use crate::store::Store;
-pub use crate::sync::{Applied, BATCH, apply, request, serve, synced, unsent};
+pub use crate::sync::{Applied, BATCH, apply, request, synced, unsent};
 pub use crate::time::Moment;
 
 /// Open the store at `path`, making it if there is none.
 pub fn open(path: &Path) -> Result<Store> {
     Store::open(path, crate::store::Options::new()?)
+}
+
+/// Answer one exchange with a phone, its plan brought up to date first.
+pub fn serve(store: &mut Store, request: &Value, limit: usize) -> Result<Value> {
+    repeat::catch_up(store);
+    sync::serve(store, request, limit)
 }
 
 /// How long `query` and `describe` may run.
@@ -269,6 +276,7 @@ impl Command {
             return Err(Error::Forbidden(format!("{} is for people only, not agents", self.name)));
         }
         let args = self.check(args)?;
+        repeat::catch_up(store);
         (self.handler)(store, actor, &Args(args))
     }
 
@@ -406,7 +414,7 @@ fn schema(name: &str) -> Result<Value> {
     }
 }
 
-const WRITE_HELP: &str = "`coaching` has a whole plan to copy. Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
+const WRITE_HELP: &str = "`planning` has a whole plan as an example. Payload shapes are in `schema records`, codes and their units in `schema registry`. Metrics \
                           are a map such as {\"reps\": {\"value\": 5}, \"load\": {\"value\": 100, \"unit\": \"kg\"}}; a \
                           target can be a range ({\"min\": 3, \"max\": 5}); your own codes start with x. Every write \
                           is an attributed event that `undo` can take back. An effort links to its session with \
@@ -445,10 +453,11 @@ fn table() -> Vec<Command> {
         })
         .on_server(),
         command(
-            "coaching",
-            "How to coach someone with byobot. Read it before you plan or change their training.",
+            "planning",
+            "How byobot stores a plan, what the phone app shows of it and which command changes what. Read it before \
+             you write or change one.",
             vec![],
-            |_, _, _| Ok(json!({"coaching": include_str!("coaching.txt")})),
+            |_, _, _| Ok(json!({"planning": include_str!("planning.txt")})),
         )
         .on_server(),
         command(
@@ -880,7 +889,7 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![live::swap(store, actor, args.text("planned_session"), effort, to, targets, args.text("reason"))?]))
             },
         )
-        .about("For a swap, take one from `swap list`.")
+        .about("`swap list` has the swaps the app offers.")
         .writes()
         .on_server(),
         command(

@@ -15,6 +15,7 @@ mod mappers;
 pub mod query;
 pub mod reads;
 mod reducers;
+mod repeat;
 pub mod review;
 #[cfg(test)]
 mod scratch;
