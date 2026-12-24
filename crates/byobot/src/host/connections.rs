@@ -22,9 +22,16 @@ pub fn routes() -> Router<Arc<Host>> {
         .route("/account/whoop/disconnect", post(disconnect_whoop))
 }
 
-/// Every phone and app signed in to the account, as `byobot app list` shows them.
+/// Every phone and app signed in to the account, as `byobot app list` shows them; `this` is the one asking.
 async fn list(request: Request) -> Response {
-    from_phone(request, |host, caller, _| Ok(json!({"apps": host.accounts(|a| a.grants(&caller.account))?}))).await
+    from_phone(request, |host, caller, _| {
+        let mut apps = host.accounts(|a| a.grants(&caller.account))?;
+        for app in &mut apps {
+            app["this"] = (app["id"] == caller.grant.as_str()).into();
+        }
+        Ok(json!({"apps": apps}))
+    })
+    .await
 }
 
 /// Sign out a phone or an app, `{"id": id}`, as `byobot app remove` does. A phone keeps the copy it has.

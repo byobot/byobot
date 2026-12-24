@@ -107,6 +107,8 @@ pub struct Caller {
     pub account: String,
     pub app: String,
     pub access: Access,
+    /// The approval behind the token, by the id `grants` shows.
+    pub grant: String,
 }
 
 impl Accounts {
@@ -378,11 +380,14 @@ impl Accounts {
         let row: Option<(String, bool, Caller)> = self
             .conn
             .query_row(sql, params![hash(token), now()], |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    Caller { account: r.get(2)?, app: r.get(3)?, access: Access::named(&r.get::<_, String>(4)?)? },
-                ))
+                let grant: String = r.get(0)?;
+                let caller = Caller {
+                    account: r.get(2)?,
+                    app: r.get(3)?,
+                    access: Access::named(&r.get::<_, String>(4)?)?,
+                    grant: short(&grant),
+                };
+                Ok((grant, r.get(1)?, caller))
             })
             .optional()?;
         let Some((grant, first, caller)) = row else { return Ok(None) };

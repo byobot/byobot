@@ -1426,9 +1426,19 @@ fn a_phone_lists_and_removes_only_its_own_accounts_apps() {
     let lost_id = ids(&phone).into_iter().find(|id| !known.contains(id)).unwrap();
     let theirs = ids(&other).remove(0);
 
-    let (status, listed) = list(&phone);
+    let this = |app: &Value| -> Vec<Value> {
+        let listed = list(app).1["apps"].as_array().unwrap().clone();
+        listed.into_iter().filter(|a| a["this"] == true).map(|a| a["id"].clone()).collect()
+    };
+    assert_eq!(this(&lost), std::slice::from_ref(&lost_id), "a phone is told which one it is");
+    assert!(this(&phone).len() == 1 && this(&phone) != this(&lost));
+
+    let (status, mut listed) = list(&phone);
     assert_eq!(status, 200, "{listed}");
-    assert_eq!(listed, home.ok(&["--profile", "guest", "app", "list"]), "as the command shows them");
+    for app in listed["apps"].as_array_mut().unwrap() {
+        app.as_object_mut().unwrap().remove("this");
+    }
+    assert_eq!(listed, home.ok(&["--profile", "guest", "app", "list"]), "otherwise as the command shows them");
     assert_eq!(listed["apps"].as_array().unwrap().len(), 4);
     for app in [&reader, &writer] {
         assert_eq!((list(app).0, remove(app, &lost_id)), (403, 403), "only the byobot app");
