@@ -36,7 +36,7 @@ Apps sign in the way MCP clients do. They register themselves first and then use
 
 ## Instructions and prompts
 
-byobot gives your agent instructions for using the commands and a guide to every table and column it can query. `byobot planning` tells it how byobot stores a plan, what the app shows of it and how to use byobot well. For example it should show you a plan before it saves one. How to train you is up to your agent and you. byobot also gives a `weekly_plan` prompt that your agent lists as Plan my week. That prompt asks it to plan your next seven days. The plan then shows up in the app.
+byobot gives your agent instructions for using the commands and a guide to every table and column it can query. `byobot planning` tells it how byobot stores a plan, what the app shows of it and how to use byobot well. For example it should show you a plan before it saves one. Your plan [repeats each week](how-it-works.md#plans-that-repeat), so it should also update the weights before you next do a workout. How to train you is up to your agent and you. byobot also gives a `weekly_plan` prompt that your agent lists as Plan my week. That prompt asks it to plan your next seven days. The plan then shows up in the app.
 
 Your agent can keep what it learns about you in the plan's notes, such as your days, your equipment and any injury. A new chat can read them there. Ask your agent to show you what it wrote.
 

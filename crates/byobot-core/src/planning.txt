@@ -25,6 +25,19 @@ They train with the byobot app on their phone. A plan reaches it the next time t
 - After each set they pick Easy, Solid or Failure. The app saves these as `rir` (reps in reserve) 3, 1 and 0. Easy means three or more left and Solid means one or two. In Settings they can choose to type a number.
 - A block repeats all its efforts for `rounds`. Blocks in a row of the same exercise show as one exercise. A block of two or more exercises shows as a superset.
 
+## How a plan repeats
+
+The newest plan repeats each week until it ends. On a session's day byobot adds the same session a week later, with the same weights. One they miss comes back too.
+
+- Before they next do an exercise or a workout, update its weights from what they did. The next one is there to change as soon as they've trained. `review` marks it `repeated` while it still has the numbers of the week before. How much to change them is up to you and the person.
+- What you change in a coming session carries into the weeks after it. What you change on its day is for that day only, unless `workout_keep` copies it onto the next.
+- Before its day, `remove` takes a session out of the weeks after it too. To skip only one week, move it a week later with `edit`. On its day, `remove` takes out that one alone.
+- When you write out several weeks, byobot leaves those days as you wrote them. After the last session its last seven days repeat.
+- `ends_on` is the plan's last day. Leave it out for a plan that goes on, and set it to stop one.
+- A new plan takes over on its `starts_on` and the one before stops repeating. Keep everything they train in one plan.
+- A session without `part_of` happens once, such as a race.
+- Repeating waits until an hour after you last added a session, or until they start one, so there is time to write the whole plan.
+
 ## Good practice
 
 - Read `status` and `review` before you ask anything, so they don't have to repeat what byobot already holds.
@@ -33,7 +46,7 @@ They train with the byobot app on their phone. A plan reaches it the next time t
 - If you don't know what weight they use, save your best guess and tell them it's one.
 - Keep the plan's `notes` current with what a later chat will need.
 - If a logged set looks like a typing mistake, ask them and fix it with `edit`.
-- The app has nothing to show after the last planned session, so offer to plan more before then.
+- The app has nothing to show after a plan's `ends_on`, so offer to plan more before then.
 
 ## Write a plan
 
@@ -42,8 +55,8 @@ One `log` of kind `batch` writes it all or nothing. Make up a UUID for the plan 
 ```json
 {"kind": "batch", "payload": [
   {"kind": "location", "id": "home_gym", "payload": {"name": "Home gym", "equipment": ["dumbbell", "bench"]}},
-  {"kind": "plan", "id": "7d1f6a52-3c84-4b0e-9a57-2f6c1e8b4d90", "payload": {"name": "Four weeks of legs",
-    "starts_on": "2026-11-23", "ends_on": "2026-12-20", "goal": "Hike without knee pain",
+  {"kind": "plan", "id": "7d1f6a52-3c84-4b0e-9a57-2f6c1e8b4d90", "payload": {"name": "Legs for hiking",
+    "starts_on": "2026-11-23", "goal": "Hike without knee pain",
     "notes": "Can train Mon and Thu for 40 minutes. Left knee aches on lunges."}},
   {"kind": "planned_session", "payload": {"name": "Legs", "location_id": "home_gym",
     "time": {"start": "2026-11-23T00:00:00", "end": "2026-11-24T00:00:00"},
