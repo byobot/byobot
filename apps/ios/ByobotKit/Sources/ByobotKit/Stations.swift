@@ -40,6 +40,24 @@ extension Slot {
     public var isWarmUp: Bool { effort.warmup == true }
 }
 
+extension Sequence where Element == Slot {
+    /// Its sets in order, a left and a right side of one block together.
+    public var sets: [[Slot]] {
+        var out: [[Slot]] = []
+        for slot in self {
+            if let i = out.firstIndex(where: { $0[0].set == slot.set }) {
+                out[i].append(slot)
+            } else {
+                out.append([slot])
+            }
+        }
+        return out
+    }
+
+    /// How many of its sets are logged, on both sides where they have two.
+    public var setsDone: Int { sets.filter { $0.allSatisfy { $0.logged != nil } }.count }
+}
+
 extension Workout {
     /// The workout's pages in order. A first block of nothing but warm-ups is the warm-up, unless it holds only the
     /// next exercise's own warm-up sets. Blocks in a row that are all cardio are one page. Blocks in a row of one same

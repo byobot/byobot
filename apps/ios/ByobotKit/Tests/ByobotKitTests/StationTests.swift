@@ -30,6 +30,25 @@ final class StationTests: XCTestCase {
         ])
     }
 
+    func testALeftAndARightSideAreOneSet() throws {
+        func side(_ side: Side, _ id: String) -> PlannedEffort {
+            PlannedEffort(id: id, activityId: "side_plank", side: side, metrics: ["duration": .exact(30, unit: "s")])
+        }
+        let block = Block(id: "b", rounds: 2, efforts: [side(.left, "l"), side(.right, "r")])
+        let left = PerformedEffort(id: "p", activityId: "side_plank", performedAt: "2026-11-28T08:00:00Z", planned: "s",
+                                   part: "l", round: 1)
+        let workout = Workout(session: .planned([block]), logged: ["l": [1: left]])
+        XCTAssertEqual(workout.slots.sets.map { $0.map(\.id) }, [["l:1", "r:1"], ["l:2", "r:2"]])
+        XCTAssertEqual(workout.sets.total, 2)
+        XCTAssertEqual(workout.sets.done, 0, "a set is done once both sides are")
+        XCTAssertEqual(workout.targets(of: workout.rows[0]).map(\.label), ["L", "R"])
+        let glance = workout.glance(rest: nil, clock: nil, heartRate: nil).now
+        XCTAssertEqual([glance.caption, glance.detail], ["Set 1 of 2", "30 s · right side"])
+
+        let one = Workout(session: .planned([Block(id: "b", rounds: 3, efforts: [side(.both, "e")])]))
+        XCTAssertEqual(one.slots.sets.count, 3)
+    }
+
     func testTheWorkoutIsTheWarmUpThenAPageForEachExerciseOrSuperset() {
         let stations = upper.stations
         XCTAssertEqual(stations.map(\.kind), [.warmUp, .exercise, .superset])

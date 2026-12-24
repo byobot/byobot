@@ -36,6 +36,8 @@ The set to do sits on a card. Tap the weight or the reps to type them, or use th
 
 Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warm-up set** adds one before the working sets.
 
+A set done one side at a time shows which side to do. The left and the right count as one set.
+
 The last page finishes the workout. If you changed anything since it was planned the app asks whether to keep the changes for the coming sessions of the same name.
 
 ## Cardio

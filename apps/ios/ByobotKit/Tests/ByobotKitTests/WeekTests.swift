@@ -29,7 +29,8 @@ final class WeekTests: XCTestCase {
         let book = try Fixtures.book(sessions: [finished], efforts: sets)
 
         let week = WeekProgress(book, days: LocalDate.week(containing: try day("2026-11-26")))
-        XCTAssertEqual([week.sessionsPlanned, week.sessionsDone, week.setsPlanned, week.setsDone], [4, 1, 27, 3])
+        XCTAssertEqual([week.sessionsPlanned, week.sessionsDone, week.setsPlanned, week.setsDone], [4, 1, 25, 3],
+                       "a left and a right hold are one set")
 
         let next = WeekProgress(book, days: LocalDate.week(containing: try day("2026-11-30")))
         XCTAssertEqual([next.sessionsPlanned, next.sessionsDone, next.setsPlanned, next.setsDone], [0, 0, 0, 0],
