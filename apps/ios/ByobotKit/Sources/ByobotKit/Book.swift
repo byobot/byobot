@@ -32,6 +32,8 @@ public struct Book: Sendable {
     /// The equipment where you are; nil until you pick a gym.
     public var gym: GymEquipment?
     public var health: HealthState
+    /// How many records this app couldn't read, such as one holding a number too large for it.
+    public var unreadable = 0
     private var byId: [String: Activity]
 
     public init(generation: UInt64 = 0, activities: [Activity] = [], locations: [Location] = [],

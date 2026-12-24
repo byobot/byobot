@@ -48,6 +48,11 @@ struct SettingsView: View {
                     Text("Two devices or your coach changed these at once. Pick the version to keep.")
                 }
             }
+            if model.book.unreadable > 0 {
+                Section {
+                    Text("\(Format.entries(model.book.unreadable)) can't be shown here.").identifier(.settingsUnreadable)
+                }
+            }
             GymSection()
             StrapSection()
             if !model.demo {

@@ -225,6 +225,63 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(reopened.health, health)
     }
 
+    /// A new phone taking in `sessions`, each a session's payload, as another device's app wrote them.
+    private func taking(_ sessions: [JSONValue]) async throws -> Core {
+        let core = try open()
+        let events = sessions.enumerated().map { n, payload in
+            JSONValue.object([
+                "schema_version": .number(1), "kind_version": .number(1), "op": "put", "prev": .array([]),
+                "id": .string("0193b2a0-0000-7000-8000-00000000010\(n)"),
+                "hlc": .string("1772400000000-00000\(n)"),
+                "ts": "2026-03-02T09:00:00Z", "device_id": "0193b2a0-0000-7000-8000-000000000009",
+                "actor": .object(["kind": "agent", "id": "Example coach"]),
+                "record": .object(["kind": "session", "id": .string("0193b2a0-0000-7000-8000-00000000020\(n)")]),
+                "payload": payload,
+            ])
+        }
+        guard case .object(var answer) = SyncTests.first else { fatalError() }
+        answer["events"] = .array(events)
+        let sent = JSONValue.object(answer)
+        try await core.sync { _ in try JSONEncoder().encode(sent) }
+        return core
+    }
+
+    func testARecordThisAppCantReadLeavesTheRest() async throws {
+        let time: JSONValue = .object(["start": "2026-03-02T09:00:00Z"])
+        let file: JSONValue = .object(["id": "a1", "media_type": "image/png", "bytes": .number(3e20),
+                                       "sha256": .string(String(repeating: "0", count: 64))])
+        let core = try await taking([
+            .object(["time": time, "name": "Legs"]),
+            .object(["time": time, "name": "Too large", "attachments": .array([file])]),
+            .object(["time": time, "name": "Arms"]),
+        ])
+        let book = try await core.book()
+        XCTAssertEqual(Set(book.sessions.map(\.name)), ["Legs", "Arms"])
+        XCTAssertEqual(book.unreadable, 1)
+    }
+
+    func testANumberOfAnySizeCanBeShown() {
+        XCTAssertEqual(Int(capped: 4.6), 5)
+        XCTAssertEqual([1e300, -1e300, .infinity, .nan].map { Int(capped: $0) },
+                       [1_000_000_000_000_000, -1_000_000_000_000_000, 1_000_000_000_000_000, 0])
+        XCTAssertFalse(CardioFormat.clock(1e300).isEmpty)
+        XCTAssertFalse(CardioFormat.duration(1e300).isEmpty)
+    }
+
+    func testTurningOffAccessToATypeKeepsItsDays() throws {
+        let steps = "HKQuantityTypeIdentifierStepCount", energy = "HKQuantityTypeIdentifierActiveEnergyBurned"
+        let day = { (n: Int) in Calendar.contract.startOfDay(for: LocalDate.date("2026-03-0\(n)")!) }
+        let total = { (type: String, n: Int) in DailyTotal(type: type, start: day(n), end: day(n + 1), value: 100) }
+        let first = HealthMapping.days([total(steps, 1), total(steps, 2), total(energy, 1)], since: day(1), sent: [:],
+                                       readAt: day(3))
+        XCTAssertEqual(first.sent.count, 3)
+        let off = HealthMapping.days([], since: day(1), sent: first.sent, readAt: day(3))
+        XCTAssertEqual(off.deleted, [], "access is off")
+        XCTAssertEqual(off.sent, first.sent)
+        let later = HealthMapping.days([total(steps, 1)], since: day(1), sent: first.sent, readAt: day(3))
+        XCTAssertEqual(later.deleted.map(\.sourceId), ["daily:\(steps):2026-03-02"], "a day of steps taken out")
+    }
+
     func testTheCoreSaysWhyItRefused() async throws {
         do {
             try await open().run("list", ["kind": "nothing"])

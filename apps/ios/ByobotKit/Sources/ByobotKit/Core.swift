@@ -75,7 +75,10 @@ public actor Core {
 
     private func list<P>(_ kind: String, _ filters: [String: JSONValue] = [:]) throws -> [Record<P>] {
         let args = filters.merging(["kind": .string(kind), "detail": "payload", "limit": .number(1_000_000)]) { a, _ in a }
-        return try JSONDecoder().decode(Items<Record<P>>.self, from: run("list", args)).items
+        let found = try JSONDecoder().decode(Items<Readable<Record<P>>>.self, from: run("list", args)).items
+        let read = found.compactMap(\.value)
+        unreadable += found.count - read.count
+        return read
     }
 
     /// Write `kind` `id` as `new`, changing only what differs from `old`.
@@ -90,6 +93,7 @@ public actor Core {
     /// What the app shows, as the store holds it now.
     public func book(today: String = LocalDate.today()) throws -> Book {
         let generation = self.generation
+        unreadable = 0
         let day = { (offset: Int) in JSONValue.string(LocalDate.adding(days: offset, to: LocalDate.date(today) ?? Date())) }
         let settings: [Setting] = try list("setting")
         let sessions: [PerformedSession] = try list("session")
@@ -105,6 +109,7 @@ public actor Core {
             conflicts: try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items,
             health: prefs.health)
         book.asPlanned = prefs.asPlanned ?? [:]
+        book.unreadable = unreadable
         if let here = book.location(book.currentLocationId) {
             book.gym = try equipment(at: here.id)
         }
@@ -469,6 +474,15 @@ private func refusing<T>(_ body: () throws -> T) throws -> T {
 
 private struct Items<T: Decodable>: Decodable {
     var items: [T]
+}
+
+/// An item, or nil where this app can't read it.
+private struct Readable<T: Decodable>: Decodable {
+    var value: T?
+
+    init(from decoder: Decoder) throws {
+        value = try? T(from: decoder)
+    }
 }
 
 private struct Versions: Decodable {
