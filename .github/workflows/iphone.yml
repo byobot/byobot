@@ -182,6 +182,8 @@ jobs:
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
           until [ -f "$root" ]; do sleep 1; done
           xcrun simctl keychain "$SIMULATOR" add-root-cert "$root"
+          # A simulator that just started keeps every core busy for minutes, and the app stalls if the tests start then.
+          until sysctl -n vm.loadavg | awk '{exit $2 > 20}'; do sleep 5; done
       - name: Use the app on the simulator
         working-directory: apps/ios
         env:
