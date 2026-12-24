@@ -518,6 +518,22 @@ fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
     Value::Object(payload)
 }
 
+/// `blocks` without their ids or their efforts', to be written into another session.
+pub(crate) fn without_ids(blocks: &Value) -> Value {
+    let mut blocks = blocks.clone();
+    for block in blocks.as_array_mut().into_iter().flatten() {
+        if let Some(b) = block.as_object_mut() {
+            b.remove("id");
+        }
+        for effort in block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(e) = effort.as_object_mut() {
+                e.remove("id");
+            }
+        }
+    }
+    blocks
+}
+
 /// `{"id": id, **fields}`: the id first, unless `fields` gives its own.
 fn with_id(id: Value, fields: &Map<String, Value>) -> Value {
     let mut out = Map::new();
