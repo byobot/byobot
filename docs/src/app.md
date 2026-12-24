@@ -62,7 +62,7 @@ When two devices change the same thing at once (or you and your agent do) the ap
 
 ## Apple Health
 
-**Read from Apple Health** in Settings imports body measurements, heart, activity, mobility, vitals, sleep and workouts. byobot never reads nutrition or cycle tracking. If byobot also imports a device such as WHOOP directly, it uses that import instead of the device's copy in Apple Health.
+**Read Apple Health** in Settings imports body measurements, heart, activity, mobility, vitals, sleep and workouts. They go to the server you signed in to and are locked there with your sign-in key. byobot never reads nutrition or cycle tracking. Turn it off to stop reading. What was read stays in your logbook. If byobot also imports a device such as WHOOP directly, it uses that import instead of the device's copy in Apple Health.
 
 ## Server settings
 

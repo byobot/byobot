@@ -33,9 +33,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>byobot checks that it's you before it changes your sign-in key or your server's copy of your logbook.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>byobot reads your body measurements, heart, activity, mobility, vitals, sleep and workouts, to keep them in byobot with your training. It never reads nutrition or cycle tracking.</string>
+	<string>byobot reads your body measurements, heart, activity, mobility, vitals, sleep and workouts, and sends them to the byobot server you signed in to. It never reads nutrition or cycle tracking.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>byobot never writes to Apple Health. It only reads from it, to keep your measurements, sleep and workouts in byobot with your training.</string>
+	<string>byobot never writes to Apple Health. It only reads from it.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

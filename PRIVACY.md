@@ -11,7 +11,7 @@ byobot's maintainers receive none of your data. byobot collects no analytics.
 
 ## Other services
 
-- Connectors talk directly to the service. WHOOP goes through WHOOP's API with your own developer app. Apple Health is read on your iPhone.
+- Connectors talk directly to the service. WHOOP goes through WHOOP's API with your own developer app. Apple Health is read on your iPhone and sent to your server.
 - An agent you connect reads and writes what you let it under its provider's own terms. Text that other apps and agents write can reach your agent. A device's name is one example. byobot marks where it can appear so the agent treats it as data. An agent can still be misled by what it reads.
 
 ## Deleting your data

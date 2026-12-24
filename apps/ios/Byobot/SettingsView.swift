@@ -56,24 +56,7 @@ struct SettingsView: View {
             GymSection()
             StrapSection()
             if !model.demo {
-                Section {
-                    if model.healthEnabled {
-                        LabeledContent("Last read", value: Format.ago(model.book.health.readAt))
-                            .identifier(.settingsHealthRead)
-                        if model.healthNeedsAccess {
-                            Button("Allow the new Apple Health data") { Task { await model.enableHealth() } }
-                                .identifier(.settingsHealth)
-                        }
-                    } else {
-                        Button("Read from Apple Health") { Task { await model.enableHealth() } }
-                            .disabled(!model.health.available)
-                            .identifier(.settingsHealth)
-                    }
-                } header: {
-                    Text("Apple Health")
-                } footer: {
-                    Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts. It never reads nutrition or cycle tracking. Where byobot connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
-                }
+                HealthSection()
                 ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
                 if model.server != nil { SignInKeySection() }
             }
@@ -109,6 +92,34 @@ struct SettingsView: View {
     private func done() {
         if let folder = export?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
         export = nil
+    }
+}
+
+/// What byobot reads from Apple Health, and where it goes.
+private struct HealthSection: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Section {
+            Toggle("Read Apple Health", isOn: Binding(get: { model.healthEnabled }, set: { on in
+                if on { Task { await model.enableHealth() } } else { model.stopHealth() }
+            }))
+            .disabled(!model.health.available)
+            .identifier(.settingsHealth)
+            if model.healthEnabled {
+                LabeledContent("Last read", value: Format.ago(model.book.health.readAt))
+                    .identifier(.settingsHealthRead)
+                if model.healthNeedsAccess {
+                    Button("Allow the new Apple Health data") { Task { await model.enableHealth() } }
+                        .identifier(.settingsHealthAccess)
+                }
+            }
+        } header: {
+            Text("Apple Health")
+        } footer: {
+            Text("Body measurements, heart, activity, mobility, vitals, sleep and workouts go to \(model.server?.serverName ?? "your server"), locked with your sign-in key. byobot never reads nutrition or cycle tracking.")
+                .identifier(.settingsHealthGoes)
+        }
     }
 }
 

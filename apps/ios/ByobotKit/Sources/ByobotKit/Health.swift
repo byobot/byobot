@@ -156,7 +156,8 @@ public enum HealthMapping {
     /// What to send from a read of each day's totals since `since`. `sent` holds each day sent before, by source
     /// id, with the offset its day started at; the map that comes back is the one to keep once these are delivered.
     /// A day sent in another offset (you were away) is left as it was, since this read puts other hours on it. A
-    /// day sent in this offset that has no total now is deleted.
+    /// day sent in this offset that has no total now is deleted, unless its type has none at all, as when access to it
+    /// is turned off.
     public static func days(_ totals: [DailyTotal], since: Date, sent: [String: Int], readAt: Date,
                             calendar: Calendar = .contract) -> (samples: [Sample], deleted: [Deletion], sent: [String: Int]) {
         let first = LocalDate.string(since, calendar: calendar)
@@ -170,11 +171,13 @@ public enum HealthMapping {
             kept[day.sourceId] = offset
             samples.append(day)
         }
+        let types = Set(totals.map(\.type))
         var deleted: [Deletion] = []
         for (key, offset) in kept.sorted(by: { $0.key < $1.key }) where !read.contains(key) {
             guard let day = dayOf(key), let noon = LocalDate.date(day, calendar: calendar),
                   calendar.timeZone.secondsFromGMT(for: calendar.startOfDay(for: noon)) == offset else { continue }
             let type = String(key.dropFirst("daily:".count).dropLast(day.count + 1))
+            guard types.contains(type) else { continue }
             deleted.append(Deletion(source: source, sourceId: key, type: type))
             kept[key] = nil
         }
