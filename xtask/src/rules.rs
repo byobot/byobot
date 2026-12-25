@@ -420,6 +420,12 @@ fn is_doc(path: &str) -> bool {
     path.ends_with(".md") || (path.starts_with("apps/ios/Byobot/") && path.ends_with(".swift"))
 }
 
+/// A sheet's bar button written by hand, whose pink text is hard to read on the bar's glass.
+fn bar_button(path: &str, text: &str) -> Option<String> {
+    let app = path.starts_with("apps/ios/Byobot/") && path != "apps/ios/Byobot/Components.swift";
+    (app && text.contains("ToolbarItem(")).then(|| "makes a bar button with ToolbarItem; use SheetButton".into())
+}
+
 /// Whether an image or other binary carries details of who made it or where: a camera's or an editor's notes.
 fn has_metadata(bytes: &[u8]) -> bool {
     let png = b"\x89PNG\r\n\x1a\n";
@@ -466,7 +472,7 @@ fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
             let schema = serde_json::from_str(text).map_err(|e| format!("{path}: {e}"))?;
             names(&schema).into_iter().for_each(&mut say);
         }
-        layer(path, text)?.into_iter().chain(markdown(path)).for_each(&mut say);
+        layer(path, text)?.into_iter().chain(markdown(path)).chain(bar_button(path, text)).for_each(&mut say);
     }
     Ok(())
 }
@@ -750,6 +756,14 @@ mod tests {
         let planted = markdown("crates/byobot/NOTES.md").unwrap();
         assert!(planted.contains("docs/") && planted.contains("AGENTS.md"), "{planted}");
         assert!(markdown("notes.md").is_some());
+    }
+
+    #[test]
+    fn a_sheet_s_bar_button_is_a_sheet_button() {
+        let planted = "ToolbarItem(placement: .cancellationAction) { Button(\"Cancel\") { dismiss() } }";
+        assert!(bar_button("apps/ios/Byobot/Workout/SwapSheet.swift", planted).is_some());
+        assert!(bar_button("apps/ios/Byobot/Components.swift", planted).is_none());
+        assert!(bar_button("apps/ios/Byobot/Workout/SwapSheet.swift", "SheetButton(\"Cancel\")").is_none());
     }
 
     #[test]

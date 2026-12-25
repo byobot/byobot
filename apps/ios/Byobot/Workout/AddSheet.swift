@@ -61,9 +61,7 @@ struct AddSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.identifier(.addCancel)
-                }
+                SheetButton("Cancel", .cancellationAction, id: .addCancel) { dismiss() }
             }
         }
         .byobotStyle()

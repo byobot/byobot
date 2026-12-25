@@ -28,11 +28,11 @@ final class AppDriver: NSObject {
         map = try FeatureMap.load()
     }
 
-    /// Each name is a key of the map's `launch` object: fresh, sample, conflict or strap.
-    func launch(_ names: String..., file: StaticString = #filePath, line: UInt = #line) {
+    /// Each name is a key of the map's `launch` object: fresh, sample, conflict or strap. `dark` opens it in dark mode.
+    func launch(_ names: String..., dark: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         let arguments = names.compactMap { map.launch[$0] }
         XCTAssertEqual(arguments.count, names.count, "\(names)", file: file, line: line)
-        app.launchArguments = arguments
+        app.launchArguments = arguments + (dark ? ["-appearance", "dark"] : [])
         app.launch()
     }
 
@@ -132,6 +132,18 @@ final class AppDriver: NSObject {
         let element = showing(id, timeout: timeout)
         XCTAssertNotNil(element, id, file: file, line: line)
         element?.tap()
+    }
+
+    /// Where the top of the element with `id` comes to rest on screen, or NaN, which equals nothing, when it isn't on it.
+    func restingTop(_ id: String, label: String? = nil) -> CGFloat {
+        var last = CGFloat.nan
+        for _ in 0..<10 {
+            guard let top = showing(id, label: label, timeout: 5)?.frame.minY else { return .nan }
+            if top == last { return top }
+            last = top
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return last
     }
 
     /// Swipe the workout's pages up until `id` is on screen.

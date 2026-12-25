@@ -12,12 +12,22 @@ struct BarButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .foregroundStyle(prominent ? Color.white : Style.text)
+            .buttonLabel()
             .frame(maxWidth: .infinity, minHeight: height)
             .background(prominent ? Style.accentFill : Style.raised,
                         in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .opacity(configuration.isPressed ? 0.88 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// A big button's label: one line, clear of the button's edges however long a name it holds.
+    func buttonLabel() -> some View {
+        lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, Space.l)
     }
 }
 

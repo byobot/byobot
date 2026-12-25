@@ -112,6 +112,8 @@ enum Space {
     /// The page's side margin.
     static let page: CGFloat = 20
     static let xl: CGFloat = 24
+    /// Above the tab bar, as far as iOS keeps the bar from the bottom of the screen.
+    static let tabBar: CGFloat = 21
 }
 
 /// Corner radii, from a control to a card.

@@ -42,12 +42,12 @@ struct TodayView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if let next {
-                    BottomAction {
+                    BottomAction(aboveTabBar: true) {
                         Button {
                             model.start(next)
                             path.append(next.id)
                         } label: {
-                            Label("Start \(next.name)", systemImage: "play.fill").lineLimit(1)
+                            Label("Start \(next.name)", systemImage: "play.fill")
                         }
                         .buttonStyle(.primary)
                         .identifier(.todayStart)

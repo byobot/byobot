@@ -137,6 +137,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .foregroundStyle(.white)
+            .buttonLabel()
             .frame(maxWidth: .infinity, minHeight: 56)
             .background(Style.accentFill, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
             .opacity(configuration.isPressed ? 0.88 : 1)
@@ -151,6 +152,7 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .foregroundStyle(Style.accent)
+            .buttonLabel()
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
             .opacity(configuration.isPressed ? 0.7 : 1)
@@ -166,15 +168,37 @@ extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
 }
 
-/// A screen's main action, pinned above the tab bar with the page fading in behind it.
+/// A button in a sheet's bar, in the text color: pink is hard to read on the bar's glass.
+struct SheetButton: ToolbarContent {
+    let placement: ToolbarItemPlacement
+    let title: String
+    let id: AccessibilityId
+    let action: () -> Void
+
+    init(_ title: String, _ placement: ToolbarItemPlacement, id: AccessibilityId, action: @escaping () -> Void) {
+        self.title = title
+        self.placement = placement
+        self.id = id
+        self.action = action
+    }
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: placement) {
+            Button(title, action: action).tint(Style.text).identifier(id)
+        }
+    }
+}
+
+/// A screen's main action, pinned at the bottom with the page fading in behind it.
 struct BottomAction<Content: View>: View {
+    var aboveTabBar = false
     @ViewBuilder var content: Content
 
     var body: some View {
         content
             .padding(.horizontal, Space.page)
             .padding(.top, Space.xl)
-            .padding(.bottom, Space.s)
+            .padding(.bottom, aboveTabBar ? Space.tabBar : Space.s)
             .background(LinearGradient(stops: [.init(color: Style.background.opacity(0), location: 0),
                                                .init(color: Style.background, location: 0.34)],
                                        startPoint: .top, endPoint: .bottom))

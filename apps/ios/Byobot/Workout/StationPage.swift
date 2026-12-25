@@ -587,10 +587,11 @@ private struct RoundRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
                             if let rir = cell.rir { EffortDot(rir: rir) }
-                            Text(cell.text).foregroundStyle(cell.done ? Style.text : Style.tertiary).lineLimit(1)
+                            Text(cell.text).foregroundStyle(cell.done || cell.on ? Style.text : Style.tertiary).lineLimit(1)
                             if cell.beat { BeatArrow() }
                         }
-                        Text(cell.previous ?? " ").font(.caption).foregroundStyle(Style.tertiary).lineLimit(1)
+                        Text(cell.previous ?? " ").font(.caption)
+                            .foregroundStyle(cell.on ? Style.secondary : Style.tertiary).lineLimit(1)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
