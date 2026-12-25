@@ -7,6 +7,14 @@ import SwiftUI
 /// `id` is the page chrome names; it changes once that page has come to rest.
 final class PagerSelection: ObservableObject {
     @Published var id: String?
+    /// The page a tap or an automatic move asked for, until that page rests.
+    var movingTo: String?
+
+    /// Ask the pager to show `id`, as a tap on the next name or the rail does.
+    func show(_ id: String?) {
+        movingTo = id
+        self.id = id
+    }
 }
 
 /// The workout one page at a time: swipe up for the next exercise or run, down for the one before, the overview a tap
@@ -62,7 +70,7 @@ struct WorkoutPager: View {
     private func go(after id: String) {
         let ids = Self.pages(workout)
         guard let i = ids.firstIndex(of: id), i + 1 < ids.count else { return }
-        withAnimation(Motion.change) { selection.id = ids[i + 1] }
+        withAnimation(Motion.change) { selection.show(ids[i + 1]) }
     }
 }
 
@@ -122,7 +130,7 @@ private struct PagerNextButton: View {
         if current + 1 < ids.count {
             let next = ids[current + 1]
             Button {
-                withAnimation(Motion.change) { selection.id = next }
+                withAnimation(Motion.change) { selection.show(next) }
             } label: {
                 Label(pagerName(next, in: workout), systemImage: "arrow.up")
                     .font(.subheadline)
@@ -154,7 +162,7 @@ private struct PagerRail: View {
                 let on = index == current
                 let done = stations.first { $0.id == id }?.done ?? false
                 Button {
-                    withAnimation(Motion.change) { selection.id = id }
+                    withAnimation(Motion.change) { selection.show(id) }
                 } label: {
                     RoundedRectangle(cornerRadius: 3)
                         .fill(on ? Style.accent : (done ? Style.success : Style.raised))
@@ -215,9 +223,12 @@ private struct WorkoutPageStack: View {
         }
         .onPreferenceChange(PageTops.self) { tops in
             guard let id = tops.min(by: { abs($0.value) < abs($1.value) })?.key,
-                  abs(tops[id] ?? .greatestFiniteMagnitude) < 1.5,
-                  selection.id != id else { return }
-            selection.id = id
+                  abs(tops[id] ?? .greatestFiniteMagnitude) < 1.5 else { return }
+            if let movingTo = selection.movingTo {
+                if id == movingTo { selection.movingTo = nil }
+                return
+            }
+            if selection.id != id { selection.id = id }
         }
     }
 
@@ -260,7 +271,7 @@ private struct WorkoutPageStack: View {
         VStack(spacing: 0) {
             if let (plan, step) = model.cardioStep, plan.station.id != id {
                 CardioBar(plan: plan, step: step) {
-                    withAnimation(Motion.change) { selection.id = plan.station.id }
+                    withAnimation(Motion.change) { selection.show(plan.station.id) }
                 }
                 .padding(.top, Space.s)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
