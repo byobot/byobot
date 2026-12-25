@@ -102,7 +102,7 @@ struct WorkoutOverview: View {
     private func warmUpCard(_ station: Station) -> some View {
         OverviewHeader(title: "Warm-up", trailing: drillCount(station)).identifier(.workoutWarmUp)
         ForEach(Array(station.slots.enumerated()), id: \.element.id) { index, slot in
-            DrillRow(workout: workout, slot: slot, swap: editable ? swap : nil) {
+            DrillRow(workout: workout, slot: slot, first: index == 0, swap: editable ? swap : nil) {
                 if running {
                     open(station.id)
                 } else if editable {
@@ -279,19 +279,28 @@ private struct RowView: View {
     }
 }
 
-/// A warm-up drill, its name in line with the exercises'.
+/// A warmup drill, its name in line with the exercises'. The first one is numbered 00, as the warmup row was.
 private struct DrillRow: View {
     let workout: Workout
     let slot: Slot
+    var first = false
     let swap: ((Swapping) -> Void)?
     let tap: () -> Void
 
     var body: some View {
         HStack(spacing: Space.m) {
             Group {
-                if slot.logged != nil { RowCheck() } else { Color.clear }
+                if slot.logged != nil {
+                    RowCheck()
+                } else if first {
+                    Text(String(format: "%02d", 0))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Style.tertiary)
+                } else {
+                    Color.clear
+                }
             }
-            .frame(width: 30, height: 20)
+            .frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(workout.name(slot.activityId))
                     .font(.subheadline.weight(.medium))
