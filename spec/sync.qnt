@@ -4,6 +4,7 @@
 // arrival order (not their content, which an erase blanks in place), so any rewind of the server, such as a restore
 // from backup, is noticed and both sides start over by event id. A phone that has never synced holds nothing and
 // can't write: its first answer gives it the server's store. A phone of another store is told so and keeps what it holds.
+// Before an answer erases something a phone holds, the phone asks its person.
 module sync {
   // "none" is the protocol; any other value puts back one bug, to show the rules catch it.
   const BUG: str
@@ -108,7 +109,8 @@ module sync {
   //
   // The server answers one exchange: a phone of another store is told so; otherwise check the head, take up to a
   // batch, refuse what fails its checks, then send back what comes after what the phone has pulled. `taken` below the
-  // batch size is a busy store cutting the push short, and `given` below it the answer cut short, as by size.
+  // batch size is a busy store cutting the push short, or, at 0, a phone sending nothing until this server has answered
+  // it. `given` below it is the answer cut short, as by size.
   pure def serve(st0: State, p: str, taken: int, given: int): (State, Answer) =
     val c = st0.head.get(p)
     val pulled = st0.pulled.get(p)
@@ -155,6 +157,17 @@ module sync {
       val pushed = if (caughtUp) got.log.get(p).length() else a.pushed
       { ...got, head: got.head.set(p, if (BUG == "head") a.head.slice(0, a.pulled) else a.head), pulled: got.pulled.set(p, a.pulled), pushed: got.pushed.set(p, pushed),
         refused: got.refused.set(p, got.refused.get(p).union(a.refused)), crossed: got.crossed or other }
+
+  // Whether an answer would erase something the phone holds.
+  pure def erases(st: State, a: Answer): bool =
+    apply(st, a).blank.get(a.to).exists(e => st.held.get(a.to).contains(e) and not(st.blank.get(a.to).contains(e)))
+
+  // A phone takes none of an answer that would erase what it holds until its person says yes: its place stays, so it
+  // gets the same events when it asks again.
+  pure def wait(st: State, a: Answer): State =
+    if (BUG == "unasked") apply(st, a)
+    else if (BUG == "place") { ...st, head: st.head.set(a.to, a.head), pulled: st.pulled.set(a.to, a.pulled) }
+    else st
 
   pure def exchange(st: State, p: str): State =
     val r = serve(st, p, BATCH, BATCH)
@@ -221,6 +234,13 @@ module sync {
     s' = { ...st, inflight: if (keep) st.inflight else st.inflight.exclude(Set(a)), faults: if (keep) st.faults + 1 else st.faults },
   }
 
+  // The phone asks its person about an erase, and they haven't said yes. `answer` is their yes.
+  action hold(a: Answer): bool = all {
+    not(s.settled),
+    erases(s, a),
+    s' = { ...wait(s, a), inflight: s.inflight.exclude(Set(a)) },
+  }
+
   action lose(a: Answer): bool = all {
     not(s.settled),
     s.faults < FAULTS,
@@ -273,14 +293,18 @@ module sync {
     nondet keep = Set(false, true).oneOf()
     all { s.inflight.size() > 0, answer(a, keep) }
   }
+  action holdAny = {
+    nondet a = s.inflight.oneOf()
+    all { s.inflight.size() > 0, hold(a) }
+  }
   action loseAny = {
     nondet a = s.inflight.oneOf()
     all { s.inflight.size() > 0, lose(a) }
   }
 
-  // Anything but calming down.
+  // Anything but calming down, and but `holdAny`, which is the app's to do: the core it asks changes nothing.
   action act = any { writeAny, askAny, answerAny, loseAny, backUp, restore, move }
-  action step = any { writeAny, askAny, answerAny, loseAny, backUp, restore, move, calm, all { s.settled, s' = s } }
+  action step = any { writeAny, askAny, answerAny, holdAny, loseAny, backUp, restore, move, calm, all { s.settled, s' = s } }
 
   // ---- rules
 
@@ -304,6 +328,9 @@ module sync {
   val eraseStays = replicas(s).forall(r =>
     s.held.get(r).exists(e => s.kind.get(e) == "erase") implies writes(s, s.held.get(r)).subseteq(s.blank.get(r)))
 
+  // Yes comes first: an answer the person hasn't said yes to blanks nothing on the phone.
+  val yesFirst = s.inflight.forall(a => erases(s, a) implies wait(s, a).blank == s.blank)
+
   // Cursors never skip: while the server's log still starts with the head a phone last saw, the phone holds all it
   //  counts as pulled, and the server holds every event the phone counts as confirmed, or the phone shows it as refused.
   val cursorsTrue = PHONES.forall(p =>
@@ -326,7 +353,7 @@ module sync {
   //  same events, apart from a phone's own refused ones.
   val blanksAgree = s.settled implies PHONES.forall(p => onServer(s, p) implies s.blank.get(p).exclude(s.bad) == s.blank.get(SERVER))
 
-  val rules = refusalKept and storesApart and nothingLost and eraseStays and cursorsTrue and everythingArrives and blanksAgree
+  val rules = refusalKept and storesApart and nothingLost and eraseStays and yesFirst and cursorsTrue and everythingArrives and blanksAgree
 }
 
 module protocol {
