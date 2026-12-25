@@ -165,6 +165,7 @@ final class AppModel: ObservableObject {
         }
         UIApplication.shared.isIdleTimerDisabled = book.activeSession != nil
         strap.follow(book.activeSession != nil)
+        if let planned = book.activeSession?.plannedSessionId { pickUpCardio(in: planned) }
         showOnLockScreen()
     }
 
@@ -453,7 +454,8 @@ final class AppModel: ObservableObject {
 
     // MARK: Logging
 
-    func start(_ planned: PlannedSession?, name: String? = nil) {
+    @discardableResult
+    func start(_ planned: PlannedSession?, name: String? = nil) -> Task<Void, Never> {
         write { core, book in
             guard book.activeSession == nil else { return }
             try await core.start(planned, name: name, in: book)

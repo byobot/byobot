@@ -11,6 +11,7 @@ struct WorkoutView: View {
     let plannedId: String
     @State private var now = Date()
     @State private var paging = false
+    @State private var overviewOpen = false
     @State private var page: String?
     @State private var swapping: Swapping?
     @State private var adding: Adding?
@@ -21,20 +22,32 @@ struct WorkoutView: View {
 
     private var planned: PlannedSession? { model.book.plannedSession(plannedId) }
     private var running: Bool { model.book.activeSession?.plannedSessionId == plannedId }
+    private var workout: Workout? { planned.map { model.book.workout($0) } }
+    /// A running cardio-only workout opens on its page, unless the overview was asked for.
+    private var onPages: Bool {
+        guard running else { return false }
+        if paging { return true }
+        return workout?.cardioOnly == true && !overviewOpen
+    }
 
     var body: some View {
         Group {
             if let planned {
                 let workout = model.book.workout(planned)
                 ZStack {
-                    WorkoutOverview(workout: workout, editable: running || !model.book.isDone(planned), now: now,
-                                    warmUpSkipped: warmUpSkipped, open: open, swap: { swapping = $0 },
-                                    add: { adding = $0 }, primary: { primary(workout) })
-                    if paging && running {
+                    if !onPages {
+                        WorkoutOverview(workout: workout, editable: running || !model.book.isDone(planned), now: now,
+                                        warmUpSkipped: warmUpSkipped, open: open, swap: { swapping = $0 },
+                                        add: { adding = $0 }, primary: { primary(workout) })
+                    }
+                    if onPages {
                         WorkoutPager(workout: workout, page: $page, now: now, warmUpSkipped: $warmUpSkipped,
-                                     overview: { withAnimation(Motion.change) { paging = false } },
+                                     overview: {
+                                         overviewOpen = true
+                                         withAnimation(Motion.change) { paging = false }
+                                     },
                                      swap: { swapping = $0 }, finish: finish)
-                            .transition(.move(edge: .bottom))
+                            .transition(workout.cardioOnly ? .opacity : .move(edge: .bottom))
                             .zIndex(1)
                     }
                 }
@@ -49,9 +62,9 @@ struct WorkoutView: View {
             }
         }
         .background(Style.background)
-        .navigationTitle(paging && running ? "" : (planned?.name ?? "Workout"))
+        .navigationTitle(onPages ? "" : (planned?.name ?? "Workout"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(paging && running ? .hidden : .visible, for: .navigationBar)
+        .toolbar(onPages ? .hidden : .visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .onAppear { goToCardio() }
         .onChange(of: running) { goToCardio() }
@@ -81,13 +94,19 @@ struct WorkoutView: View {
     private func open(_ station: String?) {
         guard running else { return }
         page = station ?? page
+        overviewOpen = false
         withAnimation(Motion.change) { paging = true }
     }
 
-    /// Cardio under way opens on its clock, as does a workout that starts with it.
+    /// Cardio under way opens on its clock, as does a workout that starts with it. A cardio-only workout skips the
+    /// overview on the way in.
     private func goToCardio() {
         guard running else { return }
         model.pickUpCardio(in: plannedId)
+        if workout?.cardioOnly == true {
+            page = page ?? workout.flatMap { WorkoutPager.pages($0).first }
+            return
+        }
         if let cardio = model.cardioStep?.plan.station { open(cardio.id) }
     }
 
@@ -117,6 +136,7 @@ struct WorkoutView: View {
         Task {
             guard let performed = await model.finish(keepChanges: keeping) else { return }
             paging = false
+            overviewOpen = false
             summary = workout.summary(extras: extras, performed: performed)
         }
     }

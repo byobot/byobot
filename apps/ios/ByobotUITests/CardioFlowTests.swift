@@ -34,6 +34,7 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("workout.start")
         let caption = driver.find("cardio.caption")
         XCTAssertTrue(caption.waitForExistence(timeout: 15))
+        XCTAssertFalse(driver.find("workout.clock_total").exists, "a cardio-only start opens on the run, not the overview")
         XCTAssertEqual(caption.label, "WARM-UP")
         XCTAssertEqual(driver.find("cardio.target.pace").label, "PACE, 8:51 / mi")
         driver.shot("11 cardio warm-up")
@@ -144,5 +145,26 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertEqual(sets.label, "1/6")
         driver.shot("26 mixed summary")
         driver.tap("summary.close")
+    }
+
+    func testACardioOnlyWorkoutFromTodayOpensOnTheRun() {
+        driver.launch("sample")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("week")
+        driver.tap("week.session.track_800s")
+        driver.tap("workout.start")
+        XCTAssertTrue(driver.find("cardio.caption").waitForExistence(timeout: 15))
+        driver.tap("workout.overview")
+        XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 10))
+        driver.app.navigationBars.buttons.firstMatch.tap()
+        driver.openTab("today")
+        XCTAssertTrue(driver.find("today.continue").waitForExistence(timeout: 10))
+        driver.tap("today.continue")
+        let caption = driver.find("cardio.caption")
+        XCTAssertTrue(caption.waitForExistence(timeout: 10), "Continue from Today opens the run")
+        XCTAssertFalse(driver.find("workout.clock_total").exists, "the overview stays closed")
+        XCTAssertFalse(driver.find("workout.continue").exists)
+        XCTAssertTrue(driver.find("workout.overview").exists)
+        driver.shot("18 cardio-only from today")
     }
 }

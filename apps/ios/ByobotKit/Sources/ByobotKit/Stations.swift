@@ -104,6 +104,12 @@ extension Workout {
     public func station(of slotId: String) -> Station? {
         stations.first { $0.slots.contains { $0.id == slotId } }
     }
+
+    /// Every page is cardio, as in a run with no lifts.
+    public var cardioOnly: Bool {
+        let pages = stations
+        return !pages.isEmpty && pages.allSatisfy { $0.kind == .cardio }
+    }
 }
 
 /// What to log for each set not done yet: what you typed or nudged, else the plan.
