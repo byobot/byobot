@@ -34,7 +34,7 @@ One session can hold a run and lifts. The run is a page among the exercises. Dra
 
 The set to do sits on a card. Tap the weight or the reps to type them, or use the buttons under them. A change carries to the sets after it. **Log set** then asks how the set felt: **Easy**, **Solid** or **Failure**. These save reps in reserve. Settings can switch them to RIR or RPE numbers. The rest starts by itself above the card. **+30s** moves the timer and **Skip rest** ends it. The app saves the rest you actually took.
 
-Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warm-up set** adds one before the working sets.
+Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first, and leaves out any already in the workout. **Warm-up set** adds one before the working sets.
 
 The last page finishes the workout. If you changed anything since it was planned the app asks whether to keep the changes for the coming sessions of the same name.
 

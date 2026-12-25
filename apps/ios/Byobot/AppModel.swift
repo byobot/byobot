@@ -692,7 +692,7 @@ final class AppModel: ObservableObject {
     func alternatives(to activityId: String) async -> [Alternative] {
         if book.activity(activityId)?.isCardio == true { return book.cardioSwaps(for: activityId) }
         let location = book.currentLocationId
-        return (try? await core?.alternatives(to: activityId, at: location)) ?? []
+        return (try? await core?.alternatives(to: activityId, at: location, limit: 1000)) ?? []
     }
 
     /// A session's sets, read when you open it.
