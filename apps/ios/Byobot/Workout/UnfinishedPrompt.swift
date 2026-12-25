@@ -34,7 +34,7 @@ private struct UnfinishedSheet: View {
     let keepGoing: () -> Void
     let finishAnyway: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var height: CGFloat = 220
+    @State private var height: CGFloat = 200
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -57,15 +57,18 @@ private struct UnfinishedSheet: View {
             })
         }
         .padding(.horizontal, Space.page)
-        .padding(.top, Space.xl)
-        .padding(.bottom, Space.s)
+        .padding(.vertical, Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(key: SheetHeight.self, value: proxy.size.height)
             }
         }
-        .onPreferenceChange(SheetHeight.self) { height = max($0, 1) }
+        .onPreferenceChange(SheetHeight.self) { next in
+            if next > 0 { height = next }
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
         .presentationDetents([.height(height)])
     }
 }
