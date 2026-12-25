@@ -1,6 +1,7 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import SwiftUI
+import UIKit
 
 extension View {
     /// Asks whether to save this workout's changes to `planName` for future workouts.
@@ -22,6 +23,8 @@ private struct SaveChangesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var height: CGFloat = 240
     @State private var bottomInset: CGFloat = 0
+
+    private var inset: CGFloat { max(bottomInset, Self.windowBottomInset) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -45,7 +48,9 @@ private struct SaveChangesSheet: View {
         .fixedSize(horizontal: false, vertical: true)
         .background {
             GeometryReader { box in
-                Color.clear.preference(key: SaveChangesHeight.self, value: box.size.height)
+                Color.clear
+                    .preference(key: SaveChangesHeight.self, value: box.size.height)
+                    .preference(key: SaveChangesInset.self, value: box.safeAreaInsets.bottom)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -57,11 +62,19 @@ private struct SaveChangesSheet: View {
         .onPreferenceChange(SaveChangesHeight.self) { next in
             if next > 0 { height = next }
         }
-        .onPreferenceChange(SaveChangesInset.self) { bottomInset = $0 }
+        .onPreferenceChange(SaveChangesInset.self) { bottomInset = max(bottomInset, $0) }
         .ignoresSafeArea(edges: .bottom)
-        .presentationDetents([.height(max(height - bottomInset, 1))])
+        .presentationDetents([.height(max(height - inset, 1))])
         .accessibilityElement(children: .contain)
         .identifier(.saveChangesSheet)
+    }
+
+    private static var windowBottomInset: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?
+            .safeAreaInsets.bottom ?? 0
     }
 }
 
