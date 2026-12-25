@@ -6,7 +6,7 @@ The app isn't on the App Store yet. For now you can build it yourself with Xcode
 
 ## Sign in
 
-The app keeps your logbook on a byobot server. You sign in to [your own](self-host.md) or to one someone runs for you. Type the server's address (such as `byobot.example.com`) and sign in with your username and password. The phone then downloads a copy of your logbook.
+The app keeps your logbook on a byobot server. You sign in to [your own](self-host.md) or to one someone runs for you. Type the server's address (such as `byobot.example.com`) and sign in with your username and sign-in key. The key is the one you saved from your invite. The phone then downloads a copy of your logbook.
 
 To try the app before you sign in, choose **Look around with sample data**. It opens a sample plan and history that are kept separate from your own. **Leave the demo** in Settings closes it.
 
@@ -66,9 +66,14 @@ When two devices change the same thing at once (or you and your agent do) the ap
 
 ## Server settings
 
-- **Connect WHOOP** links your WHOOP account if your server is set up for it. Your server then imports from WHOOP every hour.
+- **Connect WHOOP** links your WHOOP account if your server is set up for it. Your server then imports from WHOOP when you or one of your agents connects and at most once an hour.
 - **Invite someone** lets the server's admin make an account for another person. It gives you a link to send them.
+- **New sign-in key** opens a page that gives you another key. Use it if you lost yours. The old key works for 7 more days. If someone else made the new one, sign in with the old key and choose **Keep this key**.
+- **Lock everyone out and start fresh** signs out every phone and agent and gives you a new key. Use it if someone else may have your key or a phone of yours. It asks for your sign-in key first.
+- **Start my server copy again from this phone** replaces your server's copy of your logbook with the phone's. Use it if your server's copy is damaged or something was erased there by mistake. If another phone erased it, sign that phone out first.
 - **Export logbook** shares your whole logbook as a file. It holds the key that protects your logbook. Keep it private.
 - **Sign out** removes the phone's copy of your logbook and ends the app's access to your server. The app tells you first if some changes haven't reached the server yet.
+
+New sign-in key, Lock everyone out and Start my server copy again each ask for Face ID or Touch ID first.
 
 The phone's backups don't include the app's copy of your logbook. The copy that lasts is the one on your server.

@@ -1,7 +1,6 @@
 //! Read-only SQL over a store: the documented tables, two guards that keep the rest out, and a time limit.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -13,8 +12,9 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, Row};
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, Result, invalid};
+use crate::key::Place;
 use crate::reducers;
-use crate::store::DDL;
+use crate::store::{BUSY, DDL};
 
 /// SQLite steps between deadline checks.
 const PROGRESS_INTERVAL: i32 = 1_000;
@@ -234,9 +234,8 @@ fn limit_time(conn: &mut Connection, seconds: f64, steps: i32) -> rusqlite::Resu
     conn.progress_handler(steps, Some(move || deadline.is_some_and(|d| Instant::now() > d)))
 }
 
-fn reader(path: &Path, seconds: f64) -> Result<Connection> {
-    let mut conn =
-        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+fn reader(at: &Place, seconds: f64) -> Result<Connection> {
+    let mut conn = at.connect(OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX, BUSY)?;
     conn.pragma_update(None, "query_only", "ON")?;
     conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, LONGEST_TEXT)?;
     conn.authorizer(Some(authorize))?;
@@ -284,8 +283,8 @@ fn query_refused(message: &str) -> Error {
 }
 
 /// Run one read-only SQL statement, stopped after `seconds`. Writes, ATTACH and PRAGMA are refused.
-pub fn query(path: &Path, sql: &str, limit: usize, seconds: f64) -> Result<Value> {
-    let conn = reader(path, seconds)?;
+pub fn query(at: impl Into<Place>, sql: &str, limit: usize, seconds: f64) -> Result<Value> {
+    let conn = reader(&at.into(), seconds)?;
     run(&conn, sql, limit).map_err(|stop| match stop {
         Stop::Sqlite(e) if interrupted(&e) => {
             invalid(format!("query stopped after {seconds} s; narrow it or add a LIMIT"))
@@ -380,7 +379,7 @@ fn held(row: &Row<'_>, i: usize, column: &str) -> std::result::Result<Value, Sto
 
 /// What the tables and views hold: each one's key and row count, or for one of them each column's nulls, distinct values,
 /// range and commonest values. Long text shows no values.
-pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> Result<Value> {
+pub fn describe(at: impl Into<Place>, table: Option<&str>, values: i64, seconds: f64) -> Result<Value> {
     let catalog = objects()?;
     if let Some(t) = table.filter(|t| !catalog.contains_key(*t)) {
         return Err(refused(
@@ -388,7 +387,7 @@ pub fn describe(path: &Path, table: Option<&str>, values: i64, seconds: f64) -> 
             hint(&format!("no such table: {t}")),
         ));
     }
-    let conn = reader(path, seconds)?;
+    let conn = reader(&at.into(), seconds)?;
     tables(&conn, table, values).map_err(|stop| match stop {
         Stop::Sqlite(e) if interrupted(&e) => {
             invalid(format!("describe stopped after {seconds} s; query the table instead"))

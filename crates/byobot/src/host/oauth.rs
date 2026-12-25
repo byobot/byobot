@@ -2,11 +2,11 @@
 //! sign-in page with a PKCE challenge, trade the code for tokens (RFC 6749, 7636, 8414, 9728) and sign out (RFC 7009).
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, RawQuery, State};
+use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use byobot_core::error::Error;
@@ -15,10 +15,10 @@ use data_encoding::BASE64;
 use serde_json::{Value, json};
 
 use super::Host;
-use super::accounts::{Access, App, secret};
+use super::accounts::{Access, App};
+use super::links::{brought, carried};
 use super::pages::{escape, hidden, message, page};
 use super::routes::refusal;
-use super::signin;
 use crate::urlencoded::{decode, form, parse};
 
 const PARAMS: [&str; 8] = [
@@ -256,65 +256,71 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
             &[("error", "access_denied"), ("error_description", "not allowed")],
         );
     }
-    let account = given.get("account").map(|s| s.trim().to_string()).unwrap_or_default();
-    let password = given.get("password").cloned().unwrap_or_default();
+    let mut account = given.get("account").map(|s| s.trim().to_string()).unwrap_or_default();
+    let mut key = given.get("password").cloned().unwrap_or_default();
     let access = match a.access {
         Access::Sync => Access::Sync,
         _ if given.get("changes").is_some_and(|v| v == "on") => Access::Write,
         _ => Access::Read,
     };
-    if !crate::home::valid_profile(&account) {
-        return sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access);
+    let answered = given.get("replaced").map(String::as_str);
+    if answered.is_some() {
+        let carried = given.get("made").and_then(|f| brought(&host, f, REPLACED));
+        let Some((a, k)) = carried.as_deref().and_then(|c| c.split_once(' ')) else {
+            return stopped("This page got old. Start again from the app.");
+        };
+        (account, key) = (a.into(), k.into());
     }
-    if !host.tries.start(&account) {
-        return sign_in(
-            &a,
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many wrong tries for this username. Wait 15 minutes, then try again.",
-            access,
-        );
-    }
-    let kept = match host.accounts(|x| x.password(&account)) {
-        Ok(kept) => kept,
-        Err(e) => return refusal(&e),
-    };
-    let known = kept.is_some();
-    let right = signin::hashing(move || {
-        let hash = kept.as_deref().or(stand_in().ok())?;
-        signin::matches(hash, &password).then_some(kept).flatten()
-    })
-    .await
-    .flatten();
-    let Some(checked) = right else {
-        if known {
-            tracing::warn!(%account, app = a.app.name, "wrong password");
+    let wrong = || sign_in(&a, StatusCode::UNAUTHORIZED, "That username or sign-in key isn't right.", access);
+    match host.accounts(|x| x.sign_in(&account, &key)) {
+        Ok(Some((_, Some(at)))) if answered.is_none() => return replaced(&host, &a, &account, &key, access, at),
+        Ok(Some((_, Some(_)))) if answered == Some("not_me") => {
+            if let Err(e) = host.accounts(|x| x.cancel_new_key(&account, &key)) {
+                return refusal(&e);
+            }
+            tracing::warn!(%account, "a new sign-in key was canceled");
         }
-        return sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access);
-    };
-    match host.accounts(|x| x.approve(&account, &checked, &a.app_id, access, &a.challenge, &a.redirect)) {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            if host.accounts(|x| x.joined(&account)).unwrap_or(false) {
+                tracing::warn!(%account, app = a.app.name, "wrong sign-in key");
+            }
+            return wrong();
+        }
+        Err(e) => return refusal(&e),
+    }
+    match host.accounts(|x| x.approve(&account, &key, &a.app_id, access, &a.challenge, &a.redirect)) {
         Ok(code) => {
-            host.tries.right(&account);
             tracing::warn!(%account, app = a.app.name, access = access.name(), "approved an app");
             back_to(&host, &a.redirect, &a.state, &[("code", &code)])
         }
-        Err(Error::Forbidden(_)) => {
-            sign_in(&a, StatusCode::UNAUTHORIZED, "That username or password isn't right.", access)
-        }
+        Err(Error::Forbidden(_)) => wrong(),
         Err(e) => refusal(&e),
     }
 }
 
-/// A hash of a random password to check against when the account has none, so a wrong account takes as long as a
-/// wrong password.
-fn stand_in() -> Result<&'static str, Error> {
-    static HASH: OnceLock<Result<String, String>> = OnceLock::new();
-    match HASH.get_or_init(|| {
-        let bits = secret().map_err(|e| e.to_string())?;
-        signin::hash(&bits).map_err(|e| e.to_string())
-    }) {
-        Ok(hash) => Ok(hash.as_str()),
-        Err(e) => Err(Error::Store(e.clone())),
-    }
+/// What the page about a replaced key carries is sealed for.
+const REPLACED: &str = "a replaced sign-in key";
+
+/// The key that was given has been replaced: whoever still holds it says whether they did that, or takes it back.
+fn replaced(host: &Host, a: &Asked, account: &str, key: &str, access: Access, at: i64) -> Response {
+    let carried = match carried(host, &format!("{account} {key}"), REPLACED) {
+        Ok(field) => field,
+        Err(e) => return refusal(&e),
+    };
+    let changes = if access == Access::Write { "<input type=\"hidden\" name=\"changes\" value=\"on\">" } else { "" };
+    let body = format!(
+        "<p>A newer sign-in key was made for <strong>{}</strong> on {}. This one stops working 7 days after that.</p>\
+         <p>If you didn't make the new key, someone else can get in. Keep this one instead: the new key stops working \
+         and every phone and app is signed out.</p><form method=\"post\" action=\"/oauth/authorize\">{}{changes}\
+         <input type=\"hidden\" name=\"decision\" value=\"allow\"><input type=\"hidden\" name=\"made\" \
+         value=\"{carried}\"><p><button name=\"replaced\" value=\"me\">I made it</button><button name=\"replaced\" \
+         value=\"not_me\">Keep this key</button></p></form>",
+        escape(account),
+        escape(super::accounts::when(at).split('T').next().unwrap_or_default()),
+        hidden(&a.fields),
+    );
+    page(StatusCode::OK, "Did you make a new sign-in key?", &body)
 }
 
 fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Response {
@@ -341,7 +347,7 @@ fn sign_in(a: &Asked, status: StatusCode, wrong: &str, access: Access) -> Respon
     let body = format!(
         "{ask}{wrong}<form method=\"post\" action=\"/oauth/authorize\">{fields}\
          <label>Username<input name=\"account\" autocomplete=\"username\" autocapitalize=\"none\" required>\
-         </label><label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" \
+         </label><label>Sign-in key<input type=\"password\" name=\"password\" autocomplete=\"current-password\" \
          required></label>{changes}<p>Afterwards you'll go back to {back}.</p><p>Go on only if you just started this \
          yourself. If someone sent you here press Cancel.</p><p><button name=\"decision\" value=\"allow\">{button}</button>\
          <button name=\"decision\" value=\"deny\" formnovalidate>Cancel</button></p></form>",
@@ -465,104 +471,6 @@ fn client(host: &Host, headers: &HeaderMap, given: &HashMap<String, String>) -> 
     Ok(id)
 }
 
-/// The invite page: set the password an invite is for.
-pub async fn invite(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Response {
-    match host.accounts(|a| a.invited(&code)) {
-        Ok(Some((account, resets))) => password_form(&account, resets, ""),
-        Ok(None) => invite_gone(),
-        Err(e) => refusal(&e),
-    }
-}
-
-pub async fn accept(State(host): State<Arc<Host>>, Path(code): Path<String>, body: Bytes) -> Response {
-    let given = match unique(&String::from_utf8_lossy(&body)) {
-        Ok(g) => g,
-        Err(why) => {
-            return message(
-                StatusCode::BAD_REQUEST,
-                "Something went wrong",
-                &format!("This form came back wrong: {why}. Open your invite link again."),
-            );
-        }
-    };
-    let (account, resets) = match host.accounts(|a| a.invited(&code)) {
-        Ok(Some(invited)) => invited,
-        Ok(None) => {
-            return invite_gone();
-        }
-        Err(e) => return refusal(&e),
-    };
-    let (password, again) = (given.get("password").cloned().unwrap_or_default(), given.get("again"));
-    if Some(&password) != again {
-        return password_form(&account, resets, "The two passwords don't match. Type them again.");
-    }
-    let hashed = match signin::hashing(move || signin::hash(&password)).await {
-        Some(Ok(h)) => h,
-        Some(Err(Error::Invalid(_))) => {
-            let why = format!("Use a password of {} to {} characters.", signin::SHORTEST, signin::LONGEST);
-            return password_form(&account, resets, &why);
-        }
-        Some(Err(e)) => return refusal(&e),
-        None => return refusal(&Error::Store("can't hash the password".into())),
-    };
-    match host.accounts(|a| a.accept(&code, &hashed)) {
-        Ok(account) => {
-            host.tries.right(&account);
-            host.forget_whoop_links(&account);
-            let body = format!(
-                "<p>In the byobot app, enter <strong>{}</strong> as your server and sign in as <strong>{}</strong>.</p>\
-                 <p>To connect an AI assistant, give it this address: <strong>{}/mcp</strong></p>",
-                escape(host.url.trim_start_matches("https://")),
-                escape(&account),
-                escape(&host.url)
-            );
-            page(StatusCode::OK, "You're all set", &body)
-        }
-        Err(Error::NotFound(_)) => invite_gone(),
-        Err(e) => refusal(&e),
-    }
-}
-
-fn password_form(account: &str, resets: bool, wrong: &str) -> Response {
-    let wrong = if wrong.is_empty() { String::new() } else { format!("<p class=\"wrong\">{}</p>", escape(wrong)) };
-    let account = escape(account);
-    let (title, ask) = if resets {
-        (
-            "Choose a new password",
-            format!(
-                "This link resets the password of <strong>{account}</strong>. Every app signed in as {account} is \
-                 signed out. The link works once, for a day."
-            ),
-        )
-    } else {
-        (
-            "Choose a password",
-            format!(
-                "You're invited to byobot with the username <strong>{account}</strong>. Choose a password to finish. \
-                 This link works once, for 7 days."
-            ),
-        )
-    };
-    let body = format!(
-        "<p>{ask}</p>{wrong}<form method=\"post\"><input autocomplete=\"username\" \
-         value=\"{account}\" hidden><label>Password, at least {} characters<input type=\"password\" name=\"password\" \
-         autocomplete=\"new-password\" minlength=\"{}\" required></label><label>Password again<input \
-         type=\"password\" name=\"again\" autocomplete=\"new-password\" required></label>\
-         <p><button>Save password</button></p></form>",
-        signin::SHORTEST,
-        signin::SHORTEST,
-    );
-    page(StatusCode::OK, title, &body)
-}
-
-fn invite_gone() -> Response {
-    message(
-        StatusCode::NOT_FOUND,
-        "This link can't be used",
-        "It was already used, it expired or a newer one replaced it. Ask the person who sent it for a new one.",
-    )
-}
-
 /// A redirect URI an app may register: https, http to this machine, or the app's own scheme (RFC 8252).
 fn redirect_allowed(uri: &str) -> bool {
     if uri.len() > 2000 || uri.chars().any(|c| c.is_control() || c.is_whitespace() || c == '#') {
@@ -596,7 +504,7 @@ fn ours(host: &Host, resource: &str) -> bool {
 }
 
 /// A form's fields; a field given twice is refused.
-fn unique(text: &str) -> Result<HashMap<String, String>, String> {
+pub fn unique(text: &str) -> Result<HashMap<String, String>, String> {
     let mut out = HashMap::new();
     for (k, v) in parse(text) {
         if out.insert(k.clone(), v).is_some() {
@@ -632,6 +540,8 @@ fn no_store() -> [(header::HeaderName, HeaderValue); 2] {
 
 #[cfg(test)]
 mod tests {
+    use super::super::accounts::secret;
+    use super::super::accounts::tests::{KEY, join};
     use super::*;
 
     const URL: &str = "https://byobot.example.com";
@@ -805,8 +715,8 @@ mod tests {
                 assert!(page.contains("will keep your whole logbook and can change it as you"), "{page}");
                 assert!(page.contains("the app that opens <strong>com.example.phone</strong>"), "{page}");
                 assert!(page.contains("only if you just started this yourself"), "{page}");
-                let body = format!("{asked}&account=guest&password=correct+horse+battery&decision=allow");
-                host.accounts(|a| a.set_password("guest", &signin::hash("correct horse battery")?)).unwrap();
+                let body = format!("{asked}&account=guest&password={KEY}&decision=allow");
+                host.accounts(|a| Ok(join(a, "guest", KEY))).unwrap();
                 let (_, headers, _) = read(answer(State(host.clone()), Bytes::from(body)).await).await;
                 let to = headers[header::LOCATION].to_str().unwrap();
                 let code = parse(to.split_once('?').unwrap().1).into_iter().find(|(k, _)| k == "code").unwrap().1;
@@ -828,12 +738,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_wrong_password_keeps_what_the_person_ticked() {
+    async fn a_wrong_key_keeps_what_the_person_ticked() {
         let Test(host, _dir) = &host();
         let (_, app) = register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
         let asked = query(app["client_id"].as_str().unwrap(), &[]);
         for (changes, ticked) in [("&changes=on", true), ("", false)] {
-            let body = format!("{asked}&account=guest&password=wrong+password&decision=allow{changes}");
+            let body = format!("{asked}&account=guest&password=wrong&decision=allow{changes}");
             let (status, _, page) = read(answer(State(host.clone()), Bytes::from(body)).await).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED);
             assert_eq!(page.contains("checked"), ticked, "{page}");
@@ -843,11 +753,11 @@ mod tests {
     #[tokio::test]
     async fn a_confidential_app_proves_its_secret_and_a_code_needs_its_verifier() {
         let Test(host, _dir) = &host();
-        host.accounts(|a| a.set_password("guest", &signin::hash("correct horse battery")?)).unwrap();
+        host.accounts(|a| Ok(join(a, "guest", KEY))).unwrap();
         let (_, app) = register_app(host, json!({"redirect_uris": [BACK]})).await;
         let (id, secret) = (app["client_id"].as_str().unwrap(), app["client_secret"].as_str().unwrap());
         let allow = |extra: &[(&str, &str)]| {
-            let mut body = format!("{}&account=guest&password=correct+horse+battery", query(id, &[]));
+            let mut body = format!("{}&account=guest&password={KEY}", query(id, &[]));
             for (k, v) in extra {
                 body.push_str(&format!("&{}", form(&[(k, v)])));
             }
@@ -905,44 +815,6 @@ mod tests {
         let code = location(&headers)["code"].clone();
         let grant = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", VERIFIER)];
         assert_eq!(json_of(trade(basic, &grant).await).await.1["scope"], "read write");
-    }
-
-    #[tokio::test]
-    async fn an_invite_sets_a_password_that_was_typed_the_same_twice() {
-        let Test(host, _dir) = &host();
-        let code = host.accounts(|a| a.invite("guest")).unwrap().code;
-        let open = |code: &str| invite(State(host.clone()), Path(code.to_string()));
-        let set = |code: &str, fields: &[(&str, &str)]| {
-            accept(State(host.clone()), Path(code.to_string()), Bytes::from(form(fields)))
-        };
-        let (status, _, text) = read(open(&code).await).await;
-        assert!(
-            status == StatusCode::OK && text.contains("username <strong>guest</strong>") && text.contains("7 days")
-        );
-        assert_eq!(read(open("unknown").await).await.0, StatusCode::NOT_FOUND);
-
-        let (_, _, text) = read(set(&code, &[("password", "correct horse battery"), ("again", "other")]).await).await;
-        assert!(text.contains("don&#39;t match"), "{text}");
-        let (_, _, text) = read(set(&code, &[("password", "short"), ("again", "short")]).await).await;
-        assert!(text.contains("10 to 200 characters"), "{text}");
-        assert_eq!(host.accounts(|a| a.password("guest")).unwrap(), None);
-
-        let good = [("password", "correct horse battery"), ("again", "correct horse battery")];
-        let (status, _, text) = read(set(&code, &good).await).await;
-        assert!(status == StatusCode::OK && text.contains("all set"), "{text}");
-        assert!(signin::matches(&host.accounts(|a| a.password("guest")).unwrap().unwrap(), "correct horse battery"));
-        assert_eq!(read(set(&code, &good).await).await.0, StatusCode::NOT_FOUND, "used once");
-
-        let code = host.accounts(|a| a.invite("guest")).unwrap().code;
-        let (_, _, text) = read(open(&code).await).await;
-        assert!(text.contains("resets the password of <strong>guest</strong>") && text.contains("for a day"), "{text}");
-        assert!(!text.contains("invited"), "{text}");
-    }
-
-    #[test]
-    fn an_unknown_account_is_checked_against_a_real_hash() {
-        assert!(stand_in().unwrap().starts_with("$argon2id$"));
-        assert_eq!(stand_in().unwrap(), stand_in().unwrap(), "made once");
     }
 
     #[test]

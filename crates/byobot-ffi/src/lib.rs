@@ -69,7 +69,7 @@ impl Store {
     /// main thread.
     #[uniffi::constructor]
     pub fn open(path: String) -> Result<Arc<Store>, Failure> {
-        let store = table::open(path.as_ref())?;
+        let store = table::open(path)?;
         Ok(Arc::new(Store { store: Mutex::new(store), generation: AtomicU64::new(0) }))
     }
 
@@ -119,6 +119,13 @@ impl Store {
             table::Applied::Reset => Applied::Reset,
             table::Applied::OtherStore => Applied::OtherStore,
         })
+    }
+
+    /// What to send the server so it starts its copy over from this phone's, `leaving` what it holds up to the head it
+    /// answered with.
+    pub fn start_over(&self, leaving: Option<String>) -> Result<String, Failure> {
+        let leaving = leaving.map(|head| parsed("head", &head)).transpose()?;
+        Ok(table::start_over(&self.lock(), leaving.as_ref())?.to_string())
     }
 
     /// Whether this store has synced with a server, and so holds that server's store.
@@ -171,7 +178,7 @@ mod tests {
         }
 
         fn server(&self, name: &str) -> table::Store {
-            table::open(&self.0.join(format!("{name}.db"))).unwrap()
+            table::open(self.0.join(format!("{name}.db"))).unwrap()
         }
     }
 

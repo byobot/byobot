@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use tracing::Instrument;
 
 use super::accounts::Access;
-use super::{Host, Served, TOOLS, connections, oauth, whoop};
+use super::{Host, Served, TOOLS, connections, links, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
 use crate::owner::{Owner, WAITING};
@@ -49,7 +49,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/oauth/authorize", get(oauth::ask).post(oauth::answer))
         .route("/oauth/token", post(oauth::token))
         .route("/oauth/revoke", post(oauth::revoke))
-        .route("/invite/{code}", get(oauth::invite).post(oauth::accept))
+        .route("/invite/{code}", get(links::show).post(links::take))
         .route("/whoop/connect/{code}", get(whoop::ask).post(whoop::go))
         .route("/whoop/callback", get(whoop::callback))
         .route("/api/openapi.json", get(openapi))
@@ -151,8 +151,10 @@ fn admit(host: &Arc<Host>, mut request: Request) -> Result<(Request, String), Re
     let size = length.unwrap_or(UNSIZED);
     let actor = json!({"kind": "agent", "id": plain_text(&caller.app, 100)});
     let account = caller.account.clone();
+    let place = host.place(&account, &caller.opens);
+    host.visited(&account, &place);
     request.extensions_mut().insert(Reach {
-        owner: host.store(&caller.account).and_then(|s| s.admit(size)).map_err(|e| refusal(&e))?,
+        owner: host.store(&account).and_then(|s| s.at(place).admit(size)).map_err(|e| refusal(&e))?,
         actor: Some(actor),
         write: caller.access >= Access::Write,
         served: Some(Served { host: host.clone(), caller }),
@@ -190,17 +192,16 @@ async fn sync_with(request: Request) -> Response {
     answer(reach.owner.run(move |store| table::serve(store, &sent, table::BATCH)).await)
 }
 
-/// What the byobot app shows about its account: whether it is the admin, and its WHOOP.
+/// What the byobot app shows about its account: whether it is the admin, its WHOOP, and a sign-in key made lately.
 async fn account(request: Request) -> Response {
     let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
         return refusal(&Error::Store("the request wasn't signed in".into()));
     };
-    let account = served.caller.account.clone();
-    answer(blocking(move || served.host.account(&account)).await)
+    answer(blocking(move || served.host.account(&served.caller)).await)
 }
 
 /// The admin invites a person from the byobot app: `{"account": name}` makes the account and answers the link
-/// that sets its password, as `byobot account invite` does.
+/// that gives its sign-in key, as `byobot account invite` does.
 async fn invite(request: Request) -> Response {
     let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
         return refusal(&Error::Store("the request wasn't signed in".into()));
@@ -345,10 +346,8 @@ pub fn refusal(e: &Error) -> Response {
 #[cfg(test)]
 mod tests {
     use axum::http::HeaderName;
-    use data_encoding::BASE64URL_NOPAD;
-    use sha2::{Digest, Sha256};
 
-    use super::super::accounts::App;
+    use super::super::tests::approved;
     use super::*;
 
     /// A server's state in a fresh home, removed when dropped.
@@ -364,19 +363,8 @@ mod tests {
     fn signed_in(access: Access) -> (Test, String) {
         let dir = std::env::temp_dir().join(format!("byobot-routes-{}", super::super::accounts::secret().unwrap()));
         let host = Arc::new(Host::new(dir.clone(), "https://byobot.example.com", None).unwrap());
-        let verifier = "a-verifier-of-at-least-forty-three-characters-long";
-        let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
-        let back = "http://127.0.0.1:9/cb";
-        let tokens = host
-            .accounts(|a| {
-                a.set_password("guest", "hash")?;
-                let app = App { name: "Example coach".into(), redirect_uris: vec![back.into()], confidential: false };
-                let (id, _) = a.register(&app)?;
-                let code = a.approve("guest", "hash", &id, access, &challenge, back)?;
-                a.exchange(&code, &id, verifier, None)
-            })
-            .unwrap();
-        (Test(host, dir), tokens["access_token"].as_str().unwrap().to_string())
+        let token = approved(&host, "guest", access).1;
+        (Test(host, dir), token)
     }
 
     fn request(headers: &[(HeaderName, &str)]) -> Request {

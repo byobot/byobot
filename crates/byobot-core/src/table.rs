@@ -2,7 +2,6 @@
 //! into CLI commands, MCP tools and HTTP, and the app calls it through the FFI, so everyone gets the same commands.
 //! The program and the FFI import the core from here and from `error`.
 
-use std::path::Path;
 use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
@@ -18,16 +17,17 @@ use crate::sources;
 use crate::sync;
 use crate::writes::{self, AUTHORED, ERASABLE, New, TAKEN_BACK};
 
+pub use crate::key::{Key, Place};
 pub use crate::reads::guide;
 pub use crate::sources::{ingest, ingest_samples, last_start, plain_text};
 /// The store a command runs on. Open one with [`open`].
 pub use crate::store::Store;
-pub use crate::sync::{Applied, BATCH, apply, request, synced, unsent};
+pub use crate::sync::{Applied, BATCH, apply, request, start_over, synced, unseen, unsent};
 pub use crate::time::Moment;
 
-/// Open the store at `path`, making it if there is none.
-pub fn open(path: &Path) -> Result<Store> {
-    Store::open(path, crate::store::Options::new()?)
+/// Open the store `at` a place, making it if there is none.
+pub fn open(at: impl Into<Place>) -> Result<Store> {
+    Store::open(at, crate::store::Options::new()?)
 }
 
 /// Answer one exchange with a phone, its plan brought up to date first.
@@ -1059,7 +1059,7 @@ fn table() -> Vec<Command> {
                 param("limit", Integer, "At most this many rows.").default(1000.into()).bounds(0, MAX_LIMIT),
             ],
             |store, _, args| {
-                let found = query::query(store.path(), args.need("sql"), args.number("limit") as usize, SECONDS)?;
+                let found = query::query(store.place(), args.need("sql"), args.number("limit") as usize, SECONDS)?;
                 Ok(untrusted(found, &["rows"]))
             },
         )
@@ -1080,7 +1080,7 @@ fn table() -> Vec<Command> {
                     .bounds(0, 100),
             ],
             |store, _, args| {
-                let found = query::describe(store.path(), args.text("table"), args.number("values"), SECONDS)?;
+                let found = query::describe(store.place(), args.text("table"), args.number("values"), SECONDS)?;
                 Ok(untrusted(found, &["columns"]))
             },
         )

@@ -1,5 +1,5 @@
 //! Where a service's sign-in is kept: the macOS Keychain, else a file only the user can read beside the store.
-//! `BYOBOT_CREDENTIALS=file` uses the file on a Mac too.
+//! `BYOBOT_CREDENTIALS=file` uses the file on a Mac too. A server keeps it sealed under the account's logbook key.
 
 use std::fs::File;
 use std::io::Write;
@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use byobot_core::error::Error;
+use byobot_core::table::Key;
 use data_encoding::HEXLOWER;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::home::{new_private, tilde};
+use crate::host::locks::{seal, unseal};
 
 const SERVICE: &str = "byobot";
 
@@ -20,12 +22,18 @@ pub struct Credentials {
     dir: PathBuf,
     name: &'static str,
     keychain: bool,
+    key: Option<Key>,
 }
 
 impl Credentials {
     pub fn new(dir: &Path, name: &'static str) -> Credentials {
         let keychain = cfg!(target_os = "macos") && std::env::var("BYOBOT_CREDENTIALS").as_deref() != Ok("file");
-        Credentials { dir: dir.to_path_buf(), name, keychain }
+        Credentials { dir: dir.to_path_buf(), name, keychain, key: None }
+    }
+
+    /// In a file sealed under `key`.
+    pub fn sealed(dir: &Path, name: &'static str, key: &Key) -> Credentials {
+        Credentials { dir: dir.to_path_buf(), name, keychain: false, key: Some(key.clone()) }
     }
 
     #[cfg(test)]
@@ -54,9 +62,10 @@ impl Credentials {
     }
 
     fn file(&self) -> PathBuf {
-        self.folder().join(format!("{}.json", self.name))
+        self.folder().join(format!("{}.{}", self.name, if self.key.is_some() { "sealed" } else { "json" }))
     }
 
+    /// The sign-in, if there is one. One sealed under another key is none: it ended when that key did.
     pub fn load(&self) -> Result<Option<Value>, Error> {
         let text = if self.keychain {
             let out = security(&["find-generic-password", "-s", SERVICE, "-a", &self.account(), "-w"], None)?;
@@ -71,6 +80,13 @@ impl Credentials {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(e) => return Err(Error::Store(format!("{}: {e}", tilde(&self.file())))),
             }
+        };
+        let text = match &self.key {
+            Some(key) => match unseal(&text, key.bytes(), self.name) {
+                Some(text) => text.to_vec(),
+                None => return Ok(None),
+            },
+            None => text,
         };
         serde_json::from_slice(&text).map(Some).map_err(|_| self.unreadable())
     }
@@ -88,6 +104,10 @@ impl Credentials {
             }
             return Ok(());
         }
+        let data = match &self.key {
+            Some(key) => seal(&data, key.bytes(), self.name)?,
+            None => data,
+        };
         let file = self.file();
         let fail = |e: std::io::Error| Error::Store(format!("{}: {e}", tilde(&file)));
         self.make_folder().map_err(fail)?;
@@ -110,6 +130,9 @@ impl Credentials {
             return Ok(security(&["delete-generic-password", "-s", SERVICE, "-a", &self.account()], None)?
                 .status
                 .success());
+        }
+        if self.key.is_some() && self.load()?.is_none() {
+            return Ok(false);
         }
         match std::fs::remove_file(self.file()) {
             Ok(()) => Ok(true),

@@ -101,8 +101,8 @@ fn own() -> Vec<clap::Command> {
                  agents, each app signed in to one account with OAuth. It speaks plain HTTP on --listen; put HTTPS in \
                  front of it, such as Caddy or Tailscale, at --url. With BYOBOT_WHOOP_CLIENT_ID and \
                  BYOBOT_WHOOP_CLIENT_SECRET set to a WHOOP developer app whose redirect URL is --url followed by \
-                 /whoop/callback, people connect their own WHOOP from a link, and the server imports it each \
-                 hour.",
+                 /whoop/callback, people connect their own WHOOP from a link, and the server imports it when \
+                 they or an app of theirs connects, at most hourly.",
             )
             .arg(
                 Arg::new("url")
@@ -122,11 +122,7 @@ fn own() -> Vec<clap::Command> {
             .about(group_about("account"))
             .subcommand(
                 clap::Command::new("invite")
-                    .about("A link for the person whose --profile this is to set their password. Used once."),
-            )
-            .subcommand(
-                clap::Command::new("password")
-                    .about("Set --profile's password here, which signs out its apps. Asked for, never shown."),
+                    .about("A link that gives the person whose --profile this is their sign-in key. Used once."),
             )
             .subcommand(
                 clap::Command::new("admin")
@@ -400,14 +396,16 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
         "backup" => backup::backup(&home.root, Path::new(&text("path").unwrap_or_default()))?,
         "restore" => backup::restore(&mut home.open(true)?, Path::new(&text("path").unwrap_or_default()))?,
         "connect whoop" => connect_whoop(&home, text("client_id"))?,
-        "disconnect whoop" => Whoop::new(&home.dir).disconnect()?,
+        "disconnect whoop" => {
+            home.unlocked()?;
+            Whoop::new(&home.dir).disconnect()?
+        }
         "host" => {
             let host = Host::new(home.root.clone(), &text("url").unwrap_or_default(), whoop_app()?)?;
             host::run(host, &text("listen").unwrap_or_default())?;
             return Ok(None);
         }
         "account invite" => host::invite(&home)?,
-        "account password" => host::set_password(&home, &new_password()?)?,
         "account admin" => host::make_admin(&home)?,
         "account list" => host::list(&home)?,
         "account remove" => host::remove(&home, typed_name)?,
@@ -488,20 +486,6 @@ fn confirm(account: &str, terminal: bool, typed: &mut impl BufRead, asked: &mut 
     let mut line = String::new();
     typed.read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
     Ok(line.trim() == account)
-}
-
-fn new_password() -> Result<String, Error> {
-    if !std::io::stdin().is_terminal() {
-        return Err(Error::Invalid("run `byobot account password` in a terminal, or send an invite".into()));
-    }
-    let read = |prompt: &str| {
-        rpassword::prompt_password(prompt).map_err(|e| Error::Invalid(format!("can't read the password: {e}")))
-    };
-    let password = read("New password (not shown): ")?;
-    if read("Again: ")? != password {
-        return Err(Error::Invalid("the two passwords differ".into()));
-    }
-    Ok(password)
 }
 
 /// A command line clap refused. An unknown `--flag` of a table command gets the core's answer, as over MCP.

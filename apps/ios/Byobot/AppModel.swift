@@ -74,11 +74,19 @@ final class AppModel: ObservableObject {
     static let backgroundSync = "io.github.byobot.sync"
 
     private init() {
-        let account = Keychain.account()
+        let account = Self.installedAccount()
         signedIn = SignedIn(account) { try Keychain.save($0) }
         server = account?.server
         opening = Task { await open() }
         strap.onBeat = { [weak self] in self?.beat($0) }
+    }
+
+    /// The account this phone is signed in with. The Keychain outlives a deleted app, so one from before this install
+    /// is forgotten: its logbook went with the app.
+    private static func installedAccount() -> Account? {
+        guard let dir = url(directory), !FileManager.default.fileExists(atPath: dir.path) else { return Keychain.account() }
+        try? Keychain.save(nil)
+        return nil
     }
 
     static var version: String? { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String }
@@ -282,6 +290,7 @@ final class AppModel: ObservableObject {
         syncSoon?.cancel()
         clearWorkout()
         store = nil
+        syncRun?.cancel()
         await syncRun?.value
         hasLogbook = false
         book = Book()
@@ -357,7 +366,7 @@ final class AppModel: ObservableObject {
         serverAccount = try? await withServer { try await $0.account() }
     }
 
-    /// As your server's admin, make an account `name` for a person: the link where they set its password.
+    /// As your server's admin, make an account `name` for a person: the link that gives them their sign-in key.
     func invite(_ name: String) async throws -> URL {
         try await withServer { try await $0.invite(name) }
     }
@@ -368,6 +377,31 @@ final class AppModel: ObservableObject {
             return try await withServer { try await $0.connectWhoop() }
         } catch {
             syncProblem = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// A link to a new sign-in key, which can also sign out every phone and app.
+    func newKeyLink(fresh: Bool) async -> URL? {
+        do {
+            return try await withServer { try await $0.newKey(fresh: fresh) }
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Have your server drop its copy of the logbook and take this phone's. When it has changes this phone doesn't it
+    /// answers how far they go, to give as `leaving` once they may be dropped.
+    func startServerOver(leaving: JSONValue? = nil) async -> JSONValue? {
+        await writing?.value
+        guard let store else { return nil }
+        do {
+            let ahead = try await withServer { try await store.startOver(on: $0, leaving: leaving) }
+            if ahead == nil { await sync() }
+            return ahead
+        } catch {
+            message = error.localizedDescription
             return nil
         }
     }

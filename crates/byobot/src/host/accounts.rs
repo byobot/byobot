@@ -1,45 +1,70 @@
 //! The server's own database, `host.db` in the byobot home: accounts, the apps people approved and the codes and
-//! tokens those apps hold, as `spec/access.qnt` models them. Codes, tokens and passwords are kept only as hashes.
+//! tokens those apps hold, as `spec/access.qnt` models them. Sign-in keys, codes and tokens are kept only as hashes,
+//! each with a copy of its logbook's key that only it opens.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use byobot_core::error::Error;
+use byobot_core::table::Key;
 use data_encoding::{BASE64URL_NOPAD, HEXLOWER};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-const VERSION: i64 = 1;
+use super::locks::{lock, typed, unlock};
+
+const VERSION: i64 = 2;
+/// `locked` holds the account's logbook key: under the sign-in key in `accounts`, under the row's own secret elsewhere.
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY, password TEXT NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS invites (hash BLOB PRIMARY KEY, account TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY, file TEXT NOT NULL, key BLOB NOT NULL, locked BLOB NOT NULL,
+  key_made_at INTEGER NOT NULL, old_key BLOB, old_locked BLOB) STRICT;
 CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, secret BLOB,
   created_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
   app TEXT NOT NULL REFERENCES apps ON DELETE CASCADE, access TEXT NOT NULL, created_at INTEGER NOT NULL,
   used_at INTEGER) STRICT;
+CREATE TABLE IF NOT EXISTS links (hash BLOB PRIMARY KEY, account TEXT NOT NULL, gives TEXT NOT NULL,
+  made_by TEXT REFERENCES grants ON DELETE CASCADE, locked BLOB, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS codes (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
-  challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, spent INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+  challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, spent INTEGER NOT NULL, locked BLOB NOT NULL,
+  expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS tokens (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
-  refresh INTEGER NOT NULL, parent BLOB, used_at INTEGER, expires_at INTEGER NOT NULL) STRICT;
+  refresh INTEGER NOT NULL, parent BLOB, used_at INTEGER, locked BLOB, expires_at INTEGER NOT NULL) STRICT;
 CREATE INDEX IF NOT EXISTS tokens_by_parent ON tokens (parent);
 CREATE INDEX IF NOT EXISTS grants_by_account ON grants (account);
 ";
+/// What version 1 kept that opens no locked logbook: its passwords and everything approved with one.
+const UNLOCKED: &str =
+    "DROP TABLE invites; DROP TABLE codes; DROP TABLE tokens; DROP TABLE grants; DROP TABLE accounts;";
 
 const INVITE_SECONDS: i64 = 7 * 24 * 3600;
-const RESET_SECONDS: i64 = 24 * 3600;
+/// How long a phone's link to a new sign-in key works.
+const KEY_LINK_SECONDS: i64 = 3600;
+/// How long a sign-in key that was replaced still opens its account, and can cancel the new one.
+const OLD_KEY_SECONDS: i64 = 7 * 24 * 3600;
 const CODE_SECONDS: i64 = 300;
 pub const ACCESS_SECONDS: i64 = 3600;
 const REFRESH_SECONDS: i64 = 90 * 24 * 3600;
 /// How long a spent refresh token may get a new pair again, for an app whose answer was lost.
-const LOST_SECONDS: i64 = 60;
+const LOST_SECONDS: i64 = 24 * 3600;
 /// Apps that registered but were never approved are forgotten after this long.
 const UNAPPROVED_SECONDS: i64 = 3600;
 /// At most this many apps wait unapproved at once, so registering can't fill the disk; a new one pushes out the
 /// oldest.
 const UNAPPROVED: i64 = 500;
+
+/// Take what still signs someone in out of the copy of `host.db` at `path`, so whoever reads a backup can't use it with
+/// a token they caught. Answers each account and its file.
+pub fn for_backup(path: &Path) -> Result<Vec<(String, String)>, Error> {
+    let conn = Connection::open(path)?;
+    if conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < VERSION {
+        return Ok(vec![]);
+    }
+    conn.execute_batch("DELETE FROM tokens; DELETE FROM codes; DELETE FROM links; DELETE FROM grants; VACUUM;")?;
+    Accounts { conn }.files()
+}
 
 pub struct Accounts {
     conn: Connection,
@@ -94,11 +119,47 @@ impl Access {
     }
 }
 
-/// A link's code that sets a password.
-pub struct Invite {
-    pub code: String,
-    pub resets: bool,
-    pub expires_at: i64,
+/// What a link gives whoever opens it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gives {
+    /// A new account's first sign-in key.
+    First,
+    /// A new sign-in key to the same logbook.
+    Again,
+    /// A new sign-in key and a logbook locked anew, with every app signed out.
+    Fresh,
+}
+
+impl Gives {
+    fn name(self) -> &'static str {
+        match self {
+            Gives::First => "first",
+            Gives::Again => "again",
+            Gives::Fresh => "fresh",
+        }
+    }
+
+    fn named(name: &str) -> rusqlite::Result<Gives> {
+        [Gives::First, Gives::Again, Gives::Fresh]
+            .into_iter()
+            .find(|g| g.name() == name)
+            .ok_or_else(|| rusqlite::Error::InvalidColumnType(0, name.into(), rusqlite::types::Type::Text))
+    }
+}
+
+/// An open link: whose sign-in key it gives, and the logbook it opens if there is one yet.
+#[derive(Clone, Debug)]
+pub struct Link {
+    pub account: String,
+    pub gives: Gives,
+    pub opens: Option<Opens>,
+}
+
+/// What opens an account's logbook: its file in the account's folder, and that file's key.
+#[derive(Clone, Debug)]
+pub struct Opens {
+    pub file: String,
+    pub key: Key,
 }
 
 /// Who an access token speaks for.
@@ -107,8 +168,9 @@ pub struct Caller {
     pub account: String,
     pub app: String,
     pub access: Access,
-    /// The approval behind the token, by the id `grants` shows.
+    /// The approval behind the token.
     pub grant: String,
+    pub opens: Opens,
 }
 
 impl Accounts {
@@ -117,13 +179,19 @@ impl Accounts {
         let conn = Connection::open(path)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "wal")?;
-        conn.pragma_update(None, "foreign_keys", true)?;
+        conn.pragma_update(None, "secure_delete", true)?;
+        conn.execute_batch("BEGIN IMMEDIATE")?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version > VERSION {
             return Err(Error::Store(format!("host.db is from a newer byobot (version {version})")));
         }
+        if version == 1 {
+            conn.execute_batch(UNLOCKED)?;
+        }
         conn.execute_batch(SCHEMA)?;
         conn.pragma_update(None, "user_version", VERSION)?;
+        conn.execute_batch("COMMIT")?;
+        conn.pragma_update(None, "foreign_keys", true)?;
         Ok(Accounts { conn })
     }
 
@@ -138,24 +206,29 @@ impl Accounts {
         Ok(())
     }
 
-    /// The account's password hash, if it has one.
-    pub fn password(&self, account: &str) -> Result<Option<String>, Error> {
-        let sql = "SELECT password FROM accounts WHERE name = ?";
-        Ok(self.conn.query_row(sql, [account], |r| r.get(0)).optional()?)
+    /// Whether the account has a sign-in key, and so a locked logbook.
+    pub fn joined(&self, account: &str) -> Result<bool, Error> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?)";
+        Ok(self.conn.query_row(sql, [account], |r| r.get(0))?)
     }
 
-    /// Set `account`'s password, which ends the account's approvals.
-    pub fn set_password(&mut self, account: &str, hash: &str) -> Result<(), Error> {
-        let tx = self.conn.transaction()?;
-        password(&tx, account, hash)?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    /// Every account with a password.
+    /// Every account with a sign-in key.
     pub fn names(&self) -> Result<Vec<String>, Error> {
         let mut stmt = self.conn.prepare("SELECT name FROM accounts ORDER BY name")?;
         Ok(stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+    }
+
+    /// Every account with a sign-in key and the file its logbook is in.
+    pub fn files(&self) -> Result<Vec<(String, String)>, Error> {
+        let mut stmt = self.conn.prepare("SELECT name, file FROM accounts ORDER BY name")?;
+        Ok(stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?)
+    }
+
+    /// Every account with an open invite.
+    pub fn invited(&self) -> Result<Vec<String>, Error> {
+        let sql = "SELECT account FROM links WHERE gives = 'first' AND expires_at > ? ORDER BY account";
+        let mut stmt = self.conn.prepare(sql)?;
+        Ok(stmt.query_map([now()], |r| r.get(0))?.collect::<Result<_, _>>()?)
     }
 
     /// The account that may invite people from its phone.
@@ -163,59 +236,174 @@ impl Accounts {
         self.setting("admin")
     }
 
-    /// Forget `account`: its password, invites and approvals, and that it was the admin.
+    /// Forget `account`: its sign-in key, links and approvals, and that it was the admin.
     pub fn remove(&mut self, account: &str) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM invites WHERE account = ?", [account])?;
+        tx.execute("DELETE FROM links WHERE account = ?", [account])?;
         tx.execute("DELETE FROM accounts WHERE name = ?", [account])?;
         tx.execute("DELETE FROM settings WHERE name = 'admin' AND value = ?", [account])?;
         tx.commit()?;
         Ok(())
     }
 
-    /// A link's code that sets `account`'s password once, within a week, or resets it within a day. It replaces the
-    /// account's open links.
-    pub fn invite(&mut self, account: &str) -> Result<Invite, Error> {
-        self.link(account, true)
-    }
-
-    /// An invite to an account with no password yet, as the admin's phone makes one, so it never replaces a
-    /// password.
-    pub fn invite_new(&mut self, account: &str) -> Result<Invite, Error> {
-        self.link(account, false)
-    }
-
-    fn link(&mut self, account: &str, may_reset: bool) -> Result<Invite, Error> {
-        let code = secret()?;
-        let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM invites WHERE account = ?", [account])?;
-        let resets: bool =
-            tx.query_row("SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?)", [account], |r| r.get(0))?;
-        if resets && !may_reset {
-            return Err(Error::Conflict(format!("{account} already has a password")));
+    /// A link's code that gives a new account its sign-in key, once, within a week. It replaces the account's open links.
+    /// Refused once the account has a key, so nobody but its person ever replaces one.
+    pub fn invite(&mut self, account: &str) -> Result<(String, i64), Error> {
+        if self.joined(account)? {
+            return Err(Error::Conflict(format!(
+                "{account} already has a sign-in key, and only {account} can make a new one, from the byobot app"
+            )));
         }
-        let expires_at = now() + if resets { RESET_SECONDS } else { INVITE_SECONDS };
-        tx.execute("INSERT INTO invites VALUES (?, ?, ?)", params![hash(&code), account, expires_at])?;
-        tx.commit()?;
-        Ok(Invite { code, resets, expires_at })
+        self.link(account, Gives::First, None, None, INVITE_SECONDS)
     }
 
-    /// The account an unexpired invite is for, and whether it resets a password.
-    pub fn invited(&self, code: &str) -> Result<Option<(String, bool)>, Error> {
-        let sql = "SELECT account, EXISTS (SELECT 1 FROM accounts WHERE name = account) FROM invites \
-                   WHERE hash = ? AND expires_at > ?";
-        Ok(self.conn.query_row(sql, params![hash(code), now()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    /// A link's code that gives the caller's own account a new sign-in key, once, within the hour, unless the phone
+    /// that asked is signed out first. A replaced key keeps its week, so a second new key waits for it.
+    pub fn key_link(&mut self, caller: &Caller, gives: Gives) -> Result<(String, i64), Error> {
+        if let (Gives::Again, Some(at)) = (gives, self.key_replaced(&caller.account)?) {
+            return Err(Error::Conflict(format!(
+                "a new sign-in key was made on {}, and another can be made 7 days after that",
+                when(at)
+            )));
+        }
+        self.link(&caller.account, gives, Some(&caller.grant), Some(&caller.opens.key), KEY_LINK_SECONDS)
     }
 
-    /// Spend an invite to set its account's password, which ends the account's approvals; the account it was for.
-    pub fn accept(&mut self, code: &str, password_hash: &str) -> Result<String, Error> {
+    fn link(
+        &mut self,
+        account: &str,
+        gives: Gives,
+        made_by: Option<&str>,
+        key: Option<&Key>,
+        lasts: i64,
+    ) -> Result<(String, i64), Error> {
+        let (code, expires_at) = (secret()?, now() + lasts);
+        let locked = key.map(|k| lock(k, &code, &link_about(account, gives))).transpose()?;
         let tx = self.conn.transaction()?;
-        let sql = "DELETE FROM invites WHERE hash = ? AND expires_at > ? RETURNING account";
-        let account: Option<String> = tx.query_row(sql, params![hash(code), now()], |r| r.get(0)).optional()?;
-        let account = account.ok_or_else(|| Error::NotFound("this invite was used or has expired".into()))?;
-        password(&tx, &account, password_hash)?;
+        tx.execute("DELETE FROM links WHERE account = ?", [account])?;
+        tx.execute(
+            "INSERT INTO links VALUES (?, ?, ?, ?, ?, ?)",
+            params![hash(&code), account, gives.name(), made_by, locked, expires_at],
+        )?;
         tx.commit()?;
-        Ok(account)
+        Ok((code, expires_at))
+    }
+
+    /// The unexpired link `code` belongs to.
+    pub fn linked(&self, code: &str) -> Result<Option<Link>, Error> {
+        let sql = "SELECT account, gives, locked FROM links WHERE hash = ? AND expires_at > ?";
+        let row: Option<(String, String, Option<Vec<u8>>)> = self
+            .conn
+            .query_row(sql, params![hash(code), now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        let Some((account, gives, locked)) = row else { return Ok(None) };
+        let sql = "SELECT file FROM accounts WHERE name = ?";
+        let file: Option<String> = self.conn.query_row(sql, [&account], |r| r.get(0)).optional()?;
+        let gives = Gives::named(&gives)?;
+        let opens = locked
+            .and_then(|l| unlock(&l, code, &link_about(&account, gives)))
+            .zip(file)
+            .map(|(key, file)| Opens { file, key });
+        let whole = (gives == Gives::First) == opens.is_none();
+        Ok(whole.then_some(Link { account, gives, opens }))
+    }
+
+    /// Spend a link: from now on `sign_in_key` opens its account, whose logbook is what `opens` says. A new key leaves
+    /// the one before it working for a week. A fresh start ends that one at once, and every app.
+    pub fn accept(&mut self, code: &str, link: &Link, sign_in_key: &str, opens: &Opens) -> Result<(), Error> {
+        let typed = typed(sign_in_key);
+        let locked = lock(&opens.key, &typed, &account_about(&link.account))?;
+        let tx = self.conn.transaction()?;
+        let spent = tx.execute(
+            "DELETE FROM links WHERE hash = ? AND account = ? AND expires_at > ?",
+            params![hash(code), link.account, now()],
+        )?;
+        if spent == 0 {
+            return Err(Error::NotFound("this link was used or has expired".into()));
+        }
+        let new = params![link.account, opens.file, hash(&typed), locked, now()];
+        let changed = match link.gives {
+            Gives::First => {
+                tx.execute("INSERT INTO accounts VALUES (?, ?, ?, ?, ?, NULL, NULL) ON CONFLICT DO NOTHING", new)?
+            }
+            Gives::Again => tx.execute(
+                "UPDATE accounts SET old_key = key, old_locked = locked, key = ?3, locked = ?4, key_made_at = ?5 \
+                 WHERE name = ?1 AND file = ?2 AND (old_key IS NULL OR key_made_at <= ?5 - ?6)",
+                params![link.account, opens.file, hash(&typed), locked, now(), OLD_KEY_SECONDS],
+            )?,
+            Gives::Fresh => {
+                tx.execute("DELETE FROM grants WHERE account = ?", [&link.account])?;
+                tx.execute(
+                    "UPDATE accounts SET file = ?2, key = ?3, locked = ?4, key_made_at = ?5, old_key = NULL, \
+                     old_locked = NULL WHERE name = ?1",
+                    new,
+                )?
+            }
+        };
+        if changed == 0 {
+            return Err(Error::NotFound("this link was used or has expired".into()));
+        }
+        tx.execute("DELETE FROM links WHERE account = ?", [&link.account])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The logbook `account`'s sign-in key opens, and when the key was replaced if it was; None for any other key.
+    pub fn sign_in(&self, account: &str, sign_in_key: &str) -> Result<Option<(Opens, Option<i64>)>, Error> {
+        let typed = typed(sign_in_key);
+        let sql = "SELECT file, locked, NULL FROM accounts WHERE name = ?1 AND key = ?2 UNION ALL \
+                   SELECT file, old_locked, key_made_at FROM accounts \
+                   WHERE name = ?1 AND old_key = ?2 AND key_made_at > ?3";
+        let row: Option<(String, Vec<u8>, Option<i64>)> = self
+            .conn
+            .query_row(sql, params![account, hash(&typed), now() - OLD_KEY_SECONDS], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .optional()?;
+        Ok(row.and_then(|(file, locked, replaced)| {
+            let key = unlock(&locked, &typed, &account_about(account))?;
+            Some((Opens { file, key }, replaced))
+        }))
+    }
+
+    /// The sign-in key that was replaced is `account`'s again and the new one opens nothing, which signs out every app.
+    pub fn cancel_new_key(&mut self, account: &str, old: &str) -> Result<(), Error> {
+        let Some((_, Some(_))) = self.sign_in(account, old)? else {
+            return Err(Error::Forbidden("that isn't the sign-in key that was replaced".into()));
+        };
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "UPDATE accounts SET key = old_key, locked = old_locked, old_key = NULL, old_locked = NULL WHERE name = ?",
+            [account],
+        )?;
+        tx.execute("DELETE FROM grants WHERE account = ?", [account])?;
+        tx.execute("DELETE FROM links WHERE account = ?", [account])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether `sign_in_key` may lock everyone out: the account's own, or while a new one can still be canceled, the one
+    /// it replaced. So a phone in the wrong hands can't make a new key and lock its person out with it.
+    pub fn may_start_fresh(&self, account: &str, sign_in_key: &str) -> Result<bool, Error> {
+        let pending = self.key_replaced(account)?.is_some();
+        Ok(self.sign_in(account, sign_in_key)?.is_some_and(|(_, replaced)| replaced.is_some() == pending))
+    }
+
+    /// Whether an approval still stands.
+    pub fn holds(&self, grant: &str) -> Result<bool, Error> {
+        Ok(self.conn.query_row("SELECT EXISTS (SELECT 1 FROM grants WHERE id = ?)", [grant], |r| r.get(0))?)
+    }
+
+    /// When the account's sign-in key was replaced, while the one before it still works.
+    pub fn key_replaced(&self, account: &str) -> Result<Option<i64>, Error> {
+        let sql = "SELECT key_made_at FROM accounts WHERE name = ? AND old_key IS NOT NULL AND key_made_at > ?";
+        Ok(self.conn.query_row(sql, params![account, now() - OLD_KEY_SECONDS], |r| r.get(0)).optional()?)
+    }
+
+    /// The account's logbook is now in `file`, under the same key, if it was in `before`.
+    pub fn refile(&self, account: &str, before: &str, file: &str) -> Result<bool, Error> {
+        let sql = "UPDATE accounts SET file = ? WHERE name = ? AND file = ?";
+        Ok(self.conn.execute(sql, [file, account, before])? == 1)
     }
 
     /// Register an app (RFC 7591); its id, and a secret if it asked to be confidential.
@@ -256,29 +444,30 @@ impl Accounts {
         Ok(kept.flatten().is_some_and(|k| k == hash(secret)))
     }
 
-    /// The account approved the app: a grant, and the one-time code the app trades for its tokens. `password` is the
-    /// hash that was checked; refused if it isn't the account's any more.
+    /// The holder of `account`'s sign-in key approved the app: a grant, and the one-time code the app trades for its
+    /// tokens.
     pub fn approve(
         &mut self,
         account: &str,
-        password: &str,
+        sign_in_key: &str,
         app: &str,
         access: Access,
         challenge: &str,
         redirect_uri: &str,
     ) -> Result<String, Error> {
+        let Some((opens, _)) = self.sign_in(account, sign_in_key)? else {
+            return Err(Error::Forbidden("that username or sign-in key isn't right".into()));
+        };
         let (grant, code) = (grant_id()?, secret()?);
+        let locked = lock(&opens.key, &code, &code_about(&grant))?;
         let tx = self.conn.transaction()?;
-        let added = tx.execute(
-            "INSERT INTO grants SELECT ?, name, ?, ?, ?, NULL FROM accounts WHERE name = ? AND password = ?",
-            params![grant, app, access.name(), now(), account, password],
-        )?;
-        if added == 0 {
-            return Err(Error::Forbidden("the password changed".into()));
-        }
         tx.execute(
-            "INSERT INTO codes VALUES (?, ?, ?, ?, 0, ?)",
-            params![hash(&code), grant, challenge, redirect_uri, now() + CODE_SECONDS],
+            "INSERT INTO grants VALUES (?, ?, ?, ?, ?, NULL)",
+            params![grant, account, app, access.name(), now()],
+        )?;
+        tx.execute(
+            "INSERT INTO codes VALUES (?, ?, ?, ?, 0, ?, ?)",
+            params![hash(&code), grant, challenge, redirect_uri, locked, now() + CODE_SECONDS],
         )?;
         tx.commit()?;
         Ok(code)
@@ -295,20 +484,20 @@ impl Accounts {
         redirect_uri: Option<&str>,
     ) -> Result<Value, Error> {
         let tx = self.conn.transaction()?;
-        let sql = "SELECT grant_id, challenge, redirect_uri, spent, expires_at FROM codes WHERE hash = ?";
-        let row: Option<(String, String, String, bool, i64)> = tx
-            .query_row(sql, [hash(code)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        let sql = "SELECT grant_id, challenge, redirect_uri, spent, expires_at, locked FROM codes WHERE hash = ?";
+        let row: Option<(String, String, String, bool, i64, Vec<u8>)> = tx
+            .query_row(sql, [hash(code)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
             .optional()?;
-        tx.execute("UPDATE codes SET spent = 1 WHERE hash = ?", [hash(code)])?;
+        tx.execute("UPDATE codes SET spent = 1, locked = x'' WHERE hash = ?", [hash(code)])?;
         let refused = |why: &str| Error::Forbidden(format!("invalid_grant: {why}"));
         let result = match row {
             None => Err(refused("the code isn't known")),
-            Some((grant, _, _, true, _)) => {
+            Some((grant, _, _, true, ..)) => {
                 tx.execute("DELETE FROM grants WHERE id = ?", [&grant])?;
                 Err(refused("the code was already used, so this app was signed out"))
             }
-            Some((_, _, _, _, expires)) if expires <= now() => Err(refused("the code has expired")),
-            Some((grant, challenge, uri, _, _)) => {
+            Some((_, _, _, _, expires, _)) if expires <= now() => Err(refused("the code has expired")),
+            Some((grant, challenge, uri, _, _, locked)) => {
                 let owner: Option<String> =
                     tx.query_row("SELECT app FROM grants WHERE id = ?", [&grant], |r| r.get(0)).optional()?;
                 if owner.as_deref() != Some(app) {
@@ -318,7 +507,8 @@ impl Accounts {
                 } else if redirect_uri.is_some_and(|r| r != uri) {
                     Err(refused("the redirect URI doesn't match"))
                 } else {
-                    issue(&tx, &grant, None)
+                    let key = unlock(&locked, code, &code_about(&grant)).ok_or_else(|| refused("the code was changed"));
+                    key.and_then(|key| issue(&tx, &grant, None, &key))
                 }
             }
         };
@@ -327,17 +517,25 @@ impl Accounts {
     }
 
     /// Spend a refresh token for a new pair. One presented again after it was spent ends its grant, since only a
-    /// copy of it could be, unless its answer was lost: within a minute, while the pair it got is untouched, it gets
+    /// copy of it could be, unless its answer was lost: within a day, while the pair it got is untouched, it gets
     /// a new pair once more and that pair ends.
     pub fn refresh(&mut self, token: &str, app: &str) -> Result<Value, Error> {
         let tx = self.conn.transaction()?;
         let presented = hash(token);
-        let sql = "SELECT t.grant_id, t.used_at, t.expires_at, g.app, g.account, a.name FROM tokens t \
+        let sql = "SELECT t.grant_id, t.used_at, t.expires_at, g.app, g.account, a.name, g.access, t.locked FROM tokens t \
                    JOIN grants g ON g.id = t.grant_id JOIN apps a ON a.id = g.app WHERE t.hash = ? AND t.refresh";
-        let row: Option<(String, Option<i64>, i64, String, String, String)> = tx
-            .query_row(sql, [&presented], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+        type Held = (String, Option<i64>, i64, String, String, String);
+        let row: Option<(Held, String, Option<Vec<u8>>)> = tx
+            .query_row(sql, [&presented], |r| {
+                Ok(((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?), r.get(6)?, r.get(7)?))
+            })
             .optional()?;
         let refused = |why: &str| Error::Forbidden(format!("invalid_grant: {why}"));
+        let key = row.as_ref().and_then(|((grant, _, expires, _, account, _), access, locked)| {
+            unlock(locked.as_ref()?, token, &token_about(grant, account, access, true, *expires))
+        });
+        let key = key.ok_or_else(|| refused("the refresh token opens nothing any more"));
+        let row = row.map(|(held, ..)| held);
         let lost = "SELECT EXISTS (SELECT 1 FROM tokens WHERE parent = ?1) \
                     AND NOT EXISTS (SELECT 1 FROM tokens WHERE parent = ?1 AND used_at IS NOT NULL)";
         let result = match row {
@@ -348,7 +546,7 @@ impl Accounts {
             {
                 tx.execute("DELETE FROM tokens WHERE parent = ? AND NOT refresh", [&presented])?;
                 tx.execute("UPDATE tokens SET used_at = ? WHERE parent = ?", params![now(), presented])?;
-                issue(&tx, &grant, Some(&presented))
+                key.and_then(|key| issue(&tx, &grant, Some(&presented), &key))
             }
             Some((grant, Some(_), _, _, account, name)) => {
                 tracing::warn!(%account, app = name, "a spent refresh token came back, so the app was signed out");
@@ -358,7 +556,8 @@ impl Accounts {
             Some((_, _, expires, ..)) if expires <= now() => Err(refused("the refresh token has expired")),
             Some((grant, None, ..)) => {
                 tx.execute("UPDATE tokens SET used_at = ? WHERE hash = ?", params![now(), presented])?;
-                issue(&tx, &grant, Some(&presented))
+                settle(&tx, &presented)?;
+                key.and_then(|key| issue(&tx, &grant, Some(&presented), &key))
             }
         };
         tx.commit()?;
@@ -372,31 +571,29 @@ impl Accounts {
         Ok(())
     }
 
-    /// Who an unexpired access token speaks for.
+    /// Who an unexpired access token speaks for, and the logbook it opens.
     pub fn caller(&self, token: &str) -> Result<Option<Caller>, Error> {
-        let sql = "SELECT g.id, t.used_at IS NULL, g.account, a.name, g.access FROM tokens t \
-                   JOIN grants g ON g.id = t.grant_id JOIN apps a ON a.id = g.app \
-                   WHERE t.hash = ? AND NOT t.refresh AND t.expires_at > ?";
-        let row: Option<(String, bool, Caller)> = self
-            .conn
-            .query_row(sql, params![hash(token), now()], |r| {
-                let grant: String = r.get(0)?;
-                let caller = Caller {
-                    account: r.get(2)?,
-                    app: r.get(3)?,
-                    access: Access::named(&r.get::<_, String>(4)?)?,
-                    grant: short(&grant),
-                };
-                Ok((grant, r.get(1)?, caller))
-            })
-            .optional()?;
-        let Some((grant, first, caller)) = row else { return Ok(None) };
+        let sql = "SELECT g.id, t.used_at IS NULL, g.account, a.name, g.access, t.locked, t.expires_at, o.file \
+                   FROM tokens t JOIN grants g ON g.id = t.grant_id JOIN apps a ON a.id = g.app \
+                   JOIN accounts o ON o.name = g.account WHERE t.hash = ? AND NOT t.refresh AND t.expires_at > ?";
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let mut rows = stmt.query(params![hash(token), now()])?;
+        let Some(row) = rows.next()? else { return Ok(None) };
+        let (grant, account, access): (String, String, String) = (row.get(0)?, row.get(2)?, row.get(4)?);
+        let about = token_about(&grant, &account, &access, false, row.get(6)?);
+        let locked: Option<Vec<u8>> = row.get(5)?;
+        let Some(key) = locked.and_then(|l| unlock(&l, token, &about)) else { return Ok(None) };
+        let first: bool = row.get(1)?;
+        let (app, file) = (row.get(3)?, row.get(7)?);
+        let caller = Caller { account, app, access: Access::named(&access)?, grant, opens: Opens { file, key } };
+        drop(rows);
         // A used pair is never given again, so a first use is refused unless it's recorded.
         if first {
             self.conn.execute("UPDATE tokens SET used_at = ? WHERE hash = ?", params![now(), hash(token)])?;
+            settle(&self.conn, &hash(token))?;
         }
         // Best effort: a full disk mustn't turn away an app already in.
-        let _ = self.conn.execute("UPDATE grants SET used_at = ? WHERE id = ?", params![now(), grant]);
+        let _ = self.conn.execute("UPDATE grants SET used_at = ? WHERE id = ?", params![now(), caller.grant]);
         Ok(Some(caller))
     }
 
@@ -427,12 +624,17 @@ impl Accounts {
         Ok(n == 1)
     }
 
-    /// Forget what has expired, approvals nothing can use any more and apps nobody approved.
+    /// Forget what has expired, locks nothing can open any more, approvals nothing can use and apps nobody approved.
     pub fn prune(&self) -> Result<(), Error> {
         let t = now();
         self.conn.execute("DELETE FROM codes WHERE expires_at <= ?", [t])?;
         self.conn.execute("DELETE FROM tokens WHERE expires_at <= ?", [t])?;
-        self.conn.execute("DELETE FROM invites WHERE expires_at <= ?", [t])?;
+        self.conn.execute("DELETE FROM links WHERE expires_at <= ?", [t])?;
+        self.conn.execute("UPDATE tokens SET locked = NULL WHERE refresh AND used_at <= ?", [t - LOST_SECONDS])?;
+        self.conn.execute(
+            "UPDATE accounts SET old_key = NULL, old_locked = NULL WHERE key_made_at <= ?",
+            [t - OLD_KEY_SECONDS],
+        )?;
         self.conn.execute(
             "DELETE FROM grants WHERE NOT EXISTS (SELECT 1 FROM codes WHERE grant_id = grants.id) \
              AND NOT EXISTS (SELECT 1 FROM tokens WHERE grant_id = grants.id)",
@@ -442,6 +644,13 @@ impl Accounts {
             "DELETE FROM apps WHERE created_at <= ? AND NOT EXISTS (SELECT 1 FROM grants WHERE app = apps.id)",
             [t - UNAPPROVED_SECONDS],
         )?;
+        Ok(())
+    }
+
+    /// Forget all that, and overwrite what the database's log still shows of it.
+    pub fn tidy(&self) -> Result<(), Error> {
+        self.prune()?;
+        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
 }
@@ -460,22 +669,43 @@ pub fn private(path: &Path) -> std::io::Result<std::fs::File> {
     file.open(path)
 }
 
-/// A new password shuts out whoever knew the old one, so it ends the account's approvals, and its open invites.
-fn password(tx: &Transaction, account: &str, hash: &str) -> Result<(), Error> {
-    tx.execute("INSERT INTO accounts VALUES (?1, ?2) ON CONFLICT DO UPDATE SET password = ?2", [account, hash])?;
-    tx.execute("DELETE FROM grants WHERE account = ?", [account])?;
-    tx.execute("DELETE FROM invites WHERE account = ?", [account])?;
+/// The token a pair was got for can't get another once the pair is used, so what it opened is forgotten.
+fn settle(conn: &Connection, token: &[u8]) -> Result<(), Error> {
+    let sql = "UPDATE tokens SET locked = NULL WHERE hash = (SELECT parent FROM tokens WHERE hash = ?)";
+    conn.execute(sql, [token])?;
     Ok(())
 }
 
-/// A fresh access and refresh token for `grant`, as the token endpoint answers them, got for the refresh token
-/// whose hash is `parent`, if any.
-fn issue(tx: &Transaction, grant: &str, parent: Option<&[u8]>) -> Result<Value, Error> {
-    let (access, refresh) = (secret()?, secret()?);
-    let sql = "INSERT INTO tokens VALUES (?, ?, ?, ?, NULL, ?)";
-    tx.execute(sql, params![hash(&access), grant, false, parent, now() + ACCESS_SECONDS])?;
-    tx.execute(sql, params![hash(&refresh), grant, true, parent, now() + REFRESH_SECONDS])?;
-    let reach: String = tx.query_row("SELECT access FROM grants WHERE id = ?", [grant], |r| r.get(0))?;
+/// What each lock is for, so one moved to another row opens nothing.
+fn account_about(account: &str) -> String {
+    format!("sign in {account}")
+}
+
+fn link_about(account: &str, gives: Gives) -> String {
+    format!("link {} {account}", gives.name())
+}
+
+fn code_about(grant: &str) -> String {
+    format!("code {grant}")
+}
+
+fn token_about(grant: &str, account: &str, access: &str, refresh: bool, expires_at: i64) -> String {
+    format!("token {grant} {account} {access} {refresh} {expires_at}")
+}
+
+/// A fresh access and refresh token for `grant`, as the token endpoint answers them, each opening the logbook `key` does.
+/// They were got for the refresh token whose hash is `parent`, if any.
+fn issue(tx: &Transaction, grant: &str, parent: Option<&[u8]>, key: &Key) -> Result<Value, Error> {
+    let sql = "SELECT account, access FROM grants WHERE id = ?";
+    let (account, reach): (String, String) = tx.query_row(sql, [grant], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let make = |refresh: bool, lasts: i64| -> Result<String, Error> {
+        let (token, expires_at) = (secret()?, now() + lasts);
+        let locked = lock(key, &token, &token_about(grant, &account, &reach, refresh, expires_at))?;
+        let sql = "INSERT INTO tokens VALUES (?, ?, ?, ?, NULL, ?, ?)";
+        tx.execute(sql, params![hash(&token), grant, refresh, parent, locked, expires_at])?;
+        Ok(token)
+    };
+    let (access, refresh) = (make(false, ACCESS_SECONDS)?, make(true, REFRESH_SECONDS)?);
     Ok(json!({
         "access_token": access,
         "token_type": "Bearer",
@@ -504,7 +734,7 @@ fn hash(secret: &str) -> Vec<u8> {
 }
 
 /// The part of a grant's id people see and type.
-fn short(id: &str) -> String {
+pub fn short(id: &str) -> String {
     id.chars().take(8).collect()
 }
 
@@ -519,21 +749,32 @@ pub fn when(seconds: i64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+
+    pub const KEY: &str = "guest-key-01";
+
+    /// `account` with the sign-in key `key`, to a logbook of its own.
+    pub fn join(db: &mut Accounts, account: &str, key: &str) -> Opens {
+        let code = db.invite(account).unwrap().0;
+        let link = db.linked(&code).unwrap().unwrap();
+        let opens = Opens { file: format!("locked-{account}.db"), key: Key::random().unwrap() };
+        db.accept(&code, &link, key, &opens).unwrap();
+        opens
+    }
 
     #[test]
     fn an_approval_nothing_can_use_any_more_is_forgotten() {
         let dir = std::env::temp_dir().join(format!("byobot-accounts-{}", secret().unwrap()));
         let mut db = Accounts::open(&dir.join("host.db")).unwrap();
-        db.set_password("guest", "a hash").unwrap();
+        join(&mut db, "guest", KEY);
         let app = App {
             name: "Example coach".into(),
             redirect_uris: vec!["http://127.0.0.1:9/cb".into()],
             confidential: false,
         };
         let (id, _) = db.register(&app).unwrap();
-        db.approve("guest", "a hash", &id, Access::Read, "challenge", "http://127.0.0.1:9/cb").unwrap();
+        db.approve("guest", KEY, &id, Access::Read, "challenge", "http://127.0.0.1:9/cb").unwrap();
         db.prune().unwrap();
         assert_eq!(db.grants("guest").unwrap().len(), 1, "its code still works");
         db.conn.execute("UPDATE codes SET expires_at = 0", []).unwrap();
@@ -546,12 +787,12 @@ mod tests {
     fn an_app_already_in_stays_in_when_host_db_cant_be_written() {
         let path = std::env::temp_dir().join(format!("byobot-host-{}.db", secret().unwrap()));
         let mut accounts = Accounts::open(&path).unwrap();
-        accounts.set_password("guest", "a hash").unwrap();
+        join(&mut accounts, "guest", KEY);
         let app = App { name: "Example agent".into(), redirect_uris: vec![], confidential: false };
         let (app, _) = accounts.register(&app).unwrap();
         let verifier = "v".repeat(43);
         let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
-        let code = accounts.approve("guest", "a hash", &app, Access::Read, &challenge, "http://127.0.0.1/cb").unwrap();
+        let code = accounts.approve("guest", KEY, &app, Access::Read, &challenge, "http://127.0.0.1/cb").unwrap();
         let tokens = accounts.exchange(&code, &app, &verifier, None).unwrap();
         let access = tokens["access_token"].as_str().unwrap();
         accounts.caller(access).unwrap();
@@ -579,7 +820,7 @@ mod tests {
     fn db() -> Db {
         let dir = std::env::temp_dir().join(format!("byobot-accounts-{}", grant_id().unwrap()));
         let mut db = Accounts::open(&dir.join("host.db")).unwrap();
-        db.set_password("guest", "hash").unwrap();
+        join(&mut db, "guest", KEY);
         Db(db, dir)
     }
 
@@ -594,7 +835,7 @@ mod tests {
     /// An approved app's tokens.
     fn signed_in(db: &mut Accounts, access: Access) -> (String, Value) {
         let (id, _) = app(db, false);
-        let code = db.approve("guest", "hash", &id, access, &challenge(), BACK).unwrap();
+        let code = db.approve("guest", KEY, &id, access, &challenge(), BACK).unwrap();
         (id.clone(), db.exchange(&code, &id, VERIFIER, Some(BACK)).unwrap())
     }
 
@@ -611,7 +852,7 @@ mod tests {
         let db = &mut kept.0;
         let (id, _) = app(db, false);
         let (other, _) = app(db, false);
-        let approve = |db: &mut Accounts| db.approve("guest", "hash", &id, Access::Read, &challenge(), BACK).unwrap();
+        let approve = |db: &mut Accounts| db.approve("guest", KEY, &id, Access::Read, &challenge(), BACK).unwrap();
 
         let code = approve(db);
         assert!(refused(db.exchange(&code, &other, VERIFIER, None)).contains("another app"));
@@ -631,26 +872,11 @@ mod tests {
     }
 
     #[test]
-    fn a_password_changed_since_it_was_checked_approves_nothing() {
-        let mut kept = db();
-        let db = &mut kept.0;
-        let (id, _) = app(db, false);
-        db.set_password("guest", "new").unwrap();
-        for (account, password) in [("guest", "hash"), ("nobody", "hash")] {
-            let approved = db.approve(account, password, &id, Access::Read, &challenge(), BACK);
-            assert!(matches!(approved, Err(Error::Forbidden(_))), "{account}");
-            assert_eq!(db.grants(account).unwrap(), Vec::<Value>::new());
-        }
-        db.approve("guest", "new", &id, Access::Read, &challenge(), BACK).unwrap();
-        assert_eq!(db.grants("guest").unwrap().len(), 1);
-    }
-
-    #[test]
     fn a_code_presented_again_ends_what_it_got() {
         let mut kept = db();
         let db = &mut kept.0;
         let (id, _) = app(db, false);
-        let code = db.approve("guest", "hash", &id, Access::Read, &challenge(), BACK).unwrap();
+        let code = db.approve("guest", KEY, &id, Access::Read, &challenge(), BACK).unwrap();
         let tokens = db.exchange(&code, &id, VERIFIER, None).unwrap();
         assert!(refused(db.exchange(&code, &id, VERIFIER, None)).contains("signed out"));
         assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
@@ -726,7 +952,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_refresh_answer_is_given_again_once_within_a_minute() {
+    fn a_lost_refresh_answer_is_given_again_once_within_a_day() {
         let mut kept = db();
         let db = &mut kept.0;
         let tokens = |answer: &Value| {
@@ -758,7 +984,7 @@ mod tests {
         let (id, first) = signed_in(db, Access::Sync);
         let (_, spent) = tokens(&first);
         db.refresh(&spent, &id).unwrap();
-        db.conn.execute("UPDATE tokens SET used_at = ? WHERE used_at IS NOT NULL", [now() - 60]).unwrap();
+        db.conn.execute("UPDATE tokens SET used_at = ? WHERE used_at IS NOT NULL", [now() - 86400]).unwrap();
         ended(db, &id, &spent);
 
         let (id, first) = signed_in(db, Access::Sync);
@@ -827,63 +1053,279 @@ mod tests {
         assert!(db.app(&approved).unwrap().is_some());
     }
 
+    /// A link the caller's phone makes, opened.
+    fn linked(db: &mut Accounts, caller: &Caller, gives: Gives) -> (String, Link) {
+        let code = db.key_link(caller, gives).unwrap().0;
+        let link = db.linked(&code).unwrap().unwrap();
+        (code, link)
+    }
+
+    fn phone(db: &mut Accounts, account: &str, key: &str) -> Caller {
+        let (id, _) = app(db, false);
+        let code = db.approve(account, key, &id, Access::Sync, &challenge(), BACK).unwrap();
+        let tokens = db.exchange(&code, &id, VERIFIER, None).unwrap();
+        db.caller(tokens["access_token"].as_str().unwrap()).unwrap().unwrap()
+    }
+
+    fn other() -> Opens {
+        Opens { file: "locked-other.db".into(), key: Key::random().unwrap() }
+    }
+
     #[test]
-    fn an_invite_sets_a_password_once_within_its_week() {
+    fn an_invite_gives_a_sign_in_key_once_within_its_week_to_an_account_without_one() {
         let mut kept = db();
         let db = &mut kept.0;
-        let Invite { code, resets, expires_at } = db.invite("guest_2").unwrap();
-        let expires: i64 = db.conn.query_row("SELECT expires_at FROM invites", [], |r| r.get(0)).unwrap();
-        assert_eq!((expires, resets), (expires_at, false));
+        assert!(matches!(db.invite("guest"), Err(Error::Conflict(_))), "only guest replaces guest's");
+        let first = db.invite("guest_2").unwrap().0;
+        let (code, expires) = db.invite("guest_2").unwrap();
         assert!((now() + 7 * 86400 - 60..=now() + 7 * 86400).contains(&expires), "a week");
-        assert_eq!(db.invited(&code).unwrap(), Some(("guest_2".into(), false)));
-        assert_eq!(db.accept(&code, "new").unwrap(), "guest_2");
-        assert_eq!(db.password("guest_2").unwrap().as_deref(), Some("new"));
-        assert!(db.invited(&code).unwrap().is_none());
-        assert!(matches!(db.accept(&code, "again"), Err(Error::NotFound(_))));
+        assert!(db.linked(&first).unwrap().is_none(), "a new link replaces the last");
+        assert_eq!((db.invited().unwrap(), db.joined("guest_2").unwrap()), (vec!["guest_2".into()], false));
+        let link = db.linked(&code).unwrap().unwrap();
+        assert!(link.account == "guest_2" && link.gives == Gives::First && link.opens.is_none());
+        let opens = other();
+        db.accept(&code, &link, "a-key", &opens).unwrap();
+        let (opened, replaced) = db.sign_in("guest_2", "A KEY").unwrap().unwrap();
+        assert!(opened.key == opens.key && opened.file == opens.file && replaced.is_none());
+        assert!(matches!(db.accept(&code, &link, "again", &opens), Err(Error::NotFound(_))));
+        assert!(db.sign_in("guest", "a-key").unwrap().is_none() && db.sign_in("guest_2", KEY).unwrap().is_none());
 
-        let late = db.invite("guest_2").unwrap().code;
-        db.conn.execute("UPDATE invites SET expires_at = ?", [now()]).unwrap();
-        assert!(db.invited(&late).unwrap().is_none());
-        assert!(db.accept(&late, "late").is_err());
-        assert_eq!(db.password("guest_2").unwrap().as_deref(), Some("new"));
+        let late = db.invite("guest_3").unwrap().0;
+        let link = db.linked(&late).unwrap().unwrap();
+        db.conn.execute("UPDATE links SET expires_at = ?", [now()]).unwrap();
+        assert!(db.linked(&late).unwrap().is_none() && db.accept(&late, &link, "late", &opens).is_err());
+        assert!(!db.joined("guest_3").unwrap());
     }
 
     #[test]
-    fn a_link_that_resets_a_password_lasts_a_day_and_replaces_the_account_s_last() {
+    fn a_wrong_or_old_sign_in_key_approves_nothing() {
         let mut kept = db();
         let db = &mut kept.0;
-        let other = db.invite("guest_2").unwrap().code;
-        let first = db.invite("guest").unwrap().code;
-        let Invite { code, resets, expires_at } = db.invite("guest").unwrap();
-        assert!(resets && (now() + 86400 - 60..=now() + 86400).contains(&expires_at));
-        assert_eq!(db.invited(&code).unwrap(), Some(("guest".into(), true)));
-        assert_eq!(db.invited(&first).unwrap(), None);
-        assert!(db.invite_new("guest").is_err());
-        assert!(db.invited(&code).unwrap().is_some() && db.invited(&other).unwrap().is_some());
+        let (id, _) = app(db, false);
+        for (account, key) in [("guest", "wrong"), ("nobody", KEY), ("guest", "")] {
+            let approved = db.approve(account, key, &id, Access::Read, &challenge(), BACK);
+            assert!(matches!(approved, Err(Error::Forbidden(_))));
+        }
+        assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
     }
 
     #[test]
-    fn a_new_password_voids_only_its_account_s_open_invites() {
+    fn a_new_sign_in_key_opens_the_same_logbook_and_the_old_one_does_for_a_week() {
         let mut kept = db();
         let db = &mut kept.0;
-        let (mine, other) = (db.invite("guest").unwrap().code, db.invite("guest_2").unwrap().code);
-        db.set_password("guest", "set at the server").unwrap();
-        assert!(db.invited(&mine).unwrap().is_none());
-        assert!(db.accept(&mine, "late").is_err());
-        assert_eq!(db.password("guest").unwrap().as_deref(), Some("set at the server"));
-        assert_eq!(db.invited(&other).unwrap(), Some(("guest_2".into(), false)));
+        let caller = phone(db, "guest", KEY);
+        let (code, link) = linked(db, &caller, Gives::Again);
+        let opens = link.opens.clone().unwrap();
+        assert!(opens.key == caller.opens.key);
+        db.accept(&code, &link, "new", &opens).unwrap();
+        assert!(db.sign_in("guest", "new").unwrap().is_some_and(|(o, at)| o.key == opens.key && at.is_none()));
+        assert!(db.sign_in("guest", KEY).unwrap().is_some_and(|(o, at)| o.key == opens.key && at.is_some()));
+        assert_eq!(db.grants("guest").unwrap().len(), 1, "nobody is signed out");
+        assert!(db.key_replaced("guest").unwrap().is_some());
+
+        assert!(matches!(db.key_link(&caller, Gives::Again), Err(Error::Conflict(_))), "the old key keeps its week");
+        assert!(db.key_link(&caller, Gives::Fresh).is_ok());
+        db.conn.execute("UPDATE accounts SET key_made_at = ?", [now() - 7 * 86400]).unwrap();
+        assert!(db.sign_in("guest", KEY).unwrap().is_none() && db.key_replaced("guest").unwrap().is_none());
+        db.prune().unwrap();
+        let sql = "SELECT count(*) FROM accounts WHERE old_locked IS NULL";
+        assert_eq!(db.conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert!(db.key_link(&caller, Gives::Again).is_ok());
     }
 
     #[test]
-    fn the_admin_s_invites_are_only_to_accounts_with_no_password() {
+    fn a_replaced_key_cancels_the_new_one_and_everything_signed_in() {
         let mut kept = db();
         let db = &mut kept.0;
-        db.set_password("guest", "hash").unwrap();
-        assert!(matches!(db.invite_new("guest"), Err(Error::Conflict(_))));
-        assert_eq!(db.password("guest").unwrap().as_deref(), Some("hash"));
-        let code = db.invite_new("guest_2").unwrap().code;
-        assert_eq!(db.accept(&code, "new").unwrap(), "guest_2");
-        assert!(matches!(db.invite_new("guest_2"), Err(Error::Conflict(_))));
+        let caller = phone(db, "guest", KEY);
+        assert!(db.cancel_new_key("guest", KEY).is_err(), "nothing to cancel");
+        let (code, link) = linked(db, &caller, Gives::Again);
+        db.accept(&code, &link, "new", &caller.opens).unwrap();
+        assert!(db.cancel_new_key("guest", "new").is_err(), "the new one can't");
+        db.cancel_new_key("guest", KEY).unwrap();
+        assert!(db.sign_in("guest", "new").unwrap().is_none());
+        assert!(db.sign_in("guest", KEY).unwrap().is_some_and(|(_, at)| at.is_none()));
+        assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn a_fresh_start_ends_the_old_key_and_only_its_account_s_apps() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        join(db, "guest_2", "key-2");
+        phone(db, "guest_2", "key-2");
+        let caller = phone(db, "guest", KEY);
+        let (code, link) = linked(db, &caller, Gives::Fresh);
+        let opens = other();
+        db.accept(&code, &link, "new", &opens).unwrap();
+        assert!(db.sign_in("guest", KEY).unwrap().is_none());
+        assert!(db.sign_in("guest", "new").unwrap().is_some_and(|(o, _)| o.file == opens.file && o.key == opens.key));
+        assert_eq!((db.grants("guest").unwrap().len(), db.grants("guest_2").unwrap().len()), (0, 1));
+    }
+
+    #[test]
+    fn a_removed_phone_s_link_gives_nothing() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let caller = phone(db, "guest", KEY);
+        let (code, link) = linked(db, &caller, Gives::Again);
+        assert!(db.revoke("guest", &short(&caller.grant)).unwrap());
+        assert!(db.linked(&code).unwrap().is_none());
+        assert!(db.accept(&code, &link, "new", &caller.opens).is_err());
+        assert!(db.sign_in("guest", KEY).unwrap().is_some_and(|(_, at)| at.is_none()));
+    }
+
+    #[test]
+    fn a_logbook_moves_to_another_file_only_from_where_it_is() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        assert!(!db.refile("guest", "locked-elsewhere.db", "locked-new.db").unwrap());
+        assert!(db.refile("guest", "locked-guest.db", "locked-new.db").unwrap());
+        assert_eq!(db.sign_in("guest", KEY).unwrap().unwrap().0.file, "locked-new.db");
+    }
+
+    #[test]
+    fn what_the_server_keeps_opens_no_logbook() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let caller = phone(db, "guest", KEY);
+        db.key_link(&caller, Gives::Again).unwrap();
+        let forged = "a token of the server owner's";
+        for sql in [
+            "INSERT INTO tokens SELECT ?1, id, 0, NULL, NULL, NULL, ?2 FROM grants",
+            "INSERT OR REPLACE INTO tokens SELECT ?1, id, 0, NULL, NULL, (SELECT locked FROM accounts), ?2 FROM grants",
+            "INSERT OR REPLACE INTO tokens SELECT ?1, id, 0, NULL, NULL, (SELECT locked FROM links), ?2 FROM grants",
+        ] {
+            db.conn.execute(sql, params![hash(forged), now() + 60]).unwrap();
+            assert!(db.caller(forged).unwrap().is_none(), "{sql}");
+        }
+        db.conn.execute("UPDATE accounts SET key = ?", [hash("chosen")]).unwrap();
+        assert!(db.sign_in("guest", "chosen").unwrap().is_none(), "a key put in its place opens nothing");
+        let raw = |name: &str| std::fs::read(kept.1.join(name)).unwrap_or_default();
+        let found = [raw("host.db"), raw("host.db-wal")].concat();
+        assert!(!found.windows(32).any(|w| w == caller.opens.key.bytes()));
+    }
+
+    #[test]
+    fn a_spent_refresh_token_opens_nothing_after_a_day_or_once_its_pair_is_used() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let locks = |db: &Accounts| -> i64 {
+            let sql = "SELECT count(*) FROM tokens WHERE refresh AND used_at IS NOT NULL AND locked IS NOT NULL";
+            db.conn.query_row(sql, [], |r| r.get(0)).unwrap()
+        };
+        let (id, first) = signed_in(db, Access::Sync);
+        let next = db.refresh(first["refresh_token"].as_str().unwrap(), &id).unwrap();
+        assert_eq!(locks(db), 1);
+        db.caller(next["access_token"].as_str().unwrap()).unwrap().unwrap();
+        assert_eq!(locks(db), 0, "the pair arrived");
+        db.refresh(next["refresh_token"].as_str().unwrap(), &id).unwrap();
+        db.prune().unwrap();
+        assert_eq!(locks(db), 1);
+        db.conn
+            .execute("UPDATE tokens SET used_at = ? WHERE refresh AND used_at IS NOT NULL", [now() - 86400])
+            .unwrap();
+        db.prune().unwrap();
+        assert_eq!(locks(db), 0);
+    }
+
+    #[test]
+    fn a_host_db_with_passwords_keeps_its_settings_and_apps() {
+        let kept = db();
+        let path = kept.1.join("before").join("host.db");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+             CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY, password TEXT NOT NULL) STRICT;
+             CREATE TABLE IF NOT EXISTS invites (hash BLOB PRIMARY KEY, account TEXT NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+             CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, secret BLOB,
+               created_at INTEGER NOT NULL) STRICT;
+             CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
+               app TEXT NOT NULL REFERENCES apps ON DELETE CASCADE, access TEXT NOT NULL, created_at INTEGER NOT NULL,
+               used_at INTEGER) STRICT;
+             CREATE TABLE IF NOT EXISTS codes (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
+               challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, spent INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;
+             CREATE TABLE IF NOT EXISTS tokens (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
+               refresh INTEGER NOT NULL, parent BLOB, used_at INTEGER, expires_at INTEGER NOT NULL) STRICT;
+             CREATE INDEX IF NOT EXISTS tokens_by_parent ON tokens (parent);
+             CREATE INDEX IF NOT EXISTS grants_by_account ON grants (account);
+             INSERT INTO settings VALUES ('admin', 'guest');
+             INSERT INTO accounts VALUES ('guest', 'a hash');
+             INSERT INTO apps VALUES ('app', 'Example coach', '[]', NULL, 1);
+             INSERT INTO grants VALUES ('g', 'guest', 'app', 'read', 1, NULL);
+             INSERT INTO tokens VALUES (x'01', 'g', 1, NULL, NULL, 1);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        drop(old);
+        for _ in 0..2 {
+            let mut db = Accounts::open(&path).unwrap();
+            assert_eq!(db.admin().unwrap().as_deref(), Some("guest"));
+            assert!(db.app("app").unwrap().is_some() && db.names().unwrap().is_empty());
+            db.invite("guest").unwrap();
+        }
+    }
+
+    #[test]
+    fn a_backup_signs_nobody_in() {
+        let mut kept = db();
+        let (_, tokens) = signed_in(&mut kept.0, Access::Sync);
+        let copy = kept.1.join("copy.db");
+        kept.0.conn.execute("VACUUM INTO ?", [copy.to_string_lossy()]).unwrap();
+        assert_eq!(for_backup(&copy).unwrap(), [("guest".to_string(), "locked-guest.db".to_string())]);
+        let restored = Accounts::open(&copy).unwrap();
+        assert!(restored.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
+        assert!(restored.sign_in("guest", KEY).unwrap().is_some(), "its person still signs in");
+    }
+
+    #[test]
+    fn a_backup_of_accounts_with_passwords_lists_no_locked_logbooks() {
+        let kept = db();
+        let copy = kept.1.join("copy.db");
+        kept.0.conn.execute("VACUUM INTO ?", [copy.to_string_lossy()]).unwrap();
+        Connection::open(&copy).unwrap().pragma_update(None, "user_version", 1).unwrap();
+        assert!(for_backup(&copy).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_lock_moved_or_changed_in_host_db_opens_nothing() {
+        for change in [
+            "UPDATE grants SET access = 'write'",
+            "UPDATE grants SET account = 'guest_2'",
+            "UPDATE tokens SET expires_at = expires_at + 1",
+        ] {
+            let mut kept = db();
+            let db = &mut kept.0;
+            join(db, "guest_2", "guest_2-key-01");
+            let (_, tokens) = signed_in(db, Access::Read);
+            let token = tokens["access_token"].as_str().unwrap();
+            assert!(db.caller(token).unwrap().is_some());
+            db.conn.execute(change, []).unwrap();
+            assert!(!matches!(db.caller(token), Ok(Some(_))), "{change}");
+        }
+        let mut kept = db();
+        let db = &mut kept.0;
+        join(db, "guest_2", "guest_2-key-01");
+        let theirs = "UPDATE accounts SET (key, locked) = (SELECT key, locked FROM accounts WHERE name = 'guest')";
+        db.conn.execute(theirs, []).unwrap();
+        assert!(db.sign_in("guest", KEY).unwrap().is_some());
+        assert!(!matches!(db.sign_in("guest_2", KEY), Ok(Some(_))));
+    }
+
+    #[test]
+    fn what_was_removed_leaves_host_db_and_its_log() {
+        let mut kept = db();
+        signed_in(&mut kept.0, Access::Sync);
+        kept.0.conn.execute("UPDATE tokens SET expires_at = 0", []).unwrap();
+        kept.0.conn.execute("UPDATE codes SET expires_at = 0", []).unwrap();
+        kept.0.tidy().unwrap();
+        let left: i64 = kept.0.conn.query_row("SELECT count(*) FROM tokens", [], |r| r.get(0)).unwrap();
+        let log = std::fs::read_dir(&kept.1)
+            .unwrap()
+            .map(|f| f.unwrap())
+            .find(|f| f.file_name().to_string_lossy().ends_with("-wal"));
+        assert_eq!((left, log.map_or(0, |f| f.metadata().unwrap().len())), (0, 0));
     }
 
     #[test]
@@ -895,27 +1337,6 @@ mod tests {
         assert_eq!(db.admin().unwrap().as_deref(), Some("guest"));
         db.remove("guest").unwrap();
         assert_eq!(db.admin().unwrap(), None);
-    }
-
-    #[test]
-    fn a_new_password_ends_only_its_account_s_approvals() {
-        for invited in [false, true] {
-            let mut kept = db();
-            let db = &mut kept.0;
-            let (_, tokens) = signed_in(db, Access::Write);
-            db.set_password("guest_2", "hash").unwrap();
-            let (other, _) = app(db, false);
-            db.approve("guest_2", "hash", &other, Access::Read, &challenge(), BACK).unwrap();
-            if invited {
-                let code = db.invite("guest").unwrap().code;
-                db.accept(&code, "new").unwrap();
-            } else {
-                db.set_password("guest", "new").unwrap();
-            }
-            assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none(), "invited: {invited}");
-            assert_eq!(db.grants("guest").unwrap(), Vec::<Value>::new());
-            assert_eq!(db.grants("guest_2").unwrap().len(), 1);
-        }
     }
 
     #[test]

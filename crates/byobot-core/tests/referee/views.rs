@@ -60,7 +60,7 @@ fn fixture() -> Scratch {
 }
 
 fn rows(d: &Scratch, sql: &str) -> Value {
-    query::query(&d.0.join("a.db"), sql, 1000, 10.0).unwrap()["rows"].clone()
+    query::query(d.0.join("a.db"), sql, 1000, 10.0).unwrap()["rows"].clone()
 }
 
 /// Equal as an agent reads them: 6 and 6.0 are one number.

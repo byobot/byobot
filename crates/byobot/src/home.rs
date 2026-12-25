@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 use byobot_core::error::Error;
 use byobot_core::table::{self, Store};
 
+/// How a locked logbook's file name starts.
+pub const LOCKED: &str = "locked-";
+
 pub struct Home {
     /// The byobot home: the default profile, `profiles/` and the server's `host.db`.
     pub root: PathBuf,
@@ -50,7 +53,20 @@ impl Home {
         {
             return Err(Error::NotFound(format!("no profile {name}; run `byobot --profile {name} init` to make it")));
         }
-        table::open(&self.store_path())
+        self.unlocked()?;
+        table::open(self.store_path())
+    }
+
+    /// Refuse a profile that's an account whose logbook its server keeps locked.
+    pub fn unlocked(&self) -> Result<(), Error> {
+        let mut files = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        if files.any(|f| f.file_name().to_string_lossy().starts_with(LOCKED)) {
+            let name = self.profile.as_deref().unwrap_or_default();
+            return Err(Error::Forbidden(format!(
+                "{name}'s logbook is locked; it opens only from the byobot app or an app {name} approved"
+            )));
+        }
+        Ok(())
     }
 }
 

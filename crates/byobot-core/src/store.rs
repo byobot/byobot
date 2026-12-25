@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::canonical::jcs;
@@ -21,6 +22,7 @@ use crate::error::{Error, Result, invalid};
 use crate::hlc::Reading;
 use crate::ids::{hex, mac, sha256_hex, uuid7};
 use crate::index::Index;
+use crate::key::Place;
 use crate::library::Library;
 use crate::mappers::RevisionOrder;
 use crate::reducers::{self, Fault};
@@ -30,7 +32,7 @@ use crate::workouts::{self, Key};
 pub const EXPORT_VERSION: i64 = 1;
 pub const STORE_VERSION: i64 = 1;
 pub const MAX_PREV: usize = 64;
-const BUSY: Duration = Duration::from_secs(5);
+pub(crate) const BUSY: Duration = Duration::from_secs(5);
 const SELECT_EVENTS: &str = "SELECT header, payload, erased_by FROM events";
 /// Blank events whose record holds no erase.
 const ORPHANS: &str = "SELECT 1 FROM events e WHERE erased_by IS NOT NULL AND NOT EXISTS \
@@ -170,6 +172,7 @@ impl Options {
 
 pub struct Store {
     conn: Connection,
+    place: Place,
     pub contract: Arc<Contract>,
     pub library: Arc<Library>,
     wall: Box<dyn FnMut() -> Moment + Send>,
@@ -181,13 +184,14 @@ pub struct Store {
 }
 
 impl Store {
-    /// Open the store at `path`, making it if there is none, and rebuild its derived tables if their shape changed.
-    pub fn open(path: &Path, options: Options) -> Result<Store> {
+    /// Open the store `at` a place, making it if there is none, and rebuild its derived tables if their shape changed.
+    pub fn open(at: impl Into<Place>, options: Options) -> Result<Store> {
+        let at = at.into();
+        let path = at.path.as_path();
         let Options { contract, library, device_id, wall, new_id, trace } = options;
         let unusable = |e: std::io::Error| Error::Store(format!("{}: {e}", path.display()));
         create(path).map_err(unusable)?;
-        let mut conn = Connection::open(path)?;
-        conn.busy_timeout(BUSY)?;
+        let mut conn = at.connect(OpenFlags::default(), BUSY)?;
         if let Some(mut f) = trace {
             let each = move |event: TraceEvent<'_>| {
                 if let TraceEvent::Stmt(_, sql) = event {
@@ -219,6 +223,7 @@ impl Store {
         conn.pragma_update(None, "secure_delete", "ON")?;
         let mut store = Store {
             conn,
+            place: at,
             contract,
             library,
             wall,
@@ -289,7 +294,7 @@ impl Store {
         }
         Err(Error::Conflict(format!(
             "this logbook is full: it holds {} MiB, the most this server keeps for an account. Nothing in it is lost, \
-             but new entries wait until the server's admin makes room",
+             but it takes no new entries",
             most >> 20
         )))
     }
@@ -406,7 +411,11 @@ impl Store {
 
     /// The file the store is kept in.
     pub fn path(&self) -> &Path {
-        Path::new(self.conn.path().unwrap_or_default())
+        &self.place.path
+    }
+
+    pub fn place(&self) -> &Place {
+        &self.place
     }
 
     pub fn store_id(&self) -> String {
@@ -824,6 +833,19 @@ impl Store {
         })
     }
 
+    /// Copy the whole store `to` a place that mustn't exist yet, checked against this one before it counts.
+    pub fn copy(&self, to: &Place) -> Result<()> {
+        let failed = |why: &str| Error::Store(format!("{}: {why}", to.path.display()));
+        create(&to.path).and_then(|()| private(&to.path)).map_err(|e| failed(&e.to_string()))?;
+        to.fill(&self.conn)?;
+        let copy = to.connect(OpenFlags::SQLITE_OPEN_READ_ONLY, BUSY)?;
+        let whole: String = copy.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        if whole != "ok" || digest(&copy)? != digest(&self.conn)? {
+            return Err(failed("the copy isn't whole"));
+        }
+        std::fs::File::open(&to.path).and_then(|f| f.sync_all()).map_err(|e| failed(&e.to_string()))
+    }
+
     // -- reads ---------------------------------------------------------------------
 
     /// The record's index row: current event, whether it's live, conflicted or erased, and its heads.
@@ -1170,6 +1192,27 @@ fn record_at(row: &Row, at: usize) -> rusqlite::Result<Record> {
     })
 }
 
+/// What a store holds, as one hash over every row of its kept tables.
+fn digest(conn: &Connection) -> Result<String> {
+    let mut hash = Sha256::new();
+    for sql in [
+        "SELECT seq, id, erased_by, payload, header, chain FROM events ORDER BY seq",
+        "SELECT key, value, '', '', '', '' FROM meta ORDER BY key",
+        "SELECT device_id, hlc, seen_at, '', '', '' FROM clocks ORDER BY device_id",
+        "SELECT event_id, reason, '', '', '', '' FROM refused ORDER BY event_id",
+        "SELECT kind, id, current, live, conflict, heads FROM records ORDER BY kind, id",
+    ] {
+        let mut stmt = conn.prepare(sql)?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            for column in 0..6 {
+                hash.update(format!("{:?}", row.get_ref(column)?));
+            }
+        }
+    }
+    Ok(hex(&hash.finalize()))
+}
+
 fn user_version(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
 }
@@ -1414,7 +1457,7 @@ mod tests {
         let scratch = crate::scratch::Scratch::new();
         let at = Moment { micros: 1_772_463_600_000_000, offset_minutes: -300 };
         let mut store =
-            Store::open(&scratch.db(), Options { wall: Box::new(move || at), ..Options::new().unwrap() }).unwrap();
+            Store::open(scratch.db(), Options { wall: Box::new(move || at), ..Options::new().unwrap() }).unwrap();
         store.set("hlc", "7226582400000-000000").unwrap();
         let change = |id: &str| Change {
             kind: "location".into(),
