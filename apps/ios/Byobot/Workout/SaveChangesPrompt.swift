@@ -8,7 +8,6 @@ extension View {
                            save: @escaping () -> Void) -> some View {
         sheet(isPresented: isPresented) {
             SaveChangesSheet(planName: planName, justThisTime: justThisTime, save: save)
-                .presentationDetents([.height(240)])
                 .presentationBackground(Style.surface)
                 .byobotStyle()
         }
@@ -21,6 +20,7 @@ private struct SaveChangesSheet: View {
     let justThisTime: () -> Void
     let save: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var height: CGFloat = 240
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -29,7 +29,6 @@ private struct SaveChangesSheet: View {
                 .foregroundStyle(Style.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .identifier(.saveChangesQuestion)
-            Spacer(minLength: 0)
             ActionBar(secondary: .init(title: "Just this time", id: .saveChangesOnce) {
                 dismiss()
                 justThisTime()
@@ -40,6 +39,24 @@ private struct SaveChangesSheet: View {
         }
         .padding(.horizontal, Space.page)
         .padding(.top, Space.xl)
-        .padding(.bottom, Space.s)
+        .padding(.bottom, Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background {
+            GeometryReader { box in
+                Color.clear.preference(key: SaveChangesHeight.self, value: box.size.height)
+            }
+        }
+        .onPreferenceChange(SaveChangesHeight.self) { next in
+            if next > 0 { height = next }
+        }
+        .presentationDetents([.height(height)])
+    }
+}
+
+private struct SaveChangesHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
