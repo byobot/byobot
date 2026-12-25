@@ -18,6 +18,7 @@ struct WorkoutPager: View {
     let overview: () -> Void
     let swap: (Swapping) -> Void
     let finish: () -> Void
+    @State private var scrolled: String?
 
     /// Every page's id in order. Cardio finishes on its own page, so a workout of nothing else has no finish page.
     static func pages(_ workout: Workout) -> [String] {
@@ -33,25 +34,32 @@ struct WorkoutPager: View {
             topBar(current: current, count: ids.count)
             GeometryReader { box in
                 if box.size.height > 1 {
-                    ScrollView(.vertical) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
-                                filling(box.size.height, station.id) {
-                                    stationPage(station, after: Array(stations.dropFirst(index + 1)))
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
+                                    filling(box.size.height, station.id) {
+                                        stationPage(station, after: Array(stations.dropFirst(index + 1)))
+                                    }
+                                }
+                                if ids.last == Self.finishPage {
+                                    filling(box.size.height, Self.finishPage) {
+                                        FinishPage(workout: workout, now: now, finish: finish)
+                                    }
                                 }
                             }
-                            if ids.last == Self.finishPage {
-                                filling(box.size.height, Self.finishPage) {
-                                    FinishPage(workout: workout, now: now, finish: finish)
-                                }
-                            }
+                            .scrollTargetLayout()
                         }
-                        .scrollTargetLayout()
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $scrolled, anchor: .top)
+                        .scrollIndicators(.hidden)
+                        .onAppear { land(proxy, ids: ids) }
+                        .onChange(of: page) { if scrolled != page { land(proxy, ids: ids) } }
+                        .onChange(of: box.size.height) { land(proxy, ids: ids) }
+                        .onChange(of: scrolled) {
+                            if let scrolled, page != scrolled { page = scrolled }
+                        }
                     }
-                    .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: $page, anchor: .top)
-                    .scrollIndicators(.hidden)
-                    .id(Int(box.size.height.rounded()))
                 }
             }
             if ids.count > 1 { nextButton(ids: ids, current: current) }
@@ -73,6 +81,14 @@ struct WorkoutPager: View {
                 if self.page == page { go(after: page) }
             }
         }
+    }
+
+    /// Put the chosen page at the top of the pager once the pages have a height.
+    private func land(_ proxy: ScrollViewProxy, ids: [String]) {
+        let target = page.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
+        if page != target { page = target }
+        scrolled = target
+        if let target { proxy.scrollTo(target, anchor: .top) }
     }
 
     /// The page `id` with its bars under it, `height` tall whichever of them show.

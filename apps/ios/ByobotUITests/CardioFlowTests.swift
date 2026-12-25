@@ -179,14 +179,15 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertEqual(start.label, "Start Goblet Squat")
         driver.shot("29 overview, start goblet squat")
         driver.tap("workout.continue")
+        driver.shot("30 goblet squat, just opened from the overview")
         XCTAssertEqual(driver.restingTop("workout.page_title", label: "Goblet Squat"), swiped, accuracy: 1,
                        "Goblet Squat after leaving, returning and starting from the overview")
         driver.assertPageFilled("Goblet Squat", then: "Walking Lunge")
-        driver.shot("30 goblet squat, landed from the overview")
+        driver.shot("31 goblet squat, landed from the overview")
         driver.tap("workout.overview")
         driver.tap("workout.exercise.demo_mixed_lunge")
         XCTAssertEqual(driver.restingTop("workout.page_title", label: "Walking Lunge").isNaN, false)
         driver.assertPageFilled("Walking Lunge", then: "Finish", id: "workout.finish")
-        driver.shot("31 walking lunge, opened from the overview")
+        driver.shot("32 walking lunge, opened from the overview")
     }
 }
