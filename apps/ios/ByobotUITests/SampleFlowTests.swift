@@ -60,7 +60,7 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("09 progress, warm-up left out")
     }
 
-    func testEachPageComesToRestWhereASwipeLeavesIt() {
+    func testEachPageComesToRestWhereASwipeLeavesIt() throws {
         continueAfterFailure = true
         driver.launch("sample", dark: true)
         driver.tap("today.start", timeout: 30)
@@ -85,6 +85,8 @@ final class SampleFlowTests: XCTestCase {
             driver.gone("workout.rest")
         }
         driver.shot("52 superset")
+        let current = try XCTUnwrap(driver.showing("workout.set_row.demo_lower_rdl_1"))
+        XCTAssertTrue(try Pixels(current.frame).hasWhite(), "the superset's current set is in the text color")
         driver.tapShowing("workout.next")
         let finish = driver.restingTop("workout.finish")
         driver.shot("53 the last page, tapped to")
@@ -93,11 +95,18 @@ final class SampleFlowTests: XCTestCase {
         driver.app.swipeUp()
         XCTAssertEqual(finish, driver.restingTop("workout.finish"), accuracy: 1, "the page tapped to at the bottom")
         driver.tap("workout.overview")
-        XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 10))
+        let long = driver.find("workout.continue")
+        XCTAssertTrue(long.waitForExistence(timeout: 10))
         driver.shot("54 overview, a long name on its button")
+        let button = try Pixels(long.frame)
+        XCTAssertTrue(button.hasWhite(), long.label)
+        XCTAssertFalse(button.hasWhite(within: 12), "a long name keeps clear of the button's edges")
         driver.tap("workout.swap.walking_lunge")
-        XCTAssertTrue(driver.find("swap.cancel").waitForExistence(timeout: 15))
+        let cancel = driver.find("swap.cancel")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15))
         driver.shot("55 swaps")
+        let pixels = try Pixels(cancel.frame)
+        XCTAssertTrue(pixels.hasWhite() && !pixels.hasPink, "Cancel is in the text color")
         driver.tap("swap.cancel")
         driver.tap("workout.continue")
         driver.page(to: "workout.finish")

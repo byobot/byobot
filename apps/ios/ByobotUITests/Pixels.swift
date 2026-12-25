@@ -1,0 +1,50 @@
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import UIKit
+import XCTest
+
+/// What a part of the screen looks like now, for checks on color and margins that no element carries.
+struct Pixels {
+    private let width: Int
+    private let scale: CGFloat
+    private let bytes: [UInt8]
+
+    init(_ frame: CGRect) throws {
+        let screen = XCUIScreen.main.screenshot().image
+        let scale = screen.scale
+        let box = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale,
+                         height: frame.height * scale).integral
+        let part = try XCTUnwrap(screen.cgImage?.cropping(to: box), "nothing on screen at \(frame)")
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: part.width, height: part.height, bitsPerComponent: 8,
+                                              bytesPerRow: part.width * 4, space: space,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        let data = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        bytes = Array(UnsafeBufferPointer(start: data, count: part.width * part.height * 4))
+        width = part.width
+        self.scale = scale
+    }
+
+    /// White, as text in dark mode, closer than `margin` points to the left or right edge, or anywhere without one.
+    func hasWhite(within margin: CGFloat? = nil) -> Bool {
+        has(within: margin) { min($0, $1, $2) > 200 }
+    }
+
+    /// The dark mode's pink as text.
+    var hasPink: Bool { has { $0 > 200 && $1 < 140 && $2 > 110 } }
+
+    /// The average of every color, from 0 to 255.
+    var brightness: Double {
+        let colors = bytes.indices.filter { $0 % 4 != 3 }
+        return colors.reduce(0) { $0 + Double(bytes[$1]) } / Double(max(colors.count, 1))
+    }
+
+    private func has(within margin: CGFloat? = nil, _ matches: (UInt8, UInt8, UInt8) -> Bool) -> Bool {
+        let edge = margin.map { Int($0 * scale) } ?? width
+        return stride(from: 0, to: bytes.count, by: 4).contains { i in
+            let x = i / 4 % width
+            return (x < edge || x >= width - edge) && matches(bytes[i], bytes[i + 1], bytes[i + 2])
+        }
+    }
+}

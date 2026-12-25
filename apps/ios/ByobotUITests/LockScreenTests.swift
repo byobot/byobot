@@ -12,7 +12,7 @@ final class LockScreenTests: XCTestCase {
         driver = try AppDriver(self)
     }
 
-    func testARunFromTheLockScreen() {
+    func testARunFromTheLockScreen() throws {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
@@ -39,13 +39,13 @@ final class LockScreenTests: XCTestCase {
 
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(pause.waitForNonExistence(timeout: 10), "unlocked")
-        press("Pause", until: "Resume")
+        try press("Pause", until: "Resume")
         driver.shot("42 Dynamic Island, paused")
-        press("Resume", until: "Pause")
-        press("End interval 1", until: "Skip rest")
+        try press("Resume", until: "Pause")
+        try press("End interval 1", until: "Skip rest")
         driver.shot("43 Dynamic Island, rest")
         control("+30s").tap()
-        press("Skip rest", until: "End interval 2")
+        try press("Skip rest", until: "End interval 2")
 
         driver.app.activate()
         let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 2 OF 6 · 800 M"),
@@ -66,13 +66,15 @@ final class LockScreenTests: XCTestCase {
 
     /// Press a button in the open Dynamic Island until `shown` takes its place. The simulator holds a press made while it
     /// is locked, and a busy one can take most of a minute to run any.
-    private func press(_ name: String, until shown: String, line: UInt = #line) {
+    private func press(_ name: String, until shown: String, line: UInt = #line) throws {
         let button = control(name), after = control(shown)
         for _ in 0..<3 {
             open(for: button, or: after)
             if after.exists { return }
+            let frame = button.frame, before = try Pixels(frame).brightness
             button.tap()
-            driver.shot("42 \(name), just pressed")
+            let share = Int(100 * (try Pixels(frame).brightness) / before)
+            driver.shot("42 \(name), just pressed, \(share)% as bright")
             for _ in 0..<12 where !after.waitForExistence(timeout: 5) { open(for: button, or: after) }
             if after.exists { return }
         }
