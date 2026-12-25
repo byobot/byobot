@@ -57,7 +57,7 @@ enum Adding: String, Identifiable {
             if let part = CardioAddition(rawValue: item.id), let plan = workout.cardio.first(where: { $0.current != nil }) {
                 let first = workout.session.blocks.firstIndex { $0.id == plan.station.id } ?? 0
                 model.add(part.main(plan).slot.activityId, at: first + part.position(in: plan) + 1,
-                          targets: part.targets(plan), warmup: part.isWarmUp, rounds: part.rounds, in: planned)
+                          targets: part.targets(plan), warmup: part.isWarmup, rounds: part.rounds, in: planned)
             } else if model.book.activity(item.id)?.isCardio == true {
                 model.add(item.id, targets: ["duration": .exact(1200, unit: "s")], rounds: 1, in: planned)
             } else {
@@ -66,8 +66,8 @@ enum Adding: String, Identifiable {
         case .drill:
             let timed = model.book.activity(item.id)?.defaultMetrics?.contains("duration") == true
             let target: Metrics = timed ? ["duration": .exact(30, unit: "s")] : ["reps": .exact(10)]
-            if let warmUp = workout.stations.first(where: { $0.kind == .warmUp }) {
-                model.add(item.id, to: warmUp.id, targets: target, warmup: true, in: planned)
+            if let warmup = workout.stations.first(where: { $0.kind == .warmup }) {
+                model.add(item.id, to: warmup.id, targets: target, warmup: true, in: planned)
             } else {
                 model.add(item.id, at: 1, targets: target, warmup: true, in: planned)
             }
@@ -77,11 +77,11 @@ enum Adding: String, Identifiable {
 
 /// A part that cardio can have one of: a warmup, intervals, a steady stretch or a cool-down.
 private enum CardioAddition: String, CaseIterable, Hashable {
-    case warmUp = "warm_up", intervals, steady, coolDown = "cool_down"
+    case warmup, intervals, steady, coolDown = "cool_down"
 
     init(kind: CardioStep.Kind) {
         switch kind {
-        case .warmUp: self = .warmUp
+        case .warmup: self = .warmup
         case .coolDown: self = .coolDown
         case .steady: self = .steady
         case .interval: self = .intervals
@@ -91,20 +91,20 @@ private enum CardioAddition: String, CaseIterable, Hashable {
     /// The parts `plan` lacks. A warmup only goes before anything's done.
     static func missing(from plan: CardioPlan) -> [AddSheet.Item] {
         let kinds = Set(plan.steps.map { CardioAddition(kind: $0.kind) })
-        return allCases.filter { !kinds.contains($0) && ($0 != .warmUp || plan.finished.isEmpty) }
+        return allCases.filter { !kinds.contains($0) && ($0 != .warmup || plan.finished.isEmpty) }
             .map { AddSheet.Item(id: $0.rawValue, name: $0.title(plan), detail: $0.detail(plan)) }
     }
 
     /// The step its activity and targets come from.
     func main(_ plan: CardioPlan) -> CardioStep {
-        plan.steps.first { !$0.slot.isWarmUp } ?? plan.steps[0]
+        plan.steps.first { !$0.slot.isWarmup } ?? plan.steps[0]
     }
 
     /// Where it goes among the parts: the warmup first, the cool-down last, the rest before the cool-down.
     func position(in plan: CardioPlan) -> Int {
         let parts = plan.parts
         switch self {
-        case .warmUp: return 0
+        case .warmup: return 0
         case .coolDown: return parts.count
         case .intervals, .steady: return parts.firstIndex { $0.steps[0].kind == .coolDown && !$0.started } ?? parts.count
         }
@@ -112,7 +112,7 @@ private enum CardioAddition: String, CaseIterable, Hashable {
 
     private func title(_ plan: CardioPlan) -> String {
         switch self {
-        case .warmUp: "Warmup"
+        case .warmup: "Warmup"
         case .intervals: "Intervals"
         case .steady: main(plan).name
         case .coolDown: "Cool-down"
@@ -121,13 +121,13 @@ private enum CardioAddition: String, CaseIterable, Hashable {
 
     private func detail(_ plan: CardioPlan) -> String {
         switch self {
-        case .warmUp, .coolDown: "5:00"
+        case .warmup, .coolDown: "5:00"
         case .intervals: main(plan).meters == nil ? "4 × 2:00 · 1:00 rest" : "4 × 400 m · 1:00 rest"
         case .steady: "20:00"
         }
     }
 
-    var isWarmUp: Bool { self == .warmUp || self == .coolDown }
+    var isWarmup: Bool { self == .warmup || self == .coolDown }
     var rounds: Int { self == .intervals ? 4 : 1 }
 
     /// A start to edit from: the main step's pace, incline and heart rate, at an easy length.
@@ -135,7 +135,7 @@ private enum CardioAddition: String, CaseIterable, Hashable {
         let main = self.main(plan)
         var out = main.slot.effort.metrics?.filter { ["pace", "incline", "heart_rate"].contains($0.key) } ?? [:]
         switch self {
-        case .warmUp, .coolDown:
+        case .warmup, .coolDown:
             out["duration"] = .exact(300, unit: "s")
             out["heart_rate"] = nil
         case .steady:

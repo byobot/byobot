@@ -99,7 +99,7 @@ final class CoreTests: XCTestCase {
         XCTAssertNotNil(finished.duration)
     }
 
-    func testAPlannedWarmUpLogsAsAWarmUpAndCountsForNoMuscle() async throws {
+    func testAPlannedWarmupLogsAsAWarmupAndCountsForNoMuscle() async throws {
         let today = LocalDate.today()
         let core = try await demo(today: today)
         var book = try await core.book(today: today)

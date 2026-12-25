@@ -510,7 +510,7 @@ fn effort_history_compares_loads_only_at_one_location() {
 }
 
 #[test]
-fn an_assisted_set_keeps_to_its_gym_and_a_warm_up_says_so() {
+fn an_assisted_set_keeps_to_its_gym_and_a_warmup_says_so() {
     let mut s = bench();
     let set = |at: &str, gym: &str, kg: i64, warmup: bool| {
         let mut p = json!({"activity_id": "assisted_pull_up", "location_id": gym, "time": {"start": at},
@@ -958,10 +958,10 @@ fn review_summarizes_recent_training() {
     let session = json!({"kind": "session", "id": S1, "payload": {"name": "Pull", "location_id": "example_gym",
         "links": {"answers": {"kind": "planned_session", "id": MON}},
         "time": {"start": "2026-11-16T12:00:00-05:00", "end": "2026-11-16T12:45:00-05:00"}}});
-    let warm_up = json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "warmup": true,
+    let warmup = json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "warmup": true,
         "time": {"start": "2026-11-16T11:58:00-05:00"}, "links": {"part_of": {"kind": "session", "id": S1}},
         "metrics": {"reps": {"value": 10}, "load": {"value": 40, "unit": "kg"}}}});
-    s.log("batch", None, Value::Array([session, warm_up].into_iter().chain(sets).collect()));
+    s.log("batch", None, Value::Array([session, warmup].into_iter().chain(sets).collect()));
 
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));

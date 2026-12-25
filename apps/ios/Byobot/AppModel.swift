@@ -526,7 +526,7 @@ final class AppModel: ObservableObject {
         finishes += 1
         setBegan = ended
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }
-        let seconds = seconds ?? (slot.isWarmUp ? nil : slot.restSeconds)
+        let seconds = seconds ?? (slot.isWarmup ? nil : slot.restSeconds)
         if clock == nil, let seconds, seconds > 0, more {
             rest = Countdown(startedAt: ended, seconds: seconds, after: slot.id)
         }

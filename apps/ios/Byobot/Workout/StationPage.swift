@@ -9,13 +9,13 @@ struct StationPage: View {
     let station: Station
     let now: Date
     let resting: Bool
-    @Binding var warmUpSkipped: Bool
+    @Binding var warmupSkipped: Bool
     let swap: (Swapping) -> Void
     let skip: () -> Void
 
     var body: some View {
-        if station.kind == .warmUp {
-            WarmUpPage(workout: workout, station: station, now: now, skipped: $warmUpSkipped, skip: skip)
+        if station.kind == .warmup {
+            WarmupPage(workout: workout, station: station, now: now, skipped: $warmupSkipped, skip: skip)
         } else {
             ExercisePage(workout: workout, station: station, now: now, resting: resting, swap: swap)
         }
@@ -38,7 +38,7 @@ private struct ExercisePage: View {
     @State private var typing: Typing?
     /// In a superset, the exercise you tapped.
     @State private var focus: String?
-    @State private var warmUpsOpen = false
+    @State private var warmupsOpen = false
     @State private var info = false
 
     private enum Mode { case current, future, logged }
@@ -47,14 +47,14 @@ private struct ExercisePage: View {
         case set(Slot)
         case round([Slot])
         case folded(Int)
-        case addWarmUp
+        case addWarmup
 
         var id: String {
             switch self {
             case .set(let slot): slot.id
             case .round(let slots): "round:" + slots.map(\.id).joined(separator: ",")
             case .folded: "folded"
-            case .addWarmUp: "add_warm_up"
+            case .addWarmup: "add_warmup"
             }
         }
     }
@@ -173,7 +173,7 @@ private struct ExercisePage: View {
     /// `4 sets · 5 reps`, and what it stands in for once swapped.
     private var meta: String {
         let swapped = mine.first?.plannedActivityId
-        let text = WorkoutNames.meta(mine.filter { !$0.isWarmUp }, swapped: false)
+        let text = WorkoutNames.meta(mine.filter { !$0.isWarmup }, swapped: false)
         return swapped.map { "\(text) (for \(workout.name($0)))" } ?? text
     }
 
@@ -185,12 +185,12 @@ private struct ExercisePage: View {
     private func rowsBefore(_ target: Slot?) -> [Row] {
         if superset { return station.rounds.filter { $0.allSatisfy { $0.logged != nil } }.map(Row.round) }
         let logged = mine.filter { $0.logged != nil }
-        let warmUps = mine.filter(\.isWarmUp)
-        let foldable = !warmUps.isEmpty && warmUps.allSatisfy { $0.logged != nil } && logged.contains { !$0.isWarmUp }
+        let warmups = mine.filter(\.isWarmup)
+        let foldable = !warmups.isEmpty && warmups.allSatisfy { $0.logged != nil } && logged.contains { !$0.isWarmup }
         var rows: [Row] = foldable
-            ? [.folded(warmUps.count)] + logged.filter { warmUpsOpen || !$0.isWarmUp }.map(Row.set)
+            ? [.folded(warmups.count)] + logged.filter { warmupsOpen || !$0.isWarmup }.map(Row.set)
             : logged.map(Row.set)
-        if canAddWarmUp, !mine.contains(where: { $0.isWarmUp && $0.logged == nil }) { rows.append(.addWarmUp) }
+        if canAddWarmup, !mine.contains(where: { $0.isWarmup && $0.logged == nil }) { rows.append(.addWarmup) }
         return rows
     }
 
@@ -198,16 +198,16 @@ private struct ExercisePage: View {
         if superset { return station.rounds.filter { !$0.allSatisfy { $0.logged != nil } }.map(Row.round) }
         let shown = target.flatMap { mode($0) == .current ? $0.id : nil }
         var rows = mine.filter { $0.logged == nil && $0.id != shown }.map(Row.set)
-        if canAddWarmUp, mine.contains(where: { $0.isWarmUp && $0.logged == nil }) {
-            let lastWarmUp = rows.lastIndex { if case .set(let slot) = $0 { slot.isWarmUp } else { false } }
-            rows.insert(.addWarmUp, at: lastWarmUp.map { $0 + 1 } ?? 0)
+        if canAddWarmup, mine.contains(where: { $0.isWarmup && $0.logged == nil }) {
+            let lastWarmup = rows.lastIndex { if case .set(let slot) = $0 { slot.isWarmup } else { false } }
+            rows.insert(.addWarmup, at: lastWarmup.map { $0 + 1 } ?? 0)
         }
         return rows
     }
 
     /// Warmup sets can be added until the first working set is logged.
-    private var canAddWarmUp: Bool {
-        !superset && !mine.contains { !$0.isWarmUp && $0.logged != nil }
+    private var canAddWarmup: Bool {
+        !superset && !mine.contains { !$0.isWarmup && $0.logged != nil }
     }
 
     @ViewBuilder
@@ -217,7 +217,7 @@ private struct ExercisePage: View {
             SetRow(label: label(slot, short: true), text: Self.text(values(slot), timed: slot.isTimed),
                    previous: previous(slot).map { Self.text($0, timed: slot.isTimed) },
                    rir: slot.logged?.payload.metrics?["rir"]?.value?.number, done: slot.logged != nil,
-                   warmUp: slot.isWarmUp, beat: beat(slot), on: target?.id == slot.id && editing == slot.id)
+                   warmup: slot.isWarmup, beat: beat(slot), on: target?.id == slot.id && editing == slot.id)
                 .contentShape(Rectangle())
                 .onTapGesture { toggle(slot) }
                 .plainRow()
@@ -243,7 +243,7 @@ private struct ExercisePage: View {
             }
         case .folded(let count):
             Button {
-                withAnimation(Motion.change) { warmUpsOpen.toggle() }
+                withAnimation(Motion.change) { warmupsOpen.toggle() }
             } label: {
                 HStack(spacing: 12) {
                     Text("W").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary).frame(width: 18)
@@ -251,7 +251,7 @@ private struct ExercisePage: View {
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Style.tertiary)
-                        .rotationEffect(.degrees(warmUpsOpen ? 180 : 0))
+                        .rotationEffect(.degrees(warmupsOpen ? 180 : 0))
                     Spacer()
                     RowCheck()
                 }
@@ -262,11 +262,11 @@ private struct ExercisePage: View {
             }
             .buttonStyle(.plain)
             .plainRow()
-            .identifier(.workoutWarmUpSets)
-        case .addWarmUp:
-            AddRow(title: "Warmup set", action: addWarmUp)
+            .identifier(.workoutWarmupSets)
+        case .addWarmup:
+            AddRow(title: "Warmup set", action: addWarmup)
                 .plainRow()
-                .identifier(.workoutAddWarmUpSet)
+                .identifier(.workoutAddWarmupSet)
         }
     }
 
@@ -306,12 +306,12 @@ private struct ExercisePage: View {
                     }
                     .buttonStyle(BarButtonStyle(prominent: true))
                     .identifier(.workoutClock)
-                } else if picking && !target.isWarmUp {
+                } else if picking && !target.isWarmup {
                     EffortChips(scale: scale) { log(target, rir: $0) }
                         .transition(.opacity)
                 } else {
                     Button(logLabel(target)) {
-                        if target.isWarmUp {
+                        if target.isWarmup {
                             log(target, rir: nil)
                         } else {
                             withAnimation(Motion.change) { picking = true }
@@ -325,7 +325,7 @@ private struct ExercisePage: View {
                     .buttonStyle(BarButtonStyle(prominent: true))
                     .identifier(.workoutDoneEditing)
             case .logged:
-                if target.isWarmUp {
+                if target.isWarmup {
                     Button("Done") { close() }
                         .buttonStyle(BarButtonStyle(prominent: true))
                         .identifier(.workoutDoneEditing)
@@ -344,24 +344,24 @@ private struct ExercisePage: View {
     }
 
     private func logLabel(_ slot: Slot) -> String {
-        slot.isWarmUp ? "Log warmup" : "Log set \(workingIndex(slot).map { $0 + 1 } ?? 1)"
+        slot.isWarmup ? "Log warmup" : "Log set \(workingIndex(slot).map { $0 + 1 } ?? 1)"
     }
 
     /// `W` or `2` in a row; `Warmup 1 of 3` or `Set 2 of 4` on the card.
     private func label(_ slot: Slot, short: Bool) -> String {
         let group = mine.contains { $0.id == slot.id } ? mine : station.slots.filter { $0.activityId == slot.activityId }
-        if slot.isWarmUp {
-            let warmUps = group.filter(\.isWarmUp)
-            let n = (warmUps.firstIndex { $0.id == slot.id } ?? 0) + 1
-            return short ? "W" : "Warmup \(n) of \(warmUps.count)"
+        if slot.isWarmup {
+            let warmups = group.filter(\.isWarmup)
+            let n = (warmups.firstIndex { $0.id == slot.id } ?? 0) + 1
+            return short ? "W" : "Warmup \(n) of \(warmups.count)"
         }
-        let working = group.filter { !$0.isWarmUp }
+        let working = group.filter { !$0.isWarmup }
         let n = (working.firstIndex { $0.id == slot.id } ?? 0) + 1
         return short ? "\(n)" : "Set \(n) of \(working.count)"
     }
 
     private func workingIndex(_ slot: Slot) -> Int? {
-        station.slots.filter { $0.activityId == slot.activityId && !$0.isWarmUp }.firstIndex { $0.id == slot.id }
+        station.slots.filter { $0.activityId == slot.activityId && !$0.isWarmup }.firstIndex { $0.id == slot.id }
     }
 
     private func fields(_ slot: Slot) -> [String] {
@@ -376,7 +376,7 @@ private struct ExercisePage: View {
 
     /// What you did in the same set last time here.
     private func previous(_ slot: Slot) -> Metrics? {
-        guard !slot.isWarmUp, let index = workingIndex(slot) else { return nil }
+        guard !slot.isWarmup, let index = workingIndex(slot) else { return nil }
         let last = model.book.lastTime(slot.activityId)
         guard !last.elsewhere, last.sets.indices.contains(index) else { return nil }
         return last.sets[index]
@@ -465,7 +465,7 @@ private struct ExercisePage: View {
     }
 
     private func delete(_ slot: Slot) {
-        let message = slot.isWarmUp ? "Warmup set removed" : "Set removed"
+        let message = slot.isWarmup ? "Warmup set removed" : "Set removed"
         if editing == slot.id { close() }
         if let effort = slot.logged { return model.removeLogged(effort, saying: message) }
         let block = slot.block
@@ -480,11 +480,11 @@ private struct ExercisePage: View {
     }
 
     /// One more warmup set before the working sets: like the last one, else half the first working weight.
-    private func addWarmUp() {
+    private func addWarmup() {
         var targets: Metrics = [:]
-        if let last = mine.last(where: \.isWarmUp) {
+        if let last = mine.last(where: \.isWarmup) {
             targets = values(last).filter { ["load", "reps"].contains($0.key) }
-        } else if let first = mine.first(where: { !$0.isWarmUp }) {
+        } else if let first = mine.first(where: { !$0.isWarmup }) {
             let work = values(first)
             if let load = work["load"], let n = load.value?.number {
                 let step = Nudge.step("load", unit: load.unit) ?? 2.5
@@ -524,7 +524,7 @@ private struct SetRow: View {
     let previous: String?
     let rir: Double?
     let done: Bool
-    let warmUp: Bool
+    let warmup: Bool
     let beat: Bool
     let on: Bool
 
@@ -537,8 +537,8 @@ private struct SetRow: View {
             HStack(spacing: 6) {
                 if let rir { EffortDot(rir: rir) }
                 Text(text)
-                    .font(warmUp ? .subheadline : .body)
-                    .foregroundStyle(done ? (warmUp ? Style.secondary : Style.text) : Style.tertiary)
+                    .font(warmup ? .subheadline : .body)
+                    .foregroundStyle(done ? (warmup ? Style.secondary : Style.text) : Style.tertiary)
                 if beat { BeatArrow() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

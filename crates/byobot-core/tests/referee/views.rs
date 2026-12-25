@@ -95,7 +95,7 @@ fn exercise_progress_is_one_row_per_activity_location_and_day() {
 }
 
 #[test]
-fn a_warm_up_is_a_strength_set_left_out_of_totals() {
+fn a_warmup_is_a_strength_set_left_out_of_totals() {
     let f = fixture();
     assert_rows(
         rows(&f, "SELECT reps, warmup FROM strength_sets WHERE local_date = '2026-03-04' ORDER BY started_at LIMIT 2"),

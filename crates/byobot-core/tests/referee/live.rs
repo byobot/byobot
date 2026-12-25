@@ -331,7 +331,7 @@ fn a_swap_then_a_change_reads_as_one_swap_and_one_change() {
 }
 
 #[test]
-fn an_exercise_a_set_and_a_warm_up_drill_can_be_added() {
+fn an_exercise_a_set_and_a_warmup_drill_can_be_added() {
     let mut gym = Gym::new();
     gym.start();
     let targets = json!({"reps": {"value": 12}});

@@ -4,7 +4,7 @@ import ByobotKit
 import SwiftUI
 
 /// The warmup drills one at a time: a timed drill runs down on its button, a drill of reps is done with one press.
-struct WarmUpPage: View {
+struct WarmupPage: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
     let station: Station
@@ -65,7 +65,7 @@ struct WarmUpPage: View {
                 .frame(height: 34)
                 .background(Style.raised, in: Capsule())
                 .buttonStyle(.plain)
-                .identifier(.workoutSkipWarmUp)
+                .identifier(.workoutSkipWarmup)
             }
         }
     }

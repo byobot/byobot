@@ -196,15 +196,15 @@ pub fn wording(text: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-fn warmup_hyphen_re() -> Result<&'static Regex, String> {
+fn warmup_split_re() -> Result<&'static Regex, String> {
     static WARMUP: LazyLock<std::result::Result<Regex, regex::Error>> =
-        LazyLock::new(|| Regex::new(&format!("(?i){}-{}", "warm", "ups?")));
-    pattern(&WARMUP, "warmup hyphen")
+        LazyLock::new(|| Regex::new(&format!(r"(?i:{0}[-_]ups?)|{1}Ups?|{0}Ups?", "warm", "Warm")));
+    pattern(&WARMUP, "warmup spelling")
 }
 
-/// Hyphenated warmup in copy: nouns and adjectives are warmup, verbs are warm up.
+/// Split warmup in copy and identifiers: nouns and adjectives are warmup, verbs are warm up.
 pub fn hyphenated_warmup(text: &str) -> Result<Vec<String>, String> {
-    Ok(warmup_hyphen_re()?
+    Ok(warmup_split_re()?
         .find_iter(text)
         .map(|m| format!("{:?}: write warmup, or warm up for the verb", m.as_str()))
         .collect())
@@ -678,10 +678,22 @@ mod tests {
 
     #[test]
     fn hyphenated_warmup_is_caught() {
-        for ok in ["Warmup set", "1 warmup", "2 warmups", "warm up before lifting", "workout.warm_up", "warmup"] {
+        for ok in ["Warmup set", "1 warmup", "2 warmups", "warm up before lifting", "workout.warmup", "warmup"] {
             assert!(hyphenated_warmup(ok).unwrap().is_empty(), "{ok}");
         }
-        for planted in ["a warm-up set", "Warm-up", "WARM-UP", "Warm-Up", "warm-ups", "Warm-ups"] {
+        for planted in [
+            "a warm-up set",
+            "Warm-up",
+            "WARM-UP",
+            "Warm-Up",
+            "warm-ups",
+            "Warm-ups",
+            "workout.warm_up",
+            "workout.skip_warm_up",
+            "isWarmUp",
+            "warmUpSkipped",
+            "WarmUpPage",
+        ] {
             assert_eq!(hyphenated_warmup(planted).unwrap().len(), 1, "{planted}");
         }
     }

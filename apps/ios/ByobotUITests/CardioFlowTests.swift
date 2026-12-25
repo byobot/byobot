@@ -12,7 +12,7 @@ final class CardioFlowTests: XCTestCase {
         driver = try AppDriver(self)
     }
 
-    func testATrackSessionFromWarmUpToTheSummary() {
+    func testATrackSessionFromWarmupToTheSummary() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")

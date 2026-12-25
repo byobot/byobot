@@ -51,7 +51,7 @@ extension Workout {
     /// A set or a drill to do.
     private func phase(_ slot: Slot) -> Glance.Phase {
         let alike = station(of: slot.id)?.slots
-            .filter { $0.activityId == slot.activityId && $0.isWarmUp == slot.isWarmUp } ?? []
+            .filter { $0.activityId == slot.activityId && $0.isWarmup == slot.isWarmup } ?? []
         let number = (alike.firstIndex { $0.id == slot.id } ?? 0) + 1
         let planned = slot.effort.metrics ?? [:]
         let detail = [planned["reps"].map { "\($0.display) reps" }, planned["load"]?.display,
@@ -60,7 +60,7 @@ extension Workout {
             return .init(caption: "Next", clock: .name(step.title == step.name ? step.name : "\(step.name), \(step.title)"),
                          detail: step.amount)
         }
-        return .init(caption: slot.isWarmUp ? "Warmup" : "Set \(number) of \(alike.count)",
+        return .init(caption: slot.isWarmup ? "Warmup" : "Set \(number) of \(alike.count)",
                      clock: .name(name(slot.activityId)), detail: detail.isEmpty ? nil : detail.joined(separator: " · "))
     }
 }

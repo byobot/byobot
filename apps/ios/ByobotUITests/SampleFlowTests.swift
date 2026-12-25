@@ -28,7 +28,7 @@ final class SampleFlowTests: XCTestCase {
     func testLoggingASetAndFinishingTheSession() {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
-        XCTAssertTrue(driver.find("workout.warm_up").waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.find("workout.warmup").waitForExistence(timeout: 15))
         driver.shot("02 overview")
         XCTAssertFalse(driver.app.staticTexts["00"].exists, "a row that repeats the warmup's label")
         driver.tap("workout.continue")
@@ -131,7 +131,7 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("15 swapped")
         driver.tap("workout.continue")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"))
-        driver.tapShowing("workout.skip_warm_up")
+        driver.tapShowing("workout.skip_warmup")
         let page = driver.showing("workout.page_title", timeout: 15)
         XCTAssertNotEqual(page?.label, "Barbell Back Squat", "the swapped exercise's page")
         let instead = driver.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "(for Barbell Back Squat)"))

@@ -12,11 +12,11 @@ public struct CardioPlan: Sendable {
         guard station.kind == .cardio else { return nil }
         self.station = station
         let slots = station.slots
-        let beforeWork = Set(workout.slots.prefix(while: \.isWarmUp).map(\.id))
+        let beforeWork = Set(workout.slots.prefix(while: \.isWarmup).map(\.id))
         steps = slots.enumerated().map { i, slot in
             let kind: CardioStep.Kind
-            if slot.isWarmUp {
-                kind = beforeWork.contains(slot.id) ? .warmUp : .coolDown
+            if slot.isWarmup {
+                kind = beforeWork.contains(slot.id) ? .warmup : .coolDown
             } else if slot.rounds > 1 {
                 kind = .interval(number: slot.round, of: slot.rounds)
             } else {
@@ -135,7 +135,7 @@ public struct CardioPart: Identifiable, Equatable, Sendable {
 
 public struct CardioStep: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case warmUp, coolDown, steady
+        case warmup, coolDown, steady
         case interval(number: Int, of: Int)
     }
 
@@ -162,7 +162,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     /// `WARMUP`, `INTERVAL 2 OF 6 · 800 M` or the activity's name, over the step's clock.
     public var caption: String {
         switch kind {
-        case .warmUp: return "WARMUP"
+        case .warmup: return "WARMUP"
         case .coolDown: return "COOL-DOWN"
         case .steady: return name.uppercased()
         case .interval(let n, let of):
@@ -187,7 +187,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     /// `Warmup`, `Interval 3` or the activity's name, in a list.
     public var title: String {
         switch kind {
-        case .warmUp: return "Warmup"
+        case .warmup: return "Warmup"
         case .coolDown: return "Cool-down"
         case .steady: return name
         case .interval(let n, _): return "Interval \(n)"
@@ -238,7 +238,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     /// `End interval 3`, `Skip warmup` or `End run`: what stops it early.
     public var endLabel: String {
         switch kind {
-        case .warmUp: return "Skip warmup"
+        case .warmup: return "Skip warmup"
         case .coolDown: return "Skip cool-down"
         case .interval(let n, _): return "End interval \(n)"
         case .steady: return "End " + (name.split(separator: " ").last.map(String.init)?.lowercased() ?? "step")
