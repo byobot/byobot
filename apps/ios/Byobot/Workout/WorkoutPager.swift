@@ -119,11 +119,10 @@ struct WorkoutPager: View {
             .buttonStyle(.plain)
             .accessibilityLabel("All exercises")
             .identifier(.workoutOverview)
-            Spacer()
+            Spacer(minLength: 0)
+            HeartRateChip()
             Text(Format.clock(elapsed)).font(.headline.monospacedDigit()).foregroundStyle(Style.text)
                 .identifier(.workoutElapsed)
-            Spacer()
-            HeartRateChip().frame(width: count > 1 ? 72 : 116, height: 40, alignment: .trailing)
         }
         .padding(.horizontal, Space.page)
         .padding(.bottom, Space.s)

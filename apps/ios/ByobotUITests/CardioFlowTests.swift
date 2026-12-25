@@ -36,6 +36,7 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertTrue(caption.waitForExistence(timeout: 15))
         XCTAssertFalse(driver.find("workout.clock_total").exists, "a cardio-only start opens on the run, not the overview")
         XCTAssertEqual(caption.label, "WARM-UP")
+        assertStopwatchOnTheRight()
         XCTAssertEqual(driver.find("cardio.target.pace").label, "PACE, 8:51 / mi")
         driver.shot("11 cardio warm-up")
         driver.tap("cardio.end")
@@ -106,6 +107,8 @@ final class CardioFlowTests: XCTestCase {
         let caption = driver.find("cardio.caption")
         XCTAssertTrue(caption.waitForExistence(timeout: 15), "the run starts at once")
         XCTAssertEqual(caption.label, "TREADMILL RUN")
+        XCTAssertTrue(driver.find("workout.next").exists, "a mixed workout keeps its page counter and next page")
+        assertStopwatchOnTheRight()
         driver.shot("21 mixed run")
         driver.tap("workout.next")
         let top = driver.restingTop("workout.page_title", label: "Goblet Squat")
@@ -165,6 +168,19 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertFalse(driver.find("workout.clock_total").exists, "the overview stays closed")
         XCTAssertFalse(driver.find("workout.continue").exists)
         XCTAssertTrue(driver.find("workout.overview").exists)
+        assertStopwatchOnTheRight()
         driver.shot("18 cardio-only from today")
+    }
+
+    /// The workout clock sits on the trailing edge of the top bar, with or without a page counter.
+    private func assertStopwatchOnTheRight() {
+        let elapsed = driver.find("workout.elapsed")
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
+        let overview = driver.find("workout.overview")
+        XCTAssertTrue(overview.exists)
+        XCTAssertGreaterThan(elapsed.frame.minX, overview.frame.maxX)
+        XCTAssertGreaterThan(elapsed.frame.minX, driver.app.frame.midX, "\(elapsed.frame)")
+        XCTAssertEqual(elapsed.frame.maxX, driver.app.frame.maxX - 20, accuracy: 12,
+                       "the stopwatch is right-aligned: \(elapsed.frame) in \(driver.app.frame)")
     }
 }
