@@ -153,9 +153,10 @@ public actor Core {
     }
 
     /// Swaps for `activityId`, ranked by the muscles they share and the equipment at `location`.
-    public func alternatives(to activityId: String, at location: String?) throws -> [Alternative] {
+    public func alternatives(to activityId: String, at location: String?, limit: Int? = nil) throws -> [Alternative] {
         var args: [String: JSONValue] = ["activity": .string(activityId)]
         if let location { args["location"] = .string(location) }
+        if let limit { args["limit"] = .number(Double(limit)) }
         return try JSONDecoder().decode(Items<Alternative>.self, from: run("swap list", args)).items
     }
 

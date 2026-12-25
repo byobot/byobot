@@ -104,6 +104,11 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("workout.swap.walking_lunge")
         let cancel = driver.find("swap.cancel")
         XCTAssertTrue(cancel.waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.find("swap.alternative.barbell_front_squat").waitForExistence(timeout: 15),
+                      "a swap that isn't already in the workout")
+        XCTAssertFalse(driver.find("swap.alternative.barbell_back_squat").exists,
+                       "Barbell Back Squat is already in the workout")
+        XCTAssertFalse(driver.find("swap.alternative.goblet_squat").exists, "Goblet Squat is already a warm-up drill")
         driver.shot("55 swaps")
         let pixels = try Pixels(cancel.frame)
         XCTAssertTrue(pixels.hasWhite() && !pixels.hasPink, "Cancel is in the text color")

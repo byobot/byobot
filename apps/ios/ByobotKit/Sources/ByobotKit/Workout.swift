@@ -65,6 +65,15 @@ public struct Workout: Sendable {
     public func activity(_ id: String) -> Activity? { library.first { $0.id == id } }
     public func name(_ id: String) -> String { activity(id)?.name ?? id }
 
+    /// Ranked swaps that can stand in for `activityId`: none already in this workout, including warm-up drills, and
+    /// not the activity it was planned as. `limit` keeps the first of those.
+    public func replacements(_ ranked: [Alternative], swapping activityId: String, plannedActivityId: String? = nil,
+                             limit: Int? = nil) -> [Alternative] {
+        let taken = Set(slots.map(\.activityId) + [activityId] + [plannedActivityId].compactMap { $0 })
+        let left = ranked.filter { !taken.contains($0.id) }
+        return limit.map { Array(left.prefix($0)) } ?? left
+    }
+
     public var exercises: [Exercise] {
         session.blocks.flatMap { block in
             block.efforts.map { effort in
