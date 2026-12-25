@@ -25,7 +25,7 @@ final class SampleFlowTests: XCTestCase {
                        "as far above the tab bar as the bar is above the bottom: \(start.frame), \(tab), \(driver.app.frame)")
     }
 
-    func testLoggingASetAndFinishingTheSession() {
+    func testLoggingASetAndFinishingTheSession() throws {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
         XCTAssertTrue(driver.find("workout.warm_up").waitForExistence(timeout: 15))
@@ -43,8 +43,10 @@ final class SampleFlowTests: XCTestCase {
         driver.tapShowing("workout.effort.solid")
         XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 10))
         driver.shot("06 rest")
+        try assertHairlineAboveRest(hidden: true)
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
+        try assertHairlineAboveRest(hidden: false)
         driver.page(to: "workout.finish")
         driver.shot("07 finish")
         driver.tapShowing("workout.finish")
@@ -114,6 +116,24 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("summary.sets").waitForExistence(timeout: 15))
         driver.shot("56 summary")
         XCTAssertTrue(driver.app.staticTexts["Done!"].exists)
+    }
+
+    /// The hairline under the logged set sits on the rest pill's rounded top, so it goes while rest runs and comes back after.
+    private func assertHairlineAboveRest(hidden: Bool) throws {
+        let logged = driver.find("workout.set_row.demo_lower_squat_1")
+        XCTAssertTrue(logged.waitForExistence(timeout: 10))
+        let x = logged.frame.minX + 1
+        if hidden {
+            let rest = driver.find("workout.rest")
+            XCTAssertTrue(rest.exists)
+            let edge = try Pixels(CGRect(x: x, y: rest.frame.minY - 2, width: 10, height: 2)).brightness
+            let row = try Pixels(CGRect(x: x, y: rest.frame.minY - 12, width: 10, height: 2)).brightness
+            XCTAssertEqual(edge, row, accuracy: 8, "the hairline above the rest pill")
+        } else {
+            let edge = try Pixels(CGRect(x: x, y: logged.frame.maxY - 2, width: 10, height: 2)).brightness
+            let row = try Pixels(CGRect(x: x, y: logged.frame.midY, width: 10, height: 2)).brightness
+            XCTAssertGreaterThan(abs(edge - row), 6, "the hairline under the logged set")
+        }
     }
 
     func testASwapShowsWhatItTookThePlaceOf() {
