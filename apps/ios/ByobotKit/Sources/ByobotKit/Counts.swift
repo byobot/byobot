@@ -12,6 +12,18 @@ extension Workout {
 
     public var cardio: [CardioPlan] { stations.compactMap { CardioPlan($0, in: self) } }
 
+    /// Working sets still to log. Warm-up drills and warm-up sets are left out.
+    public var remainingWorkingSets: Int {
+        stations.filter { $0.kind != .warmUp && $0.kind != .cardio }.flatMap(\.working)
+            .filter { $0.logged == nil }.count
+    }
+
+    /// Cardio whose steps aren't all logged, including a warm-up or a cool-down.
+    public var unfinishedCardio: [CardioPlan] { cardio.filter { !$0.station.done } }
+
+    /// A working set or a cardio step is still to do. Unfinished warm-ups alone don't count.
+    public var unfinished: Bool { remainingWorkingSets > 0 || !unfinishedCardio.isEmpty }
+
     /// `5 exercises · 16 sets`, `6 intervals · about 52 min`, or `15 min cardio · 2 exercises · 6 sets`.
     public var size: String {
         let sets = self.sets.total
