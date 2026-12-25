@@ -1,7 +1,6 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import SwiftUI
-import UIKit
 
 extension View {
     /// Asks whether to save this workout's changes to `planName` for future workouts.
@@ -22,9 +21,10 @@ private struct SaveChangesSheet: View {
     let save: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var height: CGFloat = 240
-    @State private var bottomInset: CGFloat = 0
+    @State private var laidOut: CGFloat = 0
+    @State private var added: CGFloat = 0
 
-    private var inset: CGFloat { max(bottomInset, Self.windowBottomInset) }
+    private var detent: CGFloat { max(height - added, 1) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -48,33 +48,33 @@ private struct SaveChangesSheet: View {
         .fixedSize(horizontal: false, vertical: true)
         .background {
             GeometryReader { box in
-                Color.clear
-                    .preference(key: SaveChangesHeight.self, value: box.size.height)
-                    .preference(key: SaveChangesInset.self, value: box.safeAreaInsets.bottom)
+                Color.clear.preference(key: SaveChangesHeight.self, value: box.size.height)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             GeometryReader { box in
-                Color.clear.preference(key: SaveChangesInset.self, value: box.safeAreaInsets.bottom)
+                Color.clear.preference(key: SaveChangesLaidOut.self, value: box.size.height)
             }
         }
         .onPreferenceChange(SaveChangesHeight.self) { next in
             if next > 0 { height = next }
+            captureAdded()
         }
-        .onPreferenceChange(SaveChangesInset.self) { bottomInset = max(bottomInset, $0) }
+        .onPreferenceChange(SaveChangesLaidOut.self) { next in
+            if next > 0 { laidOut = next }
+            captureAdded()
+        }
         .ignoresSafeArea(edges: .bottom)
-        .presentationDetents([.height(max(height - inset, 1))])
+        .presentationDetents([.height(detent)])
         .accessibilityElement(children: .contain)
         .identifier(.saveChangesSheet)
     }
 
-    private static var windowBottomInset: CGFloat {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)?
-            .safeAreaInsets.bottom ?? 0
+    private func captureAdded() {
+        if added == 0 && height > 0 && laidOut > height + 1 {
+            added = laidOut - height
+        }
     }
 }
 
@@ -85,7 +85,7 @@ private struct SaveChangesHeight: PreferenceKey {
     }
 }
 
-private struct SaveChangesInset: PreferenceKey {
+private struct SaveChangesLaidOut: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
