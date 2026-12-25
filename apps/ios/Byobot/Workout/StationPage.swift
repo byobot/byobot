@@ -7,7 +7,6 @@ import SwiftUI
 struct StationPage: View {
     let workout: Workout
     let station: Station
-    let now: Date
     let resting: Bool
     @Binding var warmUpSkipped: Bool
     let swap: (Swapping) -> Void
@@ -15,9 +14,9 @@ struct StationPage: View {
 
     var body: some View {
         if station.kind == .warmUp {
-            WarmUpPage(workout: workout, station: station, now: now, skipped: $warmUpSkipped, skip: skip)
+            WarmUpPage(workout: workout, station: station, skipped: $warmUpSkipped, skip: skip)
         } else {
-            ExercisePage(workout: workout, station: station, now: now, resting: resting, swap: swap)
+            ExercisePage(workout: workout, station: station, resting: resting, swap: swap)
         }
     }
 }
@@ -28,7 +27,6 @@ private struct ExercisePage: View {
     @AppStorage(EffortScale.storageKey) private var scale = EffortScale.feel
     let workout: Workout
     let station: Station
-    let now: Date
     let resting: Bool
     let swap: (Swapping) -> Void
     /// A set you tapped to change.
@@ -90,10 +88,10 @@ private struct ExercisePage: View {
                 List {
                     ForEach(rowsBefore(target)) { row($0, target: target) }
                     if resting, station.next != nil {
-                        RestPillRow(now: now).plainRow().id("rest")
+                        RestPillRow().plainRow().id("rest")
                     }
                     if let clock {
-                        ClockPill(clock: clock.phases, elapsed: now.timeIntervalSince(clock.running.startedAt))
+                        ClockPill(clock: clock.phases, startedAt: clock.running.startedAt)
                             .plainRow()
                             .id("card")
                     } else if let target {
@@ -620,11 +618,10 @@ private struct RoundRow: View {
 /// The rest between sets, as a row in the page's list.
 private struct RestPillRow: View {
     @EnvironmentObject var model: AppModel
-    let now: Date
 
     var body: some View {
         if let rest = model.rest {
-            RestPill(rest: rest, now: now)
+            RestPill(rest: rest)
                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                         removal: .scale(scale: 0.9, anchor: .top).combined(with: .opacity)))
         }
@@ -634,32 +631,35 @@ private struct RestPillRow: View {
 /// A hold's or an interval block's time left in its phase, draining like the rest.
 private struct ClockPill: View {
     let clock: IntervalClock
-    let elapsed: TimeInterval
+    let startedAt: Date
 
     var body: some View {
-        if let position = clock.position(elapsed: elapsed) {
-            let phase = clock.phases[position.index]
-            let left = phase.seconds > 0 ? position.remaining / phase.seconds : 0
-            VStack(spacing: 6) {
-                Text(title(phase)).label().foregroundStyle(Style.tertiary).identifier(.workoutClockPhase)
-                Text(Format.clock(position.remaining))
-                    .font(.system(size: 36, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Style.text)
-                    .identifier(.workoutClockRemaining)
-                if phase.slot.rounds > 1 {
-                    Text("Round \(phase.slot.round) of \(phase.slot.rounds)").font(.footnote).foregroundStyle(Style.secondary)
+        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            let elapsed = context.date.timeIntervalSince(startedAt)
+            if let position = clock.position(elapsed: elapsed) {
+                let phase = clock.phases[position.index]
+                let left = phase.seconds > 0 ? position.remaining / phase.seconds : 0
+                VStack(spacing: 6) {
+                    Text(title(phase)).label().foregroundStyle(Style.tertiary).identifier(.workoutClockPhase)
+                    Text(Format.clock(position.remaining))
+                        .font(.system(size: 36, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Style.text)
+                        .identifier(.workoutClockRemaining)
+                    if phase.slot.rounds > 1 {
+                        Text("Round \(phase.slot.round) of \(phase.slot.rounds)").font(.footnote).foregroundStyle(Style.secondary)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, minHeight: 112)
-            .background(alignment: .leading) {
-                GeometryReader { box in
-                    Rectangle().fill(Style.drain).frame(width: box.size.width * left)
-                        .animation(.linear(duration: 0.25), value: left)
+                .frame(maxWidth: .infinity, minHeight: 112)
+                .background(alignment: .leading) {
+                    GeometryReader { box in
+                        Rectangle().fill(Style.drain).frame(width: box.size.width * left)
+                            .animation(.linear(duration: 0.25), value: left)
+                    }
                 }
+                .background(Style.surface)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .identifier(.workoutClock)
             }
-            .background(Style.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            .identifier(.workoutClock)
         }
     }
 

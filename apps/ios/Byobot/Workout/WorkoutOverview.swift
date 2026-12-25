@@ -10,7 +10,6 @@ struct WorkoutOverview: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
     let editable: Bool
-    let now: Date
     let warmUpSkipped: Bool
     let open: (String?) -> Void
     let swap: (Swapping) -> Void
@@ -29,7 +28,7 @@ struct WorkoutOverview: View {
         let warmUp = stations.first { $0.kind == .warmUp }
         let rows = workout.rows
         List {
-            WorkoutClock(workout: workout, now: now)
+            WorkoutClock(workout: workout)
                 .listRowInsets(EdgeInsets(top: Space.s, leading: Space.page, bottom: 0, trailing: Space.page))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -170,23 +169,24 @@ struct WorkoutOverview: View {
 private struct WorkoutClock: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
-    let now: Date
 
     var body: some View {
         if workout.running, let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) {
             let onClock = workout.stations.first?.kind == .cardio
             let first = onClock ? start : workout.slots.filter { !$0.isWarmUp }.compactMap { $0.logged?.performedAt }
                 .compactMap(Timestamp.date).min()
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(first == nil ? "Warm-up" : "Workout").label().foregroundStyle(Style.tertiary)
-                Text(Format.clock(now.timeIntervalSince(first ?? start)))
-                    .font(.system(size: 64, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Style.text)
-                    .identifier(.workoutClockTotal)
-                if let first, !onClock {
-                    Text("Warm-up \(Format.clock(first.timeIntervalSince(start)))")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(Style.secondary)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(first == nil ? "Warm-up" : "Workout").label().foregroundStyle(Style.tertiary)
+                    Text(Format.clock(context.date.timeIntervalSince(first ?? start)))
+                        .font(.system(size: 64, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Style.text)
+                        .identifier(.workoutClockTotal)
+                    if let first, !onClock {
+                        Text("Warm-up \(Format.clock(first.timeIntervalSince(start)))")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Style.secondary)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

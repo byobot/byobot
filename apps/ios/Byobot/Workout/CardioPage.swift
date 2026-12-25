@@ -10,7 +10,6 @@ struct CardioPage: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
     let plan: CardioPlan
-    let now: Date
     let resting: Bool
     /// The lifts that follow.
     let after: [Station]
@@ -23,8 +22,14 @@ struct CardioPage: View {
     private var onClock: CardioStep? { model.cardioClock.flatMap { plan.step($0.slotId) } }
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            page(at: context.date)
+        }
+    }
+
+    private func page(at now: Date) -> some View {
         let clock = onClock == nil ? nil : model.cardioClock
-        VStack(spacing: Space.s) {
+        return VStack(spacing: Space.s) {
             Text(plan.name).font(.title3.bold()).foregroundStyle(Style.text).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .identifier(.workoutPageTitle)
@@ -33,7 +38,7 @@ struct CardioPage: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if resting, let rest = model.rest {
-                RestPill(rest: rest, now: now)
+                RestPill(rest: rest)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else if let step {
                 StepCard(step: step, elapsed: clock?.elapsed(at: now) ?? 0, paused: clock?.isPaused ?? false)
