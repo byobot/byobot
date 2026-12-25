@@ -60,6 +60,24 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("09 progress, warm-up left out")
     }
 
+    func testSwipeMovesBetweenExercisePages() {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"), "the warm-up comes first")
+        driver.app.swipeUp()
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
+                        "a swipe up lands on the next exercise")
+        driver.shot("20 swipe to the squat")
+        driver.app.swipeDown()
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"),
+                        "a swipe down lands on the page before")
+        driver.shot("21 swipe back to the warm-up")
+        driver.tapShowing("workout.next")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
+                        "the next page's name still moves the pager")
+    }
+
     func testEachPageComesToRestWhereASwipeLeavesIt() throws {
         continueAfterFailure = true
         driver.launch("sample", dark: true)

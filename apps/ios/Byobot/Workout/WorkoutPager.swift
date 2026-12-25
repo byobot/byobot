@@ -3,6 +3,11 @@
 import ByobotKit
 import SwiftUI
 
+/// Which workout page is showing. Held as a class so a swipe can change it without rebuilding the overview behind.
+final class PagerSelection: ObservableObject {
+    @Published var id: String?
+}
+
 /// The workout one page at a time: swipe up for the next exercise or run, down for the one before, the overview a tap
 /// away at the top, and the next page's name at the bottom. A page is as tall as the space between those two, which never
 /// changes, so it always comes to rest filling it. Bars that come and go, like the rest's, are part of their page.
@@ -11,8 +16,7 @@ struct WorkoutPager: View {
 
     @EnvironmentObject var model: AppModel
     let workout: Workout
-    @Binding var page: String?
-    let now: Date
+    let selection: PagerSelection
     @Binding var warmUpSkipped: Bool
     let overview: () -> Void
     let swap: (Swapping) -> Void
@@ -27,89 +31,53 @@ struct WorkoutPager: View {
     var body: some View {
         let stations = workout.stations
         let ids = Self.pages(workout)
-        let current = page.flatMap { id in ids.firstIndex(of: id) } ?? 0
         VStack(spacing: 0) {
-            topBar(current: current, count: ids.count)
+            PagerTopBar(workout: workout, selection: selection, overview: overview)
             GeometryReader { box in
-                ScrollView(.vertical) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
-                            filling(box.size.height, station.id) {
-                                stationPage(station, after: Array(stations.dropFirst(index + 1)))
-                            }
-                        }
-                        if ids.last == Self.finishPage {
-                            filling(box.size.height, Self.finishPage) {
-                                FinishPage(workout: workout, now: now, finish: finish)
-                            }
-                        }
-                    }
-                    .scrollTargetLayout()
-                }
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $page)
-                .scrollIndicators(.hidden)
+                WorkoutPageStack(workout: workout, selection: selection, height: box.size.height,
+                                 warmUpSkipped: $warmUpSkipped, swap: swap, finish: finish,
+                                 go: { go(after: $0) })
             }
-            if ids.count > 1 { nextButton(ids: ids, current: current) }
+            if ids.count > 1 { PagerNextButton(workout: workout, selection: selection) }
         }
-        .overlay(alignment: .trailing) { if ids.count > 1 { rail(ids: ids, current: current) } }
+        .overlay(alignment: .trailing) { if ids.count > 1 { PagerRail(workout: workout, selection: selection) } }
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, 120) }
         .finishCheck(on: model.finishes)
         .background(Style.background)
         .onAppear {
-            if page == nil || !ids.contains(page ?? "") { page = ids.first }
+            if selection.id == nil || !ids.contains(selection.id ?? "") { selection.id = ids.first }
             model.arrive()
         }
-        .onChange(of: page) { model.arrive() }
         .onChange(of: stations.map(\.done)) { before, after in
-            guard let page, let i = stations.firstIndex(where: { $0.id == page }), stations[i].kind != .cardio,
-                  i < before.count, i < after.count, !before[i], after[i] else { return }
+            guard let page = selection.id, let i = stations.firstIndex(where: { $0.id == page }),
+                  stations[i].kind != .cardio, i < before.count, i < after.count, !before[i], after[i] else { return }
             Task {
                 try? await Task.sleep(for: .milliseconds(650))
-                if self.page == page { go(after: page) }
+                if selection.id == page { go(after: page) }
             }
         }
-    }
-
-    /// The page `id` with its bars under it, `height` tall whichever of them show.
-    private func filling<Page: View>(_ height: CGFloat, _ id: String, @ViewBuilder page: () -> Page) -> some View {
-        VStack(spacing: 0) {
-            page()
-            bars(on: id)
-        }
-        .frame(height: height)
-        .id(id)
-    }
-
-    @ViewBuilder
-    private func stationPage(_ station: Station, after: [Station]) -> some View {
-        if let plan = CardioPlan(station, in: workout) {
-            CardioPage(workout: workout, plan: plan, now: now, resting: restPage == station.id,
-                       after: after.filter { !$0.done }, next: { go(after: station.id) }, finish: finish)
-        } else {
-            StationPage(workout: workout, station: station, now: now, resting: restPage == station.id,
-                        warmUpSkipped: $warmUpSkipped, swap: swap, skip: { go(after: station.id) })
-        }
-    }
-
-    /// The page the rest is on: the one it follows while that has a set left, else the one with the next set to do.
-    private var restPage: String? {
-        guard let rest = model.rest else { return nil }
-        if let last = rest.after.flatMap(workout.station(of:)), last.next != nil { return last.id }
-        return workout.next.flatMap { workout.station(of: $0.id)?.id }
     }
 
     private func go(after id: String) {
         let ids = Self.pages(workout)
         guard let i = ids.firstIndex(of: id), i + 1 < ids.count else { return }
-        withAnimation(Motion.change) { page = ids[i + 1] }
+        withAnimation(Motion.change) { selection.id = ids[i + 1] }
     }
+}
 
-    @ViewBuilder
-    private func topBar(current: Int, count: Int) -> some View {
+/// The count, the clock and the heart rate, redrawn when the page changes.
+private struct PagerTopBar: View {
+    @EnvironmentObject var model: AppModel
+    let workout: Workout
+    @ObservedObject var selection: PagerSelection
+    let overview: () -> Void
+
+    var body: some View {
+        let ids = WorkoutPager.pages(workout)
+        let current = selection.id.flatMap { id in ids.firstIndex(of: id) } ?? 0
         HStack(spacing: 10) {
             Button(action: overview) {
-                Label(count > 1 ? "\(current + 1)/\(count)" : "Overview", systemImage: "square.grid.2x2")
+                Label(ids.count > 1 ? "\(current + 1)/\(ids.count)" : "Overview", systemImage: "square.grid.2x2")
                     .font(.subheadline.weight(.medium).monospacedDigit())
                     .foregroundStyle(Style.text)
                     .padding(.horizontal, 14)
@@ -120,53 +88,42 @@ struct WorkoutPager: View {
             .accessibilityLabel("All exercises")
             .identifier(.workoutOverview)
             Spacer()
-            Text(Format.clock(elapsed)).font(.headline.monospacedDigit()).foregroundStyle(Style.text)
-                .identifier(.workoutElapsed)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(Format.clock(elapsed(at: context.date))).font(.headline.monospacedDigit()).foregroundStyle(Style.text)
+                    .identifier(.workoutElapsed)
+            }
             Spacer()
-            HeartRateChip().frame(width: count > 1 ? 72 : 116, height: 40, alignment: .trailing)
+            HeartRateChip().frame(width: ids.count > 1 ? 72 : 116, height: 40, alignment: .trailing)
         }
         .padding(.horizontal, Space.page)
         .padding(.bottom, Space.s)
+        .onChange(of: selection.id) { model.arrive() }
     }
 
     /// Time since the first working set, else since the start, as in a workout that starts with cardio.
-    private var elapsed: TimeInterval {
+    private func elapsed(at now: Date) -> TimeInterval {
         guard let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) else { return 0 }
         if workout.stations.first?.kind == .cardio { return now.timeIntervalSince(start) }
         let first = workout.slots.filter { !$0.isWarmUp }.compactMap { $0.logged?.performedAt }
             .compactMap(Timestamp.date).min()
         return now.timeIntervalSince(first ?? start)
     }
+}
 
-    /// At the foot of the page `id`: the cardio under way on another, and its rest's buttons.
-    private func bars(on id: String) -> some View {
-        VStack(spacing: 0) {
-            if let (plan, step) = model.cardioStep, plan.station.id != id {
-                CardioBar(plan: plan, step: step, now: now) {
-                    withAnimation(Motion.change) { page = plan.station.id }
-                }
-                .padding(.top, Space.s)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            if restPage == id {
-                RestBar(onAdd: { model.addRest() }, onSkip: { withAnimation(Motion.change) { model.endRest() } })
-                    .padding(.top, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .padding(.horizontal, Space.page)
-        .animation(Motion.change, value: model.rest != nil)
-    }
+/// The next page's name, to tap; the last page keeps its space.
+private struct PagerNextButton: View {
+    let workout: Workout
+    @ObservedObject var selection: PagerSelection
 
-    /// The next page's name, to tap; the last page keeps its space.
-    @ViewBuilder
-    private func nextButton(ids: [String], current: Int) -> some View {
+    var body: some View {
+        let ids = WorkoutPager.pages(workout)
+        let current = selection.id.flatMap { id in ids.firstIndex(of: id) } ?? 0
         if current + 1 < ids.count {
             let next = ids[current + 1]
             Button {
-                withAnimation(Motion.change) { page = next }
+                withAnimation(Motion.change) { selection.id = next }
             } label: {
-                Label(nextName(next), systemImage: "arrow.up")
+                Label(pagerName(next, in: workout), systemImage: "arrow.up")
                     .font(.subheadline)
                     .foregroundStyle(Style.secondary)
                     .lineLimit(1)
@@ -181,21 +138,22 @@ struct WorkoutPager: View {
             Color.clear.frame(height: 56)
         }
     }
+}
 
-    private func nextName(_ id: String) -> String {
-        guard let station = workout.stations.first(where: { $0.id == id }) else { return "Finish" }
-        return WorkoutNames.title(station, in: workout)
-    }
+private struct PagerRail: View {
+    let workout: Workout
+    @ObservedObject var selection: PagerSelection
 
-    @ViewBuilder
-    private func rail(ids: [String], current: Int) -> some View {
+    var body: some View {
+        let ids = WorkoutPager.pages(workout)
+        let current = selection.id.flatMap { id in ids.firstIndex(of: id) } ?? 0
         let stations = workout.stations
         VStack(spacing: 6) {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 let on = index == current
                 let done = stations.first { $0.id == id }?.done ?? false
                 Button {
-                    withAnimation(Motion.change) { page = id }
+                    withAnimation(Motion.change) { selection.id = id }
                 } label: {
                     RoundedRectangle(cornerRadius: 3)
                         .fill(on ? Style.accent : (done ? Style.success : Style.raised))
@@ -203,10 +161,98 @@ struct WorkoutPager: View {
                         .frame(width: 16, height: 22)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Go to \(nextName(id))")
+                .accessibilityLabel("Go to \(pagerName(id, in: workout))")
             }
         }
         .padding(.trailing, 4)
+    }
+}
+
+private func pagerName(_ id: String, in workout: Workout) -> String {
+    guard let station = workout.stations.first(where: { $0.id == id }) else { return "Finish" }
+    return WorkoutNames.title(station, in: workout)
+}
+
+/// The paging scroll itself. It reads the selection only as the scroll position, so a clock tick never lands here.
+private struct WorkoutPageStack: View {
+    @EnvironmentObject var model: AppModel
+    let workout: Workout
+    @ObservedObject var selection: PagerSelection
+    let height: CGFloat
+    @Binding var warmUpSkipped: Bool
+    let swap: (Swapping) -> Void
+    let finish: () -> Void
+    let go: (String) -> Void
+
+    var body: some View {
+        let stations = workout.stations
+        let ids = WorkoutPager.pages(workout)
+        ScrollView(.vertical) {
+            VStack(spacing: 0) {
+                ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
+                    filling(station.id) {
+                        stationPage(station, after: Array(stations.dropFirst(index + 1)))
+                    }
+                }
+                if ids.last == WorkoutPager.finishPage {
+                    filling(WorkoutPager.finishPage) {
+                        FinishPage(workout: workout, finish: finish)
+                    }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $selection.id)
+        .scrollIndicators(.hidden)
+    }
+
+    /// The page `id` with its bars under it, `height` tall whichever of them show.
+    private func filling<Page: View>(_ id: String, @ViewBuilder page: () -> Page) -> some View {
+        VStack(spacing: 0) {
+            page()
+            bars(on: id)
+        }
+        .frame(height: height)
+        .id(id)
+    }
+
+    @ViewBuilder
+    private func stationPage(_ station: Station, after: [Station]) -> some View {
+        if let plan = CardioPlan(station, in: workout) {
+            CardioPage(workout: workout, plan: plan, resting: restPage == station.id,
+                       after: after.filter { !$0.done }, next: { go(station.id) }, finish: finish)
+        } else {
+            StationPage(workout: workout, station: station, resting: restPage == station.id,
+                        warmUpSkipped: $warmUpSkipped, swap: swap, skip: { go(station.id) })
+        }
+    }
+
+    /// The page the rest is on: the one it follows while that has a set left, else the one with the next set to do.
+    private var restPage: String? {
+        guard let rest = model.rest else { return nil }
+        if let last = rest.after.flatMap(workout.station(of:)), last.next != nil { return last.id }
+        return workout.next.flatMap { workout.station(of: $0.id)?.id }
+    }
+
+    /// At the foot of the page `id`: the cardio under way on another, and its rest's buttons.
+    private func bars(on id: String) -> some View {
+        VStack(spacing: 0) {
+            if let (plan, step) = model.cardioStep, plan.station.id != id {
+                CardioBar(plan: plan, step: step) {
+                    withAnimation(Motion.change) { selection.id = plan.station.id }
+                }
+                .padding(.top, Space.s)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if restPage == id {
+                RestBar(onAdd: { model.addRest() }, onSkip: { withAnimation(Motion.change) { model.endRest() } })
+                    .padding(.top, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, Space.page)
+        .animation(Motion.change, value: model.rest != nil)
     }
 }
 
@@ -215,30 +261,31 @@ private struct CardioBar: View {
     @EnvironmentObject var model: AppModel
     let plan: CardioPlan
     let step: CardioStep
-    let now: Date
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: Space.m) {
-                Circle().fill(Style.accent).frame(width: 8, height: 8)
-                Text(plan.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Spacer(minLength: 0)
-                Text(time).font(.subheadline.weight(.semibold).monospacedDigit())
-                Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).foregroundStyle(Style.secondary)
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                HStack(spacing: Space.m) {
+                    Circle().fill(Style.accent).frame(width: 8, height: 8)
+                    Text(plan.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(time(at: context.date)).font(.subheadline.weight(.semibold).monospacedDigit())
+                    Image(systemName: "chevron.up").font(.footnote.weight(.semibold)).foregroundStyle(Style.secondary)
+                }
+                .foregroundStyle(Style.text)
+                .padding(.horizontal, Space.l)
+                .frame(height: 48)
+                .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(Style.text)
-            .padding(.horizontal, Space.l)
-            .frame(height: 48)
-            .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .identifier(.cardioBar)
     }
 
-    private var time: String {
+    private func time(at now: Date) -> String {
         guard let clock = model.cardioClock else { return "" }
         if let rest = model.rest, rest.endsAt == clock.startedAt {
             return "Rest " + CardioFormat.clock(rest.remaining(at: now).rounded(.up))
@@ -251,7 +298,6 @@ private struct CardioBar: View {
 private struct FinishPage: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
-    let now: Date
     let finish: () -> Void
 
     var body: some View {
@@ -272,7 +318,9 @@ private struct FinishPage: View {
                 .foregroundStyle(Style.text)
             HStack(spacing: 10) {
                 StatTile(label: "Sets", value: "\(done.count)", of: "\(working.count)")
-                StatTile(label: "Time", value: Format.clock(elapsed))
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    StatTile(label: "Time", value: Format.clock(elapsed(at: context.date)))
+                }
                 StatTile(label: "Volume", value: volume > 0 ? Self.compact(volume) : "–")
             }
             Button(action: finish) {
@@ -286,7 +334,7 @@ private struct FinishPage: View {
         .padding(.horizontal, Space.page)
     }
 
-    private var elapsed: TimeInterval {
+    private func elapsed(at now: Date) -> TimeInterval {
         guard let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) else { return 0 }
         return now.timeIntervalSince(start)
     }
