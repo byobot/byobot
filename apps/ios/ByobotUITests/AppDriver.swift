@@ -157,4 +157,10 @@ final class AppDriver: NSObject {
         test.wait(for: [exp], timeout: timeout)
     }
 
+    /// Confirm ending a workout that still has sets or cardio to do.
+    func finishAnywayIfAsked() {
+        let anyway = find("finish.anyway")
+        if anyway.waitForExistence(timeout: 3) { anyway.tap() }
+    }
+
 }

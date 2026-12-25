@@ -58,6 +58,7 @@ final class FirstWorkoutTests: XCTestCase {
         if driver.find("workout.rest_skip").waitForExistence(timeout: 10) { driver.tap("workout.rest_skip") }
         driver.page(to: "workout.finish")
         driver.tapShowing("workout.finish")
+        driver.finishAnywayIfAsked()
         XCTAssertTrue(driver.find("save_changes.question").waitForExistence(timeout: 10), "the agent changed the workout")
         driver.shot("6 keep the changes?")
         driver.tap("save_changes.once")

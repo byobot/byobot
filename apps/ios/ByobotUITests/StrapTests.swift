@@ -30,6 +30,7 @@ final class StrapTests: XCTestCase {
 
         driver.tap("cardio.pause")
         driver.tap("cardio.finish")
+        driver.finishAnywayIfAsked()
         XCTAssertTrue(driver.find("cardio.summary_heading").waitForExistence(timeout: 15))
         let average = driver.find("cardio.summary_heart_rate")
         XCTAssertTrue(average.exists)

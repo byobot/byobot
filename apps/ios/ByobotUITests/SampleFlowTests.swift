@@ -48,6 +48,7 @@ final class SampleFlowTests: XCTestCase {
         driver.page(to: "workout.finish")
         driver.shot("07 finish")
         driver.tapShowing("workout.finish")
+        driver.finishAnywayIfAsked()
         let sets = driver.find("summary.sets")
         XCTAssertTrue(sets.waitForExistence(timeout: 15))
         XCTAssertEqual(sets.label, "2/10")
@@ -111,9 +112,32 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("workout.continue")
         driver.page(to: "workout.finish")
         driver.tapShowing("workout.finish")
+        driver.finishAnywayIfAsked()
         XCTAssertTrue(driver.find("summary.sets").waitForExistence(timeout: 15))
         driver.shot("56 summary")
         XCTAssertTrue(driver.app.staticTexts["Done!"].exists)
+    }
+
+    func testFinishingEarlyAsksThenKeepsGoingOrEnds() {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        driver.page(to: "workout.finish")
+        driver.tapShowing("workout.finish")
+        let question = driver.find("finish.question")
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "sets still to do")
+        XCTAssertTrue(driver.find("finish.unfinished").label.contains("sets are still unfinished"),
+                      driver.find("finish.unfinished").label)
+        driver.shot("17 unfinished warning")
+        driver.tap("finish.keep_going")
+        driver.gone("finish.question")
+        XCTAssertNotNil(driver.showing("workout.finish"), "Keep going stays in the workout")
+        driver.tapShowing("workout.finish")
+        XCTAssertTrue(driver.find("finish.anyway").waitForExistence(timeout: 10))
+        driver.tap("finish.anyway")
+        XCTAssertTrue(driver.find("summary.sets").waitForExistence(timeout: 15))
+        driver.shot("18 finished anyway")
+        driver.tap("summary.close")
     }
 
     func testASwapShowsWhatItTookThePlaceOf() {
