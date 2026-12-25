@@ -29,6 +29,11 @@ final class CardioTests: XCTestCase {
     /// The workout's one run.
     func plan(_ workout: Workout) throws -> CardioPlan { try XCTUnwrap(workout.cardio.first) }
 
+    func testATrackSessionIsCardioOnly() {
+        XCTAssertTrue(track().cardioOnly)
+        XCTAssertEqual(track().stations.map(\.kind), [.cardio])
+    }
+
     func testEveryStepOfATrackSessionInOrder() throws {
         let plan = try self.plan(track())
         XCTAssertEqual(plan.steps.map(\.caption),

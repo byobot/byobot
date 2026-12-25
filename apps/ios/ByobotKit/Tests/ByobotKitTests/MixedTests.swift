@@ -40,6 +40,7 @@ final class MixedTests: XCTestCase {
 
     func testARunIsOnePageAmongTheLifts() {
         let first = workout([easy, run, squat, pair])
+        XCTAssertFalse(first.cardioOnly)
         XCTAssertEqual(first.stations.map(\.kind), [.cardio, .exercise, .superset])
         XCTAssertEqual(first.stations[0].blocks.map(\.id), ["b_easy", "b_run"])
         XCTAssertEqual(first.rows.map(\.id), ["b_easy", "b_run", "b_squat", "b_pair"])
