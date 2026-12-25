@@ -132,6 +132,7 @@ enum AccessibilityId: String {
 
     case addItem = "add.item"
     case addCancel = "add.cancel"
+    case saveChangesSheet = "save_changes.sheet"
     case saveChangesQuestion = "save_changes.question"
     case saveChangesOnce = "save_changes.once"
     case saveChangesSave = "save_changes.save"

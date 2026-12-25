@@ -77,6 +77,8 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("cardio.resume").waitForExistence(timeout: 10))
         driver.shot("16 cardio paused")
         driver.tap("cardio.finish")
+        driver.saveChangesSheetFits()
+        driver.shot("16 keep the changes?")
         driver.tap("save_changes.once")
         let heading = driver.find("cardio.summary_heading")
         XCTAssertTrue(heading.waitForExistence(timeout: 15))
