@@ -60,6 +60,52 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("09 progress, warm-up left out")
     }
 
+    func testTheSetCardKeepsClearOfTheSetList() {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        XCTAssertTrue(driver.find("workout.warm_up").waitForExistence(timeout: 15))
+        driver.tap("workout.continue")
+        driver.tapShowing("workout.timer")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
+                        "the squat page once the warm-up is done")
+        driver.shot("04 card above the set list")
+        assertCardClearOfList(below: "workout.set_row.demo_lower_squat_2")
+        logAndSkipRest()
+        driver.shot("04 card between logged and remaining sets")
+        assertCardClearOfList(above: "workout.set_row.demo_lower_squat_1", below: "workout.set_row.demo_lower_squat_3")
+        logAndSkipRest()
+        driver.shot("04 card above + Set")
+        assertCardClearOfList(above: "workout.set_row.demo_lower_squat_2", below: "workout.add_set")
+    }
+
+    private func logAndSkipRest() {
+        driver.tapShowing("workout.log_set")
+        driver.tapShowing("workout.effort.solid")
+        XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 10))
+        driver.tap("workout.rest_skip")
+        driver.gone("workout.rest")
+    }
+
+    /// The set card keeps `Space.m` from a logged row above it and from the next row or `+ Set` below.
+    private func assertCardClearOfList(above: String? = nil, below: String) {
+        let card = driver.showing("workout.set_card")
+        XCTAssertNotNil(card, "workout.set_card")
+        if let above {
+            let row = driver.showing(above)
+            XCTAssertNotNil(row, above)
+            if let card, let row {
+                XCTAssertGreaterThanOrEqual(card.frame.minY - row.frame.maxY, 12,
+                                            "\(above) to the card: \(row.frame) \(card.frame)")
+            }
+        }
+        let next = driver.showing(below)
+        XCTAssertNotNil(next, below)
+        if let card, let next {
+            XCTAssertGreaterThanOrEqual(next.frame.minY - card.frame.maxY, 12,
+                                        "the card to \(below): \(card.frame) \(next.frame)")
+        }
+    }
+
     func testEachPageComesToRestWhereASwipeLeavesIt() throws {
         continueAfterFailure = true
         driver.launch("sample", dark: true)
