@@ -102,7 +102,10 @@ private struct ExercisePage: View {
                     card(target)
                         .overlay {
                             if resting, editing == nil, station.next != nil, let rest = model.rest {
-                                RestPill(rest: rest, now: now, fills: true)
+                                GeometryReader { box in
+                                    RestPill(rest: rest, now: now, fills: true)
+                                        .frame(width: box.size.width, height: box.size.height)
+                                }
                             }
                         }
                         .plainRow()

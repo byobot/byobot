@@ -66,6 +66,7 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("workout.continue")
         driver.tapShowing("workout.timer")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"))
+        let title = try XCTUnwrap(driver.showing("workout.page_title", label: "Barbell Back Squat")).frame
         let label = try XCTUnwrap(driver.showing("workout.set_label")).frame
         let weight = try XCTUnwrap(driver.showing("workout.weight")).frame
         let log = try XCTUnwrap(driver.showing("workout.log_set")).frame
@@ -87,8 +88,12 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 10))
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         let rest = try XCTUnwrap(driver.showing("workout.rest")).frame
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.page_title", label: "Barbell Back Squat")).frame.minY,
+                       title.minY, accuracy: 1, "the title while resting")
         XCTAssertLessThanOrEqual(rest.minY, label.minY, "the rest covers the card")
+        XCTAssertGreaterThan(rest.minY, title.maxY, "the rest stays under the title")
         XCTAssertGreaterThan(rest.height, 150, "the rest fills the card")
+        XCTAssertLessThan(rest.height, 250, "the rest keeps the card's height")
         XCTAssertEqual(try XCTUnwrap(driver.showing("workout.rest_skip")).frame.minY, log.minY, accuracy: 1,
                        "Skip rest where Log set was")
         XCTAssertEqual(try XCTUnwrap(driver.showing("workout.rest_skip")).frame.height, log.height, accuracy: 1)
