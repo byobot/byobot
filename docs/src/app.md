@@ -32,7 +32,7 @@ One session can hold a run and lifts. The run is a page among the exercises. Dra
 
 **Continue** opens a page for each exercise. Swipe up for the next one and down for the one before. The grid button at the top goes back to the overview. A superset shares one page with a row for each round.
 
-The set to do sits on a card. Tap the weight or the reps to type them, or use the buttons under them. A change carries to the sets after it. **Log set** then asks how the set felt: **Easy**, **Solid** or **Failure**. These save reps in reserve. Settings can switch them to RIR or RPE numbers. The rest starts by itself above the card. **+30s** moves the timer and **Skip rest** ends it. The app saves the rest you actually took.
+The set to do sits on a card. Tap the weight or the reps to type them, or use the buttons under them. A change carries to the sets after it. **Log set** then asks how the set felt: **Easy**, **Solid** or **Failure**. These save reps in reserve. Settings can switch them to RIR or RPE numbers. The rest starts by itself on that card, and **+30s** and **Skip rest** take the place of the effort choices. The app saves the rest you actually took.
 
 Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warm-up set** adds one before the working sets.
 

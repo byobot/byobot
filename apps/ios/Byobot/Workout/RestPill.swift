@@ -7,6 +7,7 @@ import SwiftUI
 struct RestPill: View {
     let rest: Countdown
     let now: Date
+    var fills = false
 
     var body: some View {
         let left = rest.seconds > 0 ? rest.remaining(at: now) / rest.seconds : 0
@@ -17,7 +18,7 @@ struct RestPill: View {
                 .foregroundStyle(Style.text)
         }
         .padding(.top, 2)
-        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: 84)
+        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: fills ? .infinity : 84)
         .background(alignment: .leading) {
             GeometryReader { box in
                 Rectangle().fill(Style.drain).frame(width: box.size.width * left)
@@ -40,13 +41,13 @@ struct RestBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Button(action: onAdd) { Text("+30s") }
-                .buttonStyle(BarButtonStyle(prominent: false, height: 64, radius: 20))
+                .buttonStyle(BarButtonStyle(prominent: false))
                 .accessibilityLabel("30 more seconds")
                 .identifier(.workoutRestAdd)
             Button(action: onSkip) {
                 Label("Skip rest", systemImage: "forward.end.fill")
             }
-            .buttonStyle(BarButtonStyle(prominent: true, height: 64, radius: 20))
+            .buttonStyle(BarButtonStyle(prominent: true))
             .identifier(.workoutRestSkip)
         }
     }
