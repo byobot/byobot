@@ -70,6 +70,7 @@ struct SettingsView: View {
                     Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts. It never reads nutrition or cycle tracking. Where byobot connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
                 }
                 ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
+                if model.server != nil { SignInKeySection() }
             }
         }
         .navigationTitle("Settings")
@@ -196,7 +197,7 @@ private struct WebPage: UIViewControllerRepresentable {
     }
 }
 
-/// The server's admin makes an account for someone, and shares the link where they set its password.
+/// The server's admin makes an account for someone, and shares the link that gives them their sign-in key.
 private struct InviteSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -213,7 +214,7 @@ private struct InviteSheet: View {
                         Text(link.absoluteString).textSelection(.enabled).identifier(.inviteLink)
                         ShareLink("Share the link", item: link).identifier(.inviteShare)
                     } footer: {
-                        Text("\(name) opens it within a week to set a password, then signs in to this server from the byobot app.")
+                        Text("\(name) opens it within a week to get their sign-in key, then signs in to this server from the byobot app.")
                     }
                 } else {
                     Section {

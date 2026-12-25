@@ -69,7 +69,7 @@ fn an_older_install_refuses_to_edit_a_record_a_newer_one_changed() {
 }
 
 fn open(scratch: &Scratch) -> byobot_core::error::Result<Store> {
-    Store::open(&scratch.0.join("byobot.db"), Options::new().unwrap())
+    Store::open(scratch.0.join("byobot.db"), Options::new().unwrap())
 }
 
 #[test]

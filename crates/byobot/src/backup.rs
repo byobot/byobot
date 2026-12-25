@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use crate::host::{accounts, logbooks};
 use byobot_core::error::Error;
 use byobot_core::table::Store;
 use serde_json::{Value, json};
@@ -70,33 +71,66 @@ pub fn backup(root: &Path, dir: &Path) -> Result<Value, Error> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut made, 0o700);
     io(made.create(partial), partial)?;
-    let mut copies = vec![("host.db".into(), root.join("host.db"))];
-    let default = Home { root: root.into(), dir: root.into(), profile: None };
-    copies.push(("byobot.db".into(), default.store_path()));
-    for name in profiles(root) {
-        let rel = Path::new("profiles").join(&name);
-        copies.push((rel.join("byobot.db"), Home::named(root, &name).store_path()));
-    }
-    let mut stores = vec![];
-    for (rel, from) in copies.iter().filter(|(_, from)| from.is_file()) {
-        let to = partial.join(rel);
-        let copied = to
-            .parent()
-            .map_or(Ok(()), |p| made.recursive(true).create(p))
-            .map_err(|e| e.to_string())
-            .and_then(|()| vacuum_into(from, &to).map_err(|e| e.to_string()));
-        if let Err(e) = copied {
+    made.recursive(true);
+    let (stores, skipped) = match copy_all(root, partial, &made) {
+        Ok(copied) => copied,
+        Err(e) => {
             let _ = std::fs::remove_dir_all(partial);
-            return Err(Error::Store(format!("{}: {e}", tilde(from))));
+            return Err(e);
         }
-        stores.push(rel.display().to_string());
-    }
+    };
     io(std::fs::rename(partial, dir), dir)?;
     Ok(json!({
         "path": tilde(dir),
         "copied": stores,
-        "note": "A copy holds whole logbooks; keep it private. Sign in to services such as WHOOP again after a restore.",
+        "skipped": skipped,
+        "note": "A copy holds whole logbooks, and those of a server's accounts stay locked in it; keep it private. After \
+                 a restore, sign in again everywhere, to services such as WHOOP too.",
     }))
+}
+
+/// How often the accounts are copied again when a logbook moved meanwhile.
+const TRIES: usize = 3;
+
+/// Copy every database under `root` into `to`, and name them. A server's accounts come first, so a logbook that moves
+/// before its turn is noticed, and the accounts are copied again. One that can't be copied is named, and the others are.
+fn copy_all(root: &Path, to: &Path, made: &std::fs::DirBuilder) -> Result<(Vec<String>, Vec<String>), Error> {
+    let mut stores = vec![];
+    let mut plain = vec![("byobot.db".into(), root.join("byobot.db"))];
+    for name in profiles(root) {
+        let rel = Path::new("profiles").join(&name);
+        plain.push((rel.join("byobot.db"), Home::named(root, &name).store_path()));
+        io(made.create(to.join(rel)), to)?;
+    }
+    for (rel, from) in plain.iter().filter(|(_, from)| from.is_file()) {
+        vacuum_into(from, &to.join(rel)).map_err(|e| Error::Store(format!("{}: {e}", tilde(from))))?;
+        stores.push(rel.display().to_string());
+    }
+    let (host, copy) = (root.join("host.db"), to.join("host.db"));
+    if !host.is_file() {
+        return Ok((stores, vec![]));
+    }
+    let mut skipped = vec![];
+    for _ in 0..TRIES {
+        let _ = std::fs::remove_file(&copy);
+        vacuum_into(&host, &copy).map_err(|e| Error::Store(format!("{}: {e}", tilde(&host))))?;
+        let (mut locked, mut missed) = (vec![], vec![]);
+        for (name, file) in accounts::for_backup(&copy)? {
+            let rel = Path::new("profiles").join(name).join(file);
+            match logbooks::copy(&root.join(&rel), &to.join(&rel)) {
+                Ok(true) => locked.push(rel.display().to_string()),
+                Ok(false) => missed.push(format!("{} isn't there", rel.display())),
+                Err(e) => missed.push(format!("{}: {e}", rel.display())),
+            }
+        }
+        if missed.is_empty() || missed == skipped {
+            stores.push("host.db".into());
+            stores.extend(locked);
+            return Ok((stores, missed));
+        }
+        skipped = missed;
+    }
+    Err(Error::Busy("the logbooks kept moving while they were copied; run the backup again".into()))
 }
 
 /// A consistent, compacted copy of the SQLite database at `from`, read as one transaction while others write.

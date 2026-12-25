@@ -7,6 +7,13 @@ use crate::error::Result;
 use crate::ids::hex;
 use crate::store::{Outcome, Store};
 
+/// The head of the server's `store` when it holds anything that a phone of the same store, which sent `start_over`,
+/// neither pulled nor said to leave.
+pub fn unseen(store: &Store, phone: &Value) -> Result<Option<Value>> {
+    let seen = |head: &Value| phone["head"] == *head && phone["pulled"] == head["seq"];
+    Ok(head(store)?.filter(|head| phone["store_id"] == store.store_id() && !seen(head)))
+}
+
 /// Take what a phone sends and answer with up to `limit` events it hasn't pulled. A phone that names no store has
 /// never synced and is sent this store's key; a phone of another store is told so. Every event goes through the
 /// same checks as any other, so a well-formed erase from a replica of this store is always taken.

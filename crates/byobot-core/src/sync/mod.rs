@@ -9,8 +9,8 @@ use std::ops::ControlFlow;
 
 use serde_json::{Value, json};
 
-pub use client::{Applied, apply, refused, request, synced, unsent};
-pub use server::serve;
+pub use client::{Applied, apply, refused, request, start_over, synced, unsent};
+pub use server::{serve, unseen};
 
 use crate::contract::sync_errors;
 use crate::error::{Result, invalid};

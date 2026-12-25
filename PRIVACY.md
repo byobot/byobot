@@ -5,7 +5,8 @@ byobot's maintainers receive none of your data. byobot collects no analytics.
 ## Where your data is stored
 
 - Your logbook is kept in the byobot store you set up on a computer or server you choose. The iPhone app keeps its own copy on the phone and leaves it out of the phone's backups.
-- On a server each account reaches only its own store. Whoever runs the server can read every store on it. Passwords and the tokens that phones and assistants hold are kept only as hashes.
+- On a server each account reaches only its own logbook. Each logbook is locked with its own key. The server keeps no copy of that key that it can open by itself. Your sign-in key opens it and so do the phones and agents you let in. Whoever runs the server can't read a logbook from its disk or its backups. They can see usernames, the names of the apps you let in, when those were used and how big a logbook is.
+- The server opens your logbook while it answers you or one of your apps. Someone who changed the server's program could read it then. Use a server run by someone you trust or [run your own](https://docs.byobot.app/self-host.html).
 - An export holds the whole logbook and the store's key. Keep it private.
 
 ## Other services

@@ -1,5 +1,6 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import notify
 import XCTest
 
 /// `feature_map.json`, for the launch arguments the debug app accepts and each tab's title.
@@ -48,6 +49,44 @@ final class AppDriver: NSObject {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), id, file: file, line: line)
         for _ in 0..<6 where !element.isHittable { app.swipeUp() }
         element.tap()
+    }
+
+    /// Give the simulator a face to know, before the app launches.
+    func enrollFace() {
+        let name = "com.apple.BiometricKit.enrollmentChanged"
+        var token = NOTIFY_TOKEN_INVALID
+        notify_register_check(name, &token)
+        notify_set_state(token, 1)
+        notify_post(name)
+    }
+
+    /// Show Face ID that face once it asks, and see that the app did what it was for.
+    func showFace(file: StaticString = #filePath, line: UInt = #line) {
+        face("match", file: file, line: line)
+        RunLoop.current.run(until: Date().addingTimeInterval(5))
+        XCTAssertFalse(find("alert.ok").exists, message(), file: file, line: line)
+    }
+
+    /// Show Face ID another face, and cancel when iOS offers another try.
+    func showAnotherFace(file: StaticString = #filePath, line: UInt = #line) {
+        face("nomatch", file: file, line: line)
+        let cancel = Self.system.buttons["com.apple.localauthentication.ax.authentication.button.cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15), "iOS says it's another face", file: file, line: line)
+        cancel.tap()
+    }
+
+    private static let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    /// The simulator's Face ID breaks when it's shown a face while it still starts, so this waits until it asks.
+    private func face(_ which: String, file: StaticString, line: UInt) {
+        XCTAssertTrue(Self.system.staticTexts["Face ID"].firstMatch.waitForExistence(timeout: 30), "Face ID asks", file: file, line: line)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        notify_post("com.apple.BiometricKit_Sim.pearl.\(which)")
+    }
+
+    /// What the app's alert says. SwiftUI drops an identifier on an alert's text, so only its button has one.
+    func message() -> String {
+        app.alerts.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: ": ")
     }
 
     /// `name` is a key of the map's `tabs` object: today, week or progress.

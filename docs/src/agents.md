@@ -22,11 +22,11 @@ Add `"--profile", "NAME"` to the arguments to use a profile other than the defau
 
 An agent that runs somewhere else (such as Claude on the web or on your phone) connects to your server. Add `https://byobot.example.com/mcp` as a custom connector with your server's address in place of `byobot.example.com`.
 
-Your agent opens your server's sign-in page the first time. Sign in with your username and password. The agent can only read your logbook unless you tick **Also let it make changes**. The page names the app that's asking and says where you'll go back to. Only allow it if you just started connecting that app.
+Your agent opens your server's sign-in page the first time. Sign in with your username and sign-in key. The agent can only read your logbook unless you tick **Also let it make changes**. The page names the app that's asking and says where you'll go back to. Only allow it if you just started connecting that app.
 
 On a server an agent can reach only your own logbook. It can also give you a link to connect WHOOP. A few commands that only make sense on your own computer aren't available there. Importing a logbook from a file is one.
 
-Run `byobot --profile NAME app list` on the server to see the apps you've allowed. `byobot --profile NAME app remove ID` removes one. Setting a new password signs them all out.
+Run `byobot --profile NAME app list` on the server to see the apps you've allowed. `byobot --profile NAME app remove ID` removes one. **Lock everyone out and start fresh** in the app's Settings signs them all out.
 
 ## Over HTTP
 

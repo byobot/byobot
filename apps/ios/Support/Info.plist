@@ -30,6 +30,8 @@
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>byobot reads your heart rate strap during a workout, to show your heart rate and save its average with each set.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>byobot checks that it's you before it changes your sign-in key or your server's copy of your logbook.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>byobot reads your body measurements, heart, activity, mobility, vitals, sleep and workouts, to keep them in byobot with your training. It never reads nutrition or cycle tracking.</string>
 	<key>NSHealthUpdateUsageDescription</key>

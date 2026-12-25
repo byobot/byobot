@@ -805,7 +805,7 @@ fn query_and_describe_read_the_store() {
     assert!(refused.contains("query refused"), "{refused}");
     let long =
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000000) SELECT count(*) FROM n";
-    let stopped = query::query(&s.dir.0.join("a.db"), long, 10, 0.05).unwrap_err().to_string();
+    let stopped = query::query(s.dir.0.join("a.db"), long, 10, 0.05).unwrap_err().to_string();
     assert!(stopped.starts_with("query stopped after 0.05 s"), "{stopped}");
     let all = s.run("describe", json!({}));
     assert!(all.is_object());

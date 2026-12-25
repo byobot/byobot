@@ -60,7 +60,7 @@ sudo systemctl enable --now byobot
 sudo systemctl restart caddy
 ```
 
-Caddy gets a certificate the first time someone opens `https://byobot.example.com`. The server keeps everything in `/var/lib/byobot` and logs to the journal: `journalctl -u byobot`. The log shows wrong passwords and each app someone approves.
+Caddy gets a certificate the first time someone opens `https://byobot.example.com`. The server keeps everything in `/var/lib/byobot` and logs to the journal: `journalctl -u byobot`. The log shows wrong sign-in keys and each app someone approves.
 
 The commands below run as the byobot user on that home. Give that a short name for this shell:
 
@@ -76,13 +76,7 @@ Make your own account first:
 byobot-server --profile alex account invite
 ```
 
-Open the link it prints and set your password. Then make the account the server's admin:
-
-```bash
-byobot-server --profile alex account admin
-```
-
-If you tried byobot on your computer first, you can move that logbook into your account now. Do it before you sign in from the app. On your computer run `byobot export byobot-export.jsonl` and copy the file to the server. The file holds your whole logbook and the key that protects it. Restore it into your account and then delete both copies:
+If you tried byobot on your computer first, you can move that logbook over. Do it before you open the link. On your computer run `byobot export byobot-export.jsonl` and copy the file to the server. The file holds your whole logbook and the key that protects it. Restore it and then delete both copies:
 
 ```bash
 sudo install -o byobot -m 0600 byobot-export.jsonl /var/lib/byobot/byobot-export.jsonl
@@ -90,9 +84,17 @@ byobot-server --profile alex restore /var/lib/byobot/byobot-export.jsonl
 sudo rm /var/lib/byobot/byobot-export.jsonl byobot-export.jsonl
 ```
 
-Sign in from the iPhone app with `https://byobot.example.com`. Then use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They set their password there and sign in from the app the same way. They add `https://byobot.example.com/mcp` to their agent as a connector. If someone forgets their password `byobot-server --profile alex account invite` makes a link that resets it and lasts a day. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
+Now open the link. It shows your sign-in key once. Save it in your password manager because nobody can get it back for you. Your logbook is locked from then on. It opens only for you and the apps you let in, so commands such as `byobot-server --profile alex list` stop working.
 
-A logbook on a server can grow to 1 GiB. A year of data is about 30 MB. A full one can still be read. Phones keep new entries to themselves until you make room with `byobot-server --profile alex erase`.
+Make the account the server's admin:
+
+```bash
+byobot-server --profile alex account admin
+```
+
+Sign in from the iPhone app with `https://byobot.example.com`. Then use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They get their sign-in key there and sign in from the app the same way. They add `https://byobot.example.com/mcp` to their agent as a connector. You can't open their logbook and you can't make them a new key. Someone who loses their key makes a new one with **New sign-in key** in the app's Settings on a phone that's still signed in. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
+
+A logbook on a server can grow to 1 GiB. A year of data is about 30 MB. A full one can still be read. Phones keep new entries to themselves after that.
 
 ## WHOOP
 
@@ -103,11 +105,11 @@ sudoedit /etc/byobot/host.env
 sudo systemctl restart byobot
 ```
 
-Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server imports from WHOOP for every connected account each hour. An account keeps one WHOOP. To change it run `byobot-server --profile alex disconnect whoop` first.
+Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server can open a logbook only while its person or one of their apps is connected. It imports from WHOOP then and at most once an hour. An account keeps one WHOOP. To change it disconnect the first in the app's Settings.
 
 ## Backups
 
-`byobot backup DIR` copies every account and its logbook into a new folder. It's safe to run while the server is up. The backup service runs it every hour and sends an encrypted copy to [restic](https://restic.net). restic keeps hourly copies for two days and daily copies for a month. Sign-ins to services such as WHOOP aren't copied.
+`byobot backup DIR` copies every account and its logbook into a new folder. The logbooks stay locked in it. Each one opens with the sign-in key its person had when the backup was made, so tell people to keep an old key for a month after they make a new one. It's safe to run while the server is up. The backup service runs it every hour and sends an encrypted copy to [restic](https://restic.net). restic keeps hourly copies for two days and daily copies for a month. Sign-ins to services such as WHOOP aren't copied.
 
 restic runs as its own user so the server can't read the secrets for your backups:
 
@@ -141,7 +143,7 @@ sudo mv /var/lib/byobot-restore/var/cache/byobot-backup/copy /var/lib/byobot
 sudo systemctl start byobot
 ```
 
-Then have each person connect WHOOP again. Remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once everything works. Test a restore once before you rely on the backups.
+Then have each person sign in again on their phone and in their agent and connect WHOOP again. Remove `/var/lib/byobot-before-restore` and `/var/lib/byobot-restore` once everything works. Test a restore once before you rely on the backups.
 
 ## Shell
 

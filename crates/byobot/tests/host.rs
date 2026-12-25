@@ -11,18 +11,20 @@
 
 mod support;
 
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use byobot_core::table::{self, Applied, BATCH, Store, apply, ingest_samples, request};
+use byobot_core::table::{self, Applied, BATCH, Store, apply, ingest_samples, request, start_over};
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::Home;
 
-const PASSWORD: &str = "correct horse battery";
 const RETURN: &str = "http://127.0.0.1:9/callback";
 /// Where a phone app returns: its own scheme, which only such an app has, so only it may sync.
 const PHONE: &str = "com.example.phone:/signin";
@@ -32,6 +34,8 @@ struct Server {
     child: Child,
     url: String,
     agent: ureq::Agent,
+    /// Each account's sign-in key, as its person saved it.
+    keys: Mutex<HashMap<String, String>>,
 }
 
 impl Server {
@@ -56,7 +60,7 @@ impl Server {
             .unwrap();
         let agent: ureq::Agent =
             ureq::Agent::config_builder().proxy(None).max_redirects(0).http_status_as_error(false).build().into();
-        let server = Server { child, url, agent };
+        let server = Server { child, url, agent, keys: Mutex::default() };
         let started = Instant::now();
         while server.get("/").0 != 200 {
             assert!(started.elapsed() < Duration::from_secs(10), "the server didn't start");
@@ -80,6 +84,10 @@ impl Server {
             return request.send_empty().unwrap();
         }
         headers.iter().fold(self.agent.get(url), |r, (k, v)| r.header(*k, *v)).call().unwrap()
+    }
+
+    fn key(&self, account: &str) -> String {
+        self.keys.lock().unwrap().get(account).cloned().unwrap_or_default()
     }
 
     fn form(&self, path: &str, fields: &[(&str, &str)]) -> ureq::http::Response<ureq::Body> {
@@ -158,18 +166,54 @@ impl Drop for Server {
 
 /// An account made from an invite, as its person would.
 fn account(home: &Home, server: &Server, name: &str) {
-    set_password(home, server, name, PASSWORD);
+    let invite = home.ok(&["--profile", name, "account", "invite"]);
+    open_link(server, name, invite["link"].as_str().unwrap());
 }
 
-fn set_password(home: &Home, server: &Server, name: &str, password: &str) {
-    let invite = home.ok(&["--profile", name, "account", "invite"]);
-    let link = invite["link"].as_str().unwrap();
+/// The sign-in key a link gives, saved from its first page and filled in on its second. A fresh start asks for the one
+/// before it first.
+fn open_link(server: &Server, name: &str, link: &str) -> String {
     let path = link.strip_prefix(&server.url).unwrap();
-    assert_eq!(server.get(path).0, 200);
-    let mut done = server.form(path, &[("password", password), ("again", password)]);
+    let (status, mut page) = server.get(path);
+    assert_eq!(status, 200, "{page}");
+    if page.contains("Lock everyone out") {
+        let mut asked = server.form(path, &[("step", "start"), ("password", &server.key(name))]);
+        page = asked.body_mut().read_to_string().unwrap();
+    }
+    let (key, made) = (between(&page, "<p class=\"key\">", "</p>"), between(&page, "name=\"made\" value=\"", "\""));
+    let ask = |step: &str, key: &str| {
+        let mut asked = server.form(path, &[("step", step), ("made", made), ("password", key)]);
+        (asked.status().as_u16(), asked.body_mut().read_to_string().unwrap())
+    };
+    let (status, asked) = ask("saved", key);
+    assert!(status == 200 && asked.contains(&format!("value=\"{name}\" readonly")) && !asked.contains(key), "{asked}");
+    let (_, again) = ask("finish", "mistyped");
+    assert!(again.contains("class=\"wrong\"") && !again.contains("all set"), "{again}");
+    let mut done = server.form(path, &[("step", "finish"), ("made", made), ("password", key)]);
     assert_eq!(done.status(), 200);
     assert!(done.body_mut().read_to_string().unwrap().contains("all set"));
-    assert_eq!(server.form(path, &[("password", password), ("again", password)]).status(), 404, "used once");
+    assert_eq!(server.form(path, &[("step", "finish"), ("made", made), ("password", key)]).status(), 404, "used once");
+    server.keys.lock().unwrap().insert(name.into(), key.into());
+    key.into()
+}
+
+fn between<'a>(text: &'a str, before: &str, after: &str) -> &'a str {
+    text.split_once(before).and_then(|(_, rest)| rest.split_once(after)).unwrap_or_else(|| panic!("{text}")).0
+}
+
+fn app_id(home: &Home, name: &str) -> String {
+    home.ok(&["--profile", name, "app", "list"])["apps"][0]["id"].as_str().unwrap().into()
+}
+
+/// The file `name`'s locked logbook is in.
+fn logbook(home: &Home, name: &str) -> PathBuf {
+    let files = std::fs::read_dir(home.0.join("profiles").join(name)).unwrap().map(|f| f.unwrap().path());
+    let mut locked: Vec<_> = files
+        .filter(|f| f.extension().is_some_and(|e| e == "db"))
+        .filter(|f| f.file_name().unwrap().to_str().unwrap().starts_with("locked-"))
+        .collect();
+    assert_eq!(locked.len(), 1, "{locked:?}");
+    locked.remove(0)
 }
 
 const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-long";
@@ -190,7 +234,7 @@ fn challenge() -> String {
 }
 
 /// The approval page's answer for app `id` signing in as `account`.
-fn approval(id: &str, account: &str, password: &str) -> String {
+fn approval(id: &str, account: &str, key: &str) -> String {
     let challenge = challenge();
     let fields = [
         ("client_id", id),
@@ -199,7 +243,7 @@ fn approval(id: &str, account: &str, password: &str) -> String {
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
         ("account", account),
-        ("password", password),
+        ("password", key),
         ("decision", "allow"),
     ];
     fields.iter().map(|(k, v)| format!("{k}={}", v.replace(' ', "+"))).collect::<Vec<_>>().join("&")
@@ -212,6 +256,7 @@ fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
     let id = id.as_str();
     let verifier = VERIFIER;
     let challenge = challenge();
+    let key = server.key(account);
     let mut fields = vec![
         ("client_id", id),
         ("redirect_uri", returns),
@@ -221,7 +266,7 @@ fn sign_in(server: &Server, account: &str, scope: &str) -> Value {
         ("state", "example-state"),
         ("scope", scope),
         ("account", account),
-        ("password", PASSWORD),
+        ("password", key.as_str()),
         ("decision", "allow"),
     ];
     if scope != "read" {
@@ -254,7 +299,7 @@ fn token(answer: &Value) -> &str {
 
 fn phone(home: &Home, name: &str) -> Store {
     std::fs::create_dir_all(&home.0).unwrap();
-    table::open(&home.0.join(format!("{name}.db"))).unwrap()
+    table::open(home.0.join(format!("{name}.db"))).unwrap()
 }
 
 fn effort(store: &mut Store, reps: i64) {
@@ -312,8 +357,7 @@ fn a_phone_syncs_with_its_account_through_lost_and_repeated_answers() {
     let listed = server.post("/api/list", Some(self::token(&token)), &json!({"kind": "effort"})).1;
     assert_eq!(listed["items"].as_array().unwrap().len(), 5, "{listed}");
 
-    drop(server);
-    assert_eq!(ids(&kept(&home)), ids(&phone));
+    assert_eq!(ids(&kept(&home, &server)), ids(&phone));
 }
 
 #[test]
@@ -659,7 +703,7 @@ fn every_served_command_keeps_to_its_own_account_and_its_app_s_access() {
     assert_eq!(server.post("/api/log", Some(token(&writer)), &own).0, 200, "the same id in another account");
     let events = |app: &Value| server.post("/api/list", Some(token(app)), &json!({"kind": "event"})).1;
     let before = events(&victim);
-    let store = home.0.join("profiles/guest_2/byobot.db");
+    let store = logbook(&home, "guest_2");
     let store = store.to_str().unwrap();
 
     for tool in SERVED {
@@ -691,7 +735,7 @@ fn a_query_reaches_only_its_own_store_and_stops_at_its_limits() {
     account(&home, &server, "guest");
     account(&home, &server, "guest_2");
     let app = sign_in(&server, "guest", "read write");
-    let other = home.0.join("profiles/guest_2/byobot.db");
+    let other = logbook(&home, "guest_2");
     let other = other.to_str().unwrap();
     let query = |sql: &str| server.post("/api/query", Some(token(&app)), &json!({"sql": sql}));
     for sql in [
@@ -776,7 +820,11 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
     assert!(refused.body_mut().read_to_string().unwrap().contains("may sync"), "only an app on its own scheme syncs");
     let code = || {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
-        let back = request.content_type("application/x-www-form-urlencoded").send(approval(&id, "guest", PASSWORD));
+        let back = request.content_type("application/x-www-form-urlencoded").send(approval(
+            &id,
+            "guest",
+            &server.key("guest"),
+        ));
         let to = back.unwrap().headers()["location"].to_str().unwrap().to_string();
         to.split(['?', '&']).find_map(|p| p.strip_prefix("code=")).unwrap().to_string()
     };
@@ -806,100 +854,279 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
 }
 
 #[test]
-fn ten_wrong_passwords_close_an_account_for_a_while() {
-    let home = Home::new();
-    let server = Server::start(&home);
-    account(&home, &server, "guest");
-    let id = register(&server, RETURN);
-    let attempt = |account: &str, password: &str| {
-        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
-        let body = approval(&id, account, password);
-        request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
-    };
-    let wrong: Vec<u16> = std::thread::scope(|s| {
-        let tries: Vec<_> = (0..30).map(|_| s.spawn(|| attempt("guest", "not the password"))).collect();
-        tries.into_iter().map(|t| t.join().unwrap()).collect()
-    });
-    assert_eq!(wrong.iter().filter(|&&s| s == 401).count(), 10, "tries at once count as tries: {wrong:?}");
-    assert_eq!(attempt("guest", PASSWORD), 429, "closed, even to the right password");
-    for _ in 0..10 {
-        assert_eq!(attempt("nobody", "not the password"), 401);
-    }
-    assert_eq!(attempt("nobody", "not the password"), 429, "an account that isn't there closes the same way");
-    let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
-    assert_eq!(log.matches("10 wrong passwords").count(), 2, "once for each account as it closes: {log}");
-    assert_eq!(log.matches("wrong password account=guest").count(), 10, "{log}");
-    assert!(!log.contains("nobody") && !log.contains("not the password"), "{log}");
-}
-
-#[test]
-fn a_new_password_opens_an_account_wrong_tries_closed() {
-    let home = Home::new();
-    let server = Server::start(&home);
-    account(&home, &server, "guest");
-    let id = register(&server, RETURN);
-    let attempt = |account: &str, password: &str| {
-        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
-        let body = approval(&id, account, password);
-        request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
-    };
-    for name in ["guest", "guest_2"] {
-        (0..10).for_each(|_| assert_eq!(attempt(name, "not the password"), 401));
-        assert_eq!(attempt(name, PASSWORD), 429);
-    }
-    set_password(&home, &server, "guest", "another horse battery");
-    assert_eq!(attempt("guest", "another horse battery"), 303);
-    assert_eq!(attempt("guest_2", PASSWORD), 429, "only the account it was for");
-}
-
-#[test]
-fn a_link_to_reset_a_password_says_so_and_retires_the_ones_before_it() {
+fn an_invite_gives_the_key_its_page_showed_and_only_to_someone_without_one() {
     let home = Home::new();
     let server = Server::start(&home);
     let link = |name: &str| {
         let made = home.ok(&["--profile", name, "account", "invite"]);
-        let path = made["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string();
-        (path, made["resets_password"].clone())
+        made["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
     };
-    let (invited, resets) = link("guest");
-    assert_eq!(resets, false);
-    assert!(server.get(&invited).1.contains("You're invited"));
-    account(&home, &server, "guest");
-    let (other, _) = link("guest_2");
-    let ((old, _), (new, resets)) = (link("guest"), link("guest"));
-    assert_eq!(resets, true);
-    let taken = [("password", "another horse battery"), ("again", "another horse battery")];
-    for old in [&invited, &old] {
-        assert_eq!((server.get(old).0, server.form(old, &taken).status().as_u16()), (404, 404), "a newer one is out");
+    let (old, new) = (link("guest"), link("guest"));
+    assert_eq!(server.get(&old).0, 404, "a newer one is out");
+    let shown = || {
+        let page = server.get(&new).1;
+        assert!(page.contains("username <strong>guest</strong>") && page.contains("Nobody can get it back"), "{page}");
+        let key = between(&page, "<p class=\"key\">", "</p>").to_string();
+        (key, between(&page, "name=\"made\" value=\"", "\"").to_string())
+    };
+    let ((first, _), (key, made)) = (shown(), shown());
+    assert_ne!(first, key, "each opening shows its own");
+    let finish = |key: &str, made: &str| {
+        let mut r = server.form(&new, &[("step", "finish"), ("made", made), ("password", key)]);
+        (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
+    };
+    for (key, made) in [("", made.as_str()), (&first, &made), ("chosen", "chosen"), ("chosen", "")] {
+        let page = finish(key, made).1;
+        assert!(!page.contains("all set") && !page.contains(&format!("value=\"{key}\"")), "{key} {made}: {page}");
     }
+    let other = link("guest_2");
+    let theirs = server.form(&other, &[("step", "finish"), ("made", &made), ("password", &key)]);
+    assert!(theirs.into_body().read_to_string().unwrap().contains("Save your sign-in key"), "another link's page");
+    assert_eq!(home.ok(&["account", "list"])["accounts"][0]["joined"], false);
+
+    assert!(finish(&key.to_uppercase().replace('-', " "), &made).1.contains("all set"));
+    server.keys.lock().unwrap().insert("guest".into(), key);
     sign_in(&server, "guest", "read");
-    let (status, page) = server.get(&new);
-    assert!(status == 200 && page.contains("resets the password of <strong>guest</strong>"), "{page}");
-    assert_eq!(server.get(&other).0, 200, "another account's link still works");
+    let again = home.err(&["--profile", "guest", "account", "invite"]);
+    assert_eq!(again["error"], "conflict", "nobody else replaces a key: {again}");
+}
+
+/// A link the phone asks for, to a new sign-in key or a fresh start.
+fn key_link(server: &Server, phone: &Value, fresh: bool) -> String {
+    let (status, link) = server.post("/account/key", Some(token(phone)), &json!({"fresh": fresh}));
+    assert_eq!(status, 200, "{link}");
+    link["link"].as_str().unwrap().into()
 }
 
 #[test]
-fn a_new_password_shuts_out_sign_ins_already_under_way() {
+fn a_phone_makes_a_new_key_that_the_old_one_can_cancel() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
+    let [reader, writer, phone] = ["read", "read write", "sync"].map(|scope| sign_in(&server, "guest", scope));
+    for app in [&reader, &writer] {
+        assert_eq!(server.post("/account/key", Some(token(app)), &json!({})).0, 403, "only the byobot app");
+        assert_eq!(server.post("/account/logbook", Some(token(app)), &json!({})).0, 403);
+    }
+    let old = server.key("guest");
+    let new = open_link(&server, "guest", &key_link(&server, &phone, false));
+    assert_ne!(old, new);
+    let works = |app: &Value| server.post("/api/status", Some(token(app)), &json!({})).0 == 200;
+    assert!(works(&reader) && works(&phone), "nobody is signed out");
+    assert!(server.read("/account", token(&phone)).1["sign_in_key_replaced_at"].is_string());
+    let twice = server.post("/account/key", Some(token(&phone)), &json!({}));
+    assert_eq!(twice.0, 409, "the old key keeps its week: {}", twice.1);
+    let thief = sign_in(&server, "guest", "read write");
+    let whoop = server.post("/api/connect_whoop", Some(token(&thief)), &json!({})).1["link"].clone();
+    let whoop = whoop.as_str().unwrap().strip_prefix(&server.url).unwrap();
+    assert_eq!(server.get(whoop).0, 200);
+    let fresh = key_link(&server, &phone, true);
+    let fresh = fresh.strip_prefix(&server.url).unwrap();
+    assert!(!server.get(fresh).1.contains("class=\"key\""), "a fresh start asks whose it is first");
+    let start =
+        |key: &str| server.form(fresh, &[("step", "start"), ("password", key)]).body_mut().read_to_string().unwrap();
+    for not_theirs in [new.as_str(), "", "guess"] {
+        assert!(!start(not_theirs).contains("class=\"key\""), "a phone's new key can't lock its person out");
+    }
+    assert!(start(&old).contains("class=\"key\""));
+
     let id = register(&server, RETURN);
-    let attempt = || {
+    let answer = |body: String| {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
-        let body = approval(&id, "guest", PASSWORD);
+        let mut r = request.content_type("application/x-www-form-urlencoded").send(body).unwrap();
+        (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
+    };
+    let replaced = |choice: &str| {
+        let (status, page) = answer(approval(&id, "guest", &old));
+        assert!(status == 200 && page.contains("Did you make a new sign-in key?") && !page.contains(&old), "{page}");
+        let made = between(&page, "name=\"made\" value=\"", "\"");
+        answer(format!("{}&made={made}&replaced={choice}", approval(&id, "", "")))
+    };
+    assert_eq!(answer(format!("{}&made=chosen&replaced=not_me", approval(&id, "guest", &old))).0, 400);
+    assert_eq!(replaced("me").0, 303);
+    assert!(works(&thief));
+    assert_eq!(replaced("not_me").0, 303);
+    assert!(!works(&thief) && !works(&phone) && !works(&reader), "everything signed in ends");
+    assert_eq!((server.get(whoop).0, server.get(fresh).0), (404, 404), "so do the links they made");
+    assert_eq!(answer(approval(&id, "guest", &new)).0, 401);
+    assert_eq!(answer(approval(&id, "guest", &old)).0, 303);
+}
+
+#[test]
+fn a_fresh_start_locks_everyone_out_and_keeps_the_logbook() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let lost = sign_in(&server, "guest", "sync");
+    let mut mine = phone(&home, "phone");
+    settle(&server, token(&lost), &mut mine);
+    (0..3).for_each(|reps| effort(&mut mine, reps));
+    settle(&server, token(&lost), &mut mine);
+    let (before, old) = (logbook(&home, "guest"), server.key("guest"));
+    let id = register(&server, RETURN);
+    let attempt = |key: &str| {
+        let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+        let body = approval(&id, "guest", key);
         request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status().as_u16()
     };
-    for _ in 0..3 {
-        set_password(&home, &server, "guest", PASSWORD);
-        std::thread::scope(|s| {
-            for _ in 0..3 {
-                s.spawn(|| while attempt() == 303 {});
-            }
-            std::thread::sleep(Duration::from_millis(300));
-            set_password(&home, &server, "guest", "another horse battery");
-        });
-        assert_eq!(home.ok(&["--profile", "guest", "app", "list"]), json!({"apps": []}));
+
+    let link = key_link(&server, &lost, true);
+    std::thread::scope(|s| {
+        for _ in 0..3 {
+            s.spawn(|| while attempt(&old) == 303 {});
+        }
+        open_link(&server, "guest", &link);
+    });
+    assert_eq!(home.ok(&["--profile", "guest", "app", "list"]), json!({"apps": []}), "sign-ins under way included");
+    assert_eq!(server.post("/api/status", Some(token(&lost)), &json!({})).0, 401);
+    assert!(!before.exists() && logbook(&home, "guest") != before);
+    assert_eq!(ids(&kept(&home, &server)), ids(&mine));
+}
+
+#[test]
+fn a_removed_phone_s_link_to_a_new_key_is_dead() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let lost = sign_in(&server, "guest", "sync");
+    let link = key_link(&server, &lost, false);
+    let path = link.strip_prefix(&server.url).unwrap();
+    assert_eq!(server.get(path).0, 200);
+    home.ok(&["--profile", "guest", "app", "remove", &app_id(&home, "guest")]);
+    assert_eq!(server.get(path).0, 404);
+}
+
+#[test]
+fn a_phone_starts_the_server_s_copy_over_from_its_own() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let (app, coach) = (sign_in(&server, "guest", "sync"), sign_in(&server, "guest", "read"));
+    let (mut mine, mut other) = (phone(&home, "phone"), phone(&home, "other"));
+    settle(&server, token(&app), &mut mine);
+    (0..700).for_each(|reps| effort(&mut mine, reps));
+    sample(&mut mine, "a1", 80.5);
+    settle(&server, token(&app), &mut mine);
+    settle(&server, token(&app), &mut other);
+    let writer = sign_in(&server, "guest", "read write");
+    let gym = json!({"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}});
+    assert_eq!(server.post("/api/log", Some(token(&writer)), &gym).0, 200);
+    let (status, behind) = server.post("/account/logbook", Some(token(&app)), &start_over(&mine, None).unwrap());
+    assert!(status == 200 && behind["started_over"] == false, "{status} {behind}");
+    settle(&server, token(&app), &mut mine);
+
+    let before = logbook(&home, "guest");
+    for wrong in [json!({}), json!({"store_id": "../guest", "store_key": "x"}), json!([])] {
+        assert_eq!(server.post("/account/logbook", Some(token(&app)), &wrong).0, 400, "{wrong}");
+        assert_eq!(logbook(&home, "guest"), before);
     }
+    std::fs::write(&before, [7u8; 4096]).unwrap();
+    assert_eq!(server.post("/api/status", Some(token(&coach)), &json!({})).0, 500, "the server's copy broke");
+    let (status, answer) = server.post("/account/logbook", Some(token(&app)), &start_over(&mine, None).unwrap());
+    assert_eq!((status, answer), (200, json!({"started_over": true})));
+    assert!(!before.exists());
+    effort(&mut mine, 1);
+    settle(&server, token(&app), &mut mine);
+    settle(&server, token(&app), &mut other);
+    assert_eq!(server.post("/api/status", Some(token(&coach)), &json!({})).0, 200, "apps stay signed in");
+    let kept = kept(&home, &server);
+    assert_eq!(ids(&mine).len(), 702 + 1);
+    for phone in [&mine, &other] {
+        assert_eq!((ids(phone), records(phone)), (ids(&kept), records(&kept)));
+    }
+}
+
+#[test]
+fn a_phone_that_never_took_an_erase_puts_back_what_it_erased() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let (app, thief) = (sign_in(&server, "guest", "sync"), sign_in(&server, "guest", "sync"));
+    let (mut mine, mut theirs) = (phone(&home, "phone"), phone(&home, "theirs"));
+    settle(&server, token(&app), &mut mine);
+    (0..3).for_each(|reps| effort(&mut mine, reps));
+    settle(&server, token(&app), &mut mine);
+    settle(&server, token(&thief), &mut theirs);
+    let kept_here = (ids(&mine), records(&mine));
+    let mut erase = |n: usize| {
+        for (effort, _) in theirs.records("effort").unwrap().into_iter().take(n) {
+            run(&mut theirs, "erase", json!({"kind": "effort", "id": effort.id}));
+        }
+        settle(&server, token(&thief), &mut theirs);
+    };
+    let from_mine = |leaving: Option<&Value>| {
+        let (status, answer) = server.post("/account/logbook", Some(token(&app)), &start_over(&mine, leaving).unwrap());
+        assert_eq!(status, 200, "{answer}");
+        answer
+    };
+    erase(1);
+    let first = from_mine(None);
+    assert_eq!(first["started_over"], false);
+    erase(2);
+    let since = from_mine(Some(&first["head"]));
+    assert_eq!(since["started_over"], false, "only what its person was told of is left");
+    assert_ne!(since["head"], first["head"]);
+    assert_eq!(from_mine(Some(&since["head"])), json!({"started_over": true}));
+    settle(&server, token(&app), &mut mine);
+    let kept = kept(&home, &server);
+    assert_eq!((ids(&kept), records(&kept)), kept_here);
+    assert!(kept.erased().unwrap().is_empty());
+}
+
+#[test]
+fn a_logbook_that_was_there_before_its_account_is_locked_when_its_person_joins() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    let squat = r#"{"activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 5}}}"#;
+    connect_whoop(&home, "guest");
+    home.ok(&["--profile", "guest", "log", "effort", squat]);
+    let before = home.ok(&["--profile", "guest", "list", "event"]);
+    let folder = home.0.join("profiles/guest");
+    account(&home, &server, "guest");
+    assert_eq!(logbook(&home, "guest").parent().unwrap(), folder);
+    assert!(!folder.join("byobot.db").exists(), "nothing readable stays behind");
+    assert!(!folder.join("credentials/whoop.json").exists());
+    let app = sign_in(&server, "guest", "sync");
+    assert_eq!(server.post("/api/list", Some(token(&app)), &json!({"kind": "event"})).1, before);
+    assert_eq!(server.read("/account", token(&app)).1["whoop"], "connected");
+    for refused in [&["list", "event"][..], &["init"], &["export", "copy.jsonl"], &["log", "effort", squat]] {
+        let e = home.err(&[&["--profile", "guest"], refused].concat());
+        assert!(e["message"].as_str().unwrap().contains("locked"), "{refused:?}: {e}");
+    }
+    assert!(!folder.join("byobot.db").exists());
+}
+
+/// Every file under `dir`.
+fn files(dir: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+    entries.flat_map(|p| if p.is_dir() { files(&p) } else { vec![p] }).collect()
+}
+
+#[test]
+fn nothing_a_server_s_owner_reads_on_its_disk_shows_a_logbook_or_opens_one() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let app = sign_in(&server, "guest", "read write");
+    const NOTE: &str = "Only guest knows this";
+    let gym = json!({"kind": "location", "id": "example_gym", "payload": {"name": NOTE}});
+    assert_eq!(server.post("/api/log", Some(token(&app)), &gym).0, 200);
+    let sql = "SELECT name FROM locations";
+    assert!(server.post("/api/query", Some(token(&app)), &json!({"sql": sql})).1.to_string().contains(NOTE));
+    let copy = Home::new();
+    home.ok(&["backup", copy.0.to_str().unwrap()]);
+    let secrets = [NOTE, "example_gym", &server.key("guest"), token(&app), app["refresh_token"].as_str().unwrap()];
+    let looked = [files(&home.0), files(&copy.0)].concat();
+    assert!(looked.len() > 5, "{looked:?}");
+    for file in looked {
+        let bytes = std::fs::read(&file).unwrap();
+        for secret in secrets {
+            let found = bytes.windows(secret.len()).any(|w| w.eq_ignore_ascii_case(secret.as_bytes()));
+            assert!(!found, "a secret is in {}", file.display());
+        }
+    }
+    let e = table::open(logbook(&home, "guest")).err().expect("no key, no logbook");
+    assert!(!e.to_string().contains(NOTE), "{e}");
 }
 
 #[test]
@@ -941,11 +1168,12 @@ fn a_backup_taken_while_serving_is_a_home_that_serves_again() {
 
     let credentials = home.0.join("profiles/guest/credentials");
     std::fs::create_dir_all(&credentials).unwrap();
-    std::fs::write(credentials.join("whoop.json"), "{}").unwrap();
+    std::fs::write(credentials.join("whoop.sealed"), "{}").unwrap();
     let copy = Home::new();
     let path = copy.0.to_str().unwrap();
     let out = home.ok(&["backup", path]);
-    assert_eq!(out["copied"], json!(["host.db", "profiles/guest/byobot.db"]));
+    let locked = logbook(&home, "guest");
+    assert_eq!(out["copied"], json!(["host.db", locked.strip_prefix(&home.0).unwrap()]));
     assert!(!std::path::Path::new(&format!("{path}.partial")).exists());
     assert!(!copy.0.join("profiles/guest/credentials").exists(), "sign-ins to services stay behind");
     #[cfg(unix)]
@@ -953,12 +1181,29 @@ fn a_backup_taken_while_serving_is_a_home_that_serves_again() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&copy.0).unwrap().permissions().mode() & 0o777, 0o700);
     }
-    assert_eq!(home.err(&["backup", path])["error"], "conflict");
+    assert_eq!((home.err(&["backup", path])["error"].clone(), out["skipped"].clone()), (json!("conflict"), json!([])));
+
+    account(&home, &server, "guest_2");
+    let slow = || while server.post("/api/query", Some(self::token(&token)), &json!({"sql": ENDLESS})).0 == 400 {};
+    std::thread::scope(|s| {
+        (0..2).for_each(|_| drop(s.spawn(slow)));
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::remove_file(logbook(&home, "guest_2")).unwrap();
+        let second = Home::new();
+        let out = home.ok(&["backup", second.0.to_str().unwrap()]);
+        assert_eq!(out["copied"].as_array().unwrap().len(), 2, "one account's slow queries hold up nobody's: {out}");
+        assert!(out["skipped"][0].as_str().unwrap().contains("guest_2"), "{out}");
+        home.ok(&["--profile", "guest", "app", "remove", &app_id(&home, "guest")]);
+    });
+    let keys = server.keys.lock().unwrap().clone();
     drop(server);
 
-    assert_eq!(copy.ok(&["--profile", "guest", "list", "location"])["items"][0]["name"], "Home");
     let restored = Server::start(&copy);
-    sign_in(&restored, "guest", "read");
+    assert_eq!(restored.post("/api/status", Some(self::token(&token)), &json!({})).0, 401, "a backup signs nobody in");
+    *restored.keys.lock().unwrap() = keys;
+    let again = sign_in(&restored, "guest", "read");
+    let listed = restored.post("/api/list", Some(self::token(&again)), &json!({"kind": "location"})).1;
+    assert_eq!(listed["items"][0]["name"], "Home");
 }
 
 #[test]
@@ -1040,22 +1285,22 @@ fn a_flood_behind_a_slow_query_is_turned_away_and_an_ordinary_crowd_isnt() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_log_shows_wrong_passwords_and_new_approvals() {
+fn the_log_shows_wrong_keys_and_new_approvals() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
     let id = register(&server, RETURN);
-    for (name, password) in [("guest", "not the password"), ("typed_in_the_wrong_box", "guest")] {
+    for (name, key) in [("guest", "not-the-key"), ("typed_in_the_wrong_box", "guest")] {
         let request = server.agent.post(format!("{}/oauth/authorize", server.url));
-        let body = approval(&id, name, password);
+        let body = approval(&id, name, key);
         assert_eq!(request.content_type("application/x-www-form-urlencoded").send(body).unwrap().status(), 401);
     }
     let app = sign_in(&server, "guest", "read write");
     let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
     let line = |what: &str| log.lines().find(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what}: {log}"));
-    assert!(line("wrong password").contains("account=guest app=\"Example coach\""), "{log}");
+    assert!(line("wrong sign-in key").contains("account=guest app=\"Example coach\""), "{log}");
     assert!(line("approved an app").contains("account=guest app=\"Example coach\" access=\"write\""), "{log}");
-    for secret in ["not the password", "typed_in_the_wrong_box", PASSWORD, token(&app), "example-state"] {
+    for secret in ["not-the-key", "typed_in_the_wrong_box", &server.key("guest"), token(&app), "example-state"] {
         assert!(!log.contains(secret), "{log}");
     }
 }
@@ -1106,40 +1351,17 @@ fn answers_nobody_reads_dont_pile_up() {
     }
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn password_checks_a_client_gives_up_on_dont_pile_up() {
-    let home = Home::new();
-    let server = Server::start(&home);
-    let threads = || server.proc("Threads:");
-    let id = register(&server, RETURN);
-    let before = threads();
-    for n in 0..100 {
-        let body = approval(&id, &format!("guest_{n}"), "not the password");
-        let request = format!(
-            "POST /oauth/authorize HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\
-             Content-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        let mut stream = TcpStream::connect(server.url.trim_start_matches("http://")).unwrap();
-        stream.write_all(request.as_bytes()).unwrap();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let during = threads();
-    assert!(during < before + 20, "{before} threads, then {during}: each check holds a thread and its memory");
-}
-
 #[test]
 fn the_log_says_what_failed_where_in_plain_text() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
     let token = sign_in(&server, "guest", "read");
-    std::fs::write(home.0.join("profiles/guest/byobot.db"), [7u8; 4096]).unwrap();
+    std::fs::write(logbook(&home, "guest"), [7u8; 4096]).unwrap();
     let (status, answer) = server.post("/api/status", Some(self::token(&token)), &json!({}));
     assert_eq!(status, 500, "{answer}");
     let log = std::fs::read_to_string(home.0.join("host.log")).unwrap();
-    let line = log.lines().find(|l| l.contains("not a database")).expect("the fault is logged");
+    let line = log.lines().find(|l| l.contains("is damaged")).expect("the fault is logged");
     assert!(!line.contains('\u{1b}'), "{line}");
     assert!(line.contains("account=guest") && line.contains("path=/api/status"), "{line}");
     assert!(!log.contains(self::token(&token)));
@@ -1152,9 +1374,11 @@ fn sample(store: &mut Store, id: &str, kg: f64) {
     ingest_samples(store, &[sample], &[]).unwrap();
 }
 
-/// The account's store as the server kept it.
-fn kept(home: &Home) -> Store {
-    table::open(&home.0.join("profiles/guest/byobot.db")).unwrap()
+/// Guest's whole logbook as the server keeps it, brought by another phone.
+fn kept(home: &Home, server: &Server) -> Store {
+    let mut copy = phone(home, "kept");
+    settle(server, token(&sign_in(server, "guest", "sync")), &mut copy);
+    copy
 }
 
 /// Each live record's current version and whether it's in conflict, and the erased records.
@@ -1182,7 +1406,7 @@ fn settle(server: &Server, token: &str, phone: &mut Store) {
 fn two_phones_and_an_imported_logbook_end_up_with_every_event() {
     let home = Home::new();
     let server = Server::start(&home);
-    account(&home, &server, "guest");
+    home.ok(&["--profile", "guest", "init"]);
     home.ok(&["--profile", "guest", "log", "location", "--id", "example_gym", r#"{"name": "Example gym"}"#]);
     let other = Home::new();
     let squat = r#"{"activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 5}}}"#;
@@ -1191,6 +1415,7 @@ fn two_phones_and_an_imported_logbook_end_up_with_every_event() {
     other.ok(&["export", file.to_str().unwrap()]);
     let import = ["--profile", "guest", "import", "logbook", file.to_str().unwrap()];
     assert_eq!(home.ok(&import)["events"], json!({"accepted": 1}));
+    account(&home, &server, "guest");
 
     let (mut a, mut b) = (phone(&home, "a"), phone(&home, "b"));
     let (ta, tb) = (sign_in(&server, "guest", "sync"), sign_in(&server, "guest", "sync"));
@@ -1217,8 +1442,7 @@ fn two_phones_and_an_imported_logbook_end_up_with_every_event() {
     settle(&server, tb, &mut b);
     settle(&server, ta, &mut a);
 
-    drop(server);
-    let kept = kept(&home);
+    let kept = kept(&home, &server);
     assert_eq!(ids(&kept).len(), 9, "the server's 2 events, a's 2, b's 3, b's later effort and a's erase");
     for phone in [&a, &b] {
         assert_eq!(ids(phone), ids(&kept));
@@ -1232,8 +1456,10 @@ fn a_server_stopped_mid_sync_loses_and_doubles_nothing() {
     let home = Home::new();
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut server = Server::at(&home, port);
-    account(&home, &server, "guest");
+    home.ok(&["--profile", "guest", "init"]);
     home.ok(&["--profile", "guest", "log", "location", "--id", "example_gym", r#"{"name": "Example gym"}"#]);
+    account(&home, &server, "guest");
+    let keys = server.keys.lock().unwrap().clone();
     let app = sign_in(&server, "guest", "sync");
     let mut phone = phone(&home, "phone");
     settle(&server, token(&app), &mut phone);
@@ -1256,8 +1482,8 @@ fn a_server_stopped_mid_sync_loses_and_doubles_nothing() {
         server = Server::at(&home, port);
     }
     settle(&server, token(&app), &mut phone);
-    drop(server);
-    let kept = kept(&home);
+    *server.keys.lock().unwrap() = keys;
+    let kept = kept(&home, &server);
     assert_eq!(ids(&kept).len(), 1202);
     assert_eq!(ids(&kept), ids(&phone));
     assert_eq!(records(&kept), records(&phone));
@@ -1284,50 +1510,6 @@ fn big_events_sync_in_exchanges_the_server_takes() {
     assert_eq!(ids(&other), ids(&mine));
 }
 
-/// Grow a closed store to 1 GiB without writing that much: SQLite takes its size in pages from the file's header.
-fn grow(path: &std::path::Path) {
-    let mut file = std::fs::File::options().read(true).write(true).open(path).unwrap();
-    let mut header = [0; 100];
-    file.read_exact(&mut header).unwrap();
-    let page = i64::from(u16::from_be_bytes([header[16], header[17]]));
-    file.set_len(1 << 30).unwrap();
-    file.seek(SeekFrom::Start(28)).unwrap();
-    file.write_all(&u32::try_from((1 << 30) / page).unwrap().to_be_bytes()).unwrap();
-}
-
-#[test]
-fn a_full_account_is_told_so_and_the_others_write_on() {
-    let home = Home::new();
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let server = Server::at(&home, port);
-    account(&home, &server, "guest");
-    account(&home, &server, "guest_2");
-    let (writer, syncer) = (sign_in(&server, "guest", "read write"), sign_in(&server, "guest", "sync"));
-    let other = sign_in(&server, "guest_2", "read write");
-    let mut phone = phone(&home, "phone");
-    settle(&server, token(&syncer), &mut phone);
-    effort(&mut phone, 1);
-    settle(&server, token(&syncer), &mut phone);
-    drop(server);
-    run(&mut kept(&home), "status", json!({}));
-    grow(&home.0.join("profiles/guest/byobot.db"));
-
-    let server = Server::at(&home, port);
-    let gym = json!({"kind": "location", "id": "example_gym", "payload": {"name": "Example gym"}});
-    let (status, answer) = server.post("/api/log", Some(token(&writer)), &gym);
-    assert!(status == 409 && answer["message"].as_str().unwrap().contains("logbook is full"), "{status} {answer}");
-    assert_eq!(server.post("/api/log", Some(token(&other)), &gym).0, 200);
-    let (status, listed) = server.post("/api/list", Some(token(&writer)), &json!({"kind": "event"}));
-    assert_eq!((status, listed["count"].as_i64()), (200, Some(1)));
-    effort(&mut phone, 2);
-    assert_eq!(server.post("/sync", Some(token(&syncer)), &request(&phone, BATCH).unwrap()).0, 409);
-
-    let gone = phone.records("effort").unwrap()[0].0.id.clone();
-    home.ok(&["--profile", "guest", "erase", "effort", &gone]);
-    drop(server);
-    assert_eq!(kept(&home).erased().unwrap(), [("effort".to_string(), gone)]);
-}
-
 #[test]
 fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
     let home = Home::new();
@@ -1343,23 +1525,21 @@ fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
     assert_eq!(home.ok(&["--profile", "guest", "account", "admin"]), json!({"admin": "guest"}));
     assert_eq!(
         server.read("/account", token(&phone)),
-        (200, json!({"account": "guest", "admin": true, "whoop": "not_connected"}))
+        (200, json!({"account": "guest", "admin": true, "whoop": "not_connected", "sign_in_key_replaced_at": null}))
     );
     assert_eq!(server.read("/account", token(&other_phone)).1["admin"], false);
     assert_eq!(invite(&assistant, "guest_3").0, 403, "an assistant doesn't invite");
     assert_eq!(invite(&other_phone, "guest_3").0, 403, "nor does anyone else's phone");
-    assert_eq!(invite(&phone, "guest_2").0, 409, "an account with a password stays its person's");
+    assert_eq!(invite(&phone, "guest_2").0, 409, "an account with a key stays its person's");
     assert_eq!(invite(&phone, "Guest 3").0, 400);
 
     let (status, invited) = invite(&phone, "guest_3");
     assert_eq!(status, 200, "{invited}");
     assert_eq!(invited["account"], "guest_3");
-    let path = invited["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
-    let set = server.form(path, &[("password", PASSWORD), ("again", PASSWORD)]);
-    assert_eq!(set.status(), 200);
+    open_link(&server, "guest_3", invited["link"].as_str().unwrap());
     let listed = home.ok(&["account", "list"]);
     let new = listed["accounts"].as_array().unwrap().iter().find(|a| a["account"] == "guest_3").unwrap();
-    assert_eq!((new["password_set"].clone(), new["admin"].clone()), (json!(true), json!(false)));
+    assert_eq!((new["joined"].clone(), new["admin"].clone()), (json!(true), json!(false)));
     let signed_in = sign_in(&server, "guest_3", "read");
     assert_eq!(server.post("/api/status", Some(token(&signed_in)), &json!({})).0, 200);
 }
@@ -1389,8 +1569,9 @@ fn a_whoop_link_is_for_its_own_account_and_only_apps_that_make_changes() {
     let (status, refused) = server.post("/api/connect_whoop", Some(token(&writer)), &json!({"account": "guest_2"}));
     let path = called["result"]["structuredContent"]["link"].as_str().unwrap().strip_prefix(&server.url).unwrap();
     assert_eq!(server.get(path).0, 200);
-    set_password(&home, &server, "guest", "another password");
-    assert_eq!(server.get(path).0, 404, "a new password ends the links made before it");
+    let phone = sign_in(&server, "guest", "sync");
+    open_link(&server, "guest", &key_link(&server, &phone, false));
+    assert_eq!(server.get(path).0, 404, "a new key ends the links made before it");
     assert_eq!((status, refused["error"].as_str()), (400, Some("invalid")), "a link is only for its own account");
 }
 
@@ -1429,8 +1610,9 @@ fn whoop_s_answer_counts_only_in_the_browser_that_pressed_continue() {
     assert_eq!(server.get(&guest).0, 404);
 }
 
-/// A signed-in WHOOP kept for `name`, as if they had connected it.
+/// A signed-in WHOOP kept for `name`, as if they had connected it before they had an account.
 fn connect_whoop(home: &Home, name: &str) {
+    home.ok(&["--profile", name, "init"]);
     let folder = home.0.join(format!("profiles/{name}/credentials"));
     std::fs::create_dir_all(&folder).unwrap();
     let tokens = json!({"client_id": "example-client", "client_secret": "example-secret", "access_token": "a1",
@@ -1498,8 +1680,8 @@ fn a_whoop_is_disconnected_only_from_its_own_accounts_phone() {
     let home = Home::new();
     let server = Server::start(&home);
     for name in ["guest", "guest_2"] {
-        account(&home, &server, name);
         connect_whoop(&home, name);
+        account(&home, &server, name);
     }
     let [reader, writer, phone] = ["read", "read write", "sync"].map(|scope| sign_in(&server, "guest", scope));
     let other = sign_in(&server, "guest_2", "sync");

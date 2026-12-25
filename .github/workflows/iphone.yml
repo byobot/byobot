@@ -124,19 +124,21 @@ jobs:
             nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
           caddy start --config apps/ios/ByobotUITests/Caddyfile
           until curl -fsS -o /dev/null http://127.0.0.1:8765/; do sleep 1; done
-          password=$(openssl rand -hex 16)
-          echo "::add-mask::$password"
-          echo "TEST_RUNNER_BYOBOT_PASSWORD=$password" >> "$GITHUB_ENV"
-          link=$(byobot account invite | jq -r .link)
-          curl -fsS -o /dev/null --data-urlencode "password=$password" --data-urlencode "again=$password" \
-            "http://127.0.0.1:8765/${link#https://localhost:8443/}"
+          . apps/ios/ByobotUITests/account.sh
+          key=$(join "$(byobot account invite | jq -r .link)")
+          echo "::add-mask::$key"
+          echo "TEST_RUNNER_BYOBOT_KEY=$key" >> "$GITHUB_ENV"
           byobot account admin
+          AGENT=$(connect example "$key")
+          echo "::add-mask::$AGENT"
+          export AGENT
           # An agent that swaps the squat once the workout starts, then lightens it, as someone asking their AI
           # mid-session would.
-          nohup sh -c 'until byobot workout now > /dev/null 2>&1; do sleep 1; done
-            byobot --actor agent:Example-coach workout swap e1 barbell_front_squat --reason "The rack is taken"
-            byobot --actor agent:Example-coach workout change e1 --rounds 2 --reason "Go lighter today" \
-              --targets "{\"reps\": {\"value\": 3}, \"load\": {\"value\": 50, \"unit\": \"kg\"}}"' \
+          nohup bash -c '. apps/ios/ByobotUITests/account.sh
+            until agent workout_now "{}" > /dev/null 2>&1; do sleep 1; done
+            agent workout_swap "{\"effort\": \"e1\", \"to\": \"barbell_front_squat\", \"reason\": \"The rack is taken\"}"
+            agent workout_change "{\"id\": \"e1\", \"rounds\": 2, \"reason\": \"Go lighter today\",
+              \"targets\": {\"reps\": {\"value\": 3}, \"load\": {\"value\": 50, \"unit\": \"kg\"}}}"' \
             > target/agent.log 2>&1 &
       - name: The simulator's iPhone
         run: |
@@ -165,7 +167,7 @@ jobs:
       - name: A simulator that trusts the server
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b
-          # Password AutoFill off, so iOS never offers to save the test's password while the sign-in waits on it.
+          # Password AutoFill off, so iOS never offers to save the test's key while the sign-in waits on it.
           data="$HOME/Library/Developer/CoreSimulator/Devices/$SIMULATOR/data"
           for settings in \
             Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist \
@@ -203,12 +205,15 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw Info.plist)" = io.github.byobot.app
           plutil -extract NSHealthShareUsageDescription raw Info.plist
           plutil -extract NSHealthUpdateUsageDescription raw Info.plist
-      - name: The server has the set, the finished session and the invited account
+      - name: The server started its copy over from the phone and has the set, the finished session and the invited account
         run: |
-          byobot list effort | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 3
+          grep -q "started a logbook over from a phone" target/host.log
+          . apps/ios/ByobotUITests/account.sh
+          AGENT=$(connect example "$TEST_RUNNER_BYOBOT_KEY")
+          agent list '{"kind": "effort"}' | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 3
             and .metrics.load.value == 50 and .activity_id == "barbell_front_squat")'
-          byobot list session | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
-          byobot account list | jq -e '.accounts | any(.account == "guest" and .password_set == false)'
+          agent list '{"kind": "session"}' | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
+          byobot account list | jq -e '.accounts | any(.account == "guest" and .joined == false)'
       - name: Screenshots
         if: always()
         run: |

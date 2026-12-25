@@ -1,17 +1,21 @@
-//! `byobot host`: one server for the named profiles in a byobot home, each an account with its own store. Phones sync
+//! `byobot host`: one server for the named profiles in a byobot home, each an account with its own store, locked with a
+//! key only its person and their apps bring. Phones sync
 //! with it and assistants reach it over MCP and the HTTP API, all signed in with OAuth. It speaks plain HTTP on this
 //! machine; HTTPS comes from what sits in front of it, such as Caddy or Tailscale.
 
 pub mod accounts;
 mod connections;
+mod links;
+pub mod locks;
+pub mod logbooks;
 mod oauth;
 mod pages;
 mod routes;
-pub mod signin;
 mod stalls;
+mod tries;
 mod whoop;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, TryLockError};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -20,7 +24,7 @@ use std::time::Duration;
 
 use axum::Router;
 use byobot_core::error::Error;
-use byobot_core::table::Store;
+use byobot_core::table::Place;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
@@ -32,9 +36,10 @@ use tokio::sync::{Notify, Semaphore};
 use crate::home::{Home, tilde};
 use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
-use accounts::{Access, Accounts, Caller, Invite};
-use signin::Tries;
+use accounts::{Access, Accounts, Caller};
 use stalls::Stalls;
+use tries::Tries;
+use zeroize::Zeroizing;
 
 pub const LISTEN: &str = "127.0.0.1:8765";
 /// The most one account's store may take of the disk everyone shares. A year of data is about 30 MiB.
@@ -49,16 +54,18 @@ pub struct Host {
     root: PathBuf,
     accounts: Mutex<Accounts>,
     stores: Mutex<HashMap<String, Owner>>,
-    tries: Tries,
+    /// What seals a sign-in key while it travels in a page's form, made anew at each start.
+    forms: Zeroizing<String>,
     /// The server's WHOOP app, which every account connects through, once its admin set one.
     whoop: Option<App>,
-    whoop_at: Box<dyn Fn(&Path) -> Whoop + Send + Sync>,
+    whoop_at: Box<dyn Fn(&Place) -> Whoop + Send + Sync>,
     /// WHOOP sign-ins under way, by the code in their link, one for each account.
     sign_ins: Mutex<HashMap<String, Pending>>,
     /// Codes traded with WHOOP, so no account can use up what WHOOP allows the server.
     trades: Tries,
-    /// Accounts waiting for a WHOOP import, and the importer's nudge.
-    imports: Mutex<BTreeSet<String>>,
+    /// Accounts waiting for a WHOOP import, when each last had one, and the importer's nudge.
+    imports: Mutex<BTreeMap<String, Arc<Place>>>,
+    imported: Mutex<HashMap<String, std::time::Instant>>,
     nudge: Notify,
     _serving: File,
 }
@@ -75,13 +82,14 @@ pub struct Tool {
     pub name: &'static str,
     pub summary: &'static str,
     pub writes: bool,
-    run: fn(&Host, &str) -> Result<Value, Error>,
+    run: fn(&Host, &Caller) -> Result<Value, Error>,
 }
 
 pub static TOOLS: [Tool; 1] = [Tool {
     name: "connect_whoop",
     summary: "A link for the person to open: it connects their WHOOP to this account, once, within the hour. The \
-              server then imports WHOOP each hour on its own. Refused while a WHOOP is connected.",
+              server then imports WHOOP whenever they or an app of theirs connects, at most hourly. Refused while a \
+              WHOOP is connected.",
     writes: true,
     run: Host::connect_whoop,
 }];
@@ -98,13 +106,17 @@ impl Tool {
         if !args.is_empty() {
             return Err(Error::Invalid(format!("{} takes no arguments", self.name)));
         }
-        (self.run)(&served.host, &served.caller.account)
+        (self.run)(&served.host, &served.caller)
     }
 }
 
 /// A link to connect WHOOP to an account, not yet used.
 struct Pending {
     account: String,
+    /// Where the account's logbook is and its key, from the request that made the link.
+    place: Arc<Place>,
+    /// The approval of the app that made the link; removing it ends the link.
+    grant: String,
     sign_in: SignIn,
     expires: std::time::Instant,
     /// What the browser that pressed Continue holds; WHOOP's answer counts only from that browser.
@@ -114,39 +126,48 @@ struct Pending {
 impl Host {
     pub fn new(root: PathBuf, url: &str, whoop: Option<App>) -> Result<Host, Error> {
         let url = public_url(url)?;
-        let accounts = Accounts::open(&root.join("host.db"))?;
         let serving = hold(&root)?.ok_or_else(|| Error::Conflict("another byobot host is serving this home".into()))?;
+        let accounts = Accounts::open(&root.join("host.db"))?;
         accounts.set_setting("url", &url)?;
         accounts.prune()?;
-        Ok(Host {
+        let host = Host {
             url,
             root,
             accounts: Mutex::new(accounts),
             stores: Mutex::default(),
-            tries: Tries::new("wrong passwords"),
+            forms: Zeroizing::new(accounts::secret()?),
             whoop,
-            whoop_at: Box::new(Whoop::new),
+            whoop_at: Box::new(Whoop::sealed),
             sign_ins: Mutex::default(),
             trades: Tries::new("WHOOP sign-ins that failed"),
             imports: Mutex::default(),
+            imported: Mutex::default(),
             nudge: Notify::new(),
             _serving: serving,
-        })
+        };
+        host.clear_plain()?;
+        Ok(host)
     }
 
-    /// WHOOP for `account`.
-    fn whoop_at(&self, account: &str) -> Whoop {
-        (self.whoop_at)(&Home::named(&self.root, account).dir)
+    /// The caller's WHOOP.
+    fn whoop(&self, caller: &Caller) -> Whoop {
+        self.whoop_in(&self.place(&caller.account, &caller.opens))
+    }
+
+    /// The WHOOP of the account whose logbook is at a place.
+    fn whoop_in(&self, place: &Place) -> Whoop {
+        (self.whoop_at)(place)
     }
 
     /// What the byobot app shows about its account.
-    pub fn account(&self, account: &str) -> Result<Value, Error> {
-        let admin = self.accounts(|a| a.admin())?;
+    pub fn account(&self, caller: &Caller) -> Result<Value, Error> {
+        let account = caller.account.as_str();
+        let (admin, replaced) = self.accounts(|a| Ok((a.admin()?, a.key_replaced(account)?)))?;
         Ok(json!({"account": account, "admin": admin.as_deref() == Some(account),
-            "whoop": self.whoop_status(account)?}))
+            "whoop": self.whoop_status(caller)?, "sign_in_key_replaced_at": replaced.map(accounts::when)}))
     }
 
-    /// The admin invites a person from the byobot app to a new account: the link that sets its password.
+    /// The admin invites a person from the byobot app to a new account: the link that gives its sign-in key.
     pub fn invite(&self, by: &str, access: Access, account: &str) -> Result<Value, Error> {
         if access != Access::Sync || self.accounts(|a| a.admin())?.as_deref() != Some(by) {
             return Err(Error::Forbidden("only the server's admin invites people, from the byobot app".into()));
@@ -154,8 +175,7 @@ impl Host {
         if !crate::home::valid_profile(account) {
             return Err(Error::Invalid("a username is 1 to 40 lowercase letters, digits and underscores".into()));
         }
-        Home::named(&self.root, account).open(true)?;
-        Ok(invite_link(&self.url, account, &self.accounts(|a| a.invite_new(account))?))
+        Ok(link(&self.url, account, self.accounts(|a| a.invite(account))?))
     }
 
     fn accounts<T>(&self, f: impl FnOnce(&mut Accounts) -> Result<T, Error>) -> Result<T, Error> {
@@ -166,17 +186,11 @@ impl Host {
     /// The owner of `account`'s store, started on first use.
     fn store(&self, account: &str) -> Result<Owner, Error> {
         let mut stores = self.stores.lock().map_err(|_| Error::Store("the stores lock was poisoned".into()))?;
-        let home = Home::named(&self.root, account);
-        Ok(stores.entry(account.to_string()).or_insert_with(|| Owner::start(move || open(&home))).clone())
+        let owner = stores.entry(account.to_string()).or_insert_with(|| {
+            Owner::start(|at| logbooks::open(at.ok_or_else(|| Error::Store("a request without its key".into()))?))
+        });
+        Ok(owner.clone())
     }
-}
-
-/// An account's store, taking no more than its share of the disk and of memory.
-fn open(home: &Home) -> Result<Store, Error> {
-    let mut store = home.open(false)?;
-    store.limit(ACCOUNT_BYTES);
-    store.limit_reads(READS);
-    Ok(store)
 }
 
 /// Connections held at once; more are closed. Behind its HTTPS proxy the server needs few, though more
@@ -244,7 +258,7 @@ fn hold(root: &Path) -> Result<Option<File>, Error> {
 fn exposed(at: SocketAddr) -> Option<String> {
     (!at.ip().is_loopback()).then(|| {
         format!(
-            "{at} reaches beyond this machine in plain HTTP, passwords and tokens too; listen on 127.0.0.1 behind HTTPS"
+            "{at} reaches beyond this machine in plain HTTP, sign-in keys and tokens too; listen on 127.0.0.1 behind HTTPS"
         )
     })
 }
@@ -258,66 +272,57 @@ fn host_db(home: &Home) -> Result<Accounts, Error> {
     Accounts::open(&home.root.join("host.db"))
 }
 
-/// A link that lets someone set their account's password, for `byobot account invite`.
+/// A link that gives a new account its sign-in key, for `byobot account invite`. A logbook already in its profile is
+/// locked once it's used.
 pub fn invite(home: &Home) -> Result<Value, Error> {
     let account = account(home)?;
     let mut db = host_db(home)?;
     let url = db.setting("url")?.ok_or_else(|| {
         Error::Invalid("start the server once with `byobot host --url ...`, so invites know its address".into())
     })?;
-    home.open(true)?;
-    Ok(invite_link(&url, account, &db.invite(account)?))
+    Ok(link(&url, account, db.invite(account)?))
 }
 
-fn invite_link(url: &str, account: &str, invite: &Invite) -> Value {
-    json!({"account": account, "link": format!("{url}/invite/{}", invite.code), "resets_password": invite.resets,
-        "expires_at": accounts::when(invite.expires_at)})
-}
-
-/// `byobot account password`, typed at the server.
-pub fn set_password(home: &Home, password: &str) -> Result<Value, Error> {
-    let account = account(home)?;
-    let hash = signin::hash(password)?;
-    home.open(true)?;
-    host_db(home)?.set_password(account, &hash)?;
-    Ok(json!({"account": account, "password_set": true}))
+fn link(url: &str, account: &str, (code, expires_at): (String, i64)) -> Value {
+    json!({"account": account, "link": format!("{url}/invite/{code}"), "expires_at": accounts::when(expires_at)})
 }
 
 /// Make the account the server's admin, the one who invites people from the byobot app. There is one admin.
 pub fn make_admin(home: &Home) -> Result<Value, Error> {
     let account = account(home)?;
     let db = host_db(home)?;
-    if db.password(account)?.is_none() {
-        return Err(Error::Invalid(format!("{account} has no password yet; set one before making it the admin")));
+    if !db.joined(account)? {
+        return Err(Error::Invalid(format!("{account} hasn't used its invite yet; make it the admin after that")));
     }
     db.set_setting("admin", account)?;
     Ok(json!({"admin": account}))
 }
 
-/// Every account on this home's server: each named profile, and any account with a password but no profile.
+/// Every account on this home's server: each named profile, and anyone invited who hasn't joined yet.
 pub fn list(home: &Home) -> Result<Value, Error> {
     let db = host_db(home)?;
     let admin = db.admin()?;
     let mut names = db.names()?;
+    names.extend(db.invited()?);
     names.extend(crate::home::profiles(&home.root));
     names.sort();
     names.dedup();
     let accounts = names
         .iter()
         .map(|n| {
-            Ok(json!({"account": n, "password_set": db.password(n)?.is_some(), "apps": db.grants(n)?.len(),
+            Ok(json!({"account": n, "joined": db.joined(n)?, "apps": db.grants(n)?.len(),
                 "admin": admin.as_deref() == Some(n)}))
         })
         .collect::<Result<Vec<_>, Error>>()?;
     Ok(json!({"accounts": accounts}))
 }
 
-/// Remove an account for good, once `confirm` says so: WHOOP's access, its approvals and password, and its profile
-/// with the logbook. Only while no server serves the home, so none keeps the removed store open.
+/// Remove an account for good, once `confirm` says so: its approvals and sign-in key, and its profile with the logbook.
+/// Only while no server serves the home, so none keeps the removed store open.
 pub fn remove(home: &Home, confirm: impl FnOnce(&str) -> Result<bool, Error>) -> Result<Value, Error> {
     let account = account(home)?;
     let mut db = host_db(home)?;
-    if !home.dir.is_dir() && db.password(account)?.is_none() {
+    if !home.dir.is_dir() && !db.joined(account)? && !db.invited()?.iter().any(|n| n == account) {
         return Err(Error::NotFound(format!("no account {account}; `byobot account list` shows them")));
     }
     let _held = hold(&home.root)?
@@ -325,13 +330,13 @@ pub fn remove(home: &Home, confirm: impl FnOnce(&str) -> Result<bool, Error>) ->
     if !confirm(account)? {
         return Err(Error::Invalid(format!("{account} was kept")));
     }
-    let whoop = crate::whoop::Whoop::new(&home.dir).disconnect()?;
     db.remove(account)?;
     if home.dir.is_dir() {
         std::fs::remove_dir_all(&home.dir).map_err(|e| Error::Store(format!("{}: {e}", tilde(&home.dir))))?;
     }
-    Ok(json!({"removed": account, "whoop": whoop,
-        "note": "Backups made before now still hold it until they expire."}))
+    Ok(json!({"removed": account,
+        "note": "Backups made before now still hold it, locked, until they expire. If WHOOP was connected, they can end \
+                 byobot's access in the WHOOP app."}))
 }
 
 /// The apps the account approved.
@@ -369,7 +374,7 @@ fn public_url(url: &str) -> Result<String, Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use axum::routing::{get, post};
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -389,27 +394,54 @@ mod tests {
         }
     }
 
+    use accounts::tests::{KEY, join};
+
+    /// `account` on `host`, joined with the sign-in key `KEY`, and its phone.
+    pub fn person(host: &Host, account: &str) -> Caller {
+        approved(host, account, Access::Sync).0
+    }
+
+    /// An app of `account`'s, which joins if it hasn't, and its access token.
+    pub fn approved(host: &Host, account: &str, access: Access) -> (Caller, String) {
+        if !host.accounts(|a| a.joined(account)).unwrap() {
+            let code = host.accounts(|a| a.invite(account)).unwrap().0;
+            let link = host.accounts(|a| a.linked(&code)).unwrap().unwrap();
+            host.join(&code, &link, KEY).unwrap();
+        }
+        let verifier = "a-verifier-of-at-least-forty-three-characters-long";
+        let challenge = data_encoding::BASE64URL_NOPAD.encode(&<sha2::Sha256 as sha2::Digest>::digest(verifier));
+        let back = "http://127.0.0.1:9/cb";
+        let app = accounts::App { name: "Example coach".into(), redirect_uris: vec![back.into()], confidential: false };
+        host.accounts(|a| {
+            let (id, _) = a.register(&app)?;
+            let code = a.approve(account, KEY, &id, access, &challenge, back)?;
+            let token = a.exchange(&code, &id, verifier, None)?["access_token"].as_str().unwrap().to_string();
+            Ok((a.caller(&token)?.unwrap(), token))
+        })
+        .unwrap()
+    }
+
     fn guest(root: &Root) -> Home {
         let home = Home::named(&root.0, "guest");
-        home.open(true).unwrap();
-        host_db(&home).unwrap().set_password("guest", &signin::hash(&accounts::secret().unwrap()).unwrap()).unwrap();
+        std::fs::create_dir_all(&home.dir).unwrap();
+        join(&mut host_db(&home).unwrap(), "guest", KEY);
         home
     }
 
     #[test]
-    fn accounts_are_listed_with_their_password_and_apps() {
+    fn accounts_are_listed_with_whether_they_joined_and_their_apps() {
         let root = Root::new();
         let home = guest(&root);
         Home::named(&root.0, "other").open(true).unwrap();
-        host_db(&home).unwrap().set_password("unopened", &signin::hash(&accounts::secret().unwrap()).unwrap()).unwrap();
-        assert!(make_admin(&Home::named(&root.0, "other")).is_err(), "no password yet");
+        host_db(&home).unwrap().invite("unopened").unwrap();
+        assert!(make_admin(&Home::named(&root.0, "other")).is_err(), "hasn't joined yet");
         make_admin(&home).unwrap();
         let listed = list(&home).unwrap();
         assert_eq!(
             listed,
-            json!({"accounts": [{"account": "guest", "password_set": true, "apps": 0, "admin": true},
-                {"account": "other", "password_set": false, "apps": 0, "admin": false},
-                {"account": "unopened", "password_set": true, "apps": 0, "admin": false}]})
+            json!({"accounts": [{"account": "guest", "joined": true, "apps": 0, "admin": true},
+                {"account": "other", "joined": false, "apps": 0, "admin": false},
+                {"account": "unopened", "joined": false, "apps": 0, "admin": false}]})
         );
     }
 
@@ -417,7 +449,6 @@ mod tests {
     fn a_removed_account_leaves_nothing_behind_once_confirmed() {
         let root = Root::new();
         let home = guest(&root);
-        host_db(&home).unwrap().invite("guest").unwrap();
         let e = remove(&home, |_| Ok(false)).unwrap_err();
         assert!(e.to_string().contains("kept") && home.dir.is_dir(), "{e}");
         let asked = std::cell::Cell::new(String::new());
@@ -429,25 +460,22 @@ mod tests {
         assert_eq!(asked.take(), "guest");
         assert!(!home.dir.exists());
         let db = host_db(&home).unwrap();
-        assert_eq!((db.password("guest").unwrap(), db.names().unwrap()), (None, vec![]));
+        assert_eq!((db.joined("guest").unwrap(), db.names().unwrap()), (false, vec![]));
         let left: i64 = rusqlite::Connection::open(root.0.join("host.db"))
             .unwrap()
-            .query_row("SELECT count(*) FROM invites", [], |r| r.get(0))
+            .query_row("SELECT count(*) FROM accounts", [], |r| r.get(0))
             .unwrap();
         assert_eq!(left, 0);
         assert!(matches!(remove(&home, |_| Ok(true)), Err(Error::NotFound(_))));
     }
 
     #[test]
-    fn an_account_with_only_a_profile_or_only_a_password_is_removed() {
+    fn an_account_with_only_a_profile_or_only_an_invite_is_removed() {
         let root = Root::new();
         let profile = Home::named(&root.0, "profile_only");
         profile.open(true).unwrap();
         let unopened = Home::named(&root.0, "unopened");
-        host_db(&unopened)
-            .unwrap()
-            .set_password("unopened", &signin::hash(&accounts::secret().unwrap()).unwrap())
-            .unwrap();
+        host_db(&unopened).unwrap().invite("unopened").unwrap();
         assert_eq!(remove(&profile, |_| Ok(true)).unwrap()["removed"], "profile_only");
         assert_eq!(remove(&unopened, |_| Ok(true)).unwrap()["removed"], "unopened");
         assert_eq!(list(&profile).unwrap(), json!({"accounts": []}));

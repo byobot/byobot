@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use crate::commands;
 use crate::home::Home;
 use crate::host::{Served, TOOLS};
-use crate::owner::Owner;
+use crate::owner::{Opened, Owner};
 
 const INSTRUCTIONS: &str = "byobot is the user's personal health store. Before you write or change a plan, call \
     `planning`: it says how byobot stores one and what the phone app shows of it. Read with `review` (recent weeks, \
@@ -76,7 +76,7 @@ pub fn serve(home: Home, actor: Option<Value>) -> Result<(), Error> {
         .build()
         .map_err(|e| Error::Store(format!("can't start: {e}")))?;
     runtime.block_on(async {
-        let owner = Owner::start(move || home.open(false));
+        let owner = Owner::start(move |_| Ok(Opened { store: home.open(false)?, _held: None }));
         let running = Server { reach: Some(Reach { owner, actor, write: true, served: None }) }
             .serve(rmcp::transport::stdio())
             .await

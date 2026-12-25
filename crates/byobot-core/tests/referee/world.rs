@@ -125,7 +125,7 @@ impl Scratch {
 
     /// The store `name` in this directory, on the device named `name` too.
     pub fn open(&self, name: &str, options: Options) -> Store {
-        Store::open(&self.0.join(format!("{name}.db")), Options { device_id: Some(device(name)), ..options }).unwrap()
+        Store::open(self.0.join(format!("{name}.db")), Options { device_id: Some(device(name)), ..options }).unwrap()
     }
 }
 
