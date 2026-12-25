@@ -204,7 +204,7 @@ public actor Core {
         try run("log", ["kind": "effort", "payload": .of(effort)])
     }
 
-    /// Log a planned set, done from `startedAt` until `endedAt`, else until now: a planned warm-up logs as a warm-up.
+    /// Log a planned set, done from `startedAt` until `endedAt`, else until now: a planned warmup logs as a warmup.
     public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil, endedAt: Date? = nil,
                     in workout: Workout, book: Book) throws {
         try log(activityId: slot.activityId, metrics: metrics, planned: (workout.session.id, slot.effort.id),

@@ -34,9 +34,9 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("workout.start")
         let caption = driver.find("cardio.caption")
         XCTAssertTrue(caption.waitForExistence(timeout: 15))
-        XCTAssertEqual(caption.label, "WARM-UP")
+        XCTAssertEqual(caption.label, "WARMUP")
         XCTAssertEqual(driver.find("cardio.target.pace").label, "PACE, 8:51 / mi")
-        driver.shot("11 cardio warm-up")
+        driver.shot("11 cardio warmup")
         driver.tap("cardio.end")
         let interval = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 1 OF 5 · 800 M"),
                                                  object: caption)

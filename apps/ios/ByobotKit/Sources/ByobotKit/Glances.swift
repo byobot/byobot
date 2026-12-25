@@ -60,7 +60,7 @@ extension Workout {
             return .init(caption: "Next", clock: .name(step.title == step.name ? step.name : "\(step.name), \(step.title)"),
                          detail: step.amount)
         }
-        return .init(caption: slot.isWarmUp ? "Warm-up" : "Set \(number) of \(alike.count)",
+        return .init(caption: slot.isWarmUp ? "Warmup" : "Set \(number) of \(alike.count)",
                      clock: .name(name(slot.activityId)), detail: detail.isEmpty ? nil : detail.joined(separator: " · "))
     }
 }

@@ -3,7 +3,7 @@
 import ByobotKit
 import SwiftUI
 
-/// Everything in a workout on one screen: the clock once it's started, the warm-up's drills, then each exercise,
+/// Everything in a workout on one screen: the clock once it's started, the warmup's drills, then each exercise,
 /// superset and part of the cardio to change, reorder, swap or take out, and the one big button that starts or takes you
 /// back.
 struct WorkoutOverview: View {
@@ -100,7 +100,7 @@ struct WorkoutOverview: View {
 
     @ViewBuilder
     private func warmUpCard(_ station: Station) -> some View {
-        OverviewHeader(title: "Warm-up", trailing: drillCount(station)).identifier(.workoutWarmUp)
+        OverviewHeader(title: "Warmup", trailing: drillCount(station)).identifier(.workoutWarmUp)
         ForEach(Array(station.slots.enumerated()), id: \.element.id) { index, slot in
             DrillRow(workout: workout, slot: slot, swap: editable ? swap : nil) {
                 if running {
@@ -165,8 +165,8 @@ struct WorkoutOverview: View {
     }
 }
 
-/// What the workout holds before the start; then the big clock: warm-up time until the first working set, then the
-/// workout's. A workout that starts with cardio has no warm-up of its own to time.
+/// What the workout holds before the start; then the big clock: warmup time until the first working set, then the
+/// workout's. A workout that starts with cardio has no warmup of its own to time.
 private struct WorkoutClock: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
@@ -178,13 +178,13 @@ private struct WorkoutClock: View {
             let first = onClock ? start : workout.slots.filter { !$0.isWarmUp }.compactMap { $0.logged?.performedAt }
                 .compactMap(Timestamp.date).min()
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(first == nil ? "Warm-up" : "Workout").label().foregroundStyle(Style.tertiary)
+                Text(first == nil ? "Warmup" : "Workout").label().foregroundStyle(Style.tertiary)
                 Text(Format.clock(now.timeIntervalSince(first ?? start)))
                     .font(.system(size: 64, weight: .bold).monospacedDigit())
                     .foregroundStyle(Style.text)
                     .identifier(.workoutClockTotal)
                 if let first, !onClock {
-                    Text("Warm-up \(Format.clock(first.timeIntervalSince(start)))")
+                    Text("Warmup \(Format.clock(first.timeIntervalSince(start)))")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(Style.secondary)
                 }
@@ -279,7 +279,7 @@ private struct RowView: View {
     }
 }
 
-/// A warm-up drill, its name in line with the exercises'.
+/// A warmup drill, its name in line with the exercises'.
 private struct DrillRow: View {
     let workout: Workout
     let slot: Slot
@@ -329,7 +329,7 @@ private struct DrillRow: View {
 enum WorkoutNames {
     static func title(_ station: Station, in workout: Workout) -> String {
         switch station.kind {
-        case .warmUp: "Warm-up"
+        case .warmUp: "Warmup"
         case .exercise, .superset: station.activities.map { workout.name($0.id) }.joined(separator: " + ")
         case .cardio: CardioPlan(station, in: workout)?.name ?? ""
         }

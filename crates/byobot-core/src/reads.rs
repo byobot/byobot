@@ -315,7 +315,7 @@ fn shape(
     Ok(row.into())
 }
 
-/// Shows a warm-up as the record writes it, `true`, and leaves the key out otherwise.
+/// Shows a warmup as the record writes it, `true`, and leaves the key out otherwise.
 fn warm_up(row: &mut Map<String, Value>) {
     if row.remove("warmup").is_some_and(|w| !w.is_null()) {
         row.insert("warmup".into(), true.into());

@@ -873,7 +873,7 @@ fn table() -> Vec<Command> {
              logged keep the activity they were done with; the rest are done as the new one.",
             vec![
                 param("effort", Text, "The planned effort's id, from `workout now`, or a block's to swap every \
-                       effort in it, when they are all one activity, such as warm-up sets and working sets.")
+                       effort in it, when they are all one activity, such as warmup sets and working sets.")
                 .required()
                 .positional(),
                 param("to", Text, "The activity to do instead.").required().positional(),
@@ -950,7 +950,7 @@ fn table() -> Vec<Command> {
         command(
             "workout add",
             "Add an exercise to the workout in progress or a planned one, in a block of its own, or add a set to one \
-             of its blocks, such as a warm-up set or a warm-up drill.",
+             of its blocks, such as a warmup set or a warmup drill.",
             vec![
                 param("activity", Text, "The activity to add.").required().positional(),
                 param("to", Text, "The block, from `workout now`, to add a set to. Left out, the activity is a new \
@@ -960,7 +960,7 @@ fn table() -> Vec<Command> {
                        Left out, at the end.")
                 .bounds(1, 200),
                 param("targets", Json, "Its targets, as metrics.").types(&["object"]),
-                param("warmup", Boolean, "A warm-up, left out of training totals.").default(false.into()),
+                param("warmup", Boolean, "A warmup, left out of training totals.").default(false.into()),
                 param("rounds", Integer, "How many sets a new exercise has.").bounds(1, 1000),
                 planned_session(),
                 param("reason", Text, "Why, in a few words."),
@@ -983,7 +983,7 @@ fn table() -> Vec<Command> {
             },
         )
         .about(
-            "A warm-up drill goes in the workout's first block when all of its efforts are warm-ups; else add it as \
+            "A warmup drill goes in the workout's first block when all of its efforts are warmups; else add it as \
              a new exercise at 1 with warmup. More sets of a whole block is `workout change` with `rounds`.",
         )
         .writes()
@@ -1153,7 +1153,7 @@ fn table() -> Vec<Command> {
             "Summarize recent training: those weeks' plans with their goals and notes, workouts done, planned sessions done and missed, the last two \
              days of sets for each exercise at each location, weekly sets per muscle, daily recovery, sleep, body, \
              activity, mobility and vitals, and what is planned from today on, the next two weeks in full. Done \
-             warm-up sets are left out.",
+             warmup sets are left out.",
             vec![
                 param("weeks", Integer, "How many weeks back to look.").default(4.into()).bounds(1, 520),
                 param("until", Text, "The last day to include, as a date. Defaults to today where you are."),

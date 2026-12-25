@@ -4,7 +4,7 @@ import ByobotKit
 import SwiftUI
 
 /// A planned session from its overview to its last step: the list of everything in it to change before or after you
-/// start, and once you have, a page for the warm-up, each exercise, each superset and the cardio that you swipe between.
+/// start, and once you have, a page for the warmup, each exercise, each superset and the cardio that you swipe between.
 struct WorkoutView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss

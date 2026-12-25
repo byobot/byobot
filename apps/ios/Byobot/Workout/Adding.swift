@@ -3,7 +3,7 @@
 import ByobotKit
 import SwiftUI
 
-/// What an add sheet adds: an exercise or some cardio, or a drill to the warm-up.
+/// What an add sheet adds: an exercise or some cardio, or a drill to the warmup.
 enum Adding: String, Identifiable {
     case exercise, drill
 
@@ -47,7 +47,7 @@ enum Adding: String, Identifiable {
         return [AddSheet.Part(title: "Cardio", items: CardioAddition.missing(from: plan))] + lifts
     }
 
-    /// Add what you picked: an exercise of three sets or 20 minutes of cardio at the end, a drill to the warm-up, a part
+    /// Add what you picked: an exercise of three sets or 20 minutes of cardio at the end, a drill to the warmup, a part
     /// to the cardio.
     @MainActor
     func pick(_ item: AddSheet.Item, _ workout: Workout, _ model: AppModel) {
@@ -75,7 +75,7 @@ enum Adding: String, Identifiable {
     }
 }
 
-/// A part that cardio can have one of: a warm-up, intervals, a steady stretch or a cool-down.
+/// A part that cardio can have one of: a warmup, intervals, a steady stretch or a cool-down.
 private enum CardioAddition: String, CaseIterable, Hashable {
     case warmUp = "warm_up", intervals, steady, coolDown = "cool_down"
 
@@ -88,7 +88,7 @@ private enum CardioAddition: String, CaseIterable, Hashable {
         }
     }
 
-    /// The parts `plan` lacks. A warm-up only goes before anything's done.
+    /// The parts `plan` lacks. A warmup only goes before anything's done.
     static func missing(from plan: CardioPlan) -> [AddSheet.Item] {
         let kinds = Set(plan.steps.map { CardioAddition(kind: $0.kind) })
         return allCases.filter { !kinds.contains($0) && ($0 != .warmUp || plan.finished.isEmpty) }
@@ -100,7 +100,7 @@ private enum CardioAddition: String, CaseIterable, Hashable {
         plan.steps.first { !$0.slot.isWarmUp } ?? plan.steps[0]
     }
 
-    /// Where it goes among the parts: the warm-up first, the cool-down last, the rest before the cool-down.
+    /// Where it goes among the parts: the warmup first, the cool-down last, the rest before the cool-down.
     func position(in plan: CardioPlan) -> Int {
         let parts = plan.parts
         switch self {
@@ -112,7 +112,7 @@ private enum CardioAddition: String, CaseIterable, Hashable {
 
     private func title(_ plan: CardioPlan) -> String {
         switch self {
-        case .warmUp: "Warm-up"
+        case .warmUp: "Warmup"
         case .intervals: "Intervals"
         case .steady: main(plan).name
         case .coolDown: "Cool-down"

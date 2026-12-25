@@ -33,7 +33,7 @@ fn warmup(mut set: New) -> New {
     set
 }
 
-/// A store with sets of one row, one of them a warm-up.
+/// A store with sets of one row, one of them a warmup.
 fn fixture() -> Scratch {
     let d = Scratch::new();
     let mut s = open(&d);

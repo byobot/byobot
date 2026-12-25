@@ -2,7 +2,7 @@
 
 import SwiftUI
 
-/// Adds an exercise or a warm-up drill to a workout: grouped choices, the recent ones first, with a search over all.
+/// Adds an exercise or a warmup drill to a workout: grouped choices, the recent ones first, with a search over all.
 struct AddSheet: View {
     struct Item: Identifiable, Equatable {
         var id: String

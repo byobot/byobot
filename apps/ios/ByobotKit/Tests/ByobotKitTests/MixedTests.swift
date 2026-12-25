@@ -44,7 +44,7 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(first.stations[0].blocks.map(\.id), ["b_easy", "b_run"])
         XCTAssertEqual(first.rows.map(\.id), ["b_easy", "b_run", "b_squat", "b_pair"])
         XCTAssertEqual(first.rows.map(\.number), [1, 2, 3, 4])
-        XCTAssertEqual(first.rows.map { $0.part?.name }, ["Warm-up", "4 × 2:00", nil, nil])
+        XCTAssertEqual(first.rows.map { $0.part?.name }, ["Warmup", "4 × 2:00", nil, nil])
         XCTAssertEqual(first.stations[2].activities.map(\.number), [4, 5])
         XCTAssertEqual(workout([squat, run]).stations.map(\.kind), [.exercise, .cardio])
     }

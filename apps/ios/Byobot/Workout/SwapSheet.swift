@@ -3,7 +3,7 @@
 import ByobotKit
 import SwiftUI
 
-/// What a swap sheet swaps: an exercise's blocks whole, one exercise of a superset, a warm-up drill, or the cardio.
+/// What a swap sheet swaps: an exercise's blocks whole, one exercise of a superset, a warmup drill, or the cardio.
 struct Swapping: Identifiable {
     /// The blocks or planned efforts `workout swap` names.
     var targets: [String]

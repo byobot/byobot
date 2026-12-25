@@ -16,7 +16,7 @@ final class StationTests: XCTestCase {
         return Workout(session: PlannedSession(id: "upper", payload: payload))
     }
 
-    /// Drills, then bench with warm-up sets, a top set and back-offs, then a superset.
+    /// Drills, then bench with warmup sets, a top set and back-offs, then a superset.
     private var upper: Workout {
         workout([
             Block(id: "warm", efforts: [effort("cat", "cat_cow", reps: 8, warmup: true),
@@ -66,7 +66,7 @@ final class StationTests: XCTestCase {
         XCTAssertEqual(lighter["back:3"]?["reps"], .exact(8), "the rest of each set stays as planned")
 
         let fewer = Carry.apply("reps", .exact(3), to: bench.slots[0], in: bench, drafts: [:], planned: planned)
-        XCTAssertEqual(Set(fewer.keys), ["w1:1"], "warm-ups keep their own")
+        XCTAssertEqual(Set(fewer.keys), ["w1:1"], "warmups keep their own")
     }
 
     func testEachWayOfPickingEffortSavesRepsInReserve() {

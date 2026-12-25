@@ -3,7 +3,7 @@
 import ByobotKit
 import SwiftUI
 
-/// One page of the workout: the warm-up, or an exercise or superset with its sets.
+/// One page of the workout: the warmup, or an exercise or superset with its sets.
 struct StationPage: View {
     let workout: Workout
     let station: Station
@@ -205,7 +205,7 @@ private struct ExercisePage: View {
         return rows
     }
 
-    /// Warm-up sets can be added until the first working set is logged.
+    /// Warmup sets can be added until the first working set is logged.
     private var canAddWarmUp: Bool {
         !superset && !mine.contains { !$0.isWarmUp && $0.logged != nil }
     }
@@ -247,7 +247,7 @@ private struct ExercisePage: View {
             } label: {
                 HStack(spacing: 12) {
                     Text("W").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary).frame(width: 18)
-                    Text(count == 1 ? "1 warm-up" : "\(count) warm-ups").font(.subheadline).foregroundStyle(Style.secondary)
+                    Text(count == 1 ? "1 warmup" : "\(count) warmups").font(.subheadline).foregroundStyle(Style.secondary)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Style.tertiary)
@@ -264,7 +264,7 @@ private struct ExercisePage: View {
             .plainRow()
             .identifier(.workoutWarmUpSets)
         case .addWarmUp:
-            AddRow(title: "Warm-up set", action: addWarmUp)
+            AddRow(title: "Warmup set", action: addWarmUp)
                 .plainRow()
                 .identifier(.workoutAddWarmUpSet)
         }
@@ -344,16 +344,16 @@ private struct ExercisePage: View {
     }
 
     private func logLabel(_ slot: Slot) -> String {
-        slot.isWarmUp ? "Log warm-up" : "Log set \(workingIndex(slot).map { $0 + 1 } ?? 1)"
+        slot.isWarmUp ? "Log warmup" : "Log set \(workingIndex(slot).map { $0 + 1 } ?? 1)"
     }
 
-    /// `W` or `2` in a row; `Warm-up 1 of 3` or `Set 2 of 4` on the card.
+    /// `W` or `2` in a row; `Warmup 1 of 3` or `Set 2 of 4` on the card.
     private func label(_ slot: Slot, short: Bool) -> String {
         let group = mine.contains { $0.id == slot.id } ? mine : station.slots.filter { $0.activityId == slot.activityId }
         if slot.isWarmUp {
             let warmUps = group.filter(\.isWarmUp)
             let n = (warmUps.firstIndex { $0.id == slot.id } ?? 0) + 1
-            return short ? "W" : "Warm-up \(n) of \(warmUps.count)"
+            return short ? "W" : "Warmup \(n) of \(warmUps.count)"
         }
         let working = group.filter { !$0.isWarmUp }
         let n = (working.firstIndex { $0.id == slot.id } ?? 0) + 1
@@ -465,7 +465,7 @@ private struct ExercisePage: View {
     }
 
     private func delete(_ slot: Slot) {
-        let message = slot.isWarmUp ? "Warm-up set removed" : "Set removed"
+        let message = slot.isWarmUp ? "Warmup set removed" : "Set removed"
         if editing == slot.id { close() }
         if let effort = slot.logged { return model.removeLogged(effort, saying: message) }
         let block = slot.block
@@ -479,7 +479,7 @@ private struct ExercisePage: View {
         }
     }
 
-    /// One more warm-up set before the working sets: like the last one, else half the first working weight.
+    /// One more warmup set before the working sets: like the last one, else half the first working weight.
     private func addWarmUp() {
         var targets: Metrics = [:]
         if let last = mine.last(where: \.isWarmUp) {
