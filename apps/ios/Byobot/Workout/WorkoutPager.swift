@@ -5,7 +5,8 @@ import SwiftUI
 
 /// The workout one page at a time: swipe up for the next exercise or run, down for the one before, the overview a tap
 /// away at the top, and the next page's name at the bottom. A page is as tall as the space between those two, which never
-/// changes, so it always comes to rest filling it. Bars that come and go, like the rest's, are part of their page.
+/// changes, so it always comes to rest filling it. Opening a later page waits until that space has a height, then lands
+/// on it. Bars that come and go, like the rest's, are part of their page.
 struct WorkoutPager: View {
     static let finishPage = "finish"
 
@@ -31,24 +32,27 @@ struct WorkoutPager: View {
         VStack(spacing: 0) {
             topBar(current: current, count: ids.count)
             GeometryReader { box in
-                ScrollView(.vertical) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
-                            filling(box.size.height, station.id) {
-                                stationPage(station, after: Array(stations.dropFirst(index + 1)))
+                if box.size.height > 1 {
+                    ScrollView(.vertical) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
+                                filling(box.size.height, station.id) {
+                                    stationPage(station, after: Array(stations.dropFirst(index + 1)))
+                                }
+                            }
+                            if ids.last == Self.finishPage {
+                                filling(box.size.height, Self.finishPage) {
+                                    FinishPage(workout: workout, now: now, finish: finish)
+                                }
                             }
                         }
-                        if ids.last == Self.finishPage {
-                            filling(box.size.height, Self.finishPage) {
-                                FinishPage(workout: workout, now: now, finish: finish)
-                            }
-                        }
+                        .scrollTargetLayout()
                     }
-                    .scrollTargetLayout()
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition(id: $page, anchor: .top)
+                    .scrollIndicators(.hidden)
+                    .id(Int(box.size.height.rounded()))
                 }
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $page)
-                .scrollIndicators(.hidden)
             }
             if ids.count > 1 { nextButton(ids: ids, current: current) }
         }

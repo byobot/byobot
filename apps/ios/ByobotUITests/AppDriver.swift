@@ -134,6 +134,31 @@ final class AppDriver: NSObject {
         element?.tap()
     }
 
+    /// The page `title` fills the pager: its title sits fully below the overview button, and `next` is not peeking in.
+    func assertPageFilled(_ title: String, then next: String, id: String = "workout.page_title",
+                          file: StaticString = #filePath, line: UInt = #line) {
+        let heading = showing("workout.page_title", label: title)
+        XCTAssertNotNil(heading, title, file: file, line: line)
+        let bar = find("workout.overview")
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "workout.overview", file: file, line: line)
+        if let heading {
+            XCTAssertGreaterThanOrEqual(heading.frame.minY, bar.frame.maxY - 1,
+                                        "\(title) clipped under the top bar: \(heading.frame), \(bar.frame)",
+                                        file: file, line: line)
+            XCTAssertTrue(app.frame.contains(heading.frame), "\(title) title off screen: \(heading.frame)",
+                          file: file, line: line)
+        }
+        let nextButton = find("workout.next")
+        let pagerBottom = nextButton.exists ? nextButton.frame.minY : app.frame.maxY
+        let viewport = CGRect(x: app.frame.minX, y: bar.frame.maxY, width: app.frame.width,
+                              height: max(0, pagerBottom - bar.frame.maxY))
+        let others = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
+        for other in others.allElementsBoundByIndex where other.exists && (id != "workout.page_title" || other.label == next) {
+            XCTAssertFalse(other.frame.intersects(viewport),
+                           "\(next) peeking into \(title): \(other.frame) in \(viewport)", file: file, line: line)
+        }
+    }
+
     /// Where the top of the element with `id` comes to rest on screen, or NaN, which equals nothing, when it isn't on it.
     func restingTop(_ id: String, label: String? = nil) -> CGFloat {
         var last = CGFloat.nan

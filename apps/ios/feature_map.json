@@ -145,6 +145,18 @@
       "identifiers": ["workout.exercise", "workout.planned", "keypad.key", "keypad.done", "workout.start", "cardio.caption", "workout.next", "cardio.bar", "cardio.end", "cardio.lifts", "workout.overview", "today.progress", "today.continue", "workout.continue"]
     },
     {
+      "id": "resume_lift_page",
+      "summary": "Leave Run and legs after the treadmill, come back, and start Goblet Squat from the overview: that page fills the screen.",
+      "steps": [
+        "Launch sample, open the This Week tab, tap week.session.run_and_legs and workout.start.",
+        "Tap cardio.end, then cardio.lifts. Goblet Squat's workout.page_title sits fully under workout.overview, and Walking Lunge is not showing.",
+        "Tap workout.overview, go back, open Today and tap today.continue.",
+        "workout.continue reads Start Goblet Squat. Tap it: Goblet Squat fills the page again, with Walking Lunge still off it.",
+        "Tap workout.overview, then workout.exercise.demo_mixed_lunge: Walking Lunge fills the page."
+      ],
+      "identifiers": ["week.session", "workout.start", "cardio.end", "cardio.lifts", "workout.page_title", "workout.overview", "today.continue", "workout.continue", "workout.exercise"]
+    },
+    {
       "id": "strap",
       "summary": "Run the sample's Track 800s with a strap on.",
       "steps": [
