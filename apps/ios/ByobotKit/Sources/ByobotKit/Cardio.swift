@@ -78,15 +78,28 @@ extension Workout {
         stations.first { $0.slots.contains { $0.id == slotId } }.flatMap { CardioPlan($0, in: self) }
     }
 
+    /// Nothing but cardio, so its first step goes on the clock with the workout.
+    public var onlyCardio: Bool {
+        !stations.isEmpty && stations.allSatisfy { $0.kind == .cardio }
+    }
+
+    /// When working time began: the first working set or step logged, or `clock` while that cardio is under way. Nil
+    /// during warmup.
+    public func workBegan(clock: CardioClock?) -> Date? {
+        let logged = slots.filter { !$0.isWarmUp }.compactMap { $0.logged.flatMap { Timestamp.date($0.performedAt) } }.min()
+        let timed = clock.flatMap { cardio(holding: $0.slotId) == nil ? nil : $0.startedAt }
+        return [logged, timed].compactMap { $0 }.min()
+    }
+
     /// The clock as the workout, begun at `startedAt`, left it: on the step after the last one logged and the rest that
-    /// followed, or on the first when the workout starts with cardio. Nil when a lift was the last thing done. A rest
-    /// under way when the app closed counts as planned.
+    /// followed, or on the first when the workout is only cardio. Nil when a lift was the last thing done, and while a
+    /// mixed workout is still in warmup. A rest under way when the app closed counts as planned.
     public func cardioUnderWay(startedAt: Date, now: Date) -> CardioClock? {
         let done = slots.compactMap { slot in
             slot.logged.flatMap { Timestamp.date($0.payload.time.end ?? $0.performedAt) }.map { (slot: slot, end: $0) }
         }
         guard let last = done.max(by: { $0.end < $1.end }) else {
-            guard let first = stations.first, first.kind == .cardio, let step = first.next else { return nil }
+            guard onlyCardio, let step = stations.first?.next else { return nil }
             return CardioClock(slotId: step.id, startedAt: startedAt)
         }
         guard let plan = cardio(holding: last.slot.id), let next = plan.current else { return nil }

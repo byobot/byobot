@@ -84,7 +84,7 @@ struct WorkoutView: View {
         withAnimation(Motion.change) { paging = true }
     }
 
-    /// Cardio under way opens on its clock, as does a workout that starts with it.
+    /// Cardio under way opens on its clock, as does a workout of only cardio.
     private func goToCardio() {
         guard running else { return }
         model.pickUpCardio(in: plannedId)
