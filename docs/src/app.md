@@ -16,15 +16,15 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 **This Week** runs from Monday to Sunday. It counts the sessions and sets you've done against the plan and lists each day with what's planned. Your plan [repeats](how-it-works.md#plans-that-repeat) until it ends or a new one starts.
 
-**Progress** has a switch for strength and cardio. Strength shows your sessions and sets over the last four weeks. A body map below them colors each muscle by its sets per week, front or back. A set counts in full for the muscles it mainly works and as half for the ones that help. Warm-ups don't count. Every session you've finished is listed after the map. Cardio will show runs, rides and swims once they reach the app.
+**Progress** has a switch for strength and cardio. Strength shows your sessions and sets over the last four weeks. A body map below them colors each muscle by its sets per week, front or back. A set counts in full for the muscles it mainly works and as half for the ones that help. Warmups don't count. Every session you've finished is listed after the map. Cardio will show runs, rides and swims once they reach the app.
 
 Settings opens from the gear at the top right of each tab. **Appearance** at the top picks light, dark or automatic. Automatic follows your phone. **Body map** below it picks a man's or a woman's figure. **Effort** picks how you rate a set when you log it.
 
 ## The overview
 
-Tap a session to open its overview. The warm-up drills come first, then each exercise and each part of the cardio. Tap one before you start to see its numbers. Tap a number to type a new one. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Add exercise** and **Add drill** add more. All of this works before you start and during the workout.
+Tap a session to open its overview. The warmup drills come first, then each exercise and each part of the cardio. Tap one before you start to see its numbers. Tap a number to type a new one. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Add exercise** and **Add drill** add more. All of this works before you start and during the workout.
 
-**Start** begins the workout. The clock at the top starts with the warm-up. A session that opens with cardio goes straight to its first step.
+**Start** begins the workout. The clock at the top starts with the warmup. A session that opens with cardio goes straight to its first step.
 
 One session can hold a run and lifts. The run is a page among the exercises. Drag it to do it first or last.
 
@@ -34,7 +34,7 @@ One session can hold a run and lifts. The run is a page among the exercises. Dra
 
 The set to do sits on a card. Tap the weight or the reps to type them, or use the buttons under them. A change carries to the sets after it. **Log set** then asks how the set felt: **Easy**, **Solid** or **Failure**. These save reps in reserve. Settings can switch them to RIR or RPE numbers. The rest starts by itself above the card. **+30s** moves the timer and **Skip rest** ends it. The app saves the rest you actually took.
 
-Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warm-up set** adds one before the working sets.
+Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warmup set** adds one before the working sets.
 
 The last page finishes the workout. If you changed anything since it was planned the app asks whether to keep the changes for the coming sessions of the same name.
 
@@ -46,7 +46,7 @@ The step also shows on your Lock Screen and in the Dynamic Island. You can pause
 
 The app guides you and keeps time. It doesn't track distance or pace by GPS. Those come in afterward from Apple Health and WHOOP. The rest you take is saved as the time you actually rested.
 
-The overview can swap the steps still to come to another cardio machine. It can also add a warm-up, intervals, a steady stretch or a cool-down.
+The overview can swap the steps still to come to another cardio machine. It can also add a warmup, intervals, a steady stretch or a cool-down.
 
 ## Heart rate strap
 

@@ -16,7 +16,7 @@ final class StationTests: XCTestCase {
         return Workout(session: PlannedSession(id: "upper", payload: payload))
     }
 
-    /// Drills, then bench with warm-up sets, a top set and back-offs, then a superset.
+    /// Drills, then bench with warmup sets, a top set and back-offs, then a superset.
     private var upper: Workout {
         workout([
             Block(id: "warm", efforts: [effort("cat", "cat_cow", reps: 8, warmup: true),
@@ -30,19 +30,19 @@ final class StationTests: XCTestCase {
         ])
     }
 
-    func testTheWorkoutIsTheWarmUpThenAPageForEachExerciseOrSuperset() {
+    func testTheWorkoutIsTheWarmupThenAPageForEachExerciseOrSuperset() {
         let stations = upper.stations
-        XCTAssertEqual(stations.map(\.kind), [.warmUp, .exercise, .superset])
+        XCTAssertEqual(stations.map(\.kind), [.warmup, .exercise, .superset])
         XCTAssertEqual(stations[0].activities.map(\.number), [0, 0])
         XCTAssertEqual(stations[1].blocks.map(\.id), ["bench_warm", "bench_top", "bench_back"])
         XCTAssertEqual(stations[1].slots.map(\.id), ["w1:1", "w2:1", "top:1", "back:1", "back:2", "back:3"])
-        XCTAssertEqual(stations[1].warmUps.count, 2)
+        XCTAssertEqual(stations[1].warmups.count, 2)
         XCTAssertEqual(stations[1].activities.map(\.number), [1])
         XCTAssertEqual(stations[2].activities.map(\.number), [2, 3])
         XCTAssertEqual(stations[2].rounds.map { $0.map(\.id) }, [["row:1", "press:1"], ["row:2", "press:2"]])
     }
 
-    func testAFirstBlockOfTheNextExercisesWarmUpSetsIsNoWarmUpPage() {
+    func testAFirstBlockOfTheNextExercisesWarmupSetsIsNoWarmupPage() {
         let bench = workout([
             Block(id: "bench_warm", efforts: [effort("w1", "barbell_bench_press", reps: 10, load: 45, warmup: true)]),
             Block(id: "bench", rounds: 3, efforts: [effort("work", "barbell_bench_press", reps: 5, load: 185)]),
@@ -66,7 +66,7 @@ final class StationTests: XCTestCase {
         XCTAssertEqual(lighter["back:3"]?["reps"], .exact(8), "the rest of each set stays as planned")
 
         let fewer = Carry.apply("reps", .exact(3), to: bench.slots[0], in: bench, drafts: [:], planned: planned)
-        XCTAssertEqual(Set(fewer.keys), ["w1:1"], "warm-ups keep their own")
+        XCTAssertEqual(Set(fewer.keys), ["w1:1"], "warmups keep their own")
     }
 
     func testEachWayOfPickingEffortSavesRepsInReserve() {

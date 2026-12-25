@@ -4,7 +4,7 @@ import ByobotKit
 import SwiftUI
 
 /// A planned session from its overview to its last step: the list of everything in it to change before or after you
-/// start, and once you have, a page for the warm-up, each exercise, each superset and the cardio that you swipe between.
+/// start, and once you have, a page for the warmup, each exercise, each superset and the cardio that you swipe between.
 struct WorkoutView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -16,7 +16,7 @@ struct WorkoutView: View {
     @State private var adding: Adding?
     @State private var askToSave = false
     @State private var summary: SessionSummary?
-    @State private var warmUpSkipped = false
+    @State private var warmupSkipped = false
     private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
     private var planned: PlannedSession? { model.book.plannedSession(plannedId) }
@@ -28,10 +28,10 @@ struct WorkoutView: View {
                 let workout = model.book.workout(planned)
                 ZStack {
                     WorkoutOverview(workout: workout, editable: running || !model.book.isDone(planned), now: now,
-                                    warmUpSkipped: warmUpSkipped, open: open, swap: { swapping = $0 },
+                                    warmupSkipped: warmupSkipped, open: open, swap: { swapping = $0 },
                                     add: { adding = $0 }, primary: { primary(workout) })
                     if paging && running {
-                        WorkoutPager(workout: workout, page: $page, now: now, warmUpSkipped: $warmUpSkipped,
+                        WorkoutPager(workout: workout, page: $page, now: now, warmupSkipped: $warmupSkipped,
                                      overview: { withAnimation(Motion.change) { paging = false } },
                                      swap: { swapping = $0 }, finish: finish)
                             .transition(.move(edge: .bottom))
@@ -97,7 +97,7 @@ struct WorkoutView: View {
             if let planned, model.book.activeSession == nil { model.start(planned) }
             return
         }
-        let next = workout.stations.first { !$0.done && !($0.kind == .warmUp && warmUpSkipped) }
+        let next = workout.stations.first { !$0.done && !($0.kind == .warmup && warmupSkipped) }
         if let next, next.kind == .cardio, !next.started, model.cardioClock == nil { model.startCardio(next) }
         open(next?.id ?? WorkoutPager.pages(workout).last)
     }

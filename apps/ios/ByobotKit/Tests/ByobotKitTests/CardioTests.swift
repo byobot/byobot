@@ -9,7 +9,7 @@ final class CardioTests: XCTestCase {
         Activity(id: "barbell_back_squat", payload: ActivityPayload(name: "Barbell Back Squat")),
     ]
 
-    /// A 10 minute warm-up at 8:51 a mile, six 800s in 3:44 to 3:52 with 90 s between, and a cool-down.
+    /// A 10 minute warmup at 8:51 a mile, six 800s in 3:44 to 3:52 with 90 s between, and a cool-down.
     func track(_ logged: [String: [Int: PerformedEffort]] = [:]) -> Workout {
         let warm = PlannedEffort(id: "e_warm", activityId: "outdoor_run", warmup: true,
                                  metrics: ["duration": .exact(10, unit: "min"), "pace": .exact(531, unit: "s/[mi_i]")])
@@ -32,14 +32,14 @@ final class CardioTests: XCTestCase {
     func testEveryStepOfATrackSessionInOrder() throws {
         let plan = try self.plan(track())
         XCTAssertEqual(plan.steps.map(\.caption),
-                       ["WARM-UP"] + (1...6).map { "INTERVAL \($0) OF 6 · 800 M" } + ["COOL-DOWN"])
+                       ["WARMUP"] + (1...6).map { "INTERVAL \($0) OF 6 · 800 M" } + ["COOL-DOWN"])
         XCTAssertEqual(plan.steps.map(\.rest), [nil, 90, 90, 90, 90, 90, nil, nil], "no rest after the last interval")
         XCTAssertEqual(plan.steps[0].seconds, 600)
         XCTAssertNil(plan.steps[1].seconds, "a distance ends when you tap End")
         XCTAssertEqual(plan.steps[1].meters, 800)
         XCTAssertEqual(plan.steps[1].target, 224...232)
         XCTAssertEqual(plan.steps[0].targets.map(\.value), ["8:51 / mi"])
-        XCTAssertEqual(plan.parts.map(\.name), ["Warm-up", "6 × 800 m", "Cool-down"])
+        XCTAssertEqual(plan.parts.map(\.name), ["Warmup", "6 × 800 m", "Cool-down"])
         XCTAssertEqual(plan.parts.map(\.meta), ["10:00 · 8:51 / mi", "Target 3:44–3:52 · 1:30 rest", "10:00"])
     }
 
@@ -165,7 +165,7 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(plan.estimate, 3042, "each step, an 800 at its slowest, and the rests")
         XCTAssertEqual(plan.steps[1].plan, "800 m · target 3:44–3:52")
         let summary = CardioSummary(plan: plan)
-        XCTAssertEqual(summary.rows.map(\.title), ["Warm-up", "Interval 1", "Interval 2"])
+        XCTAssertEqual(summary.rows.map(\.title), ["Warmup", "Interval 1", "Interval 2"])
         XCTAssertEqual(summary.rows.map(\.result), [nil, .onTarget, .slow(8)])
         XCTAssertEqual(summary.intervalsDone, 2)
         XCTAssertEqual(summary.intervals, 6)

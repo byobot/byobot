@@ -628,7 +628,7 @@
   {
    "name": "effort/warmup",
    "outcome": "accepted",
-   "description": "A warm-up set before the working sets; training totals leave it out.",
+   "description": "A warmup set before the working sets; training totals leave it out.",
    "data": {
     "id": "019aa000-0000-7000-8000-0000000001b0",
     "schema_version": 1,
@@ -673,7 +673,7 @@
   {
    "name": "effort/warmup_false",
    "outcome": "rejected",
-   "description": "A set that is not a warm-up leaves the marker out; false is refused.",
+   "description": "A set that is not a warmup leaves the marker out; false is refused.",
    "data": {
     "id": "019aa000-0000-7000-8000-0000000001b0",
     "schema_version": 1,

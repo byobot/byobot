@@ -191,7 +191,7 @@ extension Workout {
     }
 
     /// What typing `typed` over `field` changes. A new distance keeps the pace, so its target time moves with it. Later
-    /// sets of the exercise planned with the same number, and warm-ups just when it is one, take it too. Nothing when
+    /// sets of the exercise planned with the same number, and warmups just when it is one, take it too. Nothing when
     /// it can't be that number or already is.
     public func changes(_ field: TargetField, to typed: Double) -> [TargetChange] {
         if field.kind == .sets || field.kind == .intervals {

@@ -131,7 +131,7 @@
         "blocks": [
           {
             "id": "b_warmup",
-            "name": "Warm-up",
+            "name": "Warmup",
             "efforts": [
               {
                 "id": "e_warm",

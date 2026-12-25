@@ -237,7 +237,7 @@ public struct PlannedEffort: Codable, Equatable, Hashable, Sendable, Identifiabl
     public var id: String
     public var activityId: String
     public var side: Side?
-    /// A warm-up, left out of training totals.
+    /// A warmup, left out of training totals.
     public var warmup: Bool?
     /// Targets.
     public var metrics: Metrics?
@@ -387,7 +387,7 @@ public struct EffortPayload: Codable, Equatable, Hashable, Sendable {
     /// Which round of the planned block.
     public var round: Int?
     public var side: Side?
-    /// A warm-up, left out of training totals.
+    /// A warmup, left out of training totals.
     public var warmup: Bool?
     /// Omit to take the session's.
     public var locationId: String?

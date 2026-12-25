@@ -511,7 +511,7 @@ final class AppModel: ObservableObject {
     // MARK: Working through a plan
 
     /// Log a planned set, timed from `began`, else from when it became the next one, to `ended`, then start the rest
-    /// that follows it: `rest` seconds if given, where 0 is none, else the slot's own. No rest follows a warm-up or the
+    /// that follows it: `rest` seconds if given, where 0 is none, else the slot's own. No rest follows a warmup or the
     /// workout's last set. With a strap on, it takes the average heart rate.
     func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in planned: PlannedSession,
              rest seconds: TimeInterval? = nil, began: Date? = nil, ended: Date = Date()) {
@@ -526,7 +526,7 @@ final class AppModel: ObservableObject {
         finishes += 1
         setBegan = ended
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }
-        let seconds = seconds ?? (slot.isWarmUp ? nil : slot.restSeconds)
+        let seconds = seconds ?? (slot.isWarmup ? nil : slot.restSeconds)
         if clock == nil, let seconds, seconds > 0, more {
             rest = Countdown(startedAt: ended, seconds: seconds, after: slot.id)
         }

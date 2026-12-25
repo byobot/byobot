@@ -3,8 +3,8 @@
 import ByobotKit
 import SwiftUI
 
-/// The warm-up drills one at a time: a timed drill runs down on its button, a drill of reps is done with one press.
-struct WarmUpPage: View {
+/// The warmup drills one at a time: a timed drill runs down on its button, a drill of reps is done with one press.
+struct WarmupPage: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
     let station: Station
@@ -48,7 +48,7 @@ struct WarmUpPage: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("00").font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Style.tertiary)
-                Text("Warm-up").font(.system(size: 30, weight: .bold)).foregroundStyle(Style.text)
+                Text("Warmup").font(.system(size: 30, weight: .bold)).foregroundStyle(Style.text)
                     .identifier(.workoutPageTitle)
                 Text(subtitle).foregroundStyle(Style.secondary)
             }
@@ -65,7 +65,7 @@ struct WarmUpPage: View {
                 .frame(height: 34)
                 .background(Style.raised, in: Capsule())
                 .buttonStyle(.plain)
-                .identifier(.workoutSkipWarmUp)
+                .identifier(.workoutSkipWarmup)
             }
         }
     }

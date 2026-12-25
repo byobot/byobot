@@ -13,7 +13,7 @@ struct WorkoutPager: View {
     let workout: Workout
     @Binding var page: String?
     let now: Date
-    @Binding var warmUpSkipped: Bool
+    @Binding var warmupSkipped: Bool
     let overview: () -> Void
     let swap: (Swapping) -> Void
     let finish: () -> Void
@@ -88,7 +88,7 @@ struct WorkoutPager: View {
                        after: after.filter { !$0.done }, next: { go(after: station.id) }, finish: finish)
         } else {
             StationPage(workout: workout, station: station, now: now, resting: restPage == station.id,
-                        warmUpSkipped: $warmUpSkipped, swap: swap, skip: { go(after: station.id) })
+                        warmupSkipped: $warmupSkipped, swap: swap, skip: { go(after: station.id) })
         }
     }
 
@@ -133,7 +133,7 @@ struct WorkoutPager: View {
     private var elapsed: TimeInterval {
         guard let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) else { return 0 }
         if workout.stations.first?.kind == .cardio { return now.timeIntervalSince(start) }
-        let first = workout.slots.filter { !$0.isWarmUp }.compactMap { $0.logged?.performedAt }
+        let first = workout.slots.filter { !$0.isWarmup }.compactMap { $0.logged?.performedAt }
             .compactMap(Timestamp.date).min()
         return now.timeIntervalSince(first ?? start)
     }
@@ -255,8 +255,8 @@ private struct FinishPage: View {
     let finish: () -> Void
 
     var body: some View {
-        let allDone = workout.stations.allSatisfy { $0.kind == .warmUp || $0.working.allSatisfy { $0.logged != nil } }
-        let working = workout.stations.filter { $0.kind != .warmUp && $0.kind != .cardio }.flatMap(\.working)
+        let allDone = workout.stations.allSatisfy { $0.kind == .warmup || $0.working.allSatisfy { $0.logged != nil } }
+        let working = workout.stations.filter { $0.kind != .warmup && $0.kind != .cardio }.flatMap(\.working)
         let done = working.filter { $0.logged != nil }
         let volume = done.compactMap { slot -> Double? in
             guard let metrics = slot.logged?.payload.metrics, let reps = metrics["reps"]?.value?.number,

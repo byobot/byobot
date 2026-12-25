@@ -177,7 +177,7 @@ public struct SummaryRow: Identifiable, Equatable, Sendable {
 
 public struct SessionSummary: Equatable, Sendable, Identifiable {
     public var name: String
-    /// The lifts, with the warm-up's drills.
+    /// The lifts, with the warmup's drills.
     public var rows: [SummaryRow]
     public var cardio: [CardioSummary]
     public var extras: [PerformedEffort]
