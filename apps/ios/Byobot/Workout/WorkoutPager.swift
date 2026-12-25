@@ -129,13 +129,11 @@ struct WorkoutPager: View {
         .padding(.bottom, Space.s)
     }
 
-    /// Time since the first working set, else since the start, as in a workout that starts with cardio.
+    /// Time since the first working set or cardio step, else since the start, as in a workout of only cardio.
     private var elapsed: TimeInterval {
         guard let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) else { return 0 }
-        if workout.stations.first?.kind == .cardio { return now.timeIntervalSince(start) }
-        let first = workout.slots.filter { !$0.isWarmUp }.compactMap { $0.logged?.performedAt }
-            .compactMap(Timestamp.date).min()
-        return now.timeIntervalSince(first ?? start)
+        if workout.onlyCardio { return now.timeIntervalSince(start) }
+        return now.timeIntervalSince(workout.workBegan(clock: model.cardioClock) ?? start)
     }
 
     /// At the foot of the page `id`: the cardio under way on another, and its rest's buttons.

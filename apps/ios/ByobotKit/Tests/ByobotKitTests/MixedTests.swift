@@ -108,4 +108,17 @@ final class MixedTests: XCTestCase {
         XCTAssertNil(workout([squat, run]).cardioUnderWay(startedAt: start, now: start), "the lifts come first")
         XCTAssertNil(workout([run, squat], done: ["e_squat": [1]]).cardioUnderWay(startedAt: start, now: start))
     }
+
+    func testAMixedWorkoutLeavesTheRunUntilItStarts() {
+        let start = Date(timeIntervalSince1970: 1000)
+        let mixed = workout([run, squat])
+        XCTAssertFalse(mixed.onlyCardio)
+        XCTAssertNil(mixed.cardioUnderWay(startedAt: start, now: start), "lifts follow, so the run waits")
+        XCTAssertNil(mixed.workBegan(clock: nil), "warmup until the run or a set starts")
+        let clock = CardioClock(slotId: "e_run:1", startedAt: start.addingTimeInterval(90))
+        XCTAssertEqual(mixed.workBegan(clock: clock), clock.startedAt)
+        XCTAssertTrue(workout([easy, run]).onlyCardio)
+        XCTAssertEqual(workout([easy, run]).cardioUnderWay(startedAt: start, now: start),
+                       CardioClock(slotId: "e_easy:1", startedAt: start), "only cardio starts its clock at once")
+    }
 }
