@@ -59,12 +59,12 @@ private struct SaveChangesSheet: View {
         }
         .onPreferenceChange(SaveChangesHeight.self) { next in
             if next > 0 { height = next }
-            captureAdded()
         }
         .onPreferenceChange(SaveChangesLaidOut.self) { next in
             if next > 0 { laidOut = next }
-            captureAdded()
         }
+        .onChange(of: height) { captureAdded() }
+        .onChange(of: laidOut) { captureAdded() }
         .ignoresSafeArea(edges: .bottom)
         .presentationDetents([.height(detent)])
         .accessibilityElement(children: .contain)
