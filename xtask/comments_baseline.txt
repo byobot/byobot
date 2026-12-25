@@ -41,7 +41,8 @@ apps/ios/ByobotKit/Sources/ByobotKit/Values.swift 3
 apps/ios/ByobotKit/Sources/ByobotKit/Workout.swift 2
 apps/ios/ByobotKit/Tests/ByobotKitTests/FrameClockTests.swift 1
 apps/ios/ByobotKit/Tests/ByobotKitTests/WorkoutTests.swift 8
-apps/ios/ByobotUITests/FirstWorkoutTests.swift 4
+apps/ios/ByobotUITests/AppDriver.swift 1
+apps/ios/ByobotUITests/FirstWorkoutTests.swift 3
 crates/byobot-core/src/contract.rs 3
 crates/byobot-core/src/index.rs 1
 crates/byobot-core/src/mappers.rs 3

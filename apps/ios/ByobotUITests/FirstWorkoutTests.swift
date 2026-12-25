@@ -14,31 +14,10 @@ final class FirstWorkoutTests: XCTestCase {
     }
 
     func testSignInDoTodaysSessionSendItAndInviteSomeone() throws {
-        let env = ProcessInfo.processInfo.environment
-        let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
-        let account = try XCTUnwrap(env["BYOBOT_ACCOUNT"], "the account to sign in to")
-        let key = try XCTUnwrap(env["BYOBOT_KEY"], "its sign-in key")
         driver.enrollFace()
         driver.launch("fresh")
 
-        let address = driver.find("sign_in.address")
-        XCTAssertTrue(address.waitForExistence(timeout: 30))
-        address.tap()
-        address.typeText(server)
-        driver.shot("1 server")
-        driver.tap("sign_in.button")
-
-        let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        let name = page.textFields.firstMatch
-        let secret = page.secureTextFields.firstMatch
-        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in a browser outside the app")
-        // The keyboard covers the key's field once it's up, so fill that first, then the account above it.
-        secret.tap()
-        secret.typeText(key)
-        name.tap()
-        name.typeText(account)
-        driver.shot("2 sign in")
-        name.typeText("\n")
+        try driver.signIn(as: "example", key: "BYOBOT_KEY")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server; this waits on the app, since the browser can stop answering while it closes")
         driver.shot("3 today")
         driver.tap("today.start")
@@ -126,19 +105,10 @@ final class FirstWorkoutTests: XCTestCase {
         driver.gone("apps.remove.example_coach", timeout: 30)
         driver.app.navigationBars.buttons.firstMatch.tap()
 
-        driver.tap("settings.delete_account")
-        let typed = driver.find("delete.name")
-        XCTAssertTrue(typed.waitForExistence(timeout: 10))
-        XCTAssertFalse(driver.find("delete.confirm").isEnabled, "not before the username is typed")
-        typed.tap()
-        typed.typeText(account)
-        driver.shot("18 delete account")
-        driver.app.navigationBars.buttons.firstMatch.tap()
-
         driver.tap("settings.new_key")
         driver.showFace()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
-        driver.shot("19 new sign-in key")
+        driver.shot("18 new sign-in key")
     }
 }

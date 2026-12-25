@@ -36,6 +36,31 @@ final class AppDriver: NSObject {
         app.launch()
     }
 
+    /// Sign in to the server in `BYOBOT_SERVER` with the sign-in key in the environment as `key`.
+    func signIn(as account: String, key: String) throws {
+        let env = ProcessInfo.processInfo.environment
+        let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
+        let key = try XCTUnwrap(env[key], "\(account)'s sign-in key")
+        let address = find("sign_in.address")
+        XCTAssertTrue(address.waitForExistence(timeout: 30))
+        address.tap()
+        address.typeText(server)
+        shot("1 server")
+        tap("sign_in.button")
+
+        let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+        let name = page.textFields.firstMatch
+        let secret = page.secureTextFields.firstMatch
+        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in a browser outside the app")
+        // The keyboard covers the key's field once it's up, so fill that first, then the account above it.
+        secret.tap()
+        secret.typeText(key)
+        name.tap()
+        name.typeText(account)
+        shot("2 sign in")
+        name.typeText("\n")
+    }
+
     func find(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id)).firstMatch
     }

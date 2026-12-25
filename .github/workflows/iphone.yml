@@ -74,7 +74,7 @@ jobs:
     needs: mac_needed
     if: needs.mac_needed.outputs.mac == 'true'
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -135,6 +135,25 @@ jobs:
           echo "::add-mask::$key"
           echo "TEST_RUNNER_BYOBOT_KEY=$key" >> "$GITHUB_ENV"
           byobot account admin
+          # Someone whose other phone erases their gym once this one holds it, and who then deletes their account.
+          leaver() { byobot --profile leaver "$@"; }
+          laptop() { byobot --profile laptop "$@"; }
+          export -f leaver
+          leaver init
+          leaver log location --id home '{"name": "Home gym"}'
+          leaver export target/leaver.jsonl
+          laptop init
+          laptop import logbook target/leaver.jsonl
+          laptop erase location home
+          laptop export target/erased.jsonl
+          LEAVER=$(join "$(leaver account invite | jq -r .link)")
+          echo "::add-mask::$LEAVER"
+          echo "TEST_RUNNER_BYOBOT_LEAVER_KEY=$LEAVER" >> "$GITHUB_ENV"
+          export LEAVER
+          nohup bash -c '. apps/ios/ByobotUITests/account.sh
+            until leaver app list | jq -e ".apps | any(.access == \"sync\" and .used_at != null)"; do sleep 1; done
+            sleep 5
+            push leaver "$LEAVER" target/erased.jsonl' > target/leaver.log 2>&1 &
           AGENT=$(connect example "$key")
           echo "::add-mask::$AGENT"
           export AGENT
@@ -196,7 +215,6 @@ jobs:
         working-directory: apps/ios
         env:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443
-          TEST_RUNNER_BYOBOT_ACCOUNT: example
         run: >
           xcodebuild test-without-building
           -project Byobot.xcodeproj
@@ -211,7 +229,7 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw Info.plist)" = io.github.byobot.app
           plutil -extract NSHealthShareUsageDescription raw Info.plist
           plutil -extract NSHealthUpdateUsageDescription raw Info.plist
-      - name: The server started its copy over from the phone and has the set, the finished session and the invited account
+      - name: The server started its copy over from the phone, has all of it and the invited account, and deleted the other
         run: |
           grep -q "started a logbook over from a phone" target/host.log
           byobot app list | jq -e '.apps | length == 1 and .[0].access == "sync"'
@@ -220,7 +238,9 @@ jobs:
           agent list '{"kind": "effort"}' | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 3
             and .metrics.load.value == 50 and .activity_id == "barbell_front_squat")'
           agent list '{"kind": "session"}' | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
-          byobot account list | jq -e '.accounts | any(.account == "guest" and .joined == false)'
+          byobot account list | jq -e '.accounts | any(.account == "guest" and .joined == false)
+            and all(.account != "leaver")'
+          test ! -e "$BYOBOT_HOME/profiles/leaver"
       - name: Screenshots
         if: always()
         run: |
