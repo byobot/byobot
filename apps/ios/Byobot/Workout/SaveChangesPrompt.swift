@@ -21,6 +21,7 @@ private struct SaveChangesSheet: View {
     let save: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var height: CGFloat = 240
+    @State private var bottomInset: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -39,7 +40,7 @@ private struct SaveChangesSheet: View {
         }
         .padding(.horizontal, Space.page)
         .padding(.top, Space.xl)
-        .padding(.bottom, Space.l)
+        .padding(.bottom, Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background {
@@ -47,14 +48,31 @@ private struct SaveChangesSheet: View {
                 Color.clear.preference(key: SaveChangesHeight.self, value: box.size.height)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background {
+            GeometryReader { box in
+                Color.clear.preference(key: SaveChangesInset.self, value: box.safeAreaInsets.bottom)
+            }
+        }
         .onPreferenceChange(SaveChangesHeight.self) { next in
             if next > 0 { height = next }
         }
-        .presentationDetents([.height(height)])
+        .onPreferenceChange(SaveChangesInset.self) { bottomInset = $0 }
+        .ignoresSafeArea(edges: .bottom)
+        .presentationDetents([.height(max(height - bottomInset, 1))])
+        .accessibilityElement(children: .contain)
+        .identifier(.saveChangesSheet)
     }
 }
 
 private struct SaveChangesHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct SaveChangesInset: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())

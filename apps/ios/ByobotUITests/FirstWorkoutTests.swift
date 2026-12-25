@@ -59,11 +59,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.page(to: "workout.finish")
         driver.tapShowing("workout.finish")
         XCTAssertTrue(driver.find("save_changes.question").waitForExistence(timeout: 10), "the agent changed the workout")
-        let question = driver.find("save_changes.question")
-        let once = driver.find("save_changes.once")
-        XCTAssertTrue(once.waitForExistence(timeout: 5))
-        XCTAssertLessThan(once.frame.minY - question.frame.maxY, 40,
-                          "the save-changes question sits close to its buttons")
+        driver.saveChangesSheetFits()
         driver.shot("6 keep the changes?")
         driver.tap("save_changes.once")
         XCTAssertTrue(driver.find("summary.close").waitForExistence(timeout: 10), "the session's summary")

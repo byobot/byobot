@@ -157,4 +157,20 @@ final class AppDriver: NSObject {
         test.wait(for: [exp], timeout: timeout)
     }
 
+    /// The save-changes sheet hugs its question and buttons, with matching space above the title and below the buttons.
+    func saveChangesSheetFits(file: StaticString = #filePath, line: UInt = #line) {
+        let sheet = find("save_changes.sheet")
+        let question = find("save_changes.question")
+        let once = find("save_changes.once")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "save_changes.sheet", file: file, line: line)
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "save_changes.question", file: file, line: line)
+        XCTAssertTrue(once.waitForExistence(timeout: 5), "save_changes.once", file: file, line: line)
+        XCTAssertLessThan(once.frame.minY - question.frame.maxY, 40,
+                          "the save-changes question sits close to its buttons", file: file, line: line)
+        let top = question.frame.minY - sheet.frame.minY
+        let bottom = sheet.frame.maxY - once.frame.maxY
+        XCTAssertEqual(top, bottom, accuracy: 8, "the sheet's top and bottom margins: \(top), \(bottom)",
+                       file: file, line: line)
+    }
+
 }
