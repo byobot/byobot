@@ -4,6 +4,7 @@ import ByobotKit
 import SwiftUI
 
 /// Which workout page is showing. Held as a class so a swipe can change it without rebuilding the overview behind.
+/// `id` is the page chrome names; it changes once that page has come to rest.
 final class PagerSelection: ObservableObject {
     @Published var id: String?
 }
@@ -173,7 +174,7 @@ private func pagerName(_ id: String, in workout: Workout) -> String {
     return WorkoutNames.title(station, in: workout)
 }
 
-/// The paging scroll itself. It reads the selection only as the scroll position, so a clock tick never lands here.
+/// The paging scroll itself. Scroll position stays local so a swipe does not rewrite the chrome until the page rests.
 private struct WorkoutPageStack: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
@@ -183,6 +184,7 @@ private struct WorkoutPageStack: View {
     let swap: (Swapping) -> Void
     let finish: () -> Void
     let go: (String) -> Void
+    @State private var scrollID: String?
 
     var body: some View {
         let stations = workout.stations
@@ -202,9 +204,21 @@ private struct WorkoutPageStack: View {
             }
             .scrollTargetLayout()
         }
+        .coordinateSpace(name: "workoutPager")
         .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $selection.id)
+        .scrollPosition(id: $scrollID)
         .scrollIndicators(.hidden)
+        .onAppear { scrollID = selection.id }
+        .onChange(of: selection.id) {
+            guard let id = selection.id, scrollID != id else { return }
+            withAnimation(Motion.change) { scrollID = id }
+        }
+        .onPreferenceChange(PageTops.self) { tops in
+            guard let id = tops.min(by: { abs($0.value) < abs($1.value) })?.key,
+                  abs(tops[id] ?? .greatestFiniteMagnitude) < 1.5,
+                  selection.id != id else { return }
+            selection.id = id
+        }
     }
 
     /// The page `id` with its bars under it, `height` tall whichever of them show.
@@ -214,6 +228,12 @@ private struct WorkoutPageStack: View {
             bars(on: id)
         }
         .frame(height: height)
+        .background {
+            GeometryReader { box in
+                Color.clear.preference(key: PageTops.self,
+                                       value: [id: box.frame(in: .named("workoutPager")).minY])
+            }
+        }
         .id(id)
     }
 
@@ -253,6 +273,14 @@ private struct WorkoutPageStack: View {
         }
         .padding(.horizontal, Space.page)
         .animation(Motion.change, value: model.rest != nil)
+    }
+}
+
+/// Where each page's top sits in the pager, so chrome can wait until one of them fills it.
+private struct PageTops: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
     }
 }
 
