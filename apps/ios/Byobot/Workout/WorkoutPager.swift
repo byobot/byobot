@@ -148,7 +148,7 @@ struct WorkoutPager: View {
                 .padding(.top, Space.s)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if restPage == id {
+            if restPage == id, workout.stations.first(where: { $0.id == id })?.kind == .cardio {
                 RestBar(onAdd: { model.addRest() }, onSkip: { withAnimation(Motion.change) { model.endRest() } })
                     .padding(.top, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

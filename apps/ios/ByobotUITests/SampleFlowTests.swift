@@ -60,6 +60,55 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("09 progress, warm-up left out")
     }
 
+    func testLoggingASetKeepsTheCardAndButtonsInPlace() throws {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        driver.tapShowing("workout.timer")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"))
+        let title = try XCTUnwrap(driver.showing("workout.page_title", label: "Barbell Back Squat")).frame
+        let label = try XCTUnwrap(driver.showing("workout.set_label")).frame
+        let weight = try XCTUnwrap(driver.showing("workout.weight")).frame
+        let log = try XCTUnwrap(driver.showing("workout.log_set")).frame
+        let next = try XCTUnwrap(driver.showing("workout.next")).frame
+        driver.shot("60 before log set")
+        driver.tapShowing("workout.log_set")
+        XCTAssertNotNil(driver.showing("workout.effort.solid"))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.set_label")).frame.minY, label.minY, accuracy: 1,
+                       "the card after Log set")
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.weight")).frame.minY, weight.minY, accuracy: 1,
+                       "the weight after Log set")
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.effort.solid")).frame.minY, log.minY, accuracy: 1,
+                       "the effort choices where Log set was")
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.effort.solid")).frame.height, log.height, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.next")).frame.minY, next.minY, accuracy: 1)
+        driver.shot("61 effort, same place")
+        driver.tapShowing("workout.effort.solid")
+        XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        let rest = try XCTUnwrap(driver.showing("workout.rest")).frame
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.page_title", label: "Barbell Back Squat")).frame.minY,
+                       title.minY, accuracy: 1, "the title while resting")
+        XCTAssertLessThanOrEqual(rest.minY, label.minY, "the rest covers the card")
+        XCTAssertGreaterThan(rest.minY, title.maxY, "the rest stays under the title")
+        XCTAssertGreaterThan(rest.height, 150, "the rest fills the card")
+        XCTAssertLessThan(rest.height, 250, "the rest keeps the card's height")
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.rest_skip")).frame.minY, log.minY, accuracy: 1,
+                       "Skip rest where Log set was")
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.rest_skip")).frame.height, log.height, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.next")).frame.minY, next.minY, accuracy: 1)
+        driver.shot("62 rest, same place")
+        driver.tap("workout.rest_skip")
+        driver.gone("workout.rest")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertNotNil(driver.showing("workout.log_set"))
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.log_set")).frame.minY, log.minY, accuracy: 1,
+                       "Log set after the rest")
+        XCTAssertEqual(try XCTUnwrap(driver.showing("workout.next")).frame.minY, next.minY, accuracy: 1)
+        driver.shot("63 next set, buttons in place")
+    }
+
     func testEachPageComesToRestWhereASwipeLeavesIt() throws {
         continueAfterFailure = true
         driver.launch("sample", dark: true)
