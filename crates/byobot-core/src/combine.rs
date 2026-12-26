@@ -106,7 +106,7 @@ pub(crate) fn catch_up(store: &mut Store, events: &[Value]) {
 }
 
 fn settle(store: &mut Store, id: String) -> Result<()> {
-    let Some(record) = store.record(KIND, &id)?.filter(|r| r.conflict && r.heads == r.tips) else { return Ok(()) };
+    let Some(record) = store.record(KIND, &id)?.filter(|r| r.conflict) else { return Ok(()) };
     let Some(payloads) = combined(&store.history(KIND, &id)?, &record.heads) else { return Ok(()) };
     let change = |payload| Change {
         kind: KIND.into(),

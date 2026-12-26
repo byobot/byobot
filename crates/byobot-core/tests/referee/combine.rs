@@ -1,5 +1,6 @@
 //! Changes made at once to one planned session, on a phone and on its server: what only one of them changed stands.
 
+use byobot_core::error::Error;
 use byobot_core::store::Store;
 use byobot_core::sync;
 use byobot_core::table::{self, command_named};
@@ -19,10 +20,13 @@ struct Pair {
 
 /// Run a command as whose store it is: the person on the phone, their agent on the server.
 fn run(store: &mut Store, name: &str, args: Value) -> Value {
-    let phone = store.path().to_string_lossy().contains("phone");
-    let actor =
-        if phone { json!({"kind": "human", "id": "me"}) } else { json!({"kind": "agent", "id": "Example coach"}) };
+    let actor = actor(store);
     command_named(name).unwrap().run(store, &actor, args.as_object().unwrap().clone()).unwrap()
+}
+
+fn actor(store: &Store) -> Value {
+    let phone = store.path().to_string_lossy().contains("phone");
+    if phone { json!({"kind": "human", "id": "me"}) } else { json!({"kind": "agent", "id": "Example coach"}) }
 }
 
 /// A `workout` command on the session.
@@ -134,13 +138,19 @@ fn the_workout_lists_each_change_once_and_not_their_combining() {
     let now = run(&mut pair.phone, "workout now", json!({}));
     let changes = now["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 5, "a change written over two notes is one change");
-    let press = &now["planned_session"]["blocks"][1]["efforts"][0];
+    let [squat, press] = [0, 1].map(|n| &now["planned_session"]["blocks"][n]["efforts"][0]);
+    assert!(squat["differing_notes"].is_null(), "both versions say the same");
     let said = press["differing_notes"].as_array().unwrap();
     let mut said: Vec<_> =
         said.iter().map(|n| (n["notes"].as_str().unwrap(), n["by"]["id"].as_str().unwrap())).collect();
     said.sort();
     assert_eq!(said, [("Elbows in", "me"), ("Feet flat", "Example coach")], "each with who wrote it");
     assert_eq!((&changes[4]["edited"], changes[4]["targeted"].as_array().unwrap().len()), (&json!(false), 1));
+
+    let reason = "changes made at once, combined";
+    on(&mut pair.server, "swap", json!({"effort": "row", "to": "pendlay_row", "reason": reason}));
+    let now = run(&mut pair.server, "workout now", json!({}));
+    assert_eq!(now["changes"].as_array().unwrap().last().unwrap()["reason"], reason, "an agent can't hide a change");
 }
 
 #[test]
@@ -176,6 +186,10 @@ fn a_part_both_changed_differently_stays_a_conflict() {
         pair.sync();
         for store in [&mut pair.phone, &mut pair.server] {
             assert_eq!(run(store, "conflicts", json!({}))["items"][0]["versions"].as_array().unwrap().len(), 2);
+            let row = json!({"planned_session": PLAN, "id": "row", "notes": "Pull to the hip"});
+            let actor = actor(store);
+            let refused = command_named("workout change").unwrap().run(store, &actor, row.as_object().unwrap().clone());
+            assert!(matches!(refused, Err(Error::Conflict(_))), "it's settled first");
         }
     }
 }
@@ -212,6 +226,16 @@ fn two_notes_for_one_exercise_are_both_kept_while_the_workout_goes_on() {
     pair.settled();
     assert_eq!(effort(&mut pair.server, "squat")["notes"], "Deep and slow");
     assert_eq!(effort(&mut pair.server, "row")["notes"], "Pull to the hip");
+}
+
+#[test]
+fn two_notes_and_nothing_else_leave_nothing_to_write() {
+    let mut pair = Pair::new();
+    note(&mut pair.phone, "squat", "Deep");
+    note(&mut pair.server, "squat", "Slow down");
+    pair.exchange();
+    assert_eq!(pair.server.history("planned_session", PLAN).unwrap().len(), 3);
+    assert_eq!(notes(&mut pair.phone, "squat"), ["Deep", "Slow down"]);
 }
 
 #[test]
