@@ -94,6 +94,69 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("cardio.summary_done")
     }
 
+    func testStepsDoneLeaveUntilTheEndOfTheListShows() {
+        driver.launch("sample", dark: true)
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("week")
+        driver.tap("week.session.track_800s")
+        driver.tap("cardio.part.demo_track_800s")
+        driver.tap("workout.planned.demo_track_800s_intervals")
+        driver.tap("keypad.key.1")
+        driver.tap("keypad.key.2")
+        driver.tap("keypad.done")
+        let more = NSPredicate(format: "label BEGINSWITH %@", "12 × 800 m")
+        wait(for: [XCTNSPredicateExpectation(predicate: more, object: driver.find("cardio.part.demo_track_800s"))], timeout: 15)
+        driver.tap("workout.start")
+        XCTAssertTrue(driver.find("cardio.caption").waitForExistence(timeout: 15))
+        driver.tap("cardio.end")
+        let first = driver.find("cardio.finished.demo_track_easy_1")
+        let top = driver.find("workout.page_title").frame.maxY
+        let place = captionTop(interval: 1)
+        XCTAssertGreaterThanOrEqual(first.frame.minY, top, "the last step done sits above the clock")
+        driver.shot("80 interval 1")
+        endInterval()
+        XCTAssertEqual(captionTop(interval: 2), place, accuracy: 1, "the clock keeps its place")
+        XCTAssertLessThanOrEqual(first.frame.maxY, top + 1, "the warmup has left at the top")
+        driver.shot("81 interval 2")
+        endInterval()
+        XCTAssertEqual(captionTop(interval: 3), place, accuracy: 1)
+        for _ in 0..<3 where first.frame.minY < top { driver.app.swipeDown() }
+        XCTAssertGreaterThanOrEqual(first.frame.minY, top, "scrolled back to the warmup")
+        driver.shot("82 scrolled back")
+        endInterval()
+        XCTAssertEqual(captionTop(interval: 4), place, accuracy: 1, "the next step brings the list back")
+
+        let last = driver.find("cardio.upcoming.demo_track_jog_1")
+        let bar = driver.find("cardio.end").frame.minY
+        var before = place
+        for interval in 5...12 {
+            let ended = last.frame.maxY <= bar
+            endInterval()
+            let now = captionTop(interval: interval)
+            XCTAssertLessThanOrEqual(before, now + 1, "interval \(interval) never moves back up")
+            if ended { XCTAssertGreaterThan(now, before, "interval \(interval) makes its way down") }
+            before = now
+            if interval == 9 { driver.shot("83 on the way down") }
+        }
+        driver.tap("cardio.end")
+        let caption = driver.find("cardio.caption")
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'COOL-DOWN'"), object: caption)], timeout: 15)
+        XCTAssertLessThan(bar - driver.find("cardio.target.pace").frame.maxY, 60, "the last step is at the bottom")
+        driver.shot("84 the last step")
+    }
+
+    /// End the interval on the clock and skip its rest.
+    private func endInterval() {
+        driver.tap("cardio.end")
+        driver.tap("workout.rest_skip")
+        driver.gone("workout.rest")
+    }
+
+    /// Where the clock of `interval` comes to rest.
+    private func captionTop(interval: Int) -> CGFloat {
+        driver.restingTop("cardio.caption", label: "INTERVAL \(interval) OF 12 · 800 M")
+    }
+
     func testARunThenLiftsInOneWorkout() {
         driver.launch("sample", "strap")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
