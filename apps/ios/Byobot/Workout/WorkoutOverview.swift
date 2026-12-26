@@ -163,17 +163,15 @@ struct WorkoutOverview: View {
     }
 }
 
-/// What the workout holds before the start; then the big clock: warm-up time until the first working set, then the
-/// workout's. A workout that starts with cardio has no warm-up of its own to time.
+/// What the workout holds before the start; then the big clock: warmup time until the first working set or cardio
+/// step, then the workout's. A workout of only cardio has no warmup of its own to time.
 private struct WorkoutClock: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
 
     var body: some View {
         if workout.running, let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) {
-            let onClock = workout.stations.first?.kind == .cardio
-            let first = onClock ? start : workout.slots.filter { !$0.isWarmUp }.compactMap { $0.logged?.performedAt }
-                .compactMap(Timestamp.date).min()
+            let first = workout.onlyCardio ? start : workout.workBegan(clock: model.cardioClock)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(first == nil ? "Warm-up" : "Workout").label().foregroundStyle(Style.tertiary)
@@ -181,7 +179,7 @@ private struct WorkoutClock: View {
                         .font(.system(size: 64, weight: .bold).monospacedDigit())
                         .foregroundStyle(Style.text)
                         .identifier(.workoutClockTotal)
-                    if let first, !onClock {
+                    if let first, !workout.onlyCardio {
                         Text("Warm-up \(Format.clock(first.timeIntervalSince(start)))")
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(Style.secondary)
