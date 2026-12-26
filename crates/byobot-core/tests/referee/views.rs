@@ -226,11 +226,22 @@ fn plan_vs_actual_reads_a_set_against_its_targets_in_kg() {
     set.payload["round"] = json!(1);
     set.payload["links"] = json!({"answers": {"kind": "planned_session", "id": plan, "part": "row"}});
     let planned = New { kind: "planned_session".into(), id: Some(plan.into()), payload };
-    let logged = writes::log(&mut s, &me(), &[planned, set]).unwrap();
+    let mut other = set.clone();
+    other.payload["activity_id"] = json!("x.pulldown");
+    other.payload["round"] = json!(2);
+    let logged = writes::log(&mut s, &me(), &[planned, set, other]).unwrap();
     drop(s);
+    assert_rows(
+        rows(
+            &f,
+            "SELECT activity_id, actual_reps, target_reps_min, target_load_kg_min, target_rest_s FROM plan_vs_actual WHERE round = 2",
+        ),
+        json!([{"activity_id": "x.pulldown", "actual_reps": 7.0, "target_reps_min": null, "target_load_kg_min": null,
+            "target_rest_s": null}]),
+    );
     let lb = 0.45359237;
     assert_rows(
-        rows(&f, "SELECT * FROM plan_vs_actual"),
+        rows(&f, "SELECT * FROM plan_vs_actual WHERE round = 1"),
         json!([{"effort_id": logged[1]["record"]["id"], "planned_session_id": plan, "planned_effort_id": "row", "activity_id": "x.row", "round": 1,
             "local_date": "2026-03-11", "target_reps": null, "target_reps_min": 8.0, "target_reps_max": 12.0,
             "target_load_kg": null, "target_load_kg_min": 100.0 * lb, "target_load_kg_max": 110.0 * lb,
