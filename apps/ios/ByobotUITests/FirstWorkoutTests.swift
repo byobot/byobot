@@ -47,25 +47,31 @@ final class FirstWorkoutTests: XCTestCase {
         driver.tap("summary.close")
 
         driver.openSettings()
-        let goes = driver.scroll(to: "settings.health_goes")
+        driver.shot("8 settings")
+        driver.tap("settings.health")
+        let goes = driver.scroll(to: "health.goes")
         XCTAssertTrue(goes.label.contains("go to localhost"), goes.label)
         driver.shot("8 where Health data goes")
-        let sync = driver.find("settings.sync")
-        driver.tap("settings.sync")
+        driver.back(from: "Apple Health")
+        driver.tap("settings.account")
+        let sync = driver.find("account.sync")
+        driver.tap("account.sync")
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
         driver.shot("9 sent")
 
-        driver.tap("settings.whoop_disconnect", timeout: 30)
-        XCTAssertTrue(driver.find("settings.whoop_disconnect_confirm").waitForExistence(timeout: 15))
+        driver.back(from: "Account")
+        driver.tap("settings.whoop", timeout: 30)
+        driver.tap("whoop.disconnect", timeout: 30)
+        XCTAssertTrue(driver.find("whoop.disconnect_confirm").waitForExistence(timeout: 15))
         driver.shot("10 disconnect WHOOP")
-        driver.tap("settings.whoop_disconnect_confirm")
+        driver.tap("whoop.disconnect_confirm")
         XCTAssertTrue(driver.find("alert.ok").waitForExistence(timeout: 60), "this WHOOP can't be reached")
         XCTAssertTrue(driver.message().contains("may still list byobot"), driver.message())
         driver.shot("11 WHOOP disconnected")
         driver.tap("alert.ok")
 
-        driver.tap("settings.whoop", timeout: 30)
+        driver.tap("whoop.connect", timeout: 30)
         let browsers = [driver.app, XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")]
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             browsers.contains { $0.buttons["Continue to WHOOP"].exists }
@@ -74,7 +80,10 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("12 whoop")
         let close = try XCTUnwrap(browsers.first { $0.buttons["Close"].exists }, "the browser's Close button")
         close.buttons["Close"].tap()
-        driver.tap("settings.invite", timeout: 30)
+        driver.back(from: "WHOOP")
+
+        driver.tap("settings.account", timeout: 30)
+        driver.tap("account.invite", timeout: 30)
         let invitee = driver.find("invite.name")
         XCTAssertTrue(invitee.waitForExistence(timeout: 10))
         invitee.tap()
@@ -87,10 +96,11 @@ final class FirstWorkoutTests: XCTestCase {
         driver.showAnotherFace(after: startOver)
         RunLoop.current.run(until: Date().addingTimeInterval(3))
         driver.showFace(after: startOver)
-        let refilled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: driver.find("settings.start_over"))
+        let refilled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: driver.find("account.start_over"))
         wait(for: [refilled], timeout: 60)
         driver.shot("15 sent again")
 
+        driver.back(from: "Account")
         driver.tap("settings.apps")
         XCTAssertTrue(driver.find("apps.this").waitForExistence(timeout: 30), "this iPhone, among the account's apps")
         driver.shot("16 phones and apps")
@@ -99,18 +109,19 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("17 remove an app")
         driver.tap("apps.remove_confirm")
         driver.gone("apps.remove.example_coach", timeout: 30)
-        driver.app.navigationBars.buttons.firstMatch.tap()
+        driver.back(from: "Phones and apps")
 
-        driver.showFace { driver.tap("settings.new_key") }
+        driver.tap("settings.account")
+        driver.showFace { driver.tap("account.new_key") }
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
         driver.shot("18 new sign-in key")
     }
 
     private func startOver() {
-        driver.tap("settings.start_over")
-        XCTAssertTrue(driver.find("settings.start_over_confirm").waitForExistence(timeout: 15))
+        driver.tap("account.start_over")
+        XCTAssertTrue(driver.find("account.start_over_confirm").waitForExistence(timeout: 15))
         driver.shot("14 start the server's copy again?")
-        driver.tap("settings.start_over_confirm")
+        driver.tap("account.start_over_confirm")
     }
 }

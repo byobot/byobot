@@ -59,4 +59,8 @@ enum Format {
         guard let timestamp, let date = Timestamp.date(timestamp) else { return "Never" }
         return date.formatted(.relative(presentation: .named))
     }
+
+    static func synced(_ timestamp: String?) -> String {
+        timestamp == nil ? "Not synced yet" : "Synced \(ago(timestamp))"
+    }
 }

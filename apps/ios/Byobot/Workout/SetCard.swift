@@ -286,20 +286,3 @@ struct EffortInfoSheet: View {
         .presentationDragIndicator(.visible)
     }
 }
-
-/// How sets are rated when you log them, in Settings.
-struct EffortScaleSection: View {
-    @AppStorage(EffortScale.storageKey) private var scale = EffortScale.feel
-
-    var body: some View {
-        Section("Effort") {
-            Picker("Effort", selection: $scale) {
-                ForEach(EffortScale.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-            .identifier(.settingsEffortScale)
-        }
-    }
-}

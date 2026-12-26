@@ -4,12 +4,12 @@ import ByobotKit
 import SwiftUI
 
 /// Pick the strap to read during a workout, and see that it's on.
-struct StrapSection: View {
+struct StrapView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var strap: Strap
 
     var body: some View {
-        Section("Heart rate strap") {
+        SettingsPage(title: "Heart rate strap") {
             if let device = strap.device {
                 LabeledContent(device.name, value: strap.bpm.map { "\($0) bpm" } ?? "Not connected")
                     .identifier(.strapDevice)
