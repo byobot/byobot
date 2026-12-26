@@ -101,7 +101,7 @@
     },
     {
       "id": "conflict",
-      "entry": "A row under Conflicts in Settings. Debug launch conflict opens with one to settle.",
+      "entry": "A row under Conflicts in Settings. Debug launch conflict opens with one to settle, and with two notes to pick from on today's squats.",
       "identifiers": ["settings.conflict", "conflict.keep", "conflict.field"]
     }
   ],
@@ -224,9 +224,20 @@
         "Tap note.open, type into note.field and tap note.save.",
         "Tap note.open: note.text shows it. Tap note.edit, change it and tap note.save.",
         "Edit it once more to nothing and save. Tap workout.undo and it's back.",
+        "Tap workout.next: the deadlift's note came with the plan.",
         "Tap workout.overview: the squat's row has a note."
       ],
-      "identifiers": ["today.start", "workout.continue", "workout.skip_warm_up", "note.open", "note.field", "note.save", "note.text", "note.edit", "workout.undo", "workout.overview", "workout.exercise"]
+      "identifiers": ["today.start", "workout.continue", "workout.skip_warm_up", "note.open", "note.field", "note.save", "note.text", "note.edit", "workout.undo", "workout.next", "workout.overview", "workout.exercise"]
+    },
+    {
+      "id": "pick_a_note",
+      "summary": "Pick one of two notes you and an AI wrote at once.",
+      "steps": [
+        "Launch conflict, tap today.start and workout.continue.",
+        "Tap note.open, which says Two notes. Tap note.keep on the one to keep.",
+        "Tap note.open: note.text shows it."
+      ],
+      "identifiers": ["today.start", "workout.continue", "note.open", "note.keep", "note.text"]
     },
     {
       "id": "finish_session",
