@@ -5,6 +5,11 @@
 import ByobotKit
 import Foundation
 
+extension URL {
+    /// A server as people know it: its host.
+    var serverName: String { host() ?? absoluteString }
+}
+
 enum Format {
     /// `Reps 5 · Load 100 kg · RPE 8`, in registry order.
     static func metrics(_ metrics: Metrics?) -> String {
@@ -19,6 +24,11 @@ enum Format {
         (exercise.total > 1 ? "\(exercise.total) × " : "") + metrics(exercise.effort.metrics)
     }
 
+    /// `3 entries`, or `1 entry`.
+    static func entries(_ count: some BinaryInteger) -> String {
+        count == 1 ? "1 entry" : "\(count) entries"
+    }
+
     /// `5 drills`, or `1 drill`.
     static func drills(_ count: Int) -> String {
         count == 1 ? "1 drill" : "\(count) drills"
@@ -31,7 +41,7 @@ enum Format {
 
     /// `1:30`, or `12:05` past ten minutes.
     static func clock(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds.rounded(.up)))
+        let total = max(0, Int(capped: seconds.rounded(.up)))
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }

@@ -1704,6 +1704,62 @@ fn a_whoop_is_disconnected_only_from_its_own_accounts_phone() {
 }
 
 #[test]
+fn a_phone_deletes_only_its_own_account_and_all_of_it() {
+    let home = Home::new();
+    std::fs::create_dir_all(home.0.join("deleted/half_done")).unwrap();
+    let server = Server::start(&home);
+    for name in ["guest", "guest_2"] {
+        connect_whoop(&home, name);
+        home.ok(&["--profile", name, "log", "location", "--id", "home", r#"{"name": "Home gym"}"#]);
+        account(&home, &server, name);
+    }
+    home.ok(&["--profile", "guest", "account", "admin"]);
+    let [reader, writer, phone] = ["read", "read write", "sync"].map(|scope| sign_in(&server, "guest", scope));
+    let other = sign_in(&server, "guest_2", "read write");
+    let delete = |app: Option<&str>, body: Value| server.post("/account/delete", app, &body).0;
+    let places = |app: &Value| {
+        let (status, answer) = server.post("/api/list", Some(token(app)), &json!({"kind": "location"}));
+        (status, answer["items"].as_array().map(Vec::len))
+    };
+    let profile = |name: &str| home.0.join("profiles").join(name);
+
+    let named = json!({"account": "guest"});
+    assert_eq!(delete(None, named.clone()), 401);
+    for app in [&reader, &writer, &other] {
+        assert_eq!(delete(Some(token(app)), named.clone()), 403, "only the byobot app");
+    }
+    for body in
+        [json!({}), json!([]), json!({"account": "guest_2"}), json!({"account": null}), json!({"account": ["guest"]})]
+    {
+        assert_eq!(delete(Some(token(&phone)), body), 400);
+    }
+    assert_eq!((places(&writer), places(&other)), ((200, Some(1)), (200, Some(1))), "nothing went");
+
+    let answers: Vec<u16> = std::thread::scope(|s| {
+        let reads: Vec<_> = (0..4).map(|_| s.spawn(|| places(&writer))).collect();
+        let asks: Vec<_> = (0..4).map(|_| s.spawn(|| delete(Some(token(&phone)), named.clone()))).collect();
+        for read in reads {
+            assert!([200, 401, 404].contains(&read.join().unwrap().0));
+        }
+        asks.into_iter().map(|a| a.join().unwrap()).collect()
+    });
+    assert!(answers.iter().all(|s| [200, 401].contains(s)) && answers.contains(&200), "{answers:?}");
+    for app in [&reader, &writer, &phone] {
+        assert_eq!(server.read("/account", token(app)).0, 401, "signed out everywhere");
+    }
+    let left = std::fs::read_dir(home.0.join("deleted")).unwrap().count();
+    assert!(!profile("guest").exists() && left == 0, "no files are left");
+    assert_eq!(places(&other), (200, Some(1)));
+    assert_eq!(server.read("/account", token(&other)).1["whoop"], "connected");
+    let listed = home.ok(&["account", "list"]);
+    assert_eq!(listed["accounts"].as_array().unwrap().len(), 1, "{listed}");
+
+    account(&home, &server, "guest");
+    let next = sign_in(&server, "guest", "read write");
+    assert_eq!(places(&next), (200, Some(0)), "a new account of the same name starts empty");
+}
+
+#[test]
 fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     let home = Home::new();
     let server = Server::start(&home);

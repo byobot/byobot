@@ -65,16 +65,16 @@ jobs:
             *) false ;;
           esac || echo "mac=true" >> "$GITHUB_OUTPUT"
 
-  # The app as a person uses it on the simulator. One test signs in to a real server, does today's session, sends it
-  # and invites someone; the server must then hold the set and the account. The others follow
-  # apps/ios/feature_map.json on the sample data. Screenshots from every test are the run's artifact.
+  # The app as a person uses it on the simulator. One test signs in to a real server, does today's session, sends it,
+  # disconnects WHOOP, invites someone and removes an app; the server must then hold the set and the account. The others
+  # follow apps/ios/feature_map.json on the sample data. Screenshots from every test are the run's artifact.
   ios:
     # Naming the copy keeps GitHub from adding it, so a normal run reads just "iPhone app tests".
     name: iPhone app tests${{ inputs.copies > 1 && format(' ({0})', matrix.copy) || '' }}
     needs: mac_needed
     if: needs.mac_needed.outputs.mac == 'true'
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +83,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       BYOBOT_HOME: ${{ github.workspace }}/target/server
       BYOBOT_PROFILE: example
+      BYOBOT_CREDENTIALS: file
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,7 +121,12 @@ jobs:
               "efforts": [{"id": "e1", "activity_id": "barbell_back_squat",
               "metrics": {"reps": {"value": 5}, "load": {"value": 60, "unit": "kg"}}}]}]}'
           done
-          BYOBOT_WHOOP_CLIENT_ID=example-client BYOBOT_WHOOP_CLIENT_SECRET=example-secret \
+          # A made-up WHOOP for the app to disconnect. The proxy leads nowhere, so nothing here reaches the real one.
+          saved="$BYOBOT_HOME/profiles/example/credentials"
+          mkdir -p "$saved"
+          echo '{"client_id": "example-client", "client_secret": "example-secret", "access_token": "a1",
+            "refresh_token": "r1", "expires_at": 32503680000}' > "$saved/whoop.json"
+          BYOBOT_WHOOP_CLIENT_ID=example-client BYOBOT_WHOOP_CLIENT_SECRET=example-secret ALL_PROXY=http://127.0.0.1:9 \
             nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
           caddy start --config apps/ios/ByobotUITests/Caddyfile
           until curl -fsS -o /dev/null http://127.0.0.1:8765/; do sleep 1; done
@@ -129,6 +135,25 @@ jobs:
           echo "::add-mask::$key"
           echo "TEST_RUNNER_BYOBOT_KEY=$key" >> "$GITHUB_ENV"
           byobot account admin
+          # Someone whose other phone erases their gym once this one holds it, and who then deletes their account.
+          leaver() { byobot --profile leaver "$@"; }
+          laptop() { byobot --profile laptop "$@"; }
+          export -f leaver
+          leaver init
+          leaver log location --id home '{"name": "Home gym"}'
+          leaver export target/leaver.jsonl
+          laptop init
+          laptop import logbook target/leaver.jsonl
+          laptop erase location home
+          laptop export target/erased.jsonl
+          LEAVER=$(join "$(leaver account invite | jq -r .link)")
+          echo "::add-mask::$LEAVER"
+          echo "TEST_RUNNER_BYOBOT_LEAVER_KEY=$LEAVER" >> "$GITHUB_ENV"
+          export LEAVER
+          nohup bash -c '. apps/ios/ByobotUITests/account.sh
+            until leaver app list | jq -e ".apps | any(.access == \"sync\" and .used_at != null)"; do sleep 1; done
+            sleep 5
+            push leaver "$LEAVER" target/erased.jsonl' > target/leaver.log 2>&1 &
           AGENT=$(connect example "$key")
           echo "::add-mask::$AGENT"
           export AGENT
@@ -190,7 +215,6 @@ jobs:
         working-directory: apps/ios
         env:
           TEST_RUNNER_BYOBOT_SERVER: localhost:8443
-          TEST_RUNNER_BYOBOT_ACCOUNT: example
         run: >
           xcodebuild test-without-building
           -project Byobot.xcodeproj
@@ -205,15 +229,18 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw Info.plist)" = io.github.byobot.app
           plutil -extract NSHealthShareUsageDescription raw Info.plist
           plutil -extract NSHealthUpdateUsageDescription raw Info.plist
-      - name: The server started its copy over from the phone and has the set, the finished session and the invited account
+      - name: The server started its copy over from the phone, has all of it and the invited account, and deleted the other
         run: |
           grep -q "started a logbook over from a phone" target/host.log
+          byobot app list | jq -e '.apps | length == 1 and .[0].access == "sync"'
           . apps/ios/ByobotUITests/account.sh
           AGENT=$(connect example "$TEST_RUNNER_BYOBOT_KEY")
           agent list '{"kind": "effort"}' | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 3
             and .metrics.load.value == 50 and .activity_id == "barbell_front_squat")'
           agent list '{"kind": "session"}' | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
-          byobot account list | jq -e '.accounts | any(.account == "guest" and .joined == false)'
+          byobot account list | jq -e '.accounts | any(.account == "guest" and .joined == false)
+            and all(.account != "leaver")'
+          test ! -e "$BYOBOT_HOME/profiles/leaver"
       - name: Screenshots
         if: always()
         run: |

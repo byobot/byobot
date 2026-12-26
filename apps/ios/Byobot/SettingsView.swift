@@ -1,4 +1,4 @@
-// The look and body map, the demo, conflicts, your gym and equipment, Apple Health, your server and who's on it.
+// The look and body map, the demo, conflicts, your gym and equipment, Apple Health, your server and who's on it, and what's connected.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -8,6 +8,8 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+    private static let privacy = URL(string: "https://docs.byobot.app/privacy.html")!
+
     @EnvironmentObject var model: AppModel
     @State private var export: URL?
     @State private var leaving: UInt64?
@@ -48,29 +50,21 @@ struct SettingsView: View {
                     Text("Two devices or your coach changed these at once. Pick the version to keep.")
                 }
             }
+            if model.book.unreadable > 0 {
+                Section {
+                    Text("\(Format.entries(model.book.unreadable)) can't be shown here.").identifier(.settingsUnreadable)
+                }
+            }
             GymSection()
             StrapSection()
             if !model.demo {
-                Section {
-                    if model.healthEnabled {
-                        LabeledContent("Last read", value: Format.ago(model.book.health.readAt))
-                            .identifier(.settingsHealthRead)
-                        if model.healthNeedsAccess {
-                            Button("Allow the new Apple Health data") { Task { await model.enableHealth() } }
-                                .identifier(.settingsHealth)
-                        }
-                    } else {
-                        Button("Read from Apple Health") { Task { await model.enableHealth() } }
-                            .disabled(!model.health.available)
-                            .identifier(.settingsHealth)
-                    }
-                } header: {
-                    Text("Apple Health")
-                } footer: {
-                    Text("byobot reads body measurements, heart, activity, mobility, vitals, sleep and workouts. It never reads nutrition or cycle tracking. Where byobot connects to a source like WHOOP directly, that source wins over its copy in Apple Health.")
-                }
-                ServerSection(export: $export, leaving: $leaving, inviting: $inviting, whoop: $whoop)
+                HealthSection()
+                ServerSection(export: $export, leaving: $leaving, inviting: $inviting)
+                ConnectionsSection(whoop: $whoop)
                 if model.server != nil { SignInKeySection() }
+            }
+            Section {
+                Link("Privacy policy", destination: Self.privacy).identifier(.settingsPrivacy)
             }
         }
         .navigationTitle("Settings")
@@ -107,18 +101,45 @@ struct SettingsView: View {
     }
 }
 
+/// What byobot reads from Apple Health, and where it goes.
+private struct HealthSection: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Section {
+            Toggle("Read Apple Health", isOn: Binding(get: { model.healthEnabled }, set: { on in
+                if on { Task { await model.enableHealth() } } else { model.stopHealth() }
+            }))
+            .disabled(!model.health.available)
+            .identifier(.settingsHealth)
+            if model.healthEnabled {
+                LabeledContent("Last read", value: Format.ago(model.book.health.readAt))
+                    .identifier(.settingsHealthRead)
+                if model.healthNeedsAccess {
+                    Button("Allow the new Apple Health data") { Task { await model.enableHealth() } }
+                        .identifier(.settingsHealthAccess)
+                }
+            }
+        } header: {
+            Text("Apple Health")
+        } footer: {
+            Text("Body measurements, heart, activity, mobility, vitals, sleep and workouts go to \(model.server?.serverName ?? "your server"), locked with your sign-in key. byobot never reads nutrition or cycle tracking.")
+                .identifier(.settingsHealthGoes)
+        }
+    }
+}
+
 /// Your byobot server: this phone keeps in step with it.
 private struct ServerSection: View {
     @EnvironmentObject var model: AppModel
     @Binding var export: URL?
     @Binding var leaving: UInt64?
     @Binding var inviting: Bool
-    @Binding var whoop: URL?
 
     var body: some View {
         Section {
             if let server = model.server {
-                LabeledContent("Signed in to", value: server.host() ?? server.absoluteString)
+                LabeledContent("Signed in to", value: server.serverName)
                     .identifier(.settingsSignedIn)
                 LabeledContent("Last synced", value: Format.ago(model.syncedAt))
                     .identifier(.settingsLastSynced)
@@ -128,14 +149,11 @@ private struct ServerSection: View {
                 if let problem = model.syncProblem {
                     Text(problem).foregroundStyle(Style.danger).identifier(.settingsProblem)
                 }
-                switch model.serverAccount?.whoop {
-                case .notConnected:
-                    Button("Connect WHOOP") { Task { whoop = await model.whoopLink() } }
-                        .identifier(.settingsWhoop)
-                case .connected:
-                    LabeledContent("WHOOP", value: "Connected").identifier(.settingsWhoopConnected)
-                case .notOffered, nil:
-                    EmptyView()
+                if let erasing = model.erasing {
+                    Button("Your server erased \(Format.entries(erasing))") { model.asksToErase = true }
+                        .tint(Style.danger)
+                        .foregroundStyle(Style.danger)
+                        .identifier(.settingsErasing)
                 }
                 if model.serverAccount?.admin == true {
                     Button("Invite someone") { inviting = true }
@@ -150,6 +168,11 @@ private struct ServerSection: View {
                 .tint(Style.danger)
                 .foregroundStyle(Style.danger)
                 .identifier(.settingsSignOut)
+            if let account = model.serverAccount {
+                NavigationLink("Delete account") { DeleteAccountView(account: account) }
+                    .foregroundStyle(Style.danger)
+                    .identifier(.settingsDeleteAccount)
+            }
         } header: {
             Text("Server")
         } footer: {

@@ -10,6 +10,8 @@ module refuse { import sync(BUG = "refuse", EVENTS = 3, FAULTS = 2, BATCH = 2).*
 module skip { import sync(BUG = "skip", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module drop { import sync(BUG = "drop", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module short { import sync(BUG = "short", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
+module unasked { import sync(BUG = "unasked", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
+module place { import sync(BUG = "place", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 
 // The same for access: each bug undoes one check, and `rules` in access.qnt must catch it.
 module invite { import access(BUG = "invite", IDS = 16).* from "./access" }
@@ -37,3 +39,6 @@ module admin { import access(BUG = "admin", IDS = 16).* from "./access" }
 module assistant { import access(BUG = "assistant", IDS = 16).* from "./access" }
 module takeover { import access(BUG = "takeover", IDS = 16).* from "./access" }
 module stale { import access(BUG = "stale", IDS = 16).* from "./access" }
+module ghost { import access(BUG = "ghost", IDS = 16).* from "./access" }
+module remover { import access(BUG = "remover", IDS = 16).* from "./access" }
+module others { import access(BUG = "others", IDS = 16).* from "./access" }

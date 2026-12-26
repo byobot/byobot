@@ -110,7 +110,7 @@ impl Credentials {
         };
         let file = self.file();
         let fail = |e: std::io::Error| Error::Store(format!("{}: {e}", tilde(&file)));
-        self.make_folder().map_err(fail)?;
+        self.make_folder();
         let mut nonce = [0u8; 8];
         getrandom::fill(&mut nonce).map_err(|e| Error::Store(e.to_string()))?;
         let partial = self.folder().join(format!(".{}.{}.tmp", self.name, HEXLOWER.encode(&nonce)));
@@ -145,18 +145,19 @@ impl Credentials {
     pub fn lock(&self) -> Result<File, Error> {
         let path = self.folder().join(format!("{}.lock", self.name));
         let fail = |e: std::io::Error| Error::Store(format!("{}: {e}", tilde(&path)));
-        self.make_folder().map_err(fail)?;
+        self.make_folder();
         let file = File::options().create(true).truncate(false).write(true).open(&path).map_err(fail)?;
         file.lock().map_err(fail)?;
         Ok(file)
     }
 
-    fn make_folder(&self) -> std::io::Result<()> {
+    /// Never the profile's own folder, so a sign-in saved late can't bring a deleted account's back. If this fails, so
+    /// does opening a file in it.
+    fn make_folder(&self) {
         let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(self.folder())
+        let _ = builder.create(self.folder());
     }
 
     fn unreadable(&self) -> Error {
@@ -189,7 +190,9 @@ mod tests {
     fn temp() -> PathBuf {
         let mut n = [0u8; 8];
         getrandom::fill(&mut n).unwrap();
-        std::env::temp_dir().join(format!("byobot-credentials-{}", HEXLOWER.encode(&n)))
+        let dir = std::env::temp_dir().join(format!("byobot-credentials-{}", HEXLOWER.encode(&n)));
+        std::fs::create_dir(&dir).unwrap();
+        dir
     }
 
     #[test]

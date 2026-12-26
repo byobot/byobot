@@ -32,7 +32,22 @@ struct RootView: View {
         } message: {
             Text(model.message ?? "")
         }
+        .background(EraseAlert())
         .preferredColorScheme(appearance.scheme)
+    }
+}
+
+/// Your server erased things this phone still holds: they go only once you say so.
+private struct EraseAlert: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Color.clear.alert("Erase \(Format.entries(model.erasing ?? 0)) from this phone?", isPresented: $model.asksToErase) {
+            Button("Erase", role: .destructive) { model.eraseHere() }.identifier(.eraseConfirm)
+            Button("Not now", role: .cancel) {}.identifier(.eraseLater)
+        } message: {
+            Text("Your server erased \(model.erasing == 1 ? "it" : "them") for good. If that wasn't you, choose Not now, then start your server copy again from this phone in Settings.")
+        }
     }
 }
 

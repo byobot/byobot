@@ -18,7 +18,7 @@ use crate::owner::Opened;
 use crate::whoop::Whoop;
 
 /// How long a change of an account's file waits for the requests reading it.
-const WAIT: Duration = Duration::from_secs(20);
+pub const WAIT: Duration = Duration::from_secs(20);
 /// Whoever opens an account's file shares this lock, so the file isn't copied or replaced meanwhile.
 const LOCK: &str = "logbook.lock";
 /// Everyone takes this one before `LOCK`, so new requests line up behind whoever waits for the file to be free.

@@ -62,18 +62,29 @@ When two devices change the same thing at once (or you and your agent do) the ap
 
 ## Apple Health
 
-**Read from Apple Health** in Settings imports body measurements, heart, activity, mobility, vitals, sleep and workouts. byobot never reads nutrition or cycle tracking. If byobot also imports a device such as WHOOP directly, it uses that import instead of the device's copy in Apple Health.
+**Read Apple Health** in Settings imports body measurements, heart, activity, mobility, vitals, sleep and workouts. They go to the server you signed in to and are locked there with your sign-in key. byobot never reads nutrition or cycle tracking. Turn it off to stop reading. What was read stays in your logbook. If byobot also imports a device such as WHOOP directly, it uses that import instead of the device's copy in Apple Health.
 
 ## Server settings
 
-- **Connect WHOOP** links your WHOOP account if your server is set up for it. Your server then imports from WHOOP when you or one of your agents connects and at most once an hour.
 - **Invite someone** lets the server's admin make an account for another person. It gives you a link to send them.
 - **New sign-in key** opens a page that gives you another key. Use it if you lost yours. The old key works for 7 more days. If someone else made the new one, sign in with the old key and choose **Keep this key**.
 - **Lock everyone out and start fresh** signs out every phone and agent and gives you a new key. Use it if someone else may have your key or a phone of yours. It asks for your sign-in key first.
 - **Start my server copy again from this phone** replaces your server's copy of your logbook with the phone's. Use it if your server's copy is damaged or something was erased there by mistake. If another phone erased it, sign that phone out first.
 - **Export logbook** shares your whole logbook as a file. It holds the key that protects your logbook. Keep it private.
 - **Sign out** removes the phone's copy of your logbook and ends the app's access to your server. The app tells you first if some changes haven't reached the server yet.
+- **Delete account** deletes your account and its logbook from your server and this phone for good. You type your username first.
 
-New sign-in key, Lock everyone out and Start my server copy again each ask for Face ID or Touch ID first.
+New sign-in key, Lock everyone out, Start my server copy again and Delete account each ask for Face ID or Touch ID first.
+
+**Connections** below them shows what your account is connected to:
+
+- **Connect WHOOP** links your WHOOP account if your server is set up for it. Your server then imports from WHOOP when you or one of your agents connects and at most once an hour. **Disconnect** ends that. What was imported stays in your logbook.
+- **Phones and apps** lists every phone and AI app signed in to your account. **Remove** signs one out. A phone you remove gets nothing new but the copy of your logbook on it stays there.
+
+**Privacy policy** at the bottom opens [byobot's privacy page](privacy.md).
+
+If something is erased on your server the app asks before it erases the phone's copy too. If you didn't erase it choose **Not now**. Then **Start my server copy again from this phone** brings it back.
+
+A logbook stays with one server. To use another server sign out first.
 
 The phone's backups don't include the app's copy of your logbook. The copy that lasts is the one on your server.

@@ -10,8 +10,15 @@ public struct Prefs: Codable, Equatable, Sendable {
     public var health = HealthState()
     /// The blocks of each session you changed before starting it, as they were planned, until you finish it.
     public var asPlanned: [String: [Block]]?
+    /// The server this logbook syncs with, from its first sync on. It never goes to another.
+    public var server: URL?
 
     public init() {}
+}
+
+/// Your server's answer erases `records` things this phone still holds. Nothing it sent was taken in.
+public struct EraseQuestion: Error, Equatable {
+    public var records: UInt64
 }
 
 public struct HealthState: Codable, Equatable, Sendable {
@@ -39,6 +46,10 @@ public actor Core {
     public private(set) var prefs: Prefs
     private var prefsGeneration: UInt64 = 0
     private var syncing = false
+    /// The server answered as one holding this store, so it may be sent what's new here.
+    private var serverKnown = false
+    /// How many records the lists read so far held that this app can't read.
+    private var unreadable = 0
 
     /// The store in `directory`, made if there is none. Opening may rebuild it, so call this off the main thread.
     public init(directory: URL, origin: Origin) throws {
@@ -75,7 +86,10 @@ public actor Core {
 
     private func list<P>(_ kind: String, _ filters: [String: JSONValue] = [:]) throws -> [Record<P>] {
         let args = filters.merging(["kind": .string(kind), "detail": "payload", "limit": .number(1_000_000)]) { a, _ in a }
-        return try JSONDecoder().decode(Items<Record<P>>.self, from: run("list", args)).items
+        let found = try JSONDecoder().decode(Items<Readable<Record<P>>>.self, from: run("list", args)).items
+        let read = found.compactMap(\.value)
+        unreadable += found.count - read.count
+        return read
     }
 
     /// Write `kind` `id` as `new`, changing only what differs from `old`.
@@ -90,6 +104,7 @@ public actor Core {
     /// What the app shows, as the store holds it now.
     public func book(today: String = LocalDate.today()) throws -> Book {
         let generation = self.generation
+        unreadable = 0
         let day = { (offset: Int) in JSONValue.string(LocalDate.adding(days: offset, to: LocalDate.date(today) ?? Date())) }
         let settings: [Setting] = try list("setting")
         let sessions: [PerformedSession] = try list("session")
@@ -105,6 +120,7 @@ public actor Core {
             conflicts: try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items,
             health: prefs.health)
         book.asPlanned = prefs.asPlanned ?? [:]
+        book.unreadable = unreadable
         if let here = book.location(book.currentLocationId) {
             book.gym = try equipment(at: here.id)
         }
@@ -388,6 +404,13 @@ public actor Core {
         try savePrefs()
     }
 
+    /// Keep this logbook to `server`.
+    public func settle(on server: URL) throws {
+        guard prefs.server != server else { return }
+        prefs.server = server
+        try savePrefs()
+    }
+
     private func savePrefs() throws {
         try JSONEncoder().encode(prefs).write(to: prefsFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         prefsGeneration += 1
@@ -405,26 +428,33 @@ public actor Core {
     // MARK: Sync
 
     /// Exchange with the server until neither side has anything the other lacks, or the task is cancelled. A sync
-    /// already running covers this one.
-    public func sync(with server: Server) async throws {
-        try await sync { try await server.exchange($0) }
+    /// already running covers this one. It takes in erases of up to `erasing` things this phone holds, and throws an
+    /// `EraseQuestion` for more.
+    public func sync(with server: Server, erasing: UInt64 = 0) async throws {
+        try await sync(erasing: erasing) { try await server.exchange($0) }
     }
 
-    func sync(through exchange: @Sendable (Data) async throws -> Data) async throws {
+    func sync(erasing: UInt64 = 0, through exchange: @Sendable (Data) async throws -> Data) async throws {
         guard !syncing else { return }
         syncing = true
         defer { syncing = false }
         var startedOver = false
         while true {
             try Task.checkCancellation()
-            let request = try refusing { try store.syncRequest() }
+            let request = try refusing { try store.syncRequest(sending: serverKnown) }
+            serverKnown = false
             let answer = String(decoding: try await exchange(Data(request.utf8)), as: UTF8.self)
-            switch try refusing({ try store.syncApply(answer: answer) }) {
+            let applied = try refusing { try store.syncApply(answer: answer, erasing: erasing) }
+            serverKnown = true
+            switch applied {
             case .synced(let more) where !more: return
             case .synced: continue
             case .reset where startedOver: throw SyncError.resetAgain
             case .reset: startedOver = true
-            case .otherStore: throw SyncError.otherStore
+            case .otherStore:
+                serverKnown = false
+                throw SyncError.otherStore
+            case .erases(let records): throw EraseQuestion(records: records)
             }
         }
     }
@@ -469,6 +499,15 @@ private func refusing<T>(_ body: () throws -> T) throws -> T {
 
 private struct Items<T: Decodable>: Decodable {
     var items: [T]
+}
+
+/// An item, or nil where this app can't read it.
+private struct Readable<T: Decodable>: Decodable {
+    var value: T?
+
+    init(from decoder: Decoder) throws {
+        value = try? T(from: decoder)
+    }
 }
 
 private struct Versions: Decodable {

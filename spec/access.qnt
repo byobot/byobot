@@ -8,7 +8,8 @@
 // while the pair it got for it is untouched, the token gets a new pair once more, and the untouched pair ends.
 // The server's owner, and its admin from their phone, invite people only to new accounts, so neither can replace a
 // sign-in key. A person's own phone makes a link to a new sign-in key: the old one still works for a week and can cancel
-// it. Or it makes a link to start fresh, which ends every app and locks the store with a new key.
+// it. Or it makes a link to start fresh, which ends every app and locks the store with a new key. It can also delete the
+// account: the store, its keys and links go, every app is signed out, and the name can be invited again.
 module access {
   // "none" is the design; any other value puts back one bug, to show the rules catch it.
   const BUG: str
@@ -59,6 +60,8 @@ module access {
     ended: Set[int],
     // Sign-in keys their account's owner canceled.
     canceled: Set[int],
+    // Each account that was deleted, with the grant whose app deleted it.
+    deleted: Set[{ account: str, by: int }],
     next: int,
   }
 
@@ -85,6 +88,7 @@ module access {
     uses: Set(),
     ended: Set(),
     canceled: Set(),
+    deleted: Set(),
     next: 1,
   }
 
@@ -288,6 +292,26 @@ module access {
     s' = { ...s, grants: end(Set(g)) },
   }
 
+  // An app deletes account `a` with access token `t`: only a phone, and only its own account. An invite to the name then
+  // makes a new account with an empty store.
+  action delete(t: int, a: str): bool = all {
+    val tok = s.tokens.get(t)
+    val g = s.grants.get(tok.grant)
+    all {
+      not(tok.refresh),
+      not(tok.spent),
+      g.live,
+      g.reach == 2 or BUG == "remover",
+      g.account == a or BUG == "others",
+      s.key.get(a) > 0,
+      s' = { ...s, key: s.key.set(a, 0), old: s.old.set(a, 0), lock: s.lock.set(a, 0),
+             grants: if (BUG == "ghost") s.grants else end(liveOf(a)), ended: s.ended.union(liveOf(a)),
+             invites: s.invites.keys().mapBy(i =>
+               if (s.invites.get(i).account == a) { ...s.invites.get(i), used: true } else s.invites.get(i)),
+             deleted: s.deleted.union(Set({ account: a, by: tok.grant })) },
+    },
+  }
+
   action inviteAny = {
     nondet a = ACCOUNTS.oneOf()
     invite(a)
@@ -361,7 +385,14 @@ module access {
     all { s.grants.keys().size() > 0, revoke(g) }
   }
 
-  action step = any { inviteAny, appInviteAny, acceptAny, weekAny, cancelAny, forgeAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny,
+  action deleteAny = {
+    val held = s.tokens.keys().filter(t => not(s.tokens.get(t).refresh))
+    nondet t = held.oneOf()
+    nondet a = ACCOUNTS.oneOf()
+    all { held.size() > 0, delete(t, a) }
+  }
+
+  action step = any { inviteAny, appInviteAny, acceptAny, weekAny, cancelAny, forgeAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny, deleteAny,
     s' = s }
 
   // ---- rules
@@ -388,6 +419,9 @@ module access {
   // A sign-in key its account's owner canceled is no longer the account's.
   val canceledStays = s.canceled.forall(k => ACCOUNTS.forall(a => s.key.get(a) != k))
 
+  // Only a person's own phone deletes their account, never an assistant or anyone else's app.
+  val phonesDelete = s.deleted.forall(d => s.grants.get(d.by).reach == 2 and s.grants.get(d.by).account == d.account)
+
   // A code is traded for tokens once.
   val codesOnce = s.issued.keys().forall(c => s.issued.get(c) <= 1)
 
@@ -397,7 +431,7 @@ module access {
     tok.proved and tok.holder == s.grants.get(tok.grant).app)
 
   // A grant ends when its code is presented again, when a spent refresh token is presented again after its day or
-  // once its new pair was touched, when its app signs out, when a new sign-in key is canceled and at a fresh start.
+  // once its new pair was touched, when its app signs out, when a new sign-in key is canceled, at a fresh start and when its account is deleted.
   val endsStick = s.ended.forall(g => not(s.grants.get(g).live))
 
   // A grant has at most one refresh token that works, so an app and a copy of its tokens can't both go on.
@@ -416,7 +450,7 @@ module access {
   // A store opens only for a token that holds its key, never for one the server's owner made up.
   val storesLocked = s.uses.forall(u => u.opened)
 
-  val rules = invitesOnce and phonesInvite and keysStay and weekKept and personApproves and canceledStays and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
+  val rules = invitesOnce and phonesInvite and keysStay and weekKept and personApproves and canceledStays and phonesDelete and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
     and reachGranted and removedStaysOut and storesLocked
 }
 

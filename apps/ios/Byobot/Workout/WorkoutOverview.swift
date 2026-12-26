@@ -340,7 +340,7 @@ enum WorkoutNames {
         let reps = slots.compactMap { $0.effort.metrics?["reps"]?.startingNumber }
         var parts = [slots.count == 1 ? "1 set" : "\(slots.count) sets"]
         if let low = reps.min(), let high = reps.max() {
-            parts.append(low == high ? "\(Int(low)) reps" : "\(Int(low))–\(Int(high)) reps")
+            parts.append(low == high ? "\(Int(capped: low)) reps" : "\(Int(capped: low))–\(Int(capped: high)) reps")
         }
         if swapped { parts.append("swapped") }
         return parts.joined(separator: " · ")
@@ -350,9 +350,9 @@ enum WorkoutNames {
     static func target(_ metrics: Metrics?) -> String {
         if let duration = metrics?["duration"]?.startingNumber {
             return duration >= 60 && duration.truncatingRemainder(dividingBy: 60) == 0
-                ? "\(Int(duration / 60)) min" : "\(Int(duration)) s"
+                ? "\(Int(capped: duration / 60)) min" : "\(Int(capped: duration)) s"
         }
-        if let reps = metrics?["reps"]?.startingNumber { return "\(Int(reps)) reps" }
+        if let reps = metrics?["reps"]?.startingNumber { return "\(Int(capped: reps)) reps" }
         return ""
     }
 }

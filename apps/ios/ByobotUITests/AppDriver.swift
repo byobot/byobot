@@ -36,19 +36,51 @@ final class AppDriver: NSObject {
         app.launch()
     }
 
+    /// Sign in to the server in `BYOBOT_SERVER` with the sign-in key in the environment as `key`.
+    func signIn(as account: String, key: String) throws {
+        let env = ProcessInfo.processInfo.environment
+        let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
+        let key = try XCTUnwrap(env[key], "\(account)'s sign-in key")
+        let address = find("sign_in.address")
+        XCTAssertTrue(address.waitForExistence(timeout: 30))
+        address.tap()
+        address.typeText(server)
+        shot("1 server")
+        tap("sign_in.button")
+
+        let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+        let name = page.textFields.firstMatch
+        let secret = page.secureTextFields.firstMatch
+        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in a browser outside the app")
+        // The keyboard covers the key's field once it's up, so fill that first, then the account above it.
+        secret.tap()
+        secret.typeText(key)
+        name.tap()
+        name.typeText(account)
+        shot("2 sign in")
+        name.typeText("\n")
+    }
+
     func find(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id)).firstMatch
     }
 
-
     func tap(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+        scroll(to: id, timeout: timeout, file: file, line: line).tap()
+    }
+
+    /// The element with `id`, after scrolling to it: down the page, then back up.
+    @discardableResult
+    func scroll(to id: String, timeout: TimeInterval = 15, file: StaticString = #filePath,
+                line: UInt = #line) -> XCUIElement {
         let element = find(id)
         if !element.waitForExistence(timeout: 2) {
             for _ in 0..<6 where !element.exists { app.swipeUp() }
         }
         XCTAssertTrue(element.waitForExistence(timeout: timeout), id, file: file, line: line)
         for _ in 0..<6 where !element.isHittable { app.swipeUp() }
-        element.tap()
+        for _ in 0..<12 where !element.isHittable { app.swipeDown() }
+        return element
     }
 
     /// Give the simulator a face to know, before the app launches.
