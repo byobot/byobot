@@ -301,7 +301,7 @@ fn shape(
             for effort in &mut efforts {
                 let eid = effort["id"].as_str().unwrap_or_default().to_string();
                 effort.insert("metrics".into(), metrics(store, kind, &id, &eid)?.into());
-                warm_up(effort);
+                warmup(effort);
             }
             block.insert("efforts".into(), efforts.into_iter().map(Value::Object).collect());
         }
@@ -315,8 +315,8 @@ fn shape(
     Ok(row.into())
 }
 
-/// Shows a warm-up as the record writes it, `true`, and leaves the key out otherwise.
-fn warm_up(row: &mut Map<String, Value>) {
+/// Shows a warmup as the record writes it, `true`, and leaves the key out otherwise.
+fn warmup(row: &mut Map<String, Value>) {
     if row.remove("warmup").is_some_and(|w| !w.is_null()) {
         row.insert("warmup".into(), true.into());
     }
@@ -529,7 +529,7 @@ pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit:
     for set in &mut sets {
         let id = set["id"].as_str().unwrap_or_default().to_string();
         set.insert("metrics".into(), metrics(store, "effort", &id, "")?.into());
-        warm_up(set);
+        warmup(set);
     }
     let mut elsewhere = false;
     if let Some(location) = location

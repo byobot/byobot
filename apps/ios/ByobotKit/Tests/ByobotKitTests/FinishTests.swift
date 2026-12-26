@@ -44,10 +44,10 @@ final class FinishTests: XCTestCase {
         XCTAssertTrue(lifts.unfinishedCardio.isEmpty)
     }
 
-    func testWarmUpsAloneDoNotKeepTheWorkoutUnfinished() {
+    func testWarmupsAloneDoNotKeepTheWorkoutUnfinished() {
         let warmOnly = workout(lifts.session.payload.blocks, library: library, done: ["work": [1, 2, 3]])
         XCTAssertEqual(warmOnly.remainingWorkingSets, 0)
-        XCTAssertFalse(warmOnly.unfinished, "drills and warm-up sets left undone")
+        XCTAssertFalse(warmOnly.unfinished, "drills and warmup sets left undone")
         XCTAssertFalse(warmOnly.stations[0].done)
         XCTAssertNil(warmOnly.stations[1].slots[0].logged)
     }
@@ -78,7 +78,7 @@ final class FinishTests: XCTestCase {
         XCTAssertTrue(run.unfinished)
     }
 
-    func testACardioWarmUpLeftUndoneStillCounts() {
+    func testACardioWarmupLeftUndoneStillCounts() {
         let run = workout([
             Block(id: "easy", efforts: [effort("e_easy", "treadmill_run", warmup: true, duration: 5)]),
             Block(id: "run", efforts: [effort("e_run", "treadmill_run", duration: 10)]),

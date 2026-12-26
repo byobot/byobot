@@ -20,7 +20,7 @@
    }
   },
   "exercise_progress": {
-   "about": "One row per activity, location and local date, over sets with reps or a load, warm-ups left out.",
+   "about": "One row per activity, location and local date, over sets with reps or a load, warmups left out.",
    "columns": {
     "local_date": "The local date.",
     "activity_id": "activities.id.",
@@ -36,7 +36,7 @@
    }
   },
   "weekly_volume_by_muscle": {
-   "about": "One row per Monday-start week and muscle: each effort but a warm-up counts once for each muscle its activity works, from activities.targets.",
+   "about": "One row per Monday-start week and muscle: each effort but a warmup counts once for each muscle its activity works, from activities.targets.",
    "columns": {
     "week_start": "The Monday the week starts on.",
     "muscle": "A muscle name from `schema vocabulary`.",
@@ -55,7 +55,7 @@
     "started_at": "When the set started.",
     "round": "Which round of its block.",
     "side": "left, right or both.",
-    "warmup": "1 for a warm-up, else NULL.",
+    "warmup": "1 for a warmup, else NULL.",
     "location_id": "Its own location, else its session's.",
     "reps": "Repetitions.",
     "load_kg": "Load in kg.",
@@ -161,7 +161,7 @@
     "position": "Its place in its block, from 0.",
     "activity_id": "activities.id.",
     "side": "left, right or both.",
-    "warmup": "1 for a warm-up, else NULL."
+    "warmup": "1 for a warmup, else NULL."
    }
   },
   "sessions": {
@@ -192,7 +192,7 @@
     "planned_effort_id": "The planned effort it carries out, or NULL.",
     "round": "Which round of its block.",
     "side": "left, right or both.",
-    "warmup": "1 for a warm-up, else NULL.",
+    "warmup": "1 for a warmup, else NULL.",
     "location_id": "Its own location; NULL means its session's.",
     "started_at": "When it started.",
     "ended_at": "When it ended, if known.",

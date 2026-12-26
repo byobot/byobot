@@ -196,6 +196,20 @@ pub fn wording(text: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
+fn warmup_split_re() -> Result<&'static Regex, String> {
+    static WARMUP: LazyLock<std::result::Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(&format!(r"(?i:{0}[-_]ups?)|{1}Ups?|{0}Ups?", "warm", "Warm")));
+    pattern(&WARMUP, "warmup spelling")
+}
+
+/// Split warmup in copy and identifiers: nouns and adjectives are warmup, verbs are warm up.
+pub fn hyphenated_warmup(text: &str) -> Result<Vec<String>, String> {
+    Ok(warmup_split_re()?
+        .find_iter(text)
+        .map(|m| format!("{:?}: write warmup, or warm up for the verb", m.as_str()))
+        .collect())
+}
+
 fn is_name(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_lowercase())
         && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
@@ -465,6 +479,7 @@ fn tree(repo: &Path, found: &mut Vec<String>) -> Result<(), String> {
         let text = unplanted(path, &text);
         let mut say = |what: String| found.push(format!("{path}: {what}"));
         personal(text)?.into_iter().for_each(&mut say);
+        hyphenated_warmup(text)?.into_iter().for_each(&mut say);
         if is_doc(path) {
             wording(text)?.into_iter().for_each(&mut say);
         }
@@ -658,6 +673,28 @@ mod tests {
             "Three ideas carry the whole design",
         ] {
             assert_eq!(wording(planted).unwrap().len(), 1, "{planted}");
+        }
+    }
+
+    #[test]
+    fn hyphenated_warmup_is_caught() {
+        for ok in ["Warmup set", "1 warmup", "2 warmups", "warm up before lifting", "workout.warmup", "warmup"] {
+            assert!(hyphenated_warmup(ok).unwrap().is_empty(), "{ok}");
+        }
+        for planted in [
+            "a warm-up set",
+            "Warm-up",
+            "WARM-UP",
+            "Warm-Up",
+            "warm-ups",
+            "Warm-ups",
+            "workout.warm_up",
+            "workout.skip_warm_up",
+            "isWarmUp",
+            "warmUpSkipped",
+            "WarmUpPage",
+        ] {
+            assert_eq!(hyphenated_warmup(planted).unwrap().len(), 1, "{planted}");
         }
     }
 

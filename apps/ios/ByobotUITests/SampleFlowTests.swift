@@ -28,16 +28,16 @@ final class SampleFlowTests: XCTestCase {
     func testLoggingASetAndFinishingTheSession() {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
-        XCTAssertTrue(driver.find("workout.warm_up").waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.find("workout.warmup").waitForExistence(timeout: 15))
         driver.shot("02 overview")
         XCTAssertTrue(driver.app.staticTexts["00"].exists, "the first warmup drill's number")
         XCTAssertTrue(driver.app.staticTexts["01"].exists, "the first exercise's number")
         driver.tap("workout.continue")
-        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"), "the warm-up comes first")
-        driver.shot("03 warm-up")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"), "the warmup comes first")
+        driver.shot("03 warmup")
         driver.tapShowing("workout.timer")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
-                        "the next exercise once the warm-up is done")
+                        "the next exercise once the warmup is done")
         driver.shot("04 exercise")
         driver.tapShowing("workout.log_set")
         driver.shot("05 effort")
@@ -58,23 +58,23 @@ final class SampleFlowTests: XCTestCase {
         driver.openTab("progress")
         let map = driver.find("progress.body_map")
         XCTAssertTrue(map.waitForExistence(timeout: 10))
-        XCTAssertTrue(map.label.contains("quads 0.8 sets"), "a quarter set a week more for one squat set, none for the warm-up: \(map.label)")
-        driver.shot("09 progress, warm-up left out")
+        XCTAssertTrue(map.label.contains("quads 0.8 sets"), "a quarter set a week more for one squat set, none for the warmup: \(map.label)")
+        driver.shot("09 progress, warmup left out")
     }
 
     func testSwipeMovesBetweenExercisePages() {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
         driver.tap("workout.continue")
-        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"), "the warm-up comes first")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"), "the warmup comes first")
         driver.app.swipeUp()
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
                         "a swipe up lands on the next exercise")
         driver.shot("20 swipe to the squat")
         driver.app.swipeDown()
-        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"),
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"),
                         "a swipe down lands on the page before")
-        driver.shot("21 swipe back to the warm-up")
+        driver.shot("21 swipe back to the warmup")
         driver.tapShowing("workout.next")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
                         "the next page's name still moves the pager")
@@ -83,11 +83,11 @@ final class SampleFlowTests: XCTestCase {
     func testTheSetCardKeepsClearOfTheSetList() throws {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
-        XCTAssertTrue(driver.find("workout.warm_up").waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.find("workout.warmup").waitForExistence(timeout: 15))
         driver.tap("workout.continue")
         driver.tapShowing("workout.timer")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
-                        "the squat page once the warm-up is done")
+                        "the squat page once the warmup is done")
         driver.shot("04 card above the set list")
         try assertCardClear(below: setRow(2))
         logSet()
@@ -198,7 +198,7 @@ final class SampleFlowTests: XCTestCase {
         let moved = driver.restingTop(title, label: squat)
         driver.shot("50 the next exercise, by itself")
         driver.app.swipeDown()
-        XCTAssertNotNil(driver.showing(title, label: "Warm-up"))
+        XCTAssertNotNil(driver.showing(title, label: "Warmup"))
         driver.app.swipeUp()
         let swiped = driver.restingTop(title, label: squat)
         XCTAssertEqual(moved, swiped, accuracy: 1, "the page the app moved to by itself")
@@ -245,7 +245,7 @@ final class SampleFlowTests: XCTestCase {
                       "a swap that isn't already in the workout")
         XCTAssertFalse(driver.find("swap.alternative.barbell_back_squat").exists,
                        "Barbell Back Squat is already in the workout")
-        XCTAssertFalse(driver.find("swap.alternative.goblet_squat").exists, "Goblet Squat is already a warm-up drill")
+        XCTAssertFalse(driver.find("swap.alternative.goblet_squat").exists, "Goblet Squat is already a warmup drill")
         driver.shot("55 swaps")
         let pixels = try Pixels(cancel.frame)
         XCTAssertTrue(pixels.hasWhite() && !pixels.hasPink, "Cancel is in the text color")
@@ -297,8 +297,8 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(swapped.waitForExistence(timeout: 15), "the swap, read back from the logbook")
         driver.shot("15 swapped")
         driver.tap("workout.continue")
-        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warm-up"))
-        driver.tapShowing("workout.skip_warm_up")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"))
+        driver.tapShowing("workout.skip_warmup")
         let page = driver.showing("workout.page_title", timeout: 15)
         XCTAssertNotEqual(page?.label, "Barbell Back Squat", "the swapped exercise's page")
         let instead = driver.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "(for Barbell Back Squat)"))
