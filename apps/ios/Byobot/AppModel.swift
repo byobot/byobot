@@ -797,6 +797,11 @@ final class AppModel: ObservableObject {
         (try? await core?.efforts(in: session)) ?? []
     }
 
+    /// All the weight you've ever lifted, in kilograms.
+    func liftedInAll() async -> Double {
+        (try? await core?.liftedInAll()) ?? 0
+    }
+
     /// The cardio under way and its step on the clock.
     var cardioStep: (plan: CardioPlan, step: CardioStep)? {
         guard let clock = cardioClock, let planned = book.plannedSession(book.activeSession?.plannedSessionId),
