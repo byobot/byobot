@@ -38,6 +38,16 @@ final class FrameClockTests: XCTestCase {
         }
     }
 
+    func testAStoryBeginsAtItsStart() throws {
+        for holds in try sequences() {
+            let start = at(8.17e8 + 0.123)
+            XCTAssertEqual(FrameClock.index(at: start, since: start, holds: holds), 0)
+            let wake = FrameClock.nextBoundary(after: start, since: start, holds: holds)
+            XCTAssertEqual(wake.timeIntervalSince(start), holds[0], accuracy: 0.001)
+            XCTAssertEqual(FrameClock.index(at: wake, since: start, holds: holds), 1)
+        }
+    }
+
     func testWakeDrawsTheFollowingFrame() throws {
         for holds in try sequences() {
             var t = at(0)
