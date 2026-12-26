@@ -1,6 +1,9 @@
 {
   "name": "Machine Seated Crunch (With Chest Pad)",
   "load_type": "machine",
+  "equipment": [
+    "ab_crunch_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

@@ -1,6 +1,9 @@
 {
   "name": "Calf Press on Leg Press",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "leg_press"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

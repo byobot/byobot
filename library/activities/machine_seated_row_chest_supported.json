@@ -1,6 +1,9 @@
 {
   "name": "Machine Seated Row (Chest Supported)",
   "load_type": "machine",
+  "equipment": [
+    "row_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 2,
   "resistance_curve": {

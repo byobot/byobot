@@ -1,6 +1,9 @@
 {
   "name": "Machine Chest Press",
   "load_type": "machine",
+  "equipment": [
+    "chest_press_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 2,
   "resistance_curve": {

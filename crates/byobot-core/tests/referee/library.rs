@@ -14,6 +14,13 @@ fn read(path: PathBuf) -> Value {
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
 }
 
+/// Each piece of equipment's id and name, in the vocabulary's order.
+fn equipment() -> Vec<(String, String)> {
+    let all = read(root().join("vocabulary.json"));
+    let items = all["equipment"].as_array().unwrap().iter().flat_map(|g| g["items"].as_array().unwrap().clone());
+    items.map(|i| (i["id"].as_str().unwrap().into(), i["name"].as_str().unwrap().into())).collect()
+}
+
 fn vocabulary(kind: &str) -> BTreeSet<String> {
     let all = read(root().join("vocabulary.json"));
     all[kind].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect()
@@ -28,7 +35,7 @@ fn activities() -> Vec<(String, Map<String, Value>)> {
         .collect()
 }
 
-fn names(v: Option<&Value>) -> BTreeSet<String> {
+fn names_of(v: Option<&Value>) -> BTreeSet<String> {
     v.and_then(Value::as_array).into_iter().flatten().map(|n| n.as_str().unwrap().to_string()).collect()
 }
 
@@ -46,7 +53,7 @@ fn vocabulary_is_sorted_unique_names() {
     let all = read(root().join("vocabulary.json"));
     let kinds: BTreeSet<_> = all.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(kinds, BTreeSet::from(["equipment", "load_types", "movement_types", "muscles"]));
-    for (kind, list) in all.as_object().unwrap() {
+    for (kind, list) in all.as_object().unwrap().iter().filter(|(kind, _)| *kind != "equipment") {
         let list: Vec<_> = list.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         assert!(list.is_sorted() && list.windows(2).all(|w| w[0] != w[1]), "{kind} must be sorted, without repeats");
         for name in list {
@@ -59,9 +66,30 @@ fn vocabulary_is_sorted_unique_names() {
 }
 
 #[test]
+fn equipment_is_named_once_and_something_needs_it() {
+    let (ids, names): (BTreeSet<_>, BTreeSet<_>) = equipment().into_iter().unzip();
+    assert_eq!((ids.len(), names.len()), (equipment().len(), equipment().len()), "an id or a name repeats");
+    assert!(ids.iter().all(|id| is_id(id)), "ids are lowercase words joined by underscores: {ids:?}");
+    let needed: BTreeSet<_> = activities()
+        .iter()
+        .flat_map(|(_, a)| names_of(a.get("equipment")).into_iter().chain([a["load_type"].as_str().unwrap().into()]))
+        .collect();
+    let unused: Vec<_> = ids.difference(&needed).collect();
+    assert!(unused.is_empty(), "no exercise needs {unused:?}");
+}
+
+#[test]
+fn an_exercise_on_a_machine_names_the_machine() {
+    for (id, a) in activities() {
+        let machine = a["load_type"].as_str().unwrap().contains("machine");
+        assert!(!machine || a.contains_key("equipment"), "{id}: name the machine in its equipment");
+    }
+}
+
+#[test]
 fn every_activity_is_valid_and_uses_the_vocabulary() {
-    let (muscles, loads, equipment, movements) =
-        (vocabulary("muscles"), vocabulary("load_types"), vocabulary("equipment"), vocabulary("movement_types"));
+    let (muscles, loads, movements) = (vocabulary("muscles"), vocabulary("load_types"), vocabulary("movement_types"));
+    let equipment: BTreeSet<_> = equipment().into_iter().map(|(id, _)| id).collect();
     let mut seen = BTreeSet::new();
     for (id, a) in activities() {
         assert!(is_id(&id), "{id}: name the file by its id, lowercase words joined by underscores");
@@ -71,11 +99,11 @@ fn every_activity_is_valid_and_uses_the_vocabulary() {
         let targets = a.get("targets").and_then(Value::as_object).cloned().unwrap_or_default();
         let empty = |v: &Value| v.as_array().is_some_and(Vec::is_empty) || v.as_object().is_some_and(Map::is_empty);
         assert!(!a.values().chain(targets.values()).any(empty), "{id}: leave out empty lists");
-        let (main, synergists) = (names(targets.get("main")), names(targets.get("synergists")));
+        let (main, synergists) = (names_of(targets.get("main")), names_of(targets.get("synergists")));
         assert!(main.union(&synergists).all(|m| muscles.contains(m)), "{id}: use muscles from vocabulary.json");
         assert!(main.is_disjoint(&synergists), "{id}: a muscle is main or a synergist, not both");
         assert!(loads.contains(a["load_type"].as_str().unwrap()), "{id}: use a load type from vocabulary.json");
-        assert!(names(a.get("equipment")).is_subset(&equipment), "{id}: use equipment from vocabulary.json");
+        assert!(names_of(a.get("equipment")).is_subset(&equipment), "{id}: use equipment from vocabulary.json");
         if let Some(m) = a.get("movement_type") {
             assert!(movements.contains(m.as_str().unwrap()), "{id}: use a movement type from vocabulary.json");
         }

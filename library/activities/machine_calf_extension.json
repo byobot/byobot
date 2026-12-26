@@ -1,6 +1,9 @@
 {
   "name": "Machine Calf Extension",
   "load_type": "machine",
+  "equipment": [
+    "calf_extension_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

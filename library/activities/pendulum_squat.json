@@ -1,6 +1,9 @@
 {
   "name": "Pendulum Squat",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "pendulum_squat_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 3,
   "resistance_curve": {

@@ -1,6 +1,9 @@
 {
   "name": "Plate-Loaded Leg Extension",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "leg_extension_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

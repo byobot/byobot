@@ -1,6 +1,9 @@
 {
   "name": "Machine Preacher Curl",
   "load_type": "machine",
+  "equipment": [
+    "preacher_curl_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {
