@@ -70,6 +70,80 @@ final class StationTests: XCTestCase {
         XCTAssertEqual(bench.stations[0].slots.count, 4)
     }
 
+    /// `blocks` with `done` logged as `activity`, and the efforts in `from` swapped from what they were planned as.
+    private func swapped(_ blocks: [Block], _ done: [String: [Int]], as activity: String, from: [String: String]) -> Workout {
+        Workout(session: .planned(blocks), swappedFrom: from, logged: Fixtures.logged(done, in: blocks, as: activity))
+    }
+
+    func testASetDoneBeforeASwapStaysTheExerciseItWasDoneAs() {
+        let squat = Block(id: "legs", rounds: 3, efforts: [effort("e", "barbell_back_squat", reps: 10)])
+        let workout = swapped([squat], ["e": [1]], as: "walking_lunge", from: ["e": "walking_lunge"])
+        let (lunge, now) = (workout.stations[0], workout.stations[1])
+        XCTAssertEqual(workout.stations.count, 2)
+        XCTAssertEqual(lunge.activities.map(\.id), ["walking_lunge"])
+        XCTAssertEqual(lunge.slots.map(\.id), ["e:1"])
+        XCTAssertTrue(lunge.done && lunge.beforeSwap)
+        XCTAssertNil(lunge.slots[0].plannedActivityId, "it's what was planned")
+        XCTAssertEqual(now.id, "legs", "the page you're on becomes the new exercise")
+        XCTAssertEqual(now.activities.map(\.id), ["barbell_back_squat"])
+        XCTAssertEqual(now.slots.map(\.id), ["e:2", "e:3"])
+        XCTAssertEqual(now.slots.map(\.plannedActivityId), ["walking_lunge", "walking_lunge"])
+        XCTAssertFalse(now.beforeSwap)
+        XCTAssertEqual(workout.stations.map { $0.activities.map(\.number) }, [[1], [2]])
+        XCTAssertEqual(workout.next?.id, "e:2")
+        XCTAssertEqual(workout.roundsDone(in: "legs"), 1)
+        XCTAssertEqual(workout.glance(rest: nil, clock: nil, heartRate: nil).now.caption, "Set 1 of 2")
+
+        let rows = workout.summary().rows
+        XCTAssertEqual(rows.map(\.exercise.activityId), ["walking_lunge", "barbell_back_squat"])
+        XCTAssertEqual(rows.map { $0.sets.count }, [1, 0])
+        XCTAssertEqual(rows.map(\.exercise.total), [1, 2])
+        XCTAssertEqual(rows.map(\.exercise.plannedActivityId), [nil, "walking_lunge"])
+        XCTAssertEqual(Set(rows.map(\.id)).count, 2)
+    }
+
+    func testSwappingBackPutsTheSetsTogetherAgain() {
+        let lunge = Block(id: "legs", rounds: 3, efforts: [effort("e", "walking_lunge", reps: 10)])
+        let back = swapped([lunge], ["e": [1]], as: "walking_lunge", from: [:])
+        XCTAssertEqual(back.stations.map { $0.slots.map(\.id) }, [["e:1", "e:2", "e:3"]])
+    }
+
+    func testASquatDoneBetweenTwoLungesIsAnExerciseOfItsOwn() {
+        let lunge = Block(id: "legs", rounds: 3, efforts: [effort("e", "walking_lunge", reps: 10)])
+        var logged = Fixtures.logged(["e": [1]], in: [lunge])
+        logged["e"]?[2] = Fixtures.logged(["e": [2]], in: [lunge], as: "barbell_back_squat")["e"]?[2]
+        let between = Workout(session: .planned([lunge]), logged: logged)
+        XCTAssertEqual(between.stations.map { $0.slots.map(\.id) }, [["e:2"], ["e:1", "e:3"]])
+    }
+
+    func testAWarmupAddedAfterASwapStaysWithTheNewExercise() {
+        let warmup = Block(id: "warm", efforts: [effort("w", "barbell_back_squat", reps: 5, warmup: true)])
+        let squat = Block(id: "legs", rounds: 3, efforts: [effort("e", "barbell_back_squat", reps: 10)])
+        let press = Block(id: "press", efforts: [effort("p", "dumbbell_shoulder_press", reps: 10)])
+        let added = swapped([press, warmup, squat], ["e": [1]], as: "walking_lunge", from: ["e": "walking_lunge"])
+        XCTAssertEqual(added.stations.map { $0.slots.map(\.id) }, [["p:1"], ["e:1"], ["w:1", "e:2", "e:3"]])
+    }
+
+    func testWarmupAndWorkingSetsDoneBeforeASwapAreOneExercise() {
+        let press = Block(id: "press", efforts: [effort("p", "dumbbell_shoulder_press", reps: 10)])
+        let squat = Block(id: "legs", rounds: 3, efforts: [effort("e", "barbell_back_squat", reps: 10)])
+        let before = [press, Block(id: "warm", efforts: [effort("w", "walking_lunge", reps: 5, warmup: true)]), squat]
+        let done = swapped(before, ["w": [1], "e": [1]], as: "walking_lunge", from: ["e": "walking_lunge"])
+        XCTAssertEqual(done.stations.map { $0.slots.map(\.id) }, [["p:1"], ["w:1", "e:1"], ["e:2", "e:3"]])
+    }
+
+    func testASupersetsRoundsBeforeASwapAreASupersetOfTheirOwn() {
+        let pair = Block(id: "pair", rounds: 3, efforts: [effort("a", "dumbbell_row", reps: 8), effort("b", "push_up", reps: 10)])
+        var logged = Fixtures.logged(["b": [1]], in: [pair])
+        logged.merge(Fixtures.logged(["a": [1]], in: [pair], as: "barbell_bent_over_row")) { $1 }
+        let workout = Workout(session: .planned([pair]), swappedFrom: ["a": "barbell_bent_over_row"], logged: logged)
+        XCTAssertEqual(workout.stations.map(\.kind), [.superset, .superset])
+        XCTAssertEqual(workout.stations.map { $0.activities.map(\.id) },
+                       [["barbell_bent_over_row", "push_up"], ["dumbbell_row", "push_up"]])
+        XCTAssertEqual(workout.stations[1].rounds.map { $0.map(\.id) }, [["a:2", "b:2"], ["a:3", "b:3"]])
+        XCTAssertTrue(workout.stations[0].done)
+    }
+
     func testAnEditCarriesOnlyToSetsPlannedTheSame() {
         let workout = upper
         let bench = workout.stations[1]

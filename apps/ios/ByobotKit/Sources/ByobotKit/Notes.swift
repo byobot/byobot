@@ -10,10 +10,11 @@ public struct NoteChoice: Decodable, Equatable, Sendable {
 }
 
 extension Sequence where Element == Slot {
-    /// The planned effort whose note shows for these sets: the one up next, else the last.
+    /// The planned effort whose note shows for these sets: the one up next, else the last. A set done before a swap has
+    /// none, as a note goes with its exercise.
     public var noted: PlannedEffort? {
         var last: Slot?
-        for slot in self {
+        for slot in self where !slot.beforeSwap {
             if slot.logged == nil { return slot.effort }
             last = slot
         }

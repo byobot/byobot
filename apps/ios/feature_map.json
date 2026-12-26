@@ -30,7 +30,7 @@
     {
       "id": "workout",
       "entry": "Today's Start, or See it first, or a session on the This Week tab. It opens on the overview: the warmup drills, then each exercise, superset or part of the cardio, which you drag to reorder or swipe to delete. Before Start, tap one for its numbers, workout.planned, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page finishes. If sets or cardio are still unfinished, finish.question asks first.",
-      "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warmup", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.swap", "workout.set_card", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warmup_set", "workout.warmup_sets", "workout.skip_warmup", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.sheet", "save_changes.question", "save_changes.once", "save_changes.save", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "add.cancel"]
+      "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warmup", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.page_meta", "workout.swap", "workout.set_card", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warmup_set", "workout.warmup_sets", "workout.skip_warmup", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.sheet", "save_changes.question", "save_changes.once", "save_changes.save", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "add.cancel"]
     },
     {
       "id": "note",
@@ -39,7 +39,7 @@
     },
     {
       "id": "swap",
-      "entry": "Swap on an exercise's page, or beside an exercise or drill in the overview: exercises that work the same muscles, ones the gym has the equipment for first.",
+      "entry": "Swap on an exercise's page, or beside an exercise or drill in the overview: exercises that work the same muscles, ones the gym has the equipment for first. Only the sets still to do are swapped: the ones done keep a page of their own before it.",
       "identifiers": ["swap.back", "swap.none", "swap.cancel"]
     },
     {
@@ -110,7 +110,7 @@
     {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.effort", "suffix": "the effort id"},
-    {"prefix": "workout.exercise", "suffix": "the exercise's first block id, with the activity id after it for each one in a superset"},
+    {"prefix": "workout.exercise", "suffix": "the exercise's first block id, with the activity id after it for each one in a superset and for sets done before a swap"},
     {"prefix": "workout.planned", "suffix": "the planned effort id, or the block id for sets, intervals and rest, and the number's name"},
     {"prefix": "workout.swap", "suffix": "an exercise's activity id, or a warmup drill's planned effort id"},
     {"prefix": "workout.drill", "suffix": "the planned effort id"},
@@ -228,6 +228,17 @@
         "workout.rest shows; tap workout.rest_skip."
       ],
       "identifiers": ["workout.log_set", "workout.effort", "workout.rest", "workout.rest_skip"]
+    },
+    {
+      "id": "swap_partway",
+      "summary": "Swap the sample's squat after its first set: the set stays a back squat, and the two left are the new exercise's.",
+      "steps": [
+        "On Barbell Back Squat's page, log a set, then tap workout.swap and swap.alternative.barbell_front_squat.",
+        "workout.page_title reads Barbell Front Squat, with workout.page_meta 2 sets · 5 reps (for Barbell Back Squat).",
+        "Swipe down: Barbell Back Squat's page has its one set, and no workout.swap or workout.add_set.",
+        "In the overview each has its own workout.exercise.<id>."
+      ],
+      "identifiers": ["workout.log_set", "workout.effort", "workout.swap", "swap.alternative", "workout.page_title", "workout.page_meta", "workout.set_row", "workout.add_set", "workout.overview", "workout.exercise"]
     },
     {
       "id": "exercise_note",

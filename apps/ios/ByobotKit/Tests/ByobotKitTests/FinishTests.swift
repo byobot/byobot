@@ -12,16 +12,10 @@ final class FinishTests: XCTestCase {
     }
 
     private func workout(_ blocks: [Block], library: [Activity] = [], done: [String: [Int]] = [:]) -> Workout {
-        let logged = done.reduce(into: [String: [Int: PerformedEffort]]()) { out, item in
-            for round in item.value {
-                out[item.key, default: [:]][round] = PerformedEffort(
-                    id: "\(item.key)\(round)", activityId: "x", performedAt: "2026-12-22T12:00:00Z", planned: "s",
-                    part: item.key, round: round)
-            }
-        }
         let payload = PlannedSessionPayload(time: RecordTime(start: "2026-12-21T00:00:00-05:00"), name: "Session",
                                             blocks: blocks)
-        return Workout(session: PlannedSession(id: "s", payload: payload), logged: logged, library: library)
+        return Workout(session: PlannedSession(id: "s", payload: payload), logged: Fixtures.logged(done, in: blocks),
+                        library: library)
     }
 
     private let library = [

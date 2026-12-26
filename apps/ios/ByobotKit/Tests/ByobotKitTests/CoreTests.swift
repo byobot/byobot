@@ -172,6 +172,45 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(back.effort.metrics?["load"], .exact(80, unit: "kg"))
     }
 
+    func testASetLoggedBeforeASwapKeepsItsExerciseEverywhere() async throws {
+        let today = LocalDate.today()
+        let core = try await demo(today: today)
+        var book = try await core.book(today: today)
+        let id = try XCTUnwrap(book.plannedSessions.first { $0.name == "Run and legs" }).id
+        func workout() throws -> Workout { book.workout(try XCTUnwrap(book.plannedSession(id))) }
+        func lunges() throws -> [String: [String]] {
+            Dictionary(grouping: try workout().slots.filter { $0.effort.id == "demo_mixed_lunges" }, by: \.activityId)
+                .mapValues { $0.map(\.id) }
+        }
+
+        try await core.start(try workout().session, in: book)
+        book = try await core.book(today: today)
+        let first = try XCTUnwrap(try workout().slots.first { $0.effort.id == "demo_mixed_lunges" })
+        try await core.log(first, metrics: ["reps": .exact(10), "load": .exact(12, unit: "kg")], in: workout(), book: book)
+        book = try await core.book(today: today)
+        try await core.swap("demo_mixed_lunge", to: "barbell_back_squat", in: workout())
+
+        book = try await core.book(today: today)
+        XCTAssertEqual(try lunges(), ["walking_lunge": ["demo_mixed_lunges:1"],
+                                      "barbell_back_squat": ["demo_mixed_lunges:2", "demo_mixed_lunges:3"]])
+        let session = try XCTUnwrap(book.activeSession)
+        let sets = try await core.efforts(in: session)
+        XCTAssertEqual(sets.map(\.activityId), ["walking_lunge"], "the logbook")
+        let squat = try XCTUnwrap(try workout().stations.last)
+        XCTAssertEqual(book.asPlanned(squat.slots[0], in: try workout())["load"], .exact(77.5, unit: "kg"),
+                       "the squat's own last weight, not the lunge's")
+
+        try await core.log(squat.slots[0], metrics: ["reps": .exact(5)], in: workout(), book: book)
+        book = try await core.book(today: today)
+        XCTAssertEqual(try workout().summary().rows.map { [$0.exercise.activityId] + $0.sets.map(\.activityId) },
+                       [["goblet_squat"], ["walking_lunge", "walking_lunge"], ["barbell_back_squat", "barbell_back_squat"]])
+
+        try await core.swap("demo_mixed_lunge", to: "walking_lunge", in: workout())
+        book = try await core.book(today: today)
+        XCTAssertEqual(try lunges(), ["walking_lunge": ["demo_mixed_lunges:1", "demo_mixed_lunges:3"],
+                                      "barbell_back_squat": ["demo_mixed_lunges:2"]], "swapped back")
+    }
+
     func testAWorkoutChangesBeforeItStarts() async throws {
         let today = LocalDate.today()
         let core = try await demo(today: today)

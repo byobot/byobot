@@ -684,12 +684,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Take blocks, exercises or sets not done yet out of `planned`, with Undo.
+    /// Take blocks, exercises or sets not done yet out of `planned`, with Undo. A block keeps the rounds done before a
+    /// swap.
     func remove(_ ids: [String], in planned: String, saying message: String) {
         change(planned) { [weak self] core, workout in
             var events: [String] = []
             for id in ids {
-                let event = try await core.remove(id, in: workout)
+                let done = workout.roundsDone(in: id)
+                let event = done > 0 ? try await core.change(TargetChange(id: id, rounds: done), in: workout)
+                    : try await core.remove(id, in: workout)
                 if let event { events.append(event) }
             }
             await self?.offerUndo(message, events)
