@@ -201,7 +201,7 @@ private struct ExercisePage: View {
     /// `4 sets · 5 reps`, and what it stands in for once swapped.
     private var meta: String {
         let swapped = mine.first?.plannedActivityId
-        let text = WorkoutNames.meta(mine.filter { !$0.isWarmup }, swapped: false)
+        let text = WorkoutNames.meta(mine, swapped: false)
         return swapped.map { "\(text) (for \(workout.name($0)))" } ?? text
     }
 

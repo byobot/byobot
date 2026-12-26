@@ -257,7 +257,7 @@ private struct RowView: View {
         } else if let item = row.station.activities.first {
             VStack(spacing: 0) {
                 OverviewRow(number: item.number, name: workout.name(item.id),
-                            meta: WorkoutNames.meta(row.station.working,
+                            meta: WorkoutNames.meta(row.station.slots,
                                                     swapped: row.station.slots.first?.plannedActivityId != nil),
                             noted: row.station.slots.noted?.notes != nil, done: row.station.done,
                             nameId: AccessibilityId.child(.workoutExercise, row.id),
@@ -353,12 +353,16 @@ enum WorkoutNames {
         }
     }
 
-    /// `4 sets · 5–8 reps` or `2 sets · 30 s each side`, with `swapped` beside it once it was.
-    static func meta(_ slots: [Slot], swapped: Bool) -> String {
+    /// `4 sets · 5–8 reps` or `2 sets · 30 s each side`, with `swapped` beside it once it was. Warmup sets only count
+    /// when there are no others.
+    static func meta(_ all: [Slot], swapped: Bool) -> String {
+        let working = all.filter { !$0.isWarmup }
+        let slots = working.isEmpty ? all : working
+        let noun = working.isEmpty ? "warmup set" : "set"
         let reps = slots.compactMap { $0.effort.metrics?["reps"]?.startingNumber }
         let sided = slots.contains { $0.side != nil || $0.perSide }
         let sets = slots.sets.count
-        var parts = [sets == 1 ? "1 set" : "\(sets) sets"]
+        var parts = [sets == 1 ? "1 \(noun)" : "\(sets) \(noun)s"]
         if let low = reps.min(), let high = reps.max() {
             let each = low == high ? "\(Int(capped: low)) reps" : "\(Int(capped: low))–\(Int(capped: high)) reps"
             parts.append(each + (sided ? " each side" : ""))
