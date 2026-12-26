@@ -98,7 +98,7 @@ final class StationTests: XCTestCase {
         XCTAssertEqual(exercises.map(\.total), [1, 2])
         XCTAssertEqual(exercises.map(\.plannedActivityId), [nil, "walking_lunge"])
         XCTAssertEqual(Set(exercises.map(\.id)).count, 2)
-        let recap = workout.recap(workout.logged.values.flatMap(\.values), lastTimes: [:])
+        let recap = workout.recap(workout.logged.values.flatMap(\.values), lifted: 0, lastTimes: [:])
         XCTAssertEqual(recap.items.map(\.id), ["walking_lunge", "barbell_back_squat"])
         XCTAssertEqual(recap.items.map(\.left), [nil, "2 sets left"])
         XCTAssertEqual(recap.setsDone, 1)

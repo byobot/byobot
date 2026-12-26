@@ -60,7 +60,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(recap.items.map(\.done), ["77.5 kg × 5, 5", "57.5 kg × 8"])
         XCTAssertEqual(recap.items.map(\.change), [.new, .new])
         XCTAssertEqual(recap.kilograms, 1235)
-        let all = try await core.liftedInAll()
+        let all = try await core.lifted()
         XCTAssertEqual(all, 1235)
         XCTAssertEqual(book.place(of: session), 0)
     }
@@ -93,6 +93,8 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(set.sessionId, active.id)
         XCTAssertEqual(set.notes, "easy")
         XCTAssertEqual(set.round, 1)
+        XCTAssertEqual(book.lifted, 400)
+        XCTAssertEqual(book.recap(workout).totals(after: 60).prefix(9), "400 kg · ")
 
         try await core.edit(set, metrics: ["reps": .exact(4)], side: nil, notes: nil)
         var now = try await core.efforts(in: active)

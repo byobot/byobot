@@ -33,7 +33,7 @@ final class RecapTests: XCTestCase {
 
     /// `blocks` with what was logged for each planned effort, round by round, and `extras` outside the plan.
     private func recap(_ blocks: [Block], _ done: [String: [Metrics]] = [:], extras: [PerformedEffort] = [],
-                       last: [String: LastTime] = [:]) -> Recap {
+                       lifted: Double = 0, last: [String: LastTime] = [:]) -> Recap {
         var logged: [String: [Int: PerformedEffort]] = [:]
         for effort in blocks.flatMap(\.efforts) {
             for (i, metrics) in (done[effort.id] ?? []).enumerated() {
@@ -45,7 +45,7 @@ final class RecapTests: XCTestCase {
             }
         }
         let workout = Workout(session: .planned(blocks), logged: logged, library: library)
-        return workout.recap(logged.values.flatMap(\.values) + extras, lastTimes: last)
+        return workout.recap(logged.values.flatMap(\.values) + extras, lifted: lifted, lastTimes: last)
     }
 
     private func squats(_ now: [Metrics], last: [Metrics], elsewhere: Bool = false) -> Recap.Item? {
@@ -88,7 +88,7 @@ final class RecapTests: XCTestCase {
         let out = recap([block("drill", "cat_cow", warmup: true), block("squat", "barbell_back_squat", rounds: 3),
                          block("pull", "pull_up", rounds: 2)],
                         ["drill": [set(8)], "squat": [set(5, 80), set(5, 80), set(5, 80)], "pull": [set(6)]],
-                        last: ["pull_up": LastTime(sets: [set(5)])])
+                        lifted: 1200, last: ["pull_up": LastTime(sets: [set(5)])])
         XCTAssertEqual(out.unfinished.map(\.id), ["pull_up"])
         XCTAssertEqual(out.items[1].done, "6 reps")
         XCTAssertEqual(out.items[1].left, "1 set left")
@@ -113,7 +113,7 @@ final class RecapTests: XCTestCase {
         let pull = PerformedEffort(id: "extra", activityId: "face_pull", performedAt: "2026-12-22T12:30:00Z", metrics: set(12, 20))
         let ran = PerformedEffort(id: "ran", activityId: "outdoor_run", performedAt: "2026-12-22T12:40:00Z",
                                   metrics: time(1500, meters: 5000, bpm: 150))
-        let out = recap([], extras: [pull, ran])
+        let out = recap([], extras: [pull, ran], lifted: 240)
         XCTAssertEqual(out.items.map(\.name), ["Face Pull", "Outdoor Run"])
         XCTAssertEqual(out.items[1].done, "5000 m · 25:00 · 150 bpm")
         XCTAssertEqual(out.totals(after: 3000), "240 kg · 1 set · 5,000 m · 50 min · 150 bpm")
