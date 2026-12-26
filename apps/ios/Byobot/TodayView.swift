@@ -134,42 +134,38 @@ private struct SessionCard: View {
                         .identifier(AccessibilityId.child(.todayPlanLine, part.id))
                 } else if run.count > 1 {
                     SupersetGroup {
-                        ForEach(run) { row(workout, $0.exercise, $0.number, grouped: true) }
+                        ForEach(run) { row(workout, $0, grouped: true) }
                     }
                 } else if let only = run.first {
-                    row(workout, only.exercise, only.number, grouped: false)
+                    row(workout, only, grouped: false)
                 }
             }
         }
     }
 
-    private func row(_ workout: Workout, _ exercise: Exercise, _ number: Int, grouped: Bool) -> some View {
-        PlanRow(number: number, name: workout.name(exercise.activityId), sets: exercise.sets,
-                load: exercise.load ?? "", grouped: grouped)
-            .identifier(AccessibilityId.child(.todayPlanLine, exercise.activityId))
+    private func row(_ workout: Workout, _ line: Numbered, grouped: Bool) -> some View {
+        PlanRow(number: line.number, name: workout.name(line.slots[0].activityId), sets: line.slots.amount,
+                load: line.slots.load ?? "", grouped: grouped)
+            .identifier(AccessibilityId.child(.todayPlanLine, line.slots[0].activityId))
     }
 
     /// The groups with each exercise, and each of the cardio's `parts`, numbered from 1 in order.
-    private func numbered(_ groups: [[Exercise]], _ parts: [CardioPart]) -> [[Numbered]] {
+    private func numbered(_ groups: [[[Slot]]], _ parts: [CardioPart]) -> [[Numbered]] {
         var next = 0
         return groups.map { group in
-            if let first = group.first, let part = parts.first(where: { $0.id == first.block.id }) {
+            group.map { slots in
                 next += 1
-                return [Numbered(exercise: first, number: next, part: part)]
-            }
-            return group.map { exercise in
-                next += 1
-                return Numbered(exercise: exercise, number: next)
+                return Numbered(slots: slots, number: next, part: parts.first { $0.id == slots[0].block.id })
             }
         }
     }
 }
 
 private struct Numbered: Identifiable {
-    let exercise: Exercise
+    let slots: [Slot]
     let number: Int
-    var part: CardioPart?
-    var id: String { exercise.id }
+    let part: CardioPart?
+    var id: Int { number }
 }
 
 extension WeekProgress {

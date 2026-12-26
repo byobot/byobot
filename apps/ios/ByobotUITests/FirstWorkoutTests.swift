@@ -19,6 +19,10 @@ final class FirstWorkoutTests: XCTestCase {
 
         try driver.signIn(as: "example", key: "BYOBOT_KEY")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's planned session, from the server; this waits on the app, since the browser can stop answering while it closes")
+        let calves = driver.app.descendants(matching: .any)
+            .matching(identifier: "today.plan_line.machine_standing_calf_raise")
+        XCTAssertEqual(calves.count, 1, "one line for sets planned apart")
+        XCTAssertTrue(calves.firstMatch.label.contains("10, 8, 6"), calves.firstMatch.label)
         driver.shot("3 today")
         driver.tap("today.start")
 

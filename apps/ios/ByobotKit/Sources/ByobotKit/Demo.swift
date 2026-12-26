@@ -73,6 +73,9 @@ public enum Demo {
                 target("demo_upper_pull", "pull_up_overhand_grip", reps: 6, load: nil),
             ]),
             block("demo_upper_core", rounds: 2, [plank(.left), plank(.right)]),
+            block("demo_upper_curls", rounds: 1, zip([10.0, 8, 6], [10.0, 12, 14]).map { reps, load in
+                target("demo_upper_curl_\(Int(reps))", "dumbbell_curl", reps: reps, load: load)
+            }),
         ]
         func run(_ id: String, on activity: String = "outdoor_run", warmup: Bool = false,
                  _ metrics: [String: JSONValue]) -> JSONValue {
