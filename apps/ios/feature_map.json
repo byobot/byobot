@@ -76,8 +76,23 @@
     },
     {
       "id": "settings",
-      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the body map's figure, Man or Woman, then the sample's Leave the demo. The server's Sync now is near the end, with Invite someone for the server's admin. Connections is under it: Connect WHOOP if the server offers it, then Phones and apps. Last are New sign-in key, Lock everyone out and Start my server copy again, which open the server's pages or ask first. Once gym.menu has a gym, each piece of equipment is a switch, settings.equipment.<id>. strap.connect looks for a heart rate strap and lists each as strap.found.<name>.",
-      "identifiers": ["settings.open", "settings.appearance", "settings.figure", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.health", "settings.health_goes", "settings.erasing", "settings.sign_out", "settings.delete_account", "settings.export", "settings.whoop", "settings.whoop_disconnect", "settings.apps", "settings.invite", "settings.new_key", "settings.lock_out", "settings.lock_out_confirm", "settings.start_over", "settings.start_over_confirm", "settings.start_over_leaving", "settings.key_replaced", "gym.menu", "strap.connect", "strap.searching", "strap.device", "strap.forget", "strap.problem"]
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Appearance is at the top, then the body map's figure, Man or Woman, then the sample's Leave the demo. The server's Sync now is near the end, with Invite someone for the server's admin. Connections is under it: Connect WHOOP if the server offers it, then Phones and apps. Last are New sign-in key, Lock everyone out and Start my server copy again, which open the server's pages or ask first. settings.gyms opens Gyms. strap.connect looks for a heart rate strap and lists each as strap.found.<name>.",
+      "identifiers": ["settings.open", "settings.appearance", "settings.figure", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.sync", "settings.health", "settings.health_goes", "settings.erasing", "settings.sign_out", "settings.delete_account", "settings.export", "settings.whoop", "settings.whoop_disconnect", "settings.apps", "settings.invite", "settings.new_key", "settings.lock_out", "settings.lock_out_confirm", "settings.start_over", "settings.start_over_confirm", "settings.start_over_leaving", "settings.key_replaced", "settings.gyms", "strap.connect", "strap.searching", "strap.device", "strap.forget", "strap.problem"]
+    },
+    {
+      "id": "gyms",
+      "entry": "The gym card in Settings: every gym, with a check on the one you train at and Train here on the others. gyms.add opens a new gym.",
+      "identifiers": ["gyms.add", "gyms.add_first", "gyms.here"]
+    },
+    {
+      "id": "gym",
+      "entry": "A gym in Gyms. Each piece of equipment is a button, selected when the gym has it; gym.group.<name> checks or unchecks its whole group and gym.find looks through all of it. gym.more has Rename and Delete gym.",
+      "identifiers": ["gym.more", "gym.rename", "gym.new_name", "gym.rename_confirm", "gym.delete", "gym.delete_confirm", "gym.find", "gym.find_clear"]
+    },
+    {
+      "id": "new_gym",
+      "entry": "gyms.add in Gyms, or Add a gym in a session's gym.menu. It starts with everything checked; gym.start picks Hotel or Home for a shorter list.",
+      "identifiers": ["gym.name", "gym.start", "gym.find", "gym.find_clear", "gym.save", "gym.cancel"]
     },
     {
       "id": "erase",
@@ -125,7 +140,10 @@
     {"prefix": "log.field", "suffix": "the metric name"},
     {"prefix": "apps.remove", "suffix": "the app's name, lowercase, other characters as underscores"},
     {"prefix": "summary.exercise", "suffix": "the activity id"},
-    {"prefix": "settings.equipment", "suffix": "the equipment id"},
+    {"prefix": "gyms.gym", "suffix": "the gym's id"},
+    {"prefix": "gyms.train", "suffix": "the gym's id"},
+    {"prefix": "gym.group", "suffix": "the group's name, lowercase, other characters as underscores"},
+    {"prefix": "gym.equipment", "suffix": "the equipment id"},
     {"prefix": "cardio.part", "suffix": "the block id"},
     {"prefix": "cardio.swap", "suffix": "the block id"},
     {"prefix": "cardio.target", "suffix": "the metric name"},
@@ -321,14 +339,18 @@
     },
     {
       "id": "gym_equipment",
-      "summary": "See the equipment the sample's exercises at its gym need, and turn one off.",
+      "summary": "Cross out a piece of equipment at the sample's gym, then add a hotel gym with a leg press.",
       "steps": [
         "Launch sample.",
-        "Tap settings.open. gym.menu shows Example Gym.",
-        "settings.equipment.barbell is on, from the sample's squats there, and settings.equipment.dumbbell is off.",
-        "Turn settings.equipment.barbell off. It stays off after Settings is closed and opened again."
+        "Tap settings.open, then settings.gyms. gyms.here is on Example Gym.",
+        "Tap gyms.gym.example_gym. gym.equipment.barbell is selected and gym.equipment.kettlebell isn't.",
+        "Tap gym.equipment.barbell. It's no longer selected, also after going back and opening the gym again.",
+        "Go back and tap gyms.add. Type Example Hotel into gym.name. Everything is selected.",
+        "Pick Hotel in gym.start. gym.equipment.barbell isn't selected any more and gym.equipment.dumbbell is.",
+        "Type leg press into gym.find and tap gym.equipment.leg_press.",
+        "Tap gym.save. Example Hotel is in the list."
       ],
-      "identifiers": ["settings.open", "gym.menu", "settings.equipment"]
+      "identifiers": ["settings.open", "settings.gyms", "gyms.here", "gyms.gym", "gyms.add", "gym.equipment", "gym.name", "gym.start", "gym.find", "gym.save"]
     },
     {
       "id": "sync_conflict",

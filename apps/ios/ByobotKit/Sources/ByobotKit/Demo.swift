@@ -103,8 +103,10 @@ public enum Demo {
             block("demo_mixed_squat", rounds: 3, [target("demo_mixed_goblet", "goblet_squat", reps: 10, load: 20)]),
             block("demo_mixed_lunge", rounds: 3, [target("demo_mixed_lunges", "walking_lunge", reps: 10, load: 12)]),
         ]
+        let gym = ["barbell", "bench", "cable", "chest_press_machine", "dumbbell", "exercise_bike", "lat_pulldown", "leg_press",
+                   "pull_up_bar", "rack", "row_machine", "rower", "treadmill"]
         var records = [
-            record("location", "example_gym", ["name": "Example Gym"]),
+            record("location", "example_gym", ["name": "Example Gym", "equipment": .array(gym.map(JSONValue.string))]),
             record("setting", "current_location", ["value": "example_gym"]),
             record("plan", plan, ["name": "Example strength block", "starts_on": .string(day(-7)),
                                          "ends_on": .string(day(49))]),

@@ -119,14 +119,11 @@ public actor Core {
             settings: Dictionary(settings.map { ($0.id, $0.value) }, uniquingKeysWith: { a, _ in a }),
             plannedSessions: planned, sessions: sessions, efforts: try list("effort", ["since": day(-30)]),
             conflicts: conflicts.filter { $0.differingNotes == nil },
-            health: prefs.health)
+            equipment: try equipment(), health: prefs.health)
         book.differingNotes = Dictionary(conflicts.compactMap { c in c.differingNotes.map { (c.recordId, $0) } },
                                          uniquingKeysWith: { a, _ in a })
         book.asPlanned = prefs.asPlanned ?? [:]
         book.unreadable = unreadable
-        if let here = book.location(book.currentLocationId) {
-            book.gym = try equipment(at: here.id)
-        }
         if let active = book.activeSession, let planned = book.plannedSession(active.plannedSessionId) {
             let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
             book.swappedFrom = now.swappedFrom
@@ -166,9 +163,10 @@ public actor Core {
         return try JSONDecoder().decode(Found.self, from: run("query", ["sql": .string(sql)])).rows.first?.top
     }
 
-    /// The equipment at `location`: what you said it has or lacks, and what the exercises there need.
-    public func equipment(at location: String) throws -> GymEquipment {
-        try JSONDecoder().decode(GymEquipment.self, from: run("equipment list", ["location": .string(location)]))
+    /// The equipment the core's vocabulary names.
+    private func equipment() throws -> [EquipmentGroup] {
+        struct Vocabulary: Decodable { var equipment: [EquipmentGroup] }
+        return try JSONDecoder().decode(Vocabulary.self, from: run("schema", ["name": "vocabulary"])).equipment
     }
 
     /// Swaps for `activityId`, ranked by the muscles they share and the equipment at `location`.
@@ -191,9 +189,10 @@ public actor Core {
 
     // MARK: Sessions and sets
 
-    /// Start a session, from a planned one or on its own, where it was planned or else where you last trained.
+    /// Start a session, from a planned one or on its own, where it was planned if that gym is still there, else where you
+    /// last trained.
     public func start(_ planned: PlannedSession?, name: String? = nil, in book: Book) throws {
-        let location = planned?.locationId ?? book.pickedLocationId
+        let location = book.location(planned?.locationId)?.id ?? book.pickedLocationId
         let links = planned.map { p in
             Links(partOf: p.planId.map { Ref(kind: "plan", id: $0) }, answers: Ref(kind: "planned_session", id: p.id))
         }
@@ -386,10 +385,11 @@ public actor Core {
         try update("session", session.id, from: session.payload, to: moved)
     }
 
-    /// A new place to train, where you are from now on.
-    public func addLocation(name: String, in book: Book) throws {
+    /// A new place to train with all it has, where you are from now on.
+    public func addLocation(name: String, equipment: Set<String>, in book: Book) throws {
         var taken = Set(book.locations.map(\.id))
-        let payload = JSONValue.object(["name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines))])
+        let payload = JSONValue.object(["name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)),
+                                        "equipment": Self.names(equipment)])
         for _ in 0..<10 {
             let id = LocationId.make(name, taken: taken)
             do {
@@ -401,10 +401,22 @@ public actor Core {
         }
     }
 
-    /// Say `location` has or lacks `item`. What it lacks stays off even where an exercise there needs it.
-    public func setEquipment(_ item: String, has: Bool, at location: String) throws {
-        let list = has ? "has" : "lacks"
-        try run("equipment change", ["location": .string(location), list: .array([.string(item)])])
+    public func renameLocation(_ id: String, to name: String) throws {
+        try run("edit", ["kind": "location", "id": .string(id), "patch": .object(["name": .string(name)])])
+    }
+
+    /// Take a place out of your list. What you did there keeps its loads.
+    public func removeLocation(_ id: String) throws {
+        try run("remove", ["kind": "location", "id": .string(id)])
+    }
+
+    /// Say `location` has `items`, or doesn't. The rest of its equipment stays as it is.
+    public func setEquipment(_ items: Set<String>, has: Bool, at location: String) throws {
+        try run("equipment change", ["location": .string(location), has ? "has" : "lacks": Self.names(items)])
+    }
+
+    private static func names(_ items: Set<String>) -> JSONValue {
+        .array(items.sorted().map(JSONValue.string))
     }
 
     // MARK: Kept beside the store

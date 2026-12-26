@@ -8,7 +8,6 @@ import SwiftUI
 struct GymMenu: View {
     @EnvironmentObject var model: AppModel
     @State private var adding = false
-    @State private var name = ""
 
     var body: some View {
         let current = model.book.currentLocationId
@@ -17,26 +16,12 @@ struct GymMenu: View {
                 ForEach(model.book.locations) { Text($0.name).tag(String?.some($0.id)) }
                 Text("Not set").tag(String?.none)
             }
-            Button("Add a gym…", systemImage: "plus") {
-                name = ""
-                adding = true
-            }
-            .identifier(.gymAdd)
+            Button("Add a gym…", systemImage: "plus") { adding = true }.identifier(.gymAdd)
         } label: {
             Label(GymMenu.name(model.book.location(current), id: current), systemImage: "mappin.and.ellipse")
         }
         .identifier(.gymMenu)
-        .alert("Add a gym", isPresented: $adding) {
-            TextField("Name", text: $name).identifier(.gymName)
-            Button("Add") {
-                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { model.addLocation(name: trimmed) }
-            }
-            .identifier(.gymAddConfirm)
-            Button("Cancel", role: .cancel) {}.identifier(.gymCancel)
-        } message: {
-            Text("Loads you lift there compare only with each other.")
-        }
+        .sheet(isPresented: $adding) { AddGymSheet() }
     }
 
     static func name(_ location: Location?, id: String?) -> String {

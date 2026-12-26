@@ -55,7 +55,10 @@ struct SettingsView: View {
                     Text("\(Format.entries(model.book.unreadable)) can't be shown here.").identifier(.settingsUnreadable)
                 }
             }
-            GymSection()
+            Section("Gym") {
+                NavigationLink(model.book.location(model.book.currentLocationId)?.name ?? "Gyms") { GymsView() }
+                    .identifier(.settingsGyms)
+            }
             StrapSection()
             if !model.demo {
                 HealthSection()
@@ -272,38 +275,6 @@ private struct InviteSheet: View {
             problem = nil
         } catch {
             problem = error.localizedDescription
-        }
-    }
-}
-
-/// Where you train and the equipment it has, so loads compare within a gym and swaps you can do come first.
-private struct GymSection: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        Section {
-            GymMenu()
-            if let gym = model.book.gym {
-                let items = gym.items(model.book)
-                if items.isEmpty {
-                    Text("Your activities don't list any equipment yet.").foregroundStyle(.secondary)
-                        .identifier(.settingsEquipmentEmpty)
-                }
-                ForEach(items, id: \.self) { item in
-                    Toggle(isOn: Binding(get: { gym.has(item) }, set: { model.setEquipment(item, has: $0) })) {
-                        HStack(spacing: Space.s) {
-                            Text(Format.words(item))
-                            if gym.has(item) && gym.inferred(item) {
-                                Image(systemName: "sparkle").font(.caption2).foregroundStyle(Style.tertiary)
-                                    .accessibilityLabel("From your exercises")
-                            }
-                        }
-                    }
-                    .identifier(AccessibilityId.child(.settingsEquipment, item))
-                }
-            }
-        } header: {
-            Text("Gym")
         }
     }
 }

@@ -26,17 +26,16 @@ enum Adding: String, Identifiable {
         for effort in book.efforts.reversed() where effort.payload.locationId == nil || effort.payload.locationId == here {
             if !recent.contains(effort.activityId) { recent.append(effort.activityId) }
         }
-        let missing = { (a: Activity) in a.needs.filter { !(book.gym?.has($0) ?? true) } }
         let item = { (a: Activity) -> AddSheet.Item in
-            let missing = missing(a)
+            let missing = book.missing(for: a)
             return AddSheet.Item(id: a.id, name: a.name,
-                                 detail: missing.isEmpty ? "" : "Needs " + missing.map(Format.words).joined(separator: ", "),
+                                 detail: missing.isEmpty ? "" : "Needs " + missing.map(book.equipmentName).joined(separator: ", "),
                                  available: missing.isEmpty || a.isCardio)
         }
         let recents = recent.compactMap(book.activity).filter(fits).prefix(5).map(item)
         let gym = book.location(here)?.name ?? "this gym"
         let sorted = { (activities: [Activity]) in
-            activities.sorted { (missing($0).isEmpty ? 0 : 1, $0.name) < (missing($1).isEmpty ? 0 : 1, $1.name) }.map(item)
+            activities.sorted { (book.missing(for: $0).isEmpty ? 0 : 1, $0.name) < (book.missing(for: $1).isEmpty ? 0 : 1, $1.name) }.map(item)
         }
         let rest = sorted(book.activities.filter { fits($0) && !recent.prefix(5).contains($0.id) })
         let lifts = [AddSheet.Part(title: "Recent at \(gym)", items: Array(recents)),
