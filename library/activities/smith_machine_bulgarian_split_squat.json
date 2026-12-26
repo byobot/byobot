@@ -1,5 +1,8 @@
 {
   "name": "Smith Machine Bulgarian Split Squat",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "plate_loaded_machine",
   "equipment": [
     "smith_machine"

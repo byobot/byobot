@@ -1,5 +1,8 @@
 {
   "name": "Goblet Squat",
+  "tags": [
+    "one_weight"
+  ],
   "load_type": "dumbbell",
   "movement_type": "compound",
   "fatigue": 3,

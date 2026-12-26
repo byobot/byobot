@@ -1,5 +1,8 @@
 {
   "name": "Cable Pallof Press",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "cable",
   "movement_type": "isolation",
   "fatigue": 1,

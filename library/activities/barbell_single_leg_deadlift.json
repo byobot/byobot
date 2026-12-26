@@ -1,5 +1,8 @@
 {
   "name": "Barbell Single Leg Deadlift",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "barbell",
   "movement_type": "compound",
   "fatigue": 4,

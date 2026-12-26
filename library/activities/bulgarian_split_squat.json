@@ -1,5 +1,8 @@
 {
   "name": "Bulgarian Split Squat",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "dumbbell",
   "movement_type": "compound",
   "fatigue": 4,

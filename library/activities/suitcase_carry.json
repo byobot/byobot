@@ -1,5 +1,8 @@
 {
   "name": "Suitcase Carry",
+  "tags": [
+    "one_weight"
+  ],
   "load_type": "dumbbell",
   "movement_type": "compound",
   "default_metrics": [

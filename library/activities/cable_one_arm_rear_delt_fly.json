@@ -1,5 +1,8 @@
 {
   "name": "Cable One Arm Rear Delt Fly",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "cable",
   "movement_type": "isolation",
   "fatigue": 1,

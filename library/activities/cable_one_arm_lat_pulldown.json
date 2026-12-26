@@ -1,5 +1,8 @@
 {
   "name": "Cable One Arm Lat Pulldown",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "cable",
   "movement_type": "compound",
   "fatigue": 2,

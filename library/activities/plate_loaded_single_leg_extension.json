@@ -1,5 +1,8 @@
 {
   "name": "Plate-Loaded Single Leg Extension",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "plate_loaded_machine",
   "equipment": [
     "leg_extension_machine"

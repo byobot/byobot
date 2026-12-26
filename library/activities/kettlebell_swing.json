@@ -1,5 +1,8 @@
 {
   "name": "Kettlebell Swing",
+  "tags": [
+    "one_weight"
+  ],
   "load_type": "kettlebell",
   "movement_type": "compound",
   "fatigue": 4,
