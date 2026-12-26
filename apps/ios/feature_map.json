@@ -35,7 +35,7 @@
     {
       "id": "note",
       "entry": "note.open beside Swap on an exercise's page, or beside the name on the cardio's, and note.line under an exercise's numbers in the overview before Start. It shows the exercise's note with Edit, or a field to write one. When you and your agent each wrote one at once it shows both to pick from.",
-      "identifiers": ["note.open", "note.text", "note.edit", "note.field", "note.save", "note.cancel", "note.keep"]
+      "identifiers": ["note.open", "note.body", "note.edit", "note.field", "note.save", "note.cancel", "note.keep"]
     },
     {
       "id": "swap",
@@ -222,12 +222,12 @@
       "steps": [
         "Launch sample, tap today.start, workout.continue and workout.skip_warm_up.",
         "Tap note.open, type into note.field and tap note.save.",
-        "Tap note.open: note.text shows it. Tap note.edit, change it and tap note.save.",
+        "Tap note.open: note.body shows it. Tap note.edit, change it and tap note.save.",
         "Edit it once more to nothing and save. Tap workout.undo and it's back.",
         "Tap workout.next: the deadlift's note came with the plan.",
         "Tap workout.overview: the squat's row has a note."
       ],
-      "identifiers": ["today.start", "workout.continue", "workout.skip_warm_up", "note.open", "note.field", "note.save", "note.text", "note.edit", "workout.undo", "workout.next", "workout.overview", "workout.exercise"]
+      "identifiers": ["today.start", "workout.continue", "workout.skip_warm_up", "note.open", "note.field", "note.save", "note.body", "note.edit", "workout.undo", "workout.next", "workout.overview", "workout.exercise"]
     },
     {
       "id": "pick_a_note",
@@ -235,9 +235,9 @@
       "steps": [
         "Launch conflict, tap today.start and workout.continue.",
         "Tap note.open, which says Two notes. Tap note.keep on the one to keep.",
-        "Tap note.open: note.text shows it."
+        "Tap note.open: note.body shows it."
       ],
-      "identifiers": ["today.start", "workout.continue", "note.open", "note.keep", "note.text"]
+      "identifiers": ["today.start", "workout.continue", "note.open", "note.keep", "note.body"]
     },
     {
       "id": "finish_session",

@@ -124,7 +124,7 @@ enum AccessibilityId: String {
     case workoutWarmUpSets = "workout.warm_up_sets"
     case noteOpen = "note.open"
     case noteLine = "note.line"
-    case noteText = "note.text"
+    case noteBody = "note.body"
     case noteEdit = "note.edit"
     case noteField = "note.field"
     case noteSave = "note.save"

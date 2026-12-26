@@ -21,9 +21,9 @@ final class NoteFlowTests: XCTestCase {
 
         write("Knees out", opening: "note.field")
         driver.shot("62 a note on it")
-        write(", slow down", opening: "note.text")
+        write(", slow down", opening: "note.body")
         driver.tapShowing("note.open")
-        let note = driver.find("note.text")
+        let note = driver.find("note.body")
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         XCTAssertEqual(note.label, "Knees out, slow down")
         driver.shot("63 the note")
@@ -45,7 +45,7 @@ final class NoteFlowTests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         XCTAssertTrue(note.label.contains("Soft knees"), note.label)
         driver.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
-        driver.gone("note.text")
+        driver.gone("note.body")
 
         driver.tap("workout.overview")
         let row = driver.find("workout.exercise.demo_lower_main")
@@ -66,7 +66,7 @@ final class NoteFlowTests: XCTestCase {
         driver.tap("note.keep")
         XCTAssertNotNil(driver.showing("note.open", label: "Note"))
         driver.tapShowing("note.open")
-        let note = driver.find("note.text")
+        let note = driver.find("note.body")
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         XCTAssertTrue(["Knees out", "Take three seconds on the way down"].contains(note.label), note.label)
         driver.shot("69 the note kept")
@@ -100,7 +100,7 @@ final class NoteFlowTests: XCTestCase {
     private func write(_ text: String, opening: String) {
         driver.tapShowing("note.open")
         XCTAssertTrue(driver.find(opening).waitForExistence(timeout: 10))
-        if opening == "note.text" { driver.tap("note.edit") }
+        if opening == "note.body" { driver.tap("note.edit") }
         let field = driver.find("note.field")
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.typeText(text)

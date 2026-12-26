@@ -98,7 +98,7 @@ private struct NoteSheet: View {
                         Text(effort.notes ?? "")
                             .foregroundStyle(Style.text)
                             .textSelection(.enabled)
-                            .identifier(.noteText)
+                            .identifier(.noteBody)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
