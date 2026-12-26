@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{VERSION, checked, head, outgoing};
+use crate::combine;
 use crate::error::Result;
 use crate::ids::hex;
 use crate::store::{Outcome, Store};
@@ -16,7 +17,8 @@ pub fn unseen(store: &Store, phone: &Value) -> Result<Option<Value>> {
 
 /// Take what a phone sends and answer with up to `limit` events it hasn't pulled. A phone that names no store has
 /// never synced and is sent this store's key; a phone of another store is told so. Every event goes through the
-/// same checks as any other, so a well-formed erase from a replica of this store is always taken.
+/// same checks as any other, so a well-formed erase from a replica of this store is always taken. Changes made at once
+/// to a planned session are combined, a write of the server's own, before the answer is read.
 pub fn serve(store: &mut Store, request: &Value, limit: usize) -> Result<Value> {
     checked("request", request)?;
     let mut answer = json!({"sync": VERSION, "store_id": store.store_id()});
@@ -41,6 +43,7 @@ pub fn serve(store: &mut Store, request: &Value, limit: usize) -> Result<Value> 
         .filter(|(_, (outcome, _))| *outcome == Outcome::Rejected)
         .map(|(event, (_, reason))| json!({"id": event["id"], "reason": reason}))
         .collect();
+    combine::catch_up(store, sent);
     let since = request["pulled"].as_i64().unwrap_or_default();
     let ((events, pulled), head) = store.snapshot(|s| Ok((outgoing(s, since, limit)?, head(s)?)))?;
     answer["status"] = "ok".into();

@@ -152,6 +152,9 @@ private struct ExercisePage: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let noted = mine.noted {
+                NoteButton(effort: noted, name: name, plannedId: workout.session.id)
+            }
             Button {
                 swap(swapping)
             } label: {
@@ -217,7 +220,8 @@ private struct ExercisePage: View {
             SetRow(label: label(slot, short: true), text: Self.text(values(slot), timed: slot.isTimed),
                    previous: previous(slot).map { Self.text($0, timed: slot.isTimed) },
                    rir: slot.logged?.payload.metrics?["rir"]?.value?.number, done: slot.logged != nil,
-                   warmUp: slot.isWarmUp, beat: beat(slot), on: target?.id == slot.id && editing == slot.id)
+                   warmUp: slot.isWarmUp, beat: beat(slot), on: target?.id == slot.id && editing == slot.id,
+                   side: slot.side)
                 .contentShape(Rectangle())
                 .onTapGesture { toggle(slot) }
                 .plainRow()
@@ -281,7 +285,8 @@ private struct ExercisePage: View {
         } else {
             .none
         }
-        return SetCard(label: label(slot, short: false), trailing: trailing, fields: fields(slot), values: values(slot),
+        return SetCard(label: label(slot, short: false), side: slot.side, trailing: trailing, fields: fields(slot),
+                       values: values(slot),
                        typing: typing?.slot.id == slot.id ? typing?.field : nil,
                        onType: { field in typing = Typing(slot: slot, field: field, measure: values(slot)[field]) },
                        onNudge: { field, direction in nudge(field, direction, on: slot) },
@@ -344,20 +349,16 @@ private struct ExercisePage: View {
     }
 
     private func logLabel(_ slot: Slot) -> String {
-        slot.isWarmUp ? "Log warm-up" : "Log set \(workingIndex(slot).map { $0 + 1 } ?? 1)"
+        if let side = slot.side { return "Log \(side.rawValue) side" }
+        return slot.isWarmUp ? "Log warm-up" : "Log set \(workingIndex(slot).map { $0 + 1 } ?? 1)"
     }
 
-    /// `W` or `2` in a row; `Warm-up 1 of 3` or `Set 2 of 4` on the card.
+    /// `W` or `2` in a row, once for both sides of a set; `Warm-up 1 of 3` or `Set 2 of 4` on the card.
     private func label(_ slot: Slot, short: Bool) -> String {
-        let group = mine.contains { $0.id == slot.id } ? mine : station.slots.filter { $0.activityId == slot.activityId }
-        if slot.isWarmUp {
-            let warmUps = group.filter(\.isWarmUp)
-            let n = (warmUps.firstIndex { $0.id == slot.id } ?? 0) + 1
-            return short ? "W" : "Warm-up \(n) of \(warmUps.count)"
-        }
-        let working = group.filter { !$0.isWarmUp }
-        let n = (working.firstIndex { $0.id == slot.id } ?? 0) + 1
-        return short ? "\(n)" : "Set \(n) of \(working.count)"
+        let sets = station.slots.filter { $0.activityId == slot.activityId && $0.isWarmUp == slot.isWarmUp }.sets
+        let index = sets.firstIndex { $0.contains { $0.id == slot.id } } ?? 0
+        if short { return sets[index].first?.id != slot.id ? "" : slot.isWarmUp ? "W" : "\(index + 1)" }
+        return "\(slot.isWarmUp ? "Warm-up" : "Set") \(index + 1) of \(sets.count)"
     }
 
     private func workingIndex(_ slot: Slot) -> Int? {
@@ -527,6 +528,7 @@ private struct SetRow: View {
     let warmUp: Bool
     let beat: Bool
     let on: Bool
+    var side: Side?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -538,11 +540,16 @@ private struct SetRow: View {
                 if let rir { EffortDot(rir: rir) }
                 Text(text)
                     .font(warmUp ? .subheadline : .body)
-                    .foregroundStyle(done ? (warmUp ? Style.secondary : Style.text) : Style.tertiary)
+                    .foregroundStyle(on || (done && !warmUp) ? Style.text : done ? Style.secondary : Style.tertiary)
+                if let side {
+                    Text(side == .left ? "Left" : "Right").font(.subheadline)
+                        .foregroundStyle(done || on ? Style.secondary : Style.tertiary)
+                }
                 if beat { BeatArrow() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(previous ?? "").font(.subheadline).foregroundStyle(Style.tertiary).frame(width: 64, alignment: .trailing)
+            Text(previous ?? "").font(.subheadline).foregroundStyle(on ? Style.secondary : Style.tertiary)
+                .frame(width: 64, alignment: .trailing)
             Group {
                 if done { RowCheck() } else { Color.clear }
             }
@@ -659,14 +666,15 @@ private struct ClockPill: View {
             }
             .background(Style.surface)
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .accessibilityElement(children: .contain)
             .identifier(.workoutClock)
         }
     }
 
     private func title(_ phase: IntervalClock.Phase) -> String {
-        switch (phase.kind, phase.side) {
+        switch (phase.kind, phase.side ?? phase.slot.side) {
         case (.rest, _): "Rest"
-        case (.work, .some(let side)): "Work · \(side.rawValue) side"
+        case (.work, .some(let side)): "\(side.rawValue) side"
         case (.work, .none): "Work"
         }
     }

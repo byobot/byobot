@@ -670,7 +670,7 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
             json!({"activity": "barbell_back_squat", "to": record, "at": 200, "rounds": 1000, "planned_session": record})
         }
         "workout_change" => json!({"id": record, "targets": {"reps": {"value": 1e9}}, "rounds": 1000,
-                                     "planned_session": record}),
+                                     "notes": "taken", "planned_session": record}),
         "workout_keep" => json!({"planned_session": record, "reason": "taken"}),
         "workout_move" => json!({"id": record, "to": 200, "planned_session": record}),
         "workout_now" => json!({}),

@@ -142,7 +142,12 @@ extension Workout {
         var set = 1
         return efforts.map { block, effort in
             let count = Swift.max(1, block.rounds ?? 1)
-            let label = effort.warmup == true ? "W" : (count > 1 ? "\(set)–\(set + count - 1)" : "\(set)")
+            let side: String? = switch effort.side {
+            case .left?: "L"
+            case .right?: "R"
+            default: nil
+            }
+            let label = effort.warmup == true ? "W" : side ?? (count > 1 ? "\(set)–\(set + count - 1)" : "\(set)")
             if effort.warmup != true { set += count }
             let alone = block.efforts.count == 1 || row.station.kind == .superset
             return TargetRow(id: effort.id, label: efforts.count > 1 ? label : nil,

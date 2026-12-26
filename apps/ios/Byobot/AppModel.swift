@@ -710,6 +710,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Write the note of an exercise in `planned`, with Undo when it's taken out.
+    func note(_ notes: String, on effortId: String, in planned: String) {
+        change(planned) { [weak self] core, workout in
+            let event = try await core.note(notes, on: effortId, in: workout)
+            if notes.isEmpty { await self?.offerUndo("Note removed", [event].compactMap { $0 }) }
+        }
+    }
+
     /// Several moves, one after another, as dragging an exercise over others makes.
     func move(_ moves: [(id: String, position: Int)], in planned: String) {
         change(planned) { core, workout in

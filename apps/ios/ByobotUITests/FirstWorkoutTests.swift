@@ -82,15 +82,9 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("13 invited")
         driver.tap("invite.done")
 
-        driver.tap("settings.start_over")
-        XCTAssertTrue(driver.find("settings.start_over_confirm").waitForExistence(timeout: 15))
-        driver.shot("14 start the server's copy again?")
-        driver.tap("settings.start_over_confirm")
-        driver.showAnotherFace()
+        driver.showAnotherFace(after: startOver)
         RunLoop.current.run(until: Date().addingTimeInterval(3))
-        driver.tap("settings.start_over")
-        driver.tap("settings.start_over_confirm")
-        driver.showFace()
+        driver.showFace(after: startOver)
         let refilled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: driver.find("settings.start_over"))
         wait(for: [refilled], timeout: 60)
         driver.shot("15 sent again")
@@ -105,10 +99,16 @@ final class FirstWorkoutTests: XCTestCase {
         driver.gone("apps.remove.example_coach", timeout: 30)
         driver.app.navigationBars.buttons.firstMatch.tap()
 
-        driver.tap("settings.new_key")
-        driver.showFace()
+        driver.showFace { driver.tap("settings.new_key") }
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
         driver.shot("18 new sign-in key")
+    }
+
+    private func startOver() {
+        driver.tap("settings.start_over")
+        XCTAssertTrue(driver.find("settings.start_over_confirm").waitForExistence(timeout: 15))
+        driver.shot("14 start the server's copy again?")
+        driver.tap("settings.start_over_confirm")
     }
 }

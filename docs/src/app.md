@@ -22,7 +22,7 @@ Settings opens from the gear at the top right of each tab. **Appearance** at the
 
 ## The overview
 
-Tap a session to open its overview. The warm-up drills come first, then each exercise and each part of the cardio. Tap one before you start to see its numbers. Tap a number to type a new one. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Add exercise** and **Add drill** add more. All of this works before you start and during the workout.
+Tap a session to open its overview. The warm-up drills come first, then each exercise and each part of the cardio. Tap one before you start to see its numbers. Tap a number to type a new one. The exercise's note is under its numbers. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Add exercise** and **Add drill** add more. All of this works before you start and during the workout.
 
 **Start** begins the workout. The clock at the top starts with the warm-up. A session that opens with cardio goes straight to its first step.
 
@@ -36,11 +36,15 @@ The set to do sits on a card. Tap the weight or the reps to type them, or use th
 
 Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first. **Warm-up set** adds one before the working sets.
 
+The button beside **Swap** opens the exercise's note. It's pink when there is one. You and your agent share the note. Your agent can say there how to do the exercise. You can change what it wrote or write your own. The note carries on to the coming sessions of the same name. If you both write one before the app syncs, the button turns amber and you pick the note to keep.
+
+A set done one side at a time shows which side to do. The left and the right count as one set.
+
 The last page finishes the workout. If you changed anything since it was planned the app asks whether to keep the changes for the coming sessions of the same name.
 
 ## Cardio
 
-A run, a ride, a row or time on a machine has one page. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom. You can swipe to another page while the clock runs. A bar at the bottom shows the time and takes you back. **Start lifts** moves on once the cardio is done.
+A run, a ride, a row or time on a machine has one page. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The button beside the name opens the note for that step. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom. You can swipe to another page while the clock runs. A bar at the bottom shows the time and takes you back. **Start lifts** moves on once the cardio is done.
 
 The step also shows on your Lock Screen and in the Dynamic Island. You can pause, end an interval or skip a rest there without unlocking the phone. Lifting shows the set to do and the rest timer.
 
