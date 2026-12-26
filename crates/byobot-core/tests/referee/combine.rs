@@ -1,4 +1,4 @@
-//! Changes made at once to one planned session, on a phone and on its server: what only one of them changed stands.
+//! Changes made at once to one planned session or location, on a phone and on its server: what only one of them changed stands.
 
 use byobot_core::error::Error;
 use byobot_core::store::Store;
@@ -267,4 +267,47 @@ fn undoing_a_change_made_over_two_notes_brings_both_back() {
     let changed = on(&mut pair.phone, "change", json!({"id": "squat", "notes": "Deep"}));
     run(&mut pair.phone, "undo", json!({"event_id": changed["events"][0]["id"]}));
     assert_eq!(notes(&mut pair.phone, "squat"), ["Deep", "Slow down"]);
+}
+
+#[test]
+fn equipment_two_devices_changed_at_once_combines_item_by_item() {
+    let mut p = Pair::new();
+    let gym = json!({"kind": "location", "id": "example_gym"});
+    let mut new = gym.clone();
+    new["payload"] = json!({"name": "Example gym", "equipment": ["bench", "cable", "dumbbell"]});
+    run(&mut p.server, "log", new);
+    p.sync();
+    let change = |store: &mut Store, args: Value| {
+        let mut all = json!({"location": "example_gym"});
+        all.as_object_mut().unwrap().extend(args.as_object().unwrap().clone());
+        run(store, "equipment change", all);
+    };
+    change(&mut p.server, json!({"has": ["rower"], "lacks": ["bench"]}));
+    change(&mut p.phone, json!({"has": ["barbell"], "lacks": ["cable"]}));
+    p.sync();
+    for store in [&mut p.server, &mut p.phone] {
+        assert_eq!(run(store, "conflicts", json!({}))["count"], 0);
+        let found = run(store, "equipment list", json!({"location": "example_gym"}));
+        assert_eq!(found["equipment"], json!(["barbell", "dumbbell", "rower"]));
+    }
+
+    let mut everything = gym.clone();
+    everything["patch"] = json!({"equipment": null});
+    run(&mut p.server, "edit", everything);
+    p.sync();
+    change(&mut p.server, json!({"lacks": ["bench"]}));
+    change(&mut p.phone, json!({"lacks": ["cable"]}));
+    p.sync();
+    assert_eq!(
+        run(&mut p.phone, "equipment list", json!({"location": "example_gym"}))["missing"],
+        json!(["bench", "cable"])
+    );
+
+    let mut renamed = gym;
+    renamed["patch"] = json!({"name": "The gym"});
+    run(&mut p.server, "edit", renamed.clone());
+    renamed["patch"] = json!({"name": "My gym"});
+    run(&mut p.phone, "edit", renamed);
+    p.sync();
+    assert_eq!(run(&mut p.phone, "conflicts", json!({}))["count"], 1, "two names are still yours to pick between");
 }
