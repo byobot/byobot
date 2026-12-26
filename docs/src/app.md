@@ -50,7 +50,7 @@ The step also shows on your Lock Screen and in the Dynamic Island. You can pause
 
 The app guides you and keeps time. It doesn't track distance or pace by GPS. Those come in afterward from Apple Health and WHOOP. The rest you take is saved as the time you actually rested.
 
-The overview can swap the steps still to come to another cardio machine. It can also add a warmup, intervals, a steady stretch or a cool-down.
+The overview can swap the steps still to come to another cardio machine. **Add** lists every kind of cardio beside the exercises. It also has the warmup, intervals or cool-down that the cardio still to do lacks.
 
 ## Heart rate strap
 

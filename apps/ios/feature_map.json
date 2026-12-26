@@ -117,7 +117,7 @@
     {"prefix": "workout.set_row", "suffix": "the planned effort id and its round, joined by an underscore"},
     {"prefix": "workout.effort", "suffix": "the choice, lowercase, other characters as underscores"},
     {"prefix": "keypad.key", "suffix": "the key, or delete"},
-    {"prefix": "add.item", "suffix": "the activity id, or warmup, intervals, steady or cool_down for the cardio"},
+    {"prefix": "add.item", "suffix": "the activity id, or warmup, intervals or cool_down for the part the cardio lacks"},
     {"prefix": "workout.nudge.minus", "suffix": "the metric name"},
     {"prefix": "workout.nudge.plus", "suffix": "the metric name"},
     {"prefix": "note.line", "suffix": "the planned effort id"},
@@ -145,7 +145,7 @@
         "Tap workout.start. cardio.caption reads WARMUP over cardio.clock.",
         "Tap cardio.end to skip the warmup. cardio.caption reads INTERVAL 1 OF 5 · 800 M, with cardio.target_time under the clock.",
         "Tap cardio.end to end the interval. workout.rest shows; tap workout.rest_add, then workout.rest_skip.",
-        "Tap workout.overview. Tap workout.add_exercise, then add.item.steady: a fourth cardio.part.<id> appears.",
+        "Tap workout.overview. Tap workout.add_exercise, with add.item.<activity id> for every kind of cardio, then add.item.outdoor_run: a fourth cardio.part.<id> appears.",
         "Tap its cardio.swap.<id>, then swap.alternative.outdoor_walk: the step reads Outdoor Walk.",
         "Swipe that step left and tap workout.delete; workout.undo shows. Tap workout.continue to go back.",
         "Tap cardio.pause, then cardio.finish. finish.question shows; tap finish.anyway, then save_changes.once. cardio.summary_heading shows; tap cardio.summary_done."
