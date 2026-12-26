@@ -293,7 +293,7 @@ fn equipment_two_devices_changed_at_once_combines_item_by_item() {
 
     let mut everything = gym.clone();
     everything["patch"] = json!({"equipment": null});
-    run(&mut p.server, "edit", everything);
+    run(&mut p.server, "edit", everything.clone());
     p.sync();
     change(&mut p.server, json!({"lacks": ["bench"]}));
     change(&mut p.phone, json!({"lacks": ["cable"]}));
@@ -302,6 +302,15 @@ fn equipment_two_devices_changed_at_once_combines_item_by_item() {
         run(&mut p.phone, "equipment list", json!({"location": "example_gym"}))["missing"],
         json!(["bench", "cable"])
     );
+
+    run(&mut p.server, "edit", everything);
+    change(&mut p.phone, json!({"lacks": ["rower"]}));
+    p.sync();
+    assert_eq!(run(&mut p.phone, "conflicts", json!({}))["count"], 1, "everything, or everything but three");
+    let mut settled = gym.clone();
+    settled["patch"] = json!({"equipment": ["bench"]});
+    run(&mut p.phone, "edit", settled);
+    p.sync();
 
     let mut renamed = gym;
     renamed["patch"] = json!({"name": "The gym"});
