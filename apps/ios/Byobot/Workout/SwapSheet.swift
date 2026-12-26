@@ -55,11 +55,10 @@ struct SwapSheet: View {
                     .identifier(.swapBack)
                 }
                 if let alternatives {
-                    let others = alternatives.filter { $0.id != item.activityId && $0.id != item.plannedActivityId }
-                    if others.isEmpty {
+                    if alternatives.isEmpty {
                         Text("None work the same muscles").foregroundStyle(Style.secondary).identifier(.swapNone)
                     }
-                    ForEach(others) { alternative in
+                    ForEach(alternatives) { alternative in
                         Button {
                             pick(alternative.id)
                         } label: {
@@ -77,7 +76,15 @@ struct SwapSheet: View {
                 SheetButton("Cancel", .cancellationAction, id: .swapCancel) { dismiss() }
             }
             .task(id: "\(original)@\(model.book.currentLocationId ?? "")") {
-                alternatives = await model.alternatives(to: original)
+                let ranked = await model.alternatives(to: original)
+                let cardio = model.book.activity(original)?.isCardio == true
+                if let planned = model.book.plannedSession(plannedId) {
+                    alternatives = model.book.workout(planned).replacements(
+                        ranked, swapping: item.activityId, plannedActivityId: item.plannedActivityId,
+                        limit: cardio ? nil : 8)
+                } else {
+                    alternatives = ranked.filter { $0.id != item.activityId && $0.id != item.plannedActivityId }
+                }
             }
         }
         .byobotStyle()
