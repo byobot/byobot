@@ -797,6 +797,11 @@ final class AppModel: ObservableObject {
         (try? await core?.efforts(in: session)) ?? []
     }
 
+    /// What a session you finished came to.
+    func recap(of session: PerformedSession) async -> Recap? {
+        try? await core?.recap(of: session, library: book.activities)
+    }
+
     /// All the weight you've ever lifted, in kilograms.
     func liftedInAll() async -> Double {
         (try? await core?.liftedInAll()) ?? 0

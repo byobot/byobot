@@ -55,7 +55,7 @@ struct ProgressScreen: View {
             ForEach(Array(model.book.finishedSessions.enumerated()), id: \.element.id) { index, session in
                 if index > 0 { RowDivider().padding(.horizontal, Space.m) }
                 NavigationLink {
-                    SessionDetail(session: session)
+                    PastWorkoutView(session: session)
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -107,45 +107,5 @@ struct ProgressScreen: View {
             }
         }
         return parts.joined(separator: " · ")
-    }
-}
-
-/// What you did in one session.
-private struct SessionDetail: View {
-    @EnvironmentObject var model: AppModel
-    let session: PerformedSession
-    @State private var efforts: [PerformedEffort] = []
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.m) {
-                if let notes = session.notes {
-                    Card { Text(notes).foregroundStyle(Style.text).identifier(.progressNotes) }
-                }
-                Card(padding: 6) {
-                    ForEach(Array(efforts.enumerated()), id: \.element.id) { index, effort in
-                        if index > 0 { RowDivider().padding(.horizontal, Space.m) }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(model.book.name(of: effort.activityId)).font(.body.weight(.medium))
-                                .foregroundStyle(Style.text)
-                            Text(Format.metrics(effort.metrics)).font(.footnote.monospacedDigit())
-                                .foregroundStyle(Style.secondary)
-                            if let notes = effort.notes {
-                                Text(notes).font(.caption).foregroundStyle(Style.tertiary)
-                            }
-                        }
-                        .padding(Space.m)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .identifier(AccessibilityId.child(.progressEffort, effort.id))
-                    }
-                }
-            }
-            .padding(.horizontal, Space.page)
-            .padding(.vertical, Space.m)
-        }
-        .background(Style.background)
-        .navigationTitle(session.name ?? "Session")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: model.book.generation) { efforts = await model.efforts(in: session) }
     }
 }
