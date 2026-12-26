@@ -201,4 +201,23 @@ final class AppDriver: NSObject {
         test.wait(for: [exp], timeout: timeout)
     }
 
+    /// The sheet hugs its words and buttons, with matching space above its title and below its buttons.
+    func assertSheetFits(_ id: String, title: String, text: String, button: String, file: StaticString = #filePath,
+                         line: UInt = #line) {
+        let ids = [id, title, text, button]
+        for id in ids {
+            XCTAssertTrue(find(id).waitForExistence(timeout: 10), id, file: file, line: line)
+        }
+        let frames = ids.map { find($0).frame }
+        XCTAssertLessThan(frames[3].minY - frames[2].maxY, 40, "\(text) sits close to its buttons", file: file, line: line)
+        let top = frames[1].minY - frames[0].minY
+        let bottom = frames[0].maxY - frames[3].maxY
+        XCTAssertEqual(top, bottom, accuracy: 8, "\(id)'s top and bottom margins: \(top), \(bottom)", file: file,
+                       line: line)
+    }
+
+    func saveChangesSheetFits(file: StaticString = #filePath, line: UInt = #line) {
+        assertSheetFits("save_changes.sheet", title: "save_changes.question", text: "save_changes.question",
+                        button: "save_changes.once", file: file, line: line)
+    }
 }
