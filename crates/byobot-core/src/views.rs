@@ -12,14 +12,20 @@ pub(crate) const VIEWS: [(&str, &str); 5] = [
 
 const STRENGTH_SETS: &str = r#"
 CREATE VIEW IF NOT EXISTS strength_sets AS
-SELECT e.id, e.activity_id, e.session_id, e.local_date, e.started_at, e.round, e.side, e.warmup,
-  coalesce(e.location_id, s.location_id) AS location_id,
-  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'reps') AS reps,
-  (SELECT std_value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'load')
-    AS load_kg,
-  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rir') AS rir,
-  (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rpe') AS rpe
-FROM efforts e LEFT JOIN sessions s ON s.id = e.session_id;"#;
+SELECT s.*, s.reps * s.load_kg
+  * CASE WHEN a.load_type IN ('dumbbell', 'kettlebell')
+      AND NOT EXISTS (SELECT 1 FROM json_each(a.tags) WHERE value = 'one_weight') THEN 2 ELSE 1 END
+  * CASE WHEN coalesce(s.side, 'both') = 'both'
+      AND EXISTS (SELECT 1 FROM json_each(a.tags) WHERE value = 'unilateral') THEN 2 ELSE 1 END AS volume_kg
+FROM (SELECT e.id, e.activity_id, e.session_id, e.local_date, e.started_at, e.round, e.side, e.warmup,
+    coalesce(e.location_id, s.location_id) AS location_id,
+    (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'reps') AS reps,
+    (SELECT std_value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'load')
+      AS load_kg,
+    (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rir') AS rir,
+    (SELECT value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rpe') AS rpe
+  FROM efforts e LEFT JOIN sessions s ON s.id = e.session_id) s
+LEFT JOIN activities a ON a.id = s.activity_id;"#;
 
 const PLAN_VS_ACTUAL: &str = r#"
 CREATE VIEW IF NOT EXISTS plan_vs_actual AS
@@ -98,7 +104,7 @@ const EXERCISE_PROGRESS: &str = r#"
 CREATE VIEW IF NOT EXISTS exercise_progress AS
 SELECT s.local_date, s.activity_id, a.name AS activity_name, s.location_id, count(*) AS sets,
   sum(s.reps) AS total_reps, max(s.reps) AS max_reps, max(s.load_kg) AS max_load_kg,
-  sum(s.reps * s.load_kg) AS volume_kg,
+  sum(s.volume_kg) AS volume_kg,
   max(CASE WHEN s.reps BETWEEN 1 AND 12 THEN s.load_kg * (1 + s.reps / 30.0) END) AS max_e1rm_kg,
   avg(s.rpe) AS avg_rpe
 FROM strength_sets s LEFT JOIN activities a ON a.id = s.activity_id
@@ -109,7 +115,7 @@ const WEEKLY_VOLUME_BY_MUSCLE: &str = r#"
 CREATE VIEW IF NOT EXISTS weekly_volume_by_muscle AS
 SELECT date(s.local_date, '-6 days', 'weekday 1') AS week_start, m.value AS muscle,
   sum(r.role = 'main') AS main_sets, sum(r.role = 'synergists') AS synergist_sets,
-  sum(CASE WHEN r.role = 'main' THEN s.reps * s.load_kg END) AS main_volume_kg
+  sum(CASE WHEN r.role = 'main' THEN s.volume_kg END) AS main_volume_kg
 FROM strength_sets s JOIN activities a ON a.id = s.activity_id
 JOIN (SELECT 'main' AS role UNION ALL SELECT 'synergists') r
 JOIN json_each(a.targets, '$.' || r.role) m

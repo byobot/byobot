@@ -30,7 +30,7 @@
     "total_reps": "Reps over those sets.",
     "max_reps": "Most reps in one set.",
     "max_load_kg": "Heaviest load in kg.",
-    "volume_kg": "Sum of reps x load in kg.",
+    "volume_kg": "Weight moved in kg, the sum of the sets' strength_sets.volume_kg.",
     "max_e1rm_kg": "Best estimated one-rep max in kg, load x (1 + reps / 30), over sets of 1 to 12 reps.",
     "avg_rpe": "Average RPE over sets that have one."
    }
@@ -42,7 +42,7 @@
     "muscle": "A muscle name from `schema vocabulary`.",
     "main_sets": "Efforts where it is a main muscle.",
     "synergist_sets": "Efforts where it assists.",
-    "main_volume_kg": "Sum of reps x load in kg over the main sets."
+    "main_volume_kg": "Weight moved in kg over the main sets, the sum of strength_sets.volume_kg."
    }
   },
   "strength_sets": {
@@ -58,9 +58,10 @@
     "warmup": "1 for a warmup, else NULL.",
     "location_id": "Its own location, else its session's.",
     "reps": "Repetitions.",
-    "load_kg": "Load in kg.",
+    "load_kg": "Load in kg as logged: one dumbbell's, for a pair.",
     "rir": "Reps in reserve.",
-    "rpe": "Perceived exertion, 0 to 10."
+    "rpe": "Perceived exertion, 0 to 10.",
+    "volume_kg": "Weight moved in kg: reps x load, counting both dumbbells or kettlebells of a pair, and both sides of a set done one arm or leg at a time that doesn't name its side."
    }
   },
   "plan_vs_actual": {
