@@ -15,6 +15,8 @@ struct WorkoutView: View {
     @State private var swapping: Swapping?
     @State private var adding: Adding?
     @State private var askToSave = false
+    @State private var askUnfinished = false
+    @State private var finishAnyway = false
     @State private var summary: SessionSummary?
     @State private var warmUpSkipped = false
     private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
@@ -63,6 +65,13 @@ struct WorkoutView: View {
             SwapSheet(item: item, plannedId: plannedId)
                 .environmentObject(model)
         }
+        .unfinishedPrompt(isPresented: $askUnfinished, workout: planned.map { model.book.workout($0) },
+                          keepGoing: {}, finishAnyway: { finishAnyway = true })
+        .onChange(of: askUnfinished) { _, showing in
+            guard !showing, finishAnyway else { return }
+            finishAnyway = false
+            proceed()
+        }
         .saveChangesPrompt(isPresented: $askToSave, planName: planned?.name ?? "this workout",
                            justThisTime: { end(keeping: false) }, save: { end(keeping: true) })
         .sheet(item: $summary, onDismiss: { dismiss() }) { summary in
@@ -103,6 +112,14 @@ struct WorkoutView: View {
     }
 
     private func finish() {
+        if let planned, model.book.workout(planned).unfinished {
+            askUnfinished = true
+        } else {
+            proceed()
+        }
+    }
+
+    private func proceed() {
         if let planned, model.book.changed(planned) {
             askToSave = true
         } else {
