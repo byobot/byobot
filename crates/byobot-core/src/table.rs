@@ -751,7 +751,7 @@ fn table() -> Vec<Command> {
                     "equipment",
                     Text,
                     "Only activities loaded this way, such as dumbbell, or needing this kit, \
-                       such as bench (activity).",
+                       such as leg_press (activity).",
                 ),
                 param(
                     "detail",
@@ -799,29 +799,22 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "equipment list",
-            "The equipment at a location: what you set by hand, the kit the exercises planned or done there need, \
-             what you said it lacks, and what counts, which is what swaps are ranked by.",
-            vec![param(
-                "location",
-                Text,
-                "The location. Left out, your default (the equipment setting) alone.",
-            )],
-            |store, _, args| reads::equipment_list(store, args.text("location")),
+            "The equipment a location has and what it's missing. Swaps are ranked by what it has.",
+            vec![param("location", Text, "The location.").required()],
+            |store, _, args| reads::equipment_list(store, args.need("location")),
         )
         .about(
-            "by_hand is the location's equipment list, else your default. inferred names each activity that needs \
-             an item. lacks is what you said it doesn't have, which never counts. Change them with `equipment \
-             change`. equipment null means nothing is known, so every swap counts.",
+            "A location with no `equipment` in its record has everything. Change what it has with `equipment change`. \
+             Names are in `schema vocabulary`.",
         )
         .on_server(),
         command(
             "equipment change",
-            "Say what a location has or lacks. What it lacks stays off even where an exercise planned or done there \
-             needs it.",
+            "Say what a location has or lacks. The rest of its equipment stays as it is.",
             vec![
                 param("location", Text, "The location.").required(),
-                param("has", Json, "Load types and kit it has, such as [\"barbell\", \"bench\"].").types(&["array"]),
-                param("lacks", Json, "Load types and kit it doesn't have.").types(&["array"]),
+                param("has", Json, "Equipment it has, such as [\"barbell\", \"leg_press\"].").types(&["array"]),
+                param("lacks", Json, "Equipment it doesn't have.").types(&["array"]),
             ],
             |store, actor, args| {
                 let names = |key: &str| -> Result<Vec<String>> {
@@ -845,8 +838,8 @@ fn table() -> Vec<Command> {
                 param(
                     "location",
                     Text,
-                    "Rank by the equipment at this location, else your default (the equipment \
-                       setting). Without either, everything counts.",
+                    "Rank by the equipment at this location. Left out, by the equipment setting, else everything \
+                       counts.",
                 ),
                 param("limit", Integer, "At most this many.").default(8.into()).bounds(1, 1000),
             ],

@@ -60,7 +60,9 @@ The overview can swap the steps still to come to another cardio machine. **Add**
 
 Once you're signed in you can log offline. The app syncs over HTTPS when you open it and a few seconds after you log something. It also syncs from time to time in the background. **Sync now** in Settings syncs right away.
 
-The app compares a load only with sets at the same gym because the same weight can feel different on different equipment. Pick your gym in Settings. Its equipment fills in from the exercises you plan and do there. You can also turn items on or off by hand. An item you turn off stays off. Swaps that use equipment you have are then listed first.
+The app compares a load only with sets at the same gym because the same weight can feel different on different equipment. Pick your gym in Settings.
+
+A new gym starts with all the equipment byobot knows. Tap what yours doesn't have. **Hotel** and **Home** start with a few common items instead. Swaps that use equipment your gym has are listed first.
 
 When two devices change the same thing at once (or you and your agent do) the app shows both versions under **Conflicts** in Settings. You pick the one to keep.
 

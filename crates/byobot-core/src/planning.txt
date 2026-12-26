@@ -8,7 +8,7 @@ What to plan is up to you and the person. This page says how byobot stores a pla
 - `review` sums up recent weeks: workouts done, planned sessions done and missed, sleep, recovery and body measurements, then what's planned next. Workouts that came from another app or device name their `sources`.
 - What they tell you in chat is gone with the chat unless you write it down. A plan's `goal` and `notes` are free text for that, such as an injury, a medicine, the days they can train or what you agreed comes next. `review` and `workout_now` show both to every later chat.
 - `list` kind `activity` with detail `brief` finds exercises by `muscle` or `equipment`. If none fits, `log` your own activity with an id such as `x.wall_push_up`, a `load_type`, `targets` and `default_metrics`.
-- A load compares only with loads at the same `location_id`, because equipment differs between gyms. `effort_history` with a location gives the sets done there. `equipment_list` says what a gym has.
+- A load compares only with loads at the same `location_id`, because equipment differs between gyms. `effort_history` with a location gives the sets done there. `equipment_list` says what a gym has. Plan exercises it has the equipment for. If they want one it's missing, ask whether it's there and add it with `equipment_change`.
 
 ## What the app shows
 
@@ -57,7 +57,7 @@ One `log` of kind `batch` writes it all or nothing. Make up a UUID for the plan 
 
 ```json
 {"kind": "batch", "payload": [
-  {"kind": "location", "id": "home_gym", "payload": {"name": "Home gym", "equipment": ["dumbbell", "bench"]}},
+  {"kind": "location", "id": "home_gym", "payload": {"name": "Home gym", "equipment": ["bench", "dumbbell", "treadmill"]}},
   {"kind": "plan", "id": "7d1f6a52-3c84-4b0e-9a57-2f6c1e8b4d90", "payload": {"name": "Legs for hiking",
     "starts_on": "2026-11-23", "goal": "Hike without knee pain",
     "notes": "Can train Mon and Thu for 40 minutes. Left knee aches on lunges."}},

@@ -173,7 +173,7 @@ public struct ActivityPayload: Codable, Equatable, Hashable, Sendable {
     public var targets: Targets?
     /// How it's loaded, one of library/vocabulary.json's `load_types`: `barbell`, `dumbbell`, `kettlebell`, `cable`, `machine` (a weight stack on a fixed path), `plate_loaded_machine`, `bodyweight` (held or worn weight is its `load`) or `band`.
     public var loadType: String?
-    /// Kit it needs besides its load, such as `bench` or `smith_machine`.
+    /// Kit it needs besides its load, such as `bench` or `leg_press`.
     public var equipment: [String]?
     /// `compound` or `isolation` in the library.
     public var movementType: String?
@@ -212,23 +212,19 @@ public struct ActivityPayload: Codable, Equatable, Hashable, Sendable {
 /// Where you train. Loads compare within one location.
 public struct LocationPayload: Codable, Equatable, Hashable, Sendable {
     public var name: String
-    /// Load types and kit you have here, beside what the exercises planned or done here need. Without it, the `equipment` setting counts.
+    /// All the equipment here, named as in library/vocabulary.json where it fits. Without it, everything.
     public var equipment: [String]?
-    /// Load types and kit you don't have here, even where an exercise planned or done here needs them.
-    public var lacks: [String]?
     public var notes: String?
 
-    public init(name: String, equipment: [String]? = nil, lacks: [String]? = nil, notes: String? = nil) {
+    public init(name: String, equipment: [String]? = nil, notes: String? = nil) {
         self.name = name
         self.equipment = equipment
-        self.lacks = lacks
         self.notes = notes
     }
 
     enum CodingKeys: String, CodingKey {
         case name
         case equipment
-        case lacks
         case notes
     }
 }

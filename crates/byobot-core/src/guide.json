@@ -109,7 +109,7 @@
    }
   },
   "settings": {
-   "about": "Your settings, such as source_priority and equipment.",
+   "about": "Your settings, such as source_priority and home_zone.",
    "columns": {
     "id": "The setting.",
     "value": "Its value, as JSON."
