@@ -35,6 +35,8 @@ enum AccessibilityId: String {
     case progressBodyMap = "progress.body_map"
     case progressEmpty = "progress.empty"
     case progressSession = "progress.session"
+    case progressEdit = "progress.edit"
+    case progressEditDone = "progress.edit_done"
     case progressEffort = "progress.effort"
     case progressNotes = "progress.notes"
     case progressCardioEmpty = "progress.cardio_empty"

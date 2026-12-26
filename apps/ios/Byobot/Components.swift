@@ -189,6 +189,16 @@ struct SheetButton: ToolbarContent {
     }
 }
 
+/// Anything else in a bar, in the text color for the same reason.
+struct BarItem<Content: View>: ToolbarContent {
+    let placement: ToolbarItemPlacement
+    @ViewBuilder let content: Content
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: placement) { content.tint(Style.text) }
+    }
+}
+
 /// A screen's main action, pinned at the bottom with the page fading in behind it.
 struct BottomAction<Content: View>: View {
     var aboveTabBar = false
