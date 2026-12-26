@@ -24,38 +24,40 @@ After that Ubuntu installs security updates every day.
 
 ## Install
 
-Install what the build and the server need. Then install Rust:
+Install what the build and the server need and get the files in `deploy/`:
 
 ```bash
-sudo apt update && sudo apt install -y build-essential git caddy restic curl jq
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-. "$HOME/.cargo/env"
+sudo apt update && sudo apt install -y build-essential rustup git caddy restic curl
+git clone https://github.com/byobot/byobot.git && cd byobot
 ```
 
-Build byobot and install it where the services look for it:
+Create the user byobot runs as and the user that builds it. Then copy the files in:
 
 ```bash
-git clone https://github.com/byobot/byobot.git && cd byobot
-cargo build --release --locked -p byobot
-sudo install -m 0755 target/release/byobot /usr/local/bin/byobot
+sudo useradd --system --home-dir /var/lib/byobot --shell /usr/sbin/nologin byobot
+sudo useradd --system --home-dir /var/lib/byobot-update --shell /usr/sbin/nologin byobot-update
+sudo install -d -m 0755 /etc/byobot
+sudo install -m 0600 deploy/host.env /etc/byobot/host.env
+sudo install -m 0644 deploy/signers /etc/byobot/signers
+sudo install -m 0644 deploy/*.service deploy/*.timer /etc/systemd/system/
+sudo install -m 0644 deploy/Caddyfile /etc/caddy/Caddyfile
+sudo install -m 0755 deploy/byobot-update /usr/local/bin/byobot-update
+sudo systemctl daemon-reload
+```
+
+`/etc/byobot/signers` holds the keys whose releases your server installs. The one in `deploy/signers` belongs to byobot's maintainer. To trust only yourself see [Sign your own releases](#sign-your-own-releases).
+
+Build and install the newest signed release. It takes a few minutes:
+
+```bash
+sudo systemctl start byobot-update
 ```
 
 ## Serve
 
-Create the user byobot runs as and copy in the service files from `deploy/`:
-
-```bash
-sudo useradd --system --home-dir /var/lib/byobot --shell /usr/sbin/nologin byobot
-sudo install -d -m 0755 /etc/byobot
-sudo install -m 0600 deploy/host.env /etc/byobot/host.env
-sudo install -m 0644 deploy/*.service deploy/*.timer /etc/systemd/system/
-sudo install -m 0644 deploy/Caddyfile /etc/caddy/Caddyfile
-```
-
 Replace `byobot.example.com` with your domain in `/etc/byobot/host.env` and in `/etc/caddy/Caddyfile`. Edit `host.env` with `sudoedit` because it will hold a secret. Then start both:
 
 ```bash
-sudo systemctl daemon-reload
 sudo systemctl enable --now byobot
 sudo systemctl restart caddy
 ```
@@ -157,28 +159,53 @@ touch ~/.hushlogin
 
 ## Update
 
-The server can keep itself up to date. Every 15 minutes it looks at byobot's main branch. It builds a new commit once the Rust tests have passed on it. Then it swaps it in and restarts. It puts the previous version back and skips that commit if the server doesn't come back within a minute. Builds run as their own user at the lowest priority. Each one starts from scratch and takes a few minutes, so no build files pile up on disk. The first also installs Rust for that user. To turn it on:
+The same command updates the server to the newest signed release:
 
 ```bash
-sudo useradd --system --home-dir /var/lib/byobot-update --shell /usr/sbin/nologin byobot-update
-sudo install -m 0755 deploy/byobot-update /usr/local/bin/byobot-update
+sudo systemctl start byobot-update
+```
+
+To have the server do that by itself every 15 minutes:
+
+```bash
 sudo systemctl enable --now byobot-update.timer
 ```
 
-`journalctl -u byobot-update` shows what it did. It updates only the byobot program. When the files in `deploy/` change, copy them in again. Set `BYOBOT_UPDATE_BRANCH` or `BYOBOT_UPDATE_REPO` with `sudo systemctl edit byobot-update` to follow another branch or your own fork.
+A release is a git tag signed with a key in `/etc/byobot/signers`. The server ignores every other tag and never goes back to an older release. It builds the signed source as a user that can't read your logbooks. Then it copies the server's data, swaps the new version in and restarts. If the server doesn't come back within a minute it restores the previous version and its data and skips that release.
 
-To update by hand instead:
+`journalctl -u byobot-update` shows what it did. It updates only the byobot program. When the files in `deploy/` change, copy them in again.
 
-```bash
-cd byobot && git pull
-cargo build --release --locked -p byobot
-sudo install -m 0755 target/release/byobot /usr/local/bin/byobot
-sudo systemctl restart byobot
-```
+## Sign your own releases
 
-When the server updates itself, the Rust and the build folder from your first build are no longer used. To free their space:
+To decide yourself what your server installs, sign releases of your own fork. Make a key on your computer and give it a passphrase:
 
 ```bash
-rm -rf ~/byobot/target
-rustup self uninstall -y
+ssh-keygen -t ed25519 -f ~/.ssh/byobot-release
 ```
+
+Print the line that tells a server to trust it:
+
+```bash
+echo "byobot namespaces=\"git\" $(cat ~/.ssh/byobot-release.pub)"
+```
+
+On the server put that line in place of the maintainer's:
+
+```bash
+sudoedit /etc/byobot/signers
+```
+
+Point the server at your fork with `sudo systemctl edit byobot-update`:
+
+```ini
+[Service]
+Environment=BYOBOT_UPDATE_REPO=you/byobot
+```
+
+Then run this in a clone of your fork for each release:
+
+```bash
+deploy/byobot-release
+```
+
+It lists what was merged since your last release and signs the newest `main` as the next one.
