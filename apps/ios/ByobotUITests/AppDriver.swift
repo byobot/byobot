@@ -220,4 +220,11 @@ final class AppDriver: NSObject {
         assertSheetFits("save_changes.sheet", title: "save_changes.question", text: "save_changes.question",
                         button: "save_changes.once", file: file, line: line)
     }
+
+    /// Confirm ending a workout that still has sets or cardio to do.
+    func finishAnywayIfAsked() {
+        let anyway = find("finish.anyway")
+        if anyway.waitForExistence(timeout: 3) { anyway.tap() }
+    }
+
 }

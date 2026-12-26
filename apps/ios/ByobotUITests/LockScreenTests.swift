@@ -53,6 +53,7 @@ final class LockScreenTests: XCTestCase {
         wait(for: [second], timeout: 20)
         driver.tap("cardio.pause")
         driver.tap("cardio.finish")
+        driver.finishAnywayIfAsked()
         XCTAssertTrue(driver.find("cardio.summary_heading").waitForExistence(timeout: 15))
         driver.tap("cardio.summary_done")
     }

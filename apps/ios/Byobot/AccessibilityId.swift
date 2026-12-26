@@ -144,6 +144,11 @@ enum AccessibilityId: String {
     case saveChangesQuestion = "save_changes.question"
     case saveChangesOnce = "save_changes.once"
     case saveChangesSave = "save_changes.save"
+    case finishSheet = "finish.sheet"
+    case finishQuestion = "finish.question"
+    case finishUnfinished = "finish.unfinished"
+    case finishKeepGoing = "finish.keep_going"
+    case finishAnyway = "finish.anyway"
 
     case logActivity = "log.activity"
     case logActivityField = "log.activity_field"

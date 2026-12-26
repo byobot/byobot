@@ -40,11 +40,11 @@ The button beside **Swap** opens the exercise's note. It's pink when there is on
 
 A set done one side at a time shows which side to do. The left and the right count as one set.
 
-The last page finishes the workout. If you changed anything since it was planned the app asks whether to keep the changes for the coming sessions of the same name.
+The last page finishes the workout. If sets or cardio are still unfinished the app asks first: keep going, or finish anyway. If you changed anything since it was planned the app then asks whether to keep the changes for the coming sessions of the same name.
 
 ## Cardio
 
-A run, a ride, a row or time on a machine has one page. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The button beside the name opens the note for that step. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom. You can swipe to another page while the clock runs. A bar at the bottom shows the time and takes you back. **Start lifts** moves on once the cardio is done.
+A run, a ride, a row or time on a machine has one page. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The button beside the name opens the note for that step. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom. You can swipe to another page while the clock runs. A bar at the bottom shows the time and takes you back. **Start lifts** moves on once the cardio is done. Pause and **Finish** ends the workout; if steps or later lifts are still unfinished the app asks first.
 
 The step also shows on your Lock Screen and in the Dynamic Island. You can pause, end an interval or skip a rest there without unlocking the phone. Lifting shows the set to do and the rest timer.
 
