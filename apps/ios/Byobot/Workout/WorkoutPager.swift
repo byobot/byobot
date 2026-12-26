@@ -9,17 +9,19 @@ final class PagerSelection: ObservableObject {
     @Published var id: String?
     /// The page a tap or an automatic move asked for, until that page rests.
     var movingTo: String?
+    /// The page filling the pager, or nil between two.
+    var resting: String?
 
     /// Ask the pager to show `id`, as a tap on the next name or the rail does.
     func show(_ id: String?) {
-        movingTo = id
+        movingTo = id == resting ? nil : id
         self.id = id
     }
 }
 
 /// The workout one page at a time: swipe up for the next exercise or run, down for the one before, the overview a tap
 /// away at the top, and the next page's name at the bottom. A page is as tall as the space between those two, which never
-/// changes, so it always comes to rest filling it. Bars that come and go, like the rest's, are part of their page.
+/// changes, so it always comes to rest filling it. Opening a later page waits until that space has a height. Bars that come and go, like the rest's, are part of their page.
 struct WorkoutPager: View {
     static let finishPage = "finish"
 
@@ -43,9 +45,11 @@ struct WorkoutPager: View {
         VStack(spacing: 0) {
             PagerTopBar(workout: workout, selection: selection, overview: overview)
             GeometryReader { box in
-                WorkoutPageStack(workout: workout, selection: selection, height: box.size.height,
-                                 warmUpSkipped: $warmUpSkipped, swap: swap, finish: finish,
-                                 go: { go(after: $0) })
+                if box.size.height > 1 {
+                    WorkoutPageStack(workout: workout, selection: selection, height: box.size.height,
+                                     warmUpSkipped: $warmUpSkipped, swap: swap, finish: finish,
+                                     go: { go(after: $0) })
+                }
             }
             if ids.count > 1 { PagerNextButton(workout: workout, selection: selection) }
         }
@@ -53,10 +57,7 @@ struct WorkoutPager: View {
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, 120) }
         .finishCheck(on: model.finishes)
         .background(Style.background)
-        .onAppear {
-            if selection.id == nil || !ids.contains(selection.id ?? "") { selection.id = ids.first }
-            model.arrive()
-        }
+        .onAppear { model.arrive() }
         .onChange(of: stations.map(\.done)) { before, after in
             guard let page = selection.id, let i = stations.firstIndex(where: { $0.id == page }),
                   stations[i].kind != .cardio, i < before.count, i < after.count, !before[i], after[i] else { return }
@@ -197,39 +198,49 @@ private struct WorkoutPageStack: View {
     var body: some View {
         let stations = workout.stations
         let ids = WorkoutPager.pages(workout)
-        ScrollView(.vertical) {
-            VStack(spacing: 0) {
-                ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
-                    filling(station.id) {
-                        stationPage(station, after: Array(stations.dropFirst(index + 1)))
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
+                        filling(station.id) {
+                            stationPage(station, after: Array(stations.dropFirst(index + 1)))
+                        }
+                    }
+                    if ids.last == WorkoutPager.finishPage {
+                        filling(WorkoutPager.finishPage) {
+                            FinishPage(workout: workout, finish: finish)
+                        }
                     }
                 }
-                if ids.last == WorkoutPager.finishPage {
-                    filling(WorkoutPager.finishPage) {
-                        FinishPage(workout: workout, finish: finish)
-                    }
-                }
+                .scrollTargetLayout()
             }
-            .scrollTargetLayout()
+            .coordinateSpace(name: "workoutPager")
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $scrollID, anchor: .top)
+            .scrollIndicators(.hidden)
+            .onAppear { land(proxy, ids: ids) }
+            .onChange(of: height) { land(proxy, ids: ids) }
         }
-        .coordinateSpace(name: "workoutPager")
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $scrollID)
-        .scrollIndicators(.hidden)
-        .onAppear { scrollID = selection.id }
         .onChange(of: selection.id) {
             guard let id = selection.id, scrollID != id else { return }
             withAnimation(Motion.change) { scrollID = id }
         }
         .onPreferenceChange(PageTops.self) { tops in
-            guard let id = tops.min(by: { abs($0.value) < abs($1.value) })?.key,
-                  abs(tops[id] ?? .greatestFiniteMagnitude) < 1.5 else { return }
+            selection.resting = tops.first { abs($0.value) < 1.5 }?.key
+            guard let id = selection.resting else { return }
             if let movingTo = selection.movingTo {
                 if id == movingTo { selection.movingTo = nil }
                 return
             }
             if selection.id != id { selection.id = id }
         }
+    }
+
+    /// Put the chosen page, else the first, at the top of the pager at once.
+    private func land(_ proxy: ScrollViewProxy, ids: [String]) {
+        selection.show(selection.id.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first)
+        scrollID = selection.id
+        if let id = selection.id { proxy.scrollTo(id, anchor: .top) }
     }
 
     /// The page `id` with its bars under it, `height` tall whichever of them show.

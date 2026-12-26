@@ -86,6 +86,7 @@ struct WorkoutView: View {
     /// Open the page for `station`, or the next one to do.
     private func open(_ station: String?) {
         guard running else { return }
+        if !paging { selection.resting = nil }
         selection.show(station ?? selection.id)
         withAnimation(Motion.change) { paging = true }
     }
