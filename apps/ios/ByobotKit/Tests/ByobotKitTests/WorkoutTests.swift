@@ -64,6 +64,33 @@ final class WorkoutTests: XCTestCase {
                        ["reps": .exact(6), "load": .exact(50, unit: "kg")])
     }
 
+    func testSwapLeavesOutExercisesAlreadyInTheWorkout() {
+        let workout = Workout(session: .planned([
+            Block(id: "warm", efforts: [PlannedEffort(id: "e_goblet", activityId: "goblet_squat", warmup: true,
+                                                      metrics: ["reps": .exact(10)])]),
+            Block(id: "squat", rounds: 3, efforts: [PlannedEffort(id: "e_squat", activityId: "barbell_back_squat",
+                                                                  metrics: ["reps": .exact(5)])]),
+            Block(id: "lunge", rounds: 3, efforts: [PlannedEffort(id: "e_lunge", activityId: "walking_lunge",
+                                                                  metrics: ["reps": .exact(10)])]),
+        ]))
+        let ranked = ["barbell_back_squat", "goblet_squat", "bulgarian_split_squat", "walking_lunge",
+                      "barbell_front_squat"].map {
+            Alternative(id: $0, name: $0, targets: nil, missingEquipment: [])
+        }
+        XCTAssertEqual(workout.replacements(ranked, swapping: "walking_lunge").map(\.id),
+                       ["bulgarian_split_squat", "barbell_front_squat"])
+        XCTAssertEqual(workout.replacements(ranked, swapping: "walking_lunge", limit: 1).map(\.id),
+                       ["bulgarian_split_squat"])
+
+        let swapped = Workout(session: .planned([
+            Block(id: "squat", efforts: [PlannedEffort(id: "e_squat", activityId: "barbell_front_squat")]),
+            Block(id: "lunge", efforts: [PlannedEffort(id: "e_lunge", activityId: "walking_lunge")]),
+        ]), swappedFrom: ["e_squat": "barbell_back_squat"])
+        XCTAssertEqual(swapped.replacements(ranked, swapping: "barbell_front_squat",
+                                            plannedActivityId: "barbell_back_squat").map(\.id),
+                       ["goblet_squat", "bulgarian_split_squat"])
+    }
+
     // MARK: Logged sets
 
     func testLoggedSetsFillTheirSlotsAndTheSummary() throws {
