@@ -9,9 +9,8 @@ struct WorkoutView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let plannedId: String
-    @State private var now = Date()
     @State private var paging = false
-    @State private var page: String?
+    @State private var selection = PagerSelection()
     @State private var swapping: Swapping?
     @State private var adding: Adding?
     @State private var askToSave = false
@@ -19,7 +18,6 @@ struct WorkoutView: View {
     @State private var finishAnyway = false
     @State private var summary: SessionSummary?
     @State private var warmUpSkipped = false
-    private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
     private var planned: PlannedSession? { model.book.plannedSession(plannedId) }
     private var running: Bool { model.book.activeSession?.plannedSessionId == plannedId }
@@ -29,11 +27,11 @@ struct WorkoutView: View {
             if let planned {
                 let workout = model.book.workout(planned)
                 ZStack {
-                    WorkoutOverview(workout: workout, editable: running || !model.book.isDone(planned), now: now,
+                    WorkoutOverview(workout: workout, editable: running || !model.book.isDone(planned),
                                     warmUpSkipped: warmUpSkipped, open: open, swap: { swapping = $0 },
                                     add: { adding = $0 }, primary: { primary(workout) })
                     if paging && running {
-                        WorkoutPager(workout: workout, page: $page, now: now, warmUpSkipped: $warmUpSkipped,
+                        WorkoutPager(workout: workout, selection: selection, warmUpSkipped: $warmUpSkipped,
                                      overview: { withAnimation(Motion.change) { paging = false } },
                                      swap: { swapping = $0 }, finish: finish)
                             .transition(.move(edge: .bottom))
@@ -57,7 +55,6 @@ struct WorkoutView: View {
         .toolbar(.hidden, for: .tabBar)
         .onAppear { goToCardio() }
         .onChange(of: running) { goToCardio() }
-        .onReceive(ticker) { now = $0 }
         .task(id: running) {
             if running { await model.followWorkout() }
         }
@@ -89,7 +86,7 @@ struct WorkoutView: View {
     /// Open the page for `station`, or the next one to do.
     private func open(_ station: String?) {
         guard running else { return }
-        page = station ?? page
+        selection.show(station ?? selection.id)
         withAnimation(Motion.change) { paging = true }
     }
 

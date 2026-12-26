@@ -8,7 +8,6 @@ struct WarmUpPage: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
     let station: Station
-    let now: Date
     @Binding var skipped: Bool
     let skip: () -> Void
     @State private var running: Countdown?
@@ -32,8 +31,12 @@ struct WarmUpPage: View {
             .padding(.trailing, 14)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .onChange(of: now) {
-            guard let running, running.isDone(at: now), let slot = station.next, slot.id == running.after else { return }
+        .task(id: running) {
+            guard let running else { return }
+            let left = running.remaining(at: Date())
+            try? await Task.sleep(for: .seconds(left))
+            guard !Task.isCancelled, self.running == running, running.isDone(at: Date()),
+                  let slot = station.next, slot.id == running.after else { return }
             finish(slot, seconds: running.seconds)
             Haptics.restOver()
         }
@@ -102,51 +105,54 @@ struct WarmUpPage: View {
         let field = slot.isTimed ? "duration" : "reps"
         let value = values(slot)[field]
         let on = running?.after == slot.id ? running : nil
-        return VStack(alignment: .leading, spacing: 14) {
-            Text("\(position(slot)) of \(station.slots.count)").label().foregroundStyle(Style.tertiary)
-            Text(workout.name(slot.activityId))
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(Style.text)
-                .lineLimit(3)
-                .identifier(.workoutFocusName)
-            HStack(spacing: 8) {
-                HStack(spacing: 0) {
-                    if on == nil { nudge(field, -1, slot) }
+        return TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            let now = context.date
+            VStack(alignment: .leading, spacing: 14) {
+                Text("\(position(slot)) of \(station.slots.count)").label().foregroundStyle(Style.tertiary)
+                Text(workout.name(slot.activityId))
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Style.text)
+                    .lineLimit(3)
+                    .identifier(.workoutFocusName)
+                HStack(spacing: 8) {
+                    HStack(spacing: 0) {
+                        if on == nil { nudge(field, -1, slot) }
+                        Button {
+                            guard on == nil else { return }
+                            typing = Typing(slot: slot, field: field, measure: value)
+                        } label: {
+                            Text(on.map { Format.clock($0.remaining(at: now)) } ?? WorkoutNames.target(values(slot)))
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(Style.text)
+                                .frame(maxWidth: .infinity, minHeight: 56)
+                        }
+                        .buttonStyle(.plain)
+                        .identifier(.workoutTarget)
+                        if on == nil { nudge(field, 1, slot) }
+                    }
+                    .background(alignment: .leading) {
+                        GeometryReader { box in
+                            let left = on.map { $0.seconds > 0 ? $0.remaining(at: now) / $0.seconds : 0 } ?? 1
+                            Rectangle().fill(Style.raised).frame(width: box.size.width * left)
+                                .animation(.linear(duration: 0.25), value: left)
+                        }
+                    }
+                    .background(Style.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                     Button {
-                        guard on == nil else { return }
-                        typing = Typing(slot: slot, field: field, measure: value)
+                        press(slot)
                     } label: {
-                        Text(on.map { Format.clock($0.remaining(at: now)) } ?? WorkoutNames.target(values(slot)))
-                            .font(.headline.monospacedDigit())
-                            .foregroundStyle(Style.text)
-                            .frame(maxWidth: .infinity, minHeight: 56)
+                        Text(slot.isTimed && on == nil ? "Start" : "Done")
+                            .contentTransition(.opacity)
                     }
-                    .buttonStyle(.plain)
-                    .identifier(.workoutTarget)
-                    if on == nil { nudge(field, 1, slot) }
+                    .buttonStyle(BarButtonStyle(prominent: true))
+                    .identifier(.workoutTimer)
                 }
-                .background(alignment: .leading) {
-                    GeometryReader { box in
-                        let left = on.map { $0.seconds > 0 ? $0.remaining(at: now) / $0.seconds : 0 } ?? 1
-                        Rectangle().fill(Style.raised).frame(width: box.size.width * left)
-                            .animation(.linear(duration: 0.25), value: left)
-                    }
-                }
-                .background(Style.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
-                Button {
-                    press(slot)
-                } label: {
-                    Text(slot.isTimed && on == nil ? "Start" : "Done")
-                        .contentTransition(.opacity)
-                }
-                .buttonStyle(BarButtonStyle(prominent: true))
-                .identifier(.workoutTimer)
             }
+            .padding(18)
+            .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .animation(Motion.change, value: on != nil)
         }
-        .padding(18)
-        .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .animation(Motion.change, value: on != nil)
     }
 
     private func nudge(_ field: String, _ direction: Int, _ slot: Slot) -> some View {
