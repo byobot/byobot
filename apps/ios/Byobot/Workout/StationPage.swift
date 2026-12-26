@@ -95,7 +95,7 @@ private struct ExercisePage: View {
             header
             ScrollViewReader { proxy in
                 List {
-                    ForEach(before) { row($0, target: target) }
+                    ForEach(before) { row($0, target: target, line: !(restShown && $0.id == before.last?.id)) }
                     if restRow {
                         RestPillRow().cardRow(afterRows: !before.isEmpty)
                     }
@@ -236,14 +236,14 @@ private struct ExercisePage: View {
     }
 
     @ViewBuilder
-    private func row(_ row: Row, target: Slot?) -> some View {
+    private func row(_ row: Row, target: Slot?, line: Bool = true) -> some View {
         switch row {
         case .set(let slot):
             SetRow(label: label(slot, short: true), text: Self.text(values(slot), timed: slot.isTimed),
                    previous: previous(slot).map { Self.text($0, timed: slot.isTimed) },
                    rir: slot.logged?.payload.metrics?["rir"]?.value?.number, done: slot.logged != nil,
                    warmUp: slot.isWarmUp, beat: beat(slot), on: target?.id == slot.id && editing == slot.id,
-                   side: slot.side)
+                   side: slot.side, line: line)
                 .contentShape(Rectangle())
                 .onTapGesture { toggle(slot) }
                 .plainRow()
@@ -260,7 +260,7 @@ private struct ExercisePage: View {
                     focus = slot.activityId
                     toggle(slot)
                 }
-            })
+            }, line: line)
             .plainRow()
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if slots.allSatisfy({ $0.logged == nil }), let slot = slots.first {
@@ -283,7 +283,7 @@ private struct ExercisePage: View {
                 }
                 .frame(height: 36)
                 .padding(.horizontal, 6)
-                .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1) }
+                .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1).opacity(line ? 1 : 0) }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -554,6 +554,7 @@ private struct SetRow: View {
     let beat: Bool
     let on: Bool
     var side: Side?
+    var line = true
 
     var body: some View {
         HStack(spacing: 12) {
@@ -588,7 +589,7 @@ private struct SetRow: View {
                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Style.accent, lineWidth: 1.5) }
             }
         }
-        .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1).opacity(line ? 1 : 0) }
     }
 }
 
@@ -607,6 +608,7 @@ private struct RoundRow: View {
 
     let number: Int
     let cells: [Cell]
+    var line = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -645,7 +647,7 @@ private struct RoundRow: View {
             .frame(width: 24)
         }
         .frame(minHeight: 48)
-        .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1).opacity(line ? 1 : 0) }
     }
 }
 
