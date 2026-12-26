@@ -36,12 +36,15 @@ public struct Conflict: Identifiable, Equatable, Sendable {
     public var kind: String
     public var recordId: String
     public var versions: [Version]
+    /// A planned session whose versions differ in exercises' notes alone: the notes to pick between, by planned effort.
+    public var differingNotes: [String: [NoteChoice]]?
 
     public var id: String { "\(kind)/\(recordId)" }
 
     enum CodingKeys: String, CodingKey {
         case kind, versions
         case recordId = "id"
+        case differingNotes = "differing_notes"
     }
 
     /// The record's name, where a version has one.

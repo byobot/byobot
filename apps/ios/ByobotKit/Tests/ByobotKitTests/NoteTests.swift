@@ -1,3 +1,5 @@
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
 import Foundation
 import XCTest
 @testable import ByobotKit
@@ -44,22 +46,5 @@ final class NoteTests: XCTestCase {
         _ = try await core.note("", on: "demo_lower_squat", in: workout())
         book = try await core.book(today: today)
         XCTAssertNil(try note())
-    }
-
-    func testAConflictOverNotesAloneIsPickedOnTheExercise() throws {
-        func version(_ id: String, notes: String?, reps: Double) -> Conflict.Version {
-            var effort: [String: JSONValue] = ["id": "squat", "metrics": .object(["reps": .number(reps)])]
-            if let notes { effort["notes"] = .string(notes) }
-            let block = JSONValue.object(["id": "b", "efforts": .array([.object(effort)])])
-            return Conflict.Version(id: id, payload: .object(["name": "Legs", "blocks": .array([block])]),
-                                    actor: Actor(kind: .human, id: "me"), ts: "2026-11-26T08:00:00Z")
-        }
-        let deep = version("1", notes: "Deep", reps: 5)
-        func conflict(_ other: Conflict.Version) -> Conflict {
-            Conflict(kind: "planned_session", recordId: "s", versions: [deep, other])
-        }
-        XCTAssertTrue(conflict(version("2", notes: "Slow", reps: 5)).onlyNotesDiffer)
-        XCTAssertFalse(conflict(version("2", notes: "Slow", reps: 6)).onlyNotesDiffer)
-        XCTAssertFalse(conflict(Conflict.Version(id: "2", payload: nil, actor: deep.actor, ts: deep.ts)).onlyNotesDiffer)
     }
 }

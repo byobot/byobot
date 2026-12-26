@@ -12,7 +12,7 @@ struct NoteButton: View {
     @State private var open = false
 
     var body: some View {
-        let differs = model.book.differingNotes[effort.id] != nil
+        let differs = model.book.differingNotes(for: effort.id, in: plannedId) != nil
         let noted = effort.notes != nil
         Button { open = true } label: {
             Image(systemName: noted ? "note.text" : "note.text.badge.plus")
@@ -30,19 +30,23 @@ struct NoteButton: View {
 
 /// An exercise's note on one line under its numbers in the overview, or the way to add one.
 struct NoteLine: View {
+    @EnvironmentObject var model: AppModel
     let effort: PlannedEffort
     let name: String
     let plannedId: String
     @State private var open = false
 
     var body: some View {
+        let differs = model.book.differingNotes(for: effort.id, in: plannedId) != nil
         Button { open = true } label: {
             HStack(spacing: Space.m) {
-                Image(systemName: effort.notes == nil ? "plus" : "note.text")
+                Image(systemName: effort.notes == nil && !differs ? "plus" : "note.text")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Style.accent)
+                    .foregroundStyle(differs ? Style.warning : Style.accent)
                     .frame(width: 30)
-                if let notes = effort.notes {
+                if differs {
+                    Text("Two notes").font(.subheadline).foregroundStyle(Style.text)
+                } else if let notes = effort.notes {
                     Text(notes).font(.subheadline).foregroundStyle(Style.text).lineLimit(1)
                 } else {
                     Text("Note").font(.body.weight(.medium)).foregroundStyle(Style.accent)
@@ -92,7 +96,7 @@ private struct NoteSheet: View {
                 Group {
                     if draft != nil {
                         editor
-                    } else if let notes = model.book.differingNotes[effort.id] {
+                    } else if let notes = model.book.differingNotes(for: effort.id, in: plannedId) {
                         VStack(spacing: Space.m) { ForEach(notes, id: \.notes, content: choice) }
                     } else {
                         Text(effort.notes ?? "")
@@ -131,7 +135,7 @@ private struct NoteSheet: View {
                 let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                 if typed == effort.notes ?? "" { dismiss() } else { save(typed) }
             }
-        } else if model.book.differingNotes[effort.id] == nil {
+        } else if model.book.differingNotes(for: effort.id, in: plannedId) == nil {
             SheetButton("Edit", .primaryAction, id: .noteEdit) { draft = effort.notes ?? "" }
         }
     }

@@ -233,11 +233,12 @@
       "id": "pick_a_note",
       "summary": "Pick one of two notes you and an AI wrote at once.",
       "steps": [
-        "Launch conflict, tap today.start and workout.continue.",
-        "Tap note.open, which says Two notes. Tap note.keep on the one to keep.",
+        "Launch conflict, open the This Week tab and tap week.session.squat_day, then workout.exercise.squats.",
+        "Tap note.line.squat, which says Two notes. It shows both. Tap beside them to close.",
+        "Tap workout.start and workout.continue, then note.open. Tap note.keep on the one to keep.",
         "Tap note.open: note.body shows it."
       ],
-      "identifiers": ["today.start", "workout.continue", "note.open", "note.keep", "note.body"]
+      "identifiers": ["week.session", "workout.exercise", "note.line", "workout.start", "workout.continue", "note.open", "note.keep", "note.body"]
     },
     {
       "id": "finish_session",

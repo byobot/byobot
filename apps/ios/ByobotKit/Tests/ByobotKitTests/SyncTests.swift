@@ -176,15 +176,16 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(names, ["Example Gym North", "Example Gym South"])
 
         let planned = try XCTUnwrap(book.upNext(today: LocalDate.today()))
+        XCTAssertNotNil(book.differingNotes(for: "squat", in: planned.id), "to pick from before the start")
         try await core.start(planned, in: book)
         book = try await core.book()
-        let notes = try XCTUnwrap(book.differingNotes["squat"])
+        let notes = try XCTUnwrap(book.differingNotes(for: "squat", in: planned.id))
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: notes.map { ($0.by.id, $0.notes) }),
                        ["me": "Knees out", "example_ai": "Take three seconds on the way down"])
         let workout = book.workout(try XCTUnwrap(book.plannedSession(planned.id)))
         _ = try await core.note("Knees out", on: "squat", in: workout)
         book = try await core.book()
-        XCTAssertEqual(book.differingNotes, [:])
+        XCTAssertNil(book.differingNotes(for: "squat", in: planned.id))
         XCTAssertEqual(book.plannedSession(planned.id)?.blocks[0].efforts[0].notes, "Knees out")
     }
 
