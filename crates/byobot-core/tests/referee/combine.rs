@@ -185,7 +185,9 @@ fn a_part_both_changed_differently_stays_a_conflict() {
         theirs(&mut pair.server);
         pair.sync();
         for store in [&mut pair.phone, &mut pair.server] {
-            assert_eq!(run(store, "conflicts", json!({}))["items"][0]["versions"].as_array().unwrap().len(), 2);
+            let found = run(store, "conflicts", json!({}));
+            assert_eq!(found["items"][0]["versions"].as_array().unwrap().len(), 2);
+            assert!(found["items"][0]["differing_notes"].is_null(), "more than notes differ");
             let row = json!({"planned_session": PLAN, "id": "row", "notes": "Pull to the hip"});
             let actor = actor(store);
             let refused = command_named("workout change").unwrap().run(store, &actor, row.as_object().unwrap().clone());
@@ -235,6 +237,13 @@ fn two_notes_and_nothing_else_leave_nothing_to_write() {
     note(&mut pair.server, "squat", "Slow down");
     pair.exchange();
     assert_eq!(pair.server.history("planned_session", PLAN).unwrap().len(), 3);
+    let found = run(&mut pair.phone, "conflicts", json!({}));
+    let differing = found["items"][0]["differing_notes"].as_object().unwrap();
+    let said = differing["squat"].as_array().unwrap();
+    let mut said: Vec<_> =
+        said.iter().map(|n| (n["notes"].as_str().unwrap(), n["by"]["id"].as_str().unwrap())).collect();
+    said.sort();
+    assert_eq!((said, differing.len()), (vec![("Deep", "me"), ("Slow down", "Example coach")], 1));
     assert_eq!(notes(&mut pair.phone, "squat"), ["Deep", "Slow down"]);
 }
 

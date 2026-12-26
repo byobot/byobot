@@ -16,7 +16,7 @@ use crate::live::{efforts, efforts_mut, put_or_take};
 use crate::store::{Change, Store};
 use crate::writes::without_notes;
 
-const KIND: &str = "planned_session";
+pub(crate) const KIND: &str = "planned_session";
 const REASON: &str = "changes made at once, combined";
 
 fn byobot() -> Value {
@@ -71,13 +71,12 @@ impl Next {
     }
 }
 
-/// The exercises two writers gave different notes at once, by planned effort: each note, who wrote it and when.
-pub(crate) fn differing_notes(store: &Store, id: &str) -> Result<BTreeMap<String, Vec<Value>>> {
-    let versions: Vec<_> = versions(store, id)?.unwrap_or_default().iter().map(|v| notes(&v["payload"])).collect();
+/// The exercises two writers gave different notes at once, by planned effort: each note, who wrote it and when. None
+/// unless the session's versions differ in notes alone.
+pub(crate) fn differing_notes(store: &Store, id: &str) -> Result<Option<BTreeMap<String, Vec<Value>>>> {
+    let Some(versions) = versions(store, id)?.filter(|v| v.len() > 1) else { return Ok(None) };
+    let versions: Vec<_> = versions.iter().map(|v| notes(&v["payload"])).collect();
     let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    if versions.len() < 2 {
-        return Ok(out);
-    }
     let mut history = store.history(KIND, id)?;
     history.sort_by_key(|e| (text(&e["hlc"]), text(&e["id"])));
     for (effort, note) in versions.iter().flatten().filter(|(_, note)| !note.is_null()) {
@@ -88,7 +87,7 @@ pub(crate) fn differing_notes(store: &Store, id: &str) -> Result<BTreeMap<String
         }
     }
     out.retain(|_, said| said.len() > 1);
-    Ok(out)
+    Ok(Some(out))
 }
 
 /// Each planned effort's note, null where it has none, by its id.
