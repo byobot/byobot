@@ -147,6 +147,12 @@ public struct Book: Sendable {
     /// Sessions you finished, newest first.
     public var finishedSessions: [PerformedSession] { sessions.filter { $0.endedAt != nil } }
 
+    /// How many sessions you'd started before `session`.
+    public func place(of session: PerformedSession) -> Int {
+        let start = Timestamp.micros(session.startedAt) ?? 0
+        return sessions.filter { (Timestamp.micros($0.startedAt) ?? 0) < start }.count
+    }
+
     public func efforts(inSession id: String) -> [PerformedEffort] {
         efforts.filter { $0.sessionId == id }
     }
@@ -154,6 +160,11 @@ public struct Book: Sendable {
     /// The session's sets outside the plan.
     public func extras(inSession id: String) -> [PerformedEffort] {
         efforts(inSession: id).filter { $0.plannedEffortId == nil }
+    }
+
+    /// What the workout in progress comes to so far.
+    public func recap(_ workout: Workout) -> Recap {
+        workout.recap(activeSession.map { efforts(inSession: $0.id) } ?? [], lastTimes: lastTimes)
     }
 
     /// Working sets per muscle from `since` on: one for each muscle a set mainly works and a half for each it helps.
