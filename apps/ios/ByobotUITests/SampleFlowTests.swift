@@ -90,19 +90,28 @@ final class SampleFlowTests: XCTestCase {
                         "the squat page once the warm-up is done")
         driver.shot("04 card above the set list")
         try assertCardClear(below: setRow(2))
-        logAndSkipRest()
+        logSet()
+        skipRest()
         driver.shot("04 card between logged and remaining sets")
         try assertCardClear(above: setRow(1, logged: true), below: setRow(3))
-        logAndSkipRest()
+        XCTAssertTrue(try hasHairline(under: setRow(1, logged: true)), "between sets")
+        logSet()
+        driver.shot("04 rest between logged and remaining sets")
+        XCTAssertFalse(try hasHairline(under: setRow(1, logged: true)), "above the rest")
+        skipRest()
         driver.shot("04 card above + Set")
+        XCTAssertTrue(try hasHairline(under: setRow(1, logged: true)), "once the rest is over")
         let add = try XCTUnwrap(driver.showing("workout.add_set")).frame
         try assertCardClear(above: setRow(2, logged: true), below: add)
     }
 
-    private func logAndSkipRest() {
+    private func logSet() {
         driver.tapShowing("workout.log_set")
         driver.tapShowing("workout.effort.solid")
         XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 10))
+    }
+
+    private func skipRest() {
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
     }
@@ -121,6 +130,13 @@ final class SampleFlowTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(card.minY - above.maxY, 11.5, "\(above) to the card: \(card)")
         }
         XCTAssertGreaterThanOrEqual(below.minY - card.maxY, 11.5, "the card to \(below): \(card)")
+    }
+
+    /// Whether the row ends in a line, against the empty space just above it.
+    private func hasHairline(under row: CGRect) throws -> Bool {
+        let line = try Pixels(CGRect(x: row.minX + 1, y: row.maxY - 1, width: 10, height: 1)).brightness
+        let space = try Pixels(CGRect(x: row.minX + 1, y: row.maxY - 5, width: 10, height: 1)).brightness
+        return abs(line - space) > 4
     }
 
     func testLoggingASetKeepsTheCardAndButtonsInPlace() throws {
