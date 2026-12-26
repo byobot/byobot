@@ -296,8 +296,9 @@ final class CoreTests: XCTestCase {
 
         try await core.log(squat.slots[0], metrics: ["reps": .exact(5)], in: workout(), book: book)
         book = try await core.book(today: today)
-        XCTAssertEqual(try workout().summary().rows.map { [$0.exercise.activityId] + $0.sets.map(\.activityId) },
-                       [["goblet_squat"], ["walking_lunge", "walking_lunge"], ["barbell_back_squat", "barbell_back_squat"]])
+        let recap = book.recap(try workout())
+        XCTAssertEqual(recap.items.map(\.id), ["demo_mixed_run", "goblet_squat", "walking_lunge", "barbell_back_squat"])
+        XCTAssertEqual(recap.items.map(\.done), [nil, nil, "12 kg × 10", "5 reps"])
 
         try await core.swap("demo_mixed_lunge", to: "walking_lunge", in: workout())
         book = try await core.book(today: today)

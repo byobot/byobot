@@ -157,11 +157,6 @@ public struct Book: Sendable {
         efforts.filter { $0.sessionId == id }
     }
 
-    /// The session's sets outside the plan.
-    public func extras(inSession id: String) -> [PerformedEffort] {
-        efforts(inSession: id).filter { $0.plannedEffortId == nil }
-    }
-
     /// What the workout in progress comes to so far.
     public func recap(_ workout: Workout) -> Recap {
         workout.recap(activeSession.map { efforts(inSession: $0.id) } ?? [], lastTimes: lastTimes)

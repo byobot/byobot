@@ -47,14 +47,15 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
         driver.page(to: "workout.finish")
-        driver.shot("07 finish")
+        let totals = driver.find("recap.totals").label
+        XCTAssertTrue(totals.contains("400 kg · 1 of 9 sets"), totals)
+        XCTAssertTrue(driver.find("recap.headline").label.hasSuffix(" so far."), driver.find("recap.headline").label)
+        XCTAssertTrue(driver.find("recap.item.barbell_back_squat").label.contains("2 sets left"))
+        XCTAssertEqual(driver.find("recap.next").label, "Barbell Back Squat")
+        driver.shot("07 finish page, sets left")
         driver.tapShowing("workout.finish")
         driver.finishAnywayIfAsked()
-        let sets = driver.find("summary.sets")
-        XCTAssertTrue(sets.waitForExistence(timeout: 15))
-        XCTAssertEqual(sets.label, "2/10")
-        driver.shot("08 summary")
-        driver.tap("summary.close")
+        driver.gone("workout.finish")
         driver.openTab("progress")
         let map = driver.find("progress.body_map")
         XCTAssertTrue(map.waitForExistence(timeout: 10))
@@ -254,9 +255,35 @@ final class SampleFlowTests: XCTestCase {
         driver.page(to: "workout.finish")
         driver.tapShowing("workout.finish")
         driver.finishAnywayIfAsked()
-        XCTAssertTrue(driver.find("summary.sets").waitForExistence(timeout: 15))
-        driver.shot("56 summary")
-        XCTAssertTrue(driver.app.staticTexts["Done!"].exists)
+        driver.gone("workout.finish")
+    }
+
+    func testAFinishedWorkoutSaysWhatItCameTo() {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        driver.tapShowing("workout.timer")
+        for _ in 1...9 {
+            driver.tapShowing("workout.log_set")
+            driver.tapShowing("workout.effort.solid")
+            if driver.find("workout.rest_skip").waitForExistence(timeout: 5) { driver.tap("workout.rest_skip") }
+        }
+        XCTAssertNotNil(driver.showing("workout.finish"), "the last page, by itself")
+        XCTAssertFalse(driver.find("recap.next").exists)
+        let headline = driver.find("recap.headline").label
+        XCTAssertTrue(headline.hasPrefix("You lifted ") && headline.hasSuffix("."), headline)
+        XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("3,000 kg · 9 sets · "), driver.find("recap.totals").label)
+        XCTAssertTrue(driver.find("recap.item.barbell_back_squat").label.contains("80 kg × 5, 5, 5"),
+                      driver.find("recap.item.barbell_back_squat").label)
+        driver.shot("80 finish page")
+        RunLoop.current.run(until: Date().addingTimeInterval(5))
+        driver.shot("81 finish page, later in its story")
+        driver.app.swipeUp()
+        XCTAssertNotNil(driver.showing("recap.all_time"), "everything ever lifted, under the exercises")
+        driver.shot("82 finish page, scrolled down")
+        driver.tap("recap.share")
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        driver.shot("83 sharing its picture")
     }
 
     func testFinishingEarlyAsksThenKeepsGoingOrEnds() {
@@ -278,9 +305,8 @@ final class SampleFlowTests: XCTestCase {
         driver.tapShowing("workout.finish")
         XCTAssertTrue(driver.find("finish.anyway").waitForExistence(timeout: 10))
         driver.tap("finish.anyway")
-        XCTAssertTrue(driver.find("summary.sets").waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.find("settings.open").waitForExistence(timeout: 15), "back on Today")
         driver.shot("18 finished anyway")
-        driver.tap("summary.close")
     }
 
     func testASwapShowsWhatItTookThePlaceOf() {
@@ -343,12 +369,12 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("73 overview after the swap")
         driver.tap("workout.continue")
         driver.page(to: "workout.finish")
+        XCTAssertTrue(driver.find("recap.item.barbell_back_squat").waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.find("recap.item.barbell_front_squat").label.contains("1 set left"))
+        driver.shot("74 finish page after the swap")
         driver.tapShowing("workout.finish")
         driver.finishAnywayIfAsked()
         driver.tap("save_changes.once")
-        XCTAssertTrue(driver.find("summary.exercise.barbell_back_squat").waitForExistence(timeout: 15))
-        XCTAssertTrue(driver.find("summary.exercise.barbell_front_squat").exists)
-        driver.shot("74 summary after the swap")
     }
 
     func testSetsWithDifferentRepsReadInOrder() {

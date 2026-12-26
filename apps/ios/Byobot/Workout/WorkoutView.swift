@@ -17,7 +17,6 @@ struct WorkoutView: View {
     @State private var askToSave = false
     @State private var askUnfinished = false
     @State private var finishAnyway = false
-    @State private var summary: SessionSummary?
     @State private var warmupSkipped = false
 
     private var planned: PlannedSession? { model.book.plannedSession(plannedId) }
@@ -85,16 +84,6 @@ struct WorkoutView: View {
         }
         .saveChangesPrompt(isPresented: $askToSave, planName: planned?.name ?? "this workout",
                            justThisTime: { end(keeping: false) }, save: { end(keeping: true) })
-        .sheet(item: $summary, onDismiss: { dismiss() }) { summary in
-            Group {
-                if let cardio = summary.cardio.first, summary.rows.isEmpty, summary.extras.isEmpty {
-                    CardioSummaryView(name: summary.name, duration: summary.duration, summary: cardio)
-                } else {
-                    NavigationStack { SummaryView(summary: summary, names: { model.book.name(of: $0) }) }
-                }
-            }
-            .byobotStyle()
-        }
     }
 
     /// Open the page for `station`, or the next one to do.
@@ -142,14 +131,8 @@ struct WorkoutView: View {
     }
 
     private func end(keeping: Bool) {
-        guard let planned else { return }
-        let workout = model.book.workout(planned)
-        let extras = model.book.activeSession.map { model.book.extras(inSession: $0.id) } ?? []
         Task {
-            guard let performed = await model.finish(keepChanges: keeping) else { return }
-            paging = false
-            overviewOpen = false
-            summary = workout.summary(extras: extras, performed: performed)
+            if await model.finish(keepChanges: keeping) != nil { dismiss() }
         }
     }
 }

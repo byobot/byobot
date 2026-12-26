@@ -100,10 +100,6 @@ final class MixedTests: XCTestCase {
         let mixed = workout([easy, run, squat], done: ["e_easy": [1], "e_run": [1, 2, 3, 4], "e_squat": [1]])
         XCTAssertEqual(mixed.size, "16 min cardio · 1 exercise · 3 sets")
         XCTAssertEqual(mixed.progress, "4 of 4 intervals · 1 of 3 sets done")
-        let summary = mixed.summary()
-        XCTAssertEqual(summary.rows.map(\.id), ["e_squat"])
-        XCTAssertEqual(summary.cardio.map(\.name), ["Treadmill Run"])
-        XCTAssertEqual([summary.done, summary.total], [1, 3])
     }
 
     func testTheClockStopsForALift() {
