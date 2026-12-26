@@ -39,31 +39,33 @@ struct Walk: View {
 }
 
 /// Wakes when the current hold ends, then the next, and stays quiet while paused.
-private struct FrameSchedule: TimelineSchedule {
+struct FrameSchedule: TimelineSchedule {
     var holds: [Double]
+    var start = FrameClock.epoch
     var paused = false
 
-    func entries(from start: Date, mode: TimelineScheduleMode) -> FrameEntries {
+    func entries(from now: Date, mode: TimelineScheduleMode) -> FrameEntries {
         let cycle = holds.reduce(0, +)
         let quiet = paused || cycle <= 0 || mode == .lowFrequency
         switch mode {
         case .lowFrequency, .normal:
-            return FrameEntries(holds: holds, cycle: cycle, date: start, quiet: quiet)
+            return FrameEntries(holds: holds, cycle: cycle, start: start, date: now, quiet: quiet)
         @unknown default:
-            return FrameEntries(holds: holds, cycle: cycle, date: start, quiet: true)
+            return FrameEntries(holds: holds, cycle: cycle, start: start, date: now, quiet: true)
         }
     }
 }
 
-private struct FrameEntries: Sequence, IteratorProtocol {
+struct FrameEntries: Sequence, IteratorProtocol {
     let holds: [Double]
     let cycle: Double
+    let start: Date
     var date: Date
     var quiet: Bool
 
     mutating func next() -> Date? {
         if quiet || cycle <= 0 || holds.isEmpty { return nil }
-        date = FrameClock.nextBoundary(after: date, holds: holds)
+        date = FrameClock.nextBoundary(after: date, since: start, holds: holds)
         return date
     }
 }
