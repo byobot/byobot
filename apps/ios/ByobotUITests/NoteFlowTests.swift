@@ -44,7 +44,7 @@ final class NoteFlowTests: XCTestCase {
         driver.tapShowing("note.open")
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         XCTAssertTrue(note.label.contains("Soft knees"), note.label)
-        driver.app.navigationBars["Barbell Romanian Deadlift"].swipeDown(velocity: .fast)
+        driver.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
         driver.gone("note.text")
 
         driver.tap("workout.overview")

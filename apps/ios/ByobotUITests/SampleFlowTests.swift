@@ -74,12 +74,14 @@ final class SampleFlowTests: XCTestCase {
         driver.app.swipeUp()
         let swiped = driver.restingTop(title, label: squat)
         XCTAssertEqual(moved, swiped, accuracy: 1, "the page the app moved to by itself")
-        let later = try XCTUnwrap(driver.showing("workout.set_row.demo_lower_squat_3"))
+        let row = "workout.set_row.demo_lower_squat_3", numbers = "80 × 5"
+        let later = try XCTUnwrap(driver.showing(row, label: numbers))
         XCTAssertFalse(try Pixels(later.frame).hasWhite(), "a set to come")
         later.tap()
         XCTAssertNotNil(driver.showing("workout.done_editing"))
         driver.shot("50 a set to come, being changed")
-        XCTAssertTrue(try Pixels(later.frame).hasWhite(), "the set being changed is in the text color")
+        let changing = try XCTUnwrap(driver.showing(row, label: numbers))
+        XCTAssertTrue(try Pixels(changing.frame).hasWhite(), "the set being changed is in the text color")
         driver.tapShowing("workout.done_editing")
         for set in 1...3 {
             driver.tapShowing("workout.log_set")
