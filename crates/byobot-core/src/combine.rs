@@ -1,7 +1,7 @@
 //! Changes two writers made at once to a planned session, combined part by part: a block, an exercise, a target. What
 //! only one of them changed stands, so your note and your agent's new weight both do. Where both changed one part in
 //! different ways it stays a conflict, except an exercise's note: the rest combines, and the session keeps a version
-//! for each note until you pick one.
+//! for each note until you pick one. A location's equipment combines the same way, item by item.
 //!
 //! The server does it as it takes a phone's events, so the phone gets what they come to with the answer.
 
@@ -13,10 +13,12 @@ use crate::canonical::same;
 use crate::contract::text;
 use crate::error::Result;
 use crate::live::{efforts, efforts_mut, put_or_take};
+use crate::older::as_now;
 use crate::store::{Change, Store};
 use crate::writes::without_notes;
 
 pub(crate) const KIND: &str = "planned_session";
+const LOCATION: &str = "location";
 const REASON: &str = "changes made at once, combined";
 
 fn byobot() -> Value {
@@ -95,20 +97,24 @@ pub(crate) fn notes(payload: &Value) -> BTreeMap<String, Value> {
     efforts(payload).map(|e| (text(&e["id"]), e["notes"].clone())).collect()
 }
 
-/// Combine what can be of the planned sessions `events` changed. One that can't be written, as when the disk is full or
-/// it grows too long, stays a conflict for the person.
+/// Combine what can be of the planned sessions and locations `events` changed. One that can't be written, as when the
+/// disk is full or it grows too long, stays a conflict for the person.
 pub(crate) fn catch_up(store: &mut Store, events: &[Value]) {
-    let records = events.iter().map(|e| &e["record"]).filter(|r| r["kind"] == KIND);
-    for id in records.map(|r| text(&r["id"])).collect::<BTreeSet<_>>() {
-        settle(store, id).ok();
+    let records = events.iter().map(|e| &e["record"]);
+    for (kind, shape) in [(KIND, Shape::Session), (LOCATION, Shape::Location)] {
+        let ids = records.clone().filter(|r| r["kind"] == kind).map(|r| text(&r["id"]));
+        for id in ids.collect::<BTreeSet<_>>() {
+            settle(store, kind, id, shape).ok();
+        }
     }
 }
 
-fn settle(store: &mut Store, id: String) -> Result<()> {
-    let Some(record) = store.record(KIND, &id)?.filter(|r| r.conflict) else { return Ok(()) };
-    let Some(payloads) = combined(&store.history(KIND, &id)?, &record.heads) else { return Ok(()) };
+fn settle(store: &mut Store, kind: &str, id: String, shape: Shape) -> Result<()> {
+    let Some(record) = store.record(kind, &id)?.filter(|r| r.conflict) else { return Ok(()) };
+    let history: Vec<Value> = store.history(kind, &id)?.into_iter().map(as_now).collect();
+    let Some(payloads) = combined(&history, &record.heads, shape) else { return Ok(()) };
     let change = |payload| Change {
-        kind: KIND.into(),
+        kind: kind.into(),
         id: id.clone(),
         op: "put".into(),
         payload: Some(payload),
@@ -121,7 +127,7 @@ fn settle(store: &mut Store, id: String) -> Result<()> {
 
 /// What the versions `heads` in a record's `history` come to: one payload, or one for each note both changed. None when
 /// they can't be combined any further.
-fn combined(history: &[Value], heads: &[String]) -> Option<Vec<Value>> {
+fn combined(history: &[Value], heads: &[String], shape: Shape) -> Option<Vec<Value>> {
     let held: BTreeMap<String, &Value> = history.iter().map(|e| (text(&e["id"]), e)).collect();
     let payload = |id: &String| held.get(id).filter(|e| e["op"] == "put").map(|e| &e["payload"]);
     let now: Vec<Option<&Value>> = heads.iter().map(|h| payload(h).map(Some)).collect::<Option<_>>()?;
@@ -132,7 +138,7 @@ fn combined(history: &[Value], heads: &[String]) -> Option<Vec<Value>> {
         .filter(|b: &Vec<_>| !b.is_empty())?;
     let mut out: Vec<Value> = vec![];
     for own in 0..now.len() {
-        let made = part(Shape::Session, &bases, &now, own).ok()??;
+        let made = part(shape, &bases, &now, own).ok()??;
         if !unique_ids(&made) {
             return None;
         }
@@ -177,10 +183,13 @@ struct Clash;
 /// What a part comes to, none when it's gone.
 type Combined = std::result::Result<Option<Value>, Clash>;
 
-/// What a part of a planned session is made of.
+/// What a part of a planned session or a location is made of.
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
     Session,
+    Location,
+    /// What a location has, where no list is everything.
+    Equipment,
     /// Blocks or efforts, each known by its id.
     List,
     Block,
@@ -197,6 +206,7 @@ impl Shape {
             (Shape::Session, "blocks") | (Shape::Block, "efforts") => Shape::List,
             (Shape::Block | Shape::Effort, "metrics") => Shape::Targets,
             (Shape::Effort, "notes") => Shape::Note,
+            (Shape::Location, "equipment") => Shape::Equipment,
             _ => Shape::Whole,
         }
     }
@@ -236,6 +246,8 @@ fn part(shape: Shape, bases: &[Held], now: &[Held], own: usize) -> Combined {
         Shape::Effort if swapped(now) => Err(Clash),
         Shape::Whole => Err(Clash),
         Shape::List => list(bases, now, own),
+        Shape::Equipment if now.iter().all(Option::is_some) => Ok(Some(equipment(bases, now))),
+        Shape::Equipment => Err(Clash),
         _ => fields(shape, bases, now, own),
     }
 }
@@ -254,6 +266,17 @@ fn fields(shape: Shape, bases: &[Held], now: &[Held], own: usize) -> Combined {
         }
     }
     Ok(Some(out.into()))
+}
+
+/// Each item is there unless a version took it out, and also when one added it.
+fn equipment(bases: &[Held], now: &[Held]) -> Value {
+    let has = |list: &Held, item: &str| list.is_none_or(|l| l.as_array().is_some_and(|l| l.iter().any(|i| i == item)));
+    let listed = now.iter().flatten().flat_map(|l| l.as_array().into_iter().flatten()).filter_map(Value::as_str);
+    let stays = |item: &&str| {
+        let was = bases.iter().any(|b| has(b, item));
+        if was { now.iter().all(|n| has(n, item)) } else { now.iter().any(|n| has(n, item)) }
+    };
+    listed.collect::<BTreeSet<_>>().into_iter().filter(stays).collect()
 }
 
 /// The ids in a list of blocks or efforts, in order.
