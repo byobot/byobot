@@ -405,7 +405,7 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("progress.body_map").waitForExistence(timeout: 10))
         driver.shot("08 progress, dark")
         driver.openSettings()
-        driver.app.buttons["Automatic"].tap()
+        driver.app.buttons["Auto"].tap()
         driver.app.buttons["Man"].tap()
         driver.tap("settings.leave_demo")
         XCTAssertTrue(driver.find("welcome.sample").waitForExistence(timeout: 10))

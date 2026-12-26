@@ -13,7 +13,7 @@ struct DeleteAccountView: View {
     @State private var deleting = false
 
     var body: some View {
-        Form {
+        SettingsPage(title: "Delete account") {
             Section {
                 TextField(account.account, text: $typed)
                     .textInputAutocapitalization(.never)
@@ -31,10 +31,6 @@ struct DeleteAccountView: View {
                 Text(footer)
             }
         }
-        .navigationTitle("Delete account")
-        .navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden)
-        .background(Style.background)
     }
 
     private var footer: String {
