@@ -152,7 +152,8 @@ final class AppDriver: NSObject {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             let hit = query.allElementsBoundByIndex.first { element in
-                element.exists && element.isHittable && (label.map { element.label == $0 } ?? true)
+                element.exists && app.frame.intersects(element.frame) && element.isHittable
+                    && (label.map { element.label == $0 } ?? true)
             }
             if let hit { return hit }
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))

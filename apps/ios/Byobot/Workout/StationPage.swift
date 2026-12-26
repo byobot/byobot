@@ -666,6 +666,7 @@ private struct ClockPill: View {
             }
             .background(Style.surface)
             .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .accessibilityElement(children: .contain)
             .identifier(.workoutClock)
         }
     }

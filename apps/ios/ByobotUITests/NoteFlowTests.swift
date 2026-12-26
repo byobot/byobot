@@ -33,9 +33,9 @@ final class NoteFlowTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
         driver.tap("note.save")
-        XCTAssertTrue(driver.find("workout.undo").waitForExistence(timeout: 5), "taking a note out can be undone")
-        driver.shot("64 note removed")
-        driver.tap("workout.undo")
+        let undo = driver.find("workout.undo")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "taking a note out can be undone")
+        undo.tap()
         XCTAssertNotNil(driver.showing("note.open", label: "Note"), "it's back")
 
         driver.tapShowing("workout.next")
