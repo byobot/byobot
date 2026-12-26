@@ -1,48 +1,50 @@
 #!/usr/bin/env bash
-# build: as the service's own unprivileged user, builds the branch's newest commit once its Rust checks pass on GitHub.
-# install: as root, swaps that build in and puts the previous one back if the server doesn't come up.
+# fetch: as root, copies out the source of the newest release signed by a key in /etc/byobot/signers.
+# build: as the service's own unprivileged user, builds it.
+# install: as root, swaps it in, and puts the program and its data back if the server doesn't come up.
 set -euo pipefail
 
-state=${STATE_DIRECTORY:?run by byobot-update.service}
-repo=${BYOBOT_UPDATE_REPO:-byobot/byobot}
-branch=${BYOBOT_UPDATE_BRANCH:-main}
-check="Rust core"
+repo=https://github.com/${BYOBOT_UPDATE_REPO:-byobot/byobot}.git
+signers=/etc/byobot/signers
+state=/var/lib/byobot-update
+data=/var/lib/byobot
+bin=/usr/local/bin/byobot
+builder=byobot-update
 
-build() {
-	rm -f "$state/next" "$state/next.sha"
-	export CARGO_HOME="$state/cargo" RUSTUP_HOME="$state/rustup" PATH="$state/cargo/bin:$PATH"
-	if ! command -v cargo >/dev/null; then
-		curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
-	fi
-	[ -d "$state/source" ] || git clone --quiet "https://github.com/$repo.git" "$state/source"
+saved() { cat "$state/$1" 2>/dev/null || true; }
+as_builder() { setpriv --reuid "$builder" --regid "$builder" --init-groups "$@"; }
+
+fetch() {
+	rm -rf "$state/build"
+	[ -d "$state/source" ] || git clone --quiet --bare "$repo" "$state/source"
 	cd "$state/source"
-	git fetch --quiet origin "$branch"
-	sha=$(git rev-parse FETCH_HEAD)
-	if [ "$sha" = "$(cat "$state/deployed" 2>/dev/null)" ] || [ "$sha" = "$(cat "$state/failed" 2>/dev/null)" ]; then
+	git fetch --quiet --tags --force "$repo"
+	deployed=$(saved deployed)
+	for tag in $(git tag --list --sort=-version:refname); do
+		git -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/$tag" 2>/dev/null || continue
+		sha=$(git rev-parse "refs/tags/$tag^{commit}")
+		if [ "$sha" = "$deployed" ] || [ "$sha" = "$(saved failed)" ]; then
+			exit 0
+		fi
+		# Only forward: an old release under a newer name is passed over.
+		[ -z "$deployed" ] || git merge-base --is-ancestor "$deployed" "$sha" || continue
+		echo "building $tag"
+		install -d -o "$builder" "$state/build"
+		git archive --prefix=source/ "$sha" | as_builder tar -x -C "$state/build"
+		echo "$sha" >"$state/next"
 		exit 0
-	fi
-	if ! curl -fsS -m 30 -G "https://api.github.com/repos/$repo/commits/$sha/check-runs" --data-urlencode "check_name=$check" |
-		jq -e 'any(.check_runs[]; .app.slug == "github-actions" and .conclusion == "success")' >/dev/null; then
-		echo "waiting for $check to pass on ${sha:0:12}"
-		exit 0
-	fi
-	git checkout --quiet --detach "$sha"
-	echo "building ${sha:0:12}"
-	# Only the server's own Rust: rust-toolchain.toml also lists the iPhone targets and lint tools.
-	RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-	export RUSTUP_TOOLCHAIN
-	rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
-	rustup toolchain list | awk -v keep="$RUSTUP_TOOLCHAIN-" 'index($1, keep) != 1 { print $1 }' | xargs -r rustup toolchain uninstall
-	cargo build --quiet --release --locked -p byobot
-	cp target/release/byobot "$state/next"
-	rm -rf target
-	echo "$sha" >"$state/next.sha"
+	done
+	echo "no release signed by a key in $signers"
 }
 
-swap_in() {
-	install -m 0755 "$1" "$bin.new"
-	mv "$bin.new" "$bin"
-	systemctl restart byobot
+build() {
+	[ -d "$state/build" ] || exit 0
+	cd "$state/build/source"
+	# Only the server's own Rust: rust-toolchain.toml also lists the iPhone targets and lint tools.
+	RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+	export RUSTUP_TOOLCHAIN RUSTUP_HOME="$state/build/rustup" CARGO_HOME="$state/build/cargo"
+	rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+	cargo build --quiet --release --locked -p byobot
 }
 
 healthy() {
@@ -54,28 +56,47 @@ healthy() {
 }
 
 install_next() {
-	[ -f "$state/next.sha" ] || exit 0
-	sha=$(cat "$state/next.sha")
-	bin=$(command -v byobot)
-	install -m 0755 "$bin" "$state/previous"
-	swap_in "$state/next"
-	rm "$state/next" "$state/next.sha"
+	[ -d "$state/build" ] || exit 0
+	sha=$(saved next)
+	# Read as the builder, so a link it left can't point root at a file only root reads.
+	as_builder cat "$state/build/source/target/release/byobot" >"$bin.new"
+	chmod 0755 "$bin.new"
+	rm -rf "$state/build"
+	if [ ! -e "$bin" ]; then
+		mv "$bin.new" "$bin"
+		echo "$sha" >"$state/deployed"
+		echo "installed ${sha:0:12}"
+		return
+	fi
+	systemctl stop byobot
+	rm -rf "$state/before"
+	install -d -m 0700 "$state/before"
+	cp -a "$bin" "$state/before/program"
+	cp -a "$data" "$state/before/data"
+	mv "$bin.new" "$bin"
+	systemctl start byobot
 	if healthy; then
 		echo "$sha" >"$state/deployed"
+		rm -rf "$state/before"
 		echo "updated to ${sha:0:12}"
 		return
 	fi
-	swap_in "$state/previous"
+	systemctl stop byobot
+	mv "$state/before/program" "$bin"
+	rm -rf "$data"
+	mv "$state/before/data" "$data"
+	systemctl start byobot
 	echo "$sha" >"$state/failed"
-	echo "${sha:0:12} didn't come up, so the previous version is back and ${sha:0:12} won't be tried again"
+	echo "${sha:0:12} didn't come up, so the previous version and its data are back and ${sha:0:12} won't be tried again"
 	exit 1
 }
 
 case ${1:-} in
+fetch) fetch ;;
 build) build ;;
 install) install_next ;;
 *)
-	echo "usage: byobot-update build|install" >&2
+	echo "usage: byobot-update fetch|build|install" >&2
 	exit 2
 	;;
 esac

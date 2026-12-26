@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for a byobot update every 15 minutes
+Description=Check for a signed byobot release every 15 minutes
 
 [Timer]
 OnCalendar=*:0/15

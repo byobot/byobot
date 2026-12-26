@@ -1,102 +1,143 @@
 #!/usr/bin/env bash
-# Runs byobot-update against a local origin, with cargo, rustup, curl, systemctl and sleep faked.
+# Runs byobot-release and the installed byobot-update.service against a local origin, with cargo and rustup faked and
+# a small web server as byobot. It needs root and systemd, on a machine that's thrown away.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-check=$(sed -n 's/^check="\(.*\)"$/\1/p' "$here/byobot-update")
-grep -q "^    name: $check\$" "$here/../.github/workflows/ci.yml" || {
-	echo "byobot-update waits on a check named '$check', which ci.yml no longer has"
-	exit 1
-}
-if grep -q '^DynamicUser=' "$here/byobot-update.service"; then
-	echo "byobot-update.service can't use DynamicUser: newer systemd mounts its folders noexec, so the Rust it installs can't run"
+bin=/usr/local/bin/byobot
+data=/var/lib/byobot
+if [ -e "$bin" ] || [ -e "$data" ]; then
+	echo "byobot is installed here, and this test would replace it"
 	exit 1
 fi
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-export STATE_DIRECTORY="$tmp/state" PATH="$tmp/bin:$PATH" GIT_AUTHOR_NAME=example GIT_AUTHOR_EMAIL=example@example.com
+for user in byobot byobot-update byobot-backup; do
+	id "$user" >/dev/null 2>&1 || useradd --system --shell /usr/sbin/nologin "$user"
+done
+install -m 0755 "$here/byobot-update" /usr/local/bin/byobot-update
+install -m 0644 "$here"/*.service "$here"/*.timer /etc/systemd/system/
+install -d /etc/byobot
+echo "BYOBOT_URL=https://byobot.example.com" >/etc/byobot/host.env
+systemctl daemon-reload
+
+cat >/usr/local/sbin/rustup <<'FAKE'
+#!/usr/bin/env bash
+mkdir -p "$RUSTUP_HOME" && echo "$*" >>"$RUSTUP_HOME/log"
+FAKE
+cat >/usr/local/sbin/cargo <<'FAKE'
+#!/usr/bin/env bash
+set -e
+[ "$(id -un) $(cat "$RUSTUP_HOME/log")" = "byobot-update toolchain install --profile minimal 1.0.0" ]
+for file in /etc/byobot/signers /var/lib/byobot-update/deployed /var/lib/byobot-update/mine; do
+	if { : >>"$file"; } 2>/dev/null; then exit 1; fi
+done
+mkdir -p target/release
+./build-it
+FAKE
+chmod +x /usr/local/sbin/rustup /usr/local/sbin/cargo
+
+tmp=$(mktemp -d /srv/byobot-update.XXXX)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=example GIT_AUTHOR_EMAIL=example@example.com
 export GIT_COMMITTER_NAME=example GIT_COMMITTER_EMAIL=example@example.com
-mkdir -p "$tmp/bin" "$STATE_DIRECTORY"
+git config --system url."$tmp/origin".insteadOf https://github.com/byobot/byobot.git
+git init --quiet --bare -b main "$tmp/origin"
+git clone --quiet "$tmp/origin" "$tmp/clone" 2>/dev/null
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$tmp/owner"
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$tmp/stranger"
+cd "$tmp/clone"
+printf '[toolchain]\nchannel = "1.0.0"\ntargets = ["aarch64-apple-ios"]\n' >rust-toolchain.toml
 
-cat >"$tmp/bin/cargo" <<'EOF'
-#!/usr/bin/env bash
-echo "build with $RUSTUP_TOOLCHAIN" >>"$FAKE/log"
-mkdir -p target/release && echo "byobot $(git rev-parse HEAD)" >target/release/byobot
-EOF
-cat >"$tmp/bin/curl" <<'EOF'
-#!/usr/bin/env bash
-case "$*" in
-*api.github.com*) echo "{\"check_runs\": [{\"app\": {\"slug\": \"github-actions\"}, \"conclusion\": \"$(cat "$FAKE/check")\"}]}" ;;
-*127.0.0.1:8765*) grep -q yes "$FAKE/healthy" ;;
-*) exit 1 ;;
-esac
-EOF
-cat >"$tmp/bin/systemctl" <<'EOF'
-#!/bin/sh
-echo "systemctl $*" >>"$FAKE/log"
-EOF
-cat >"$tmp/bin/rustup" <<'EOF'
-#!/usr/bin/env bash
-case "$*" in
-"toolchain list") printf '0.9.0-x86_64-unknown-linux-gnu (default)\n%s-x86_64-unknown-linux-gnu (active)\n' "$RUSTUP_TOOLCHAIN" ;;
-*) echo "rustup $*" >>"$FAKE/log" ;;
-esac
-EOF
-printf '#!/bin/sh\n' >"$tmp/bin/sleep"
-echo "byobot by hand" >"$tmp/bin/byobot"
-chmod +x "$tmp/bin"/*
-export FAKE=$tmp
-
-git init --quiet -b main "$tmp/origin"
-printf '[toolchain]\nchannel = "1.0.0"\ntargets = ["aarch64-apple-ios"]\n' >"$tmp/origin/rust-toolchain.toml"
-git -C "$tmp/origin" add rust-toolchain.toml
-commit() { git -C "$tmp/origin" commit --quiet --allow-empty -m "$1" && git -C "$tmp/origin" rev-parse HEAD; }
-first=$(commit first)
-git clone --quiet "$tmp/origin" "$STATE_DIRECTORY/source"
-
-update() {
-	: >"$tmp/log"
-	"$here/byobot-update" build && "$here/byobot-update" install
+# shellcheck disable=SC2016
+serves='exec python3 -m http.server --bind 127.0.0.1 --directory "$BYOBOT_HOME" 8765'
+merge() {
+	printf '#!/usr/bin/env bash\n# %s\n%s\n' "$1" "${2-$serves}" >program
+	printf '#!/usr/bin/env bash\n%s\n' "${3-cp program target/release/byobot}" >build-it
+	chmod +x program build-it
+	git add . && git commit --quiet -m "$1" && git push --quiet origin HEAD:main
 }
-expect() {
-	[ "$(cat "$1")" = "$2" ] || {
-		echo "$3: $1 holds '$(cat "$1")', not '$2'"
+release() { BYOBOT_RELEASE_KEY="$tmp/${1:-owner}" "$here/byobot-release"; }
+update() { systemctl start byobot-update; }
+update_fails() {
+	if update 2>/dev/null; then
+		echo "an update that should fail didn't"
+		exit 1
+	fi
+}
+runs() {
+	[ "$(sed -n 's/^# //p' "$bin" 2>/dev/null)" = "$1" ] || {
+		echo "$2: $bin is '$(sed -n 's/^# //p' "$bin")', not '$1'"
+		journalctl -u byobot-update -u byobot --no-pager -n 40
 		exit 1
 	}
+	echo "ok: $2"
+}
+says() {
+	[ "$1" = "$2" ] || {
+		printf '%s:\n%s\nnot\n%s\n' "$3" "$1" "$2"
+		exit 1
+	}
+	echo "ok: $3"
 }
 
-echo pending >"$tmp/check" && echo yes >"$tmp/healthy"
-update
-expect "$tmp/bin/byobot" "byobot by hand" "a commit waits until its check passes"
+echo "byobot namespaces=\"git\" $(cat "$tmp/owner.pub")" >/etc/byobot/signers
 
-echo success >"$tmp/check"
+merge first
 update
-expect "$tmp/bin/byobot" "byobot $first" "a commit that passed is built and swapped in"
-expect "$tmp/log" "$(printf 'rustup toolchain install --profile minimal 1.0.0\nrustup toolchain uninstall 0.9.0-x86_64-unknown-linux-gnu\nbuild with 1.0.0\nsystemctl restart byobot')" "only the pinned Rust is installed and kept, and the server restarts on the new build"
-expect "$STATE_DIRECTORY/deployed" "$first" "the running commit is kept"
-[ ! -e "$STATE_DIRECTORY/source/target" ] || {
-	echo "the build folder is removed once the build is copied out"
-	exit 1
-}
+runs "" "a merge alone installs nothing"
 
+first=$(release | tail -n 1)
+first=${first#released }
 update
-expect "$tmp/log" "" "the running commit isn't built again"
+runs first "the first signed release is installed"
+systemctl start byobot
+curl -fs --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:8765/
+echo kept >"$data/host.db"
 
-second=$(commit second)
-echo no >"$tmp/healthy"
-if update; then
-	echo "an update that doesn't come up fails"
-	exit 1
-fi
-expect "$tmp/bin/byobot" "byobot $first" "the previous build is put back"
-expect "$STATE_DIRECTORY/failed" "$second" "the commit that didn't come up is kept"
+merge second
+merge third
+says "$(release | sed 's/^[0-9a-f]*  //; s/^released .*/released/')" "$(printf 'third\nsecond\nreleased')" "a release lists what was merged since the last one"
+third=$(git tag --list --points-at HEAD)
+says "$(release)" "nothing was merged since $third" "nothing new isn't released again"
 update
-expect "$tmp/log" "" "a commit that didn't come up isn't tried again"
+runs third "the next signed release replaces it"
+says "$(systemctl is-active byobot) $(cat "$data/host.db")" "active kept" "the server is back up on its data"
+says "$(ls /var/lib/byobot-update)" "$(printf 'deployed\nnext\nsource')" "no build or copy is left behind"
 
-third=$(commit third)
-echo yes >"$tmp/healthy"
+started=$(systemctl show byobot -P ActiveEnterTimestampMonotonic)
 update
-expect "$tmp/bin/byobot" "byobot $third" "a newer commit is tried after one that didn't come up"
+says "$(systemctl show byobot -P ActiveEnterTimestampMonotonic)" "$started" "the running release isn't installed again"
 
-echo "byobot-update: every case passed"
+git push --quiet origin "refs/tags/$first:refs/tags/2099-01-01"
+update
+runs third "an old release under a newer name is passed over"
+
+merge fourth
+git push --quiet origin HEAD:refs/tags/2099-01-02
+update
+runs third "a tag nobody signed is passed over"
+release stranger >/dev/null
+update
+runs third "a tag signed with another key is passed over"
+git push --quiet --force origin "HEAD:refs/tags/$third"
+update
+runs third "a release's tag moved to another commit is passed over"
+
+install -m 0600 /dev/null "$tmp/secret" && echo "# secret" >"$tmp/secret"
+merge fifth "$serves" "ln -s $tmp/secret target/release/byobot"
+release >/dev/null
+update_fails
+runs third "a build can't have root copy a file only root can read"
+
+# shellcheck disable=SC2016
+merge sixth 'echo changed >"$BYOBOT_HOME/host.db"; exit 1'
+release >/dev/null
+update_fails
+runs third "the previous program is back when a release doesn't come up"
+says "$(systemctl is-active byobot) $(cat "$data/host.db") $(stat -c %U "$data")" "active kept byobot" "and so is the data that release changed"
+update
+runs third "a release that didn't come up isn't tried again"
+
+merge seventh
+release >/dev/null
+update
+runs seventh "a newer release is tried after one that didn't come up"
