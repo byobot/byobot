@@ -97,13 +97,12 @@ private struct PagerTopBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("All exercises")
             .identifier(.workoutOverview)
-            Spacer()
+            Spacer(minLength: 0)
+            HeartRateChip()
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(Format.clock(elapsed(at: context.date))).font(.headline.monospacedDigit()).foregroundStyle(Style.text)
                     .identifier(.workoutElapsed)
             }
-            Spacer()
-            HeartRateChip().frame(width: ids.count > 1 ? 72 : 116, height: 40, alignment: .trailing)
         }
         .padding(.horizontal, Space.page)
         .padding(.bottom, Space.s)
