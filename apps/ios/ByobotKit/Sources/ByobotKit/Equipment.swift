@@ -74,10 +74,12 @@ extension Book {
         equipment.lazy.flatMap(\.items).first { $0.id == id }?.name ?? id
     }
 
-    /// `groups`, and one more for what your own activities need that they don't have.
-    static func equipment(_ groups: [EquipmentGroup], and activities: [Activity]) -> [EquipmentGroup] {
+    /// `groups`, and one more for what your own activities need or your gyms have that isn't in them.
+    static func equipment(_ groups: [EquipmentGroup], and activities: [Activity],
+                          at gyms: [Location]) -> [EquipmentGroup] {
         let known = Set(groups.flatMap(\.items).map(\.id))
-        let yours = Set(activities.flatMap { $0.payload.equipment ?? [] }).subtracting(known).sorted()
+        let named = activities.flatMap { $0.payload.equipment ?? [] } + gyms.flatMap { $0.payload.equipment ?? [] }
+        let yours = Set(named).subtracting(known).sorted()
         let items = yours.map { Equipment(id: $0, name: $0.replacingOccurrences(of: "_", with: " ")) }
         return items.isEmpty ? groups : groups + [EquipmentGroup(name: "Yours", items: items)]
     }

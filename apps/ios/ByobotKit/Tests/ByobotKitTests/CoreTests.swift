@@ -175,13 +175,15 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(book.activeSession?.locationId)
     }
 
-    func testAnOwnActivitysEquipmentIsListedToo() async throws {
+    func testEquipmentOnlyYouNameIsListedToo() async throws {
         let core = try open()
         try await core.run("log", ["kind": "activity", "id": "x.sled_push",
                                    "payload": .object(["name": "Sled Push", "equipment": .array(["push_sled"])])])
+        try await core.addLocation(name: "Garage", equipment: ["belt_squat"], in: try await core.book())
         let book = try await core.book()
-        XCTAssertEqual(book.equipment.last, EquipmentGroup(name: "Yours", items: [Equipment(id: "push_sled", name: "push sled")]))
-        XCTAssertTrue(book.everyEquipment.contains("push_sled"))
+        let yours = [Equipment(id: "belt_squat", name: "belt squat"), Equipment(id: "push_sled", name: "push sled")]
+        XCTAssertEqual(book.equipment.last, EquipmentGroup(name: "Yours", items: yours))
+        XCTAssertTrue(book.everyEquipment.isSuperset(of: ["belt_squat", "push_sled"]))
     }
 
     func testFindingEquipment() throws {
