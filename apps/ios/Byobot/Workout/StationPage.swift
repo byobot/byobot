@@ -540,15 +540,16 @@ private struct SetRow: View {
                 if let rir { EffortDot(rir: rir) }
                 Text(text)
                     .font(warmUp ? .subheadline : .body)
-                    .foregroundStyle(done ? (warmUp ? Style.secondary : Style.text) : Style.tertiary)
+                    .foregroundStyle(on || (done && !warmUp) ? Style.text : done ? Style.secondary : Style.tertiary)
                 if let side {
                     Text(side == .left ? "Left" : "Right").font(.subheadline)
-                        .foregroundStyle(done ? Style.secondary : Style.tertiary)
+                        .foregroundStyle(done || on ? Style.secondary : Style.tertiary)
                 }
                 if beat { BeatArrow() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(previous ?? "").font(.subheadline).foregroundStyle(Style.tertiary).frame(width: 64, alignment: .trailing)
+            Text(previous ?? "").font(.subheadline).foregroundStyle(on ? Style.secondary : Style.tertiary)
+                .frame(width: 64, alignment: .trailing)
             Group {
                 if done { RowCheck() } else { Color.clear }
             }
