@@ -68,11 +68,18 @@ private struct ExercisePage: View {
     private var mine: [Slot] { station.slots.filter { $0.activityId == open } }
     private var mineNext: Slot? { mine.first { $0.logged == nil } }
 
-    /// The set on the card: the one you tapped, else the open exercise's next while no rest runs.
+    /// The set on the card: the one you tapped, the set a rest follows, else the open exercise's next.
     private var target: Slot? {
         if let editing, let slot = station.slots.first(where: { $0.id == editing }) { return slot }
-        return resting ? nil : mineNext
+        if resting, let after = model.rest?.after, let slot = station.slots.first(where: { $0.id == after }) {
+            return slot
+        }
+        return mineNext
     }
+
+    private var restShown: Bool { resting && station.next != nil }
+    /// The rest covers the card, unless you tapped a set to change.
+    private var restOnCard: Bool { restShown && editing == nil }
 
     private var clock: (running: RunningClock, phases: IntervalClock)? {
         guard let running = model.clock, running.slotIds.contains(where: { id in station.slots.contains { $0.id == id } }),
@@ -83,21 +90,31 @@ private struct ExercisePage: View {
     var body: some View {
         let target = self.target
         let before = rowsBefore(target)
-        let restShown = resting && station.next != nil
+        let restRow = restShown && editing != nil
         VStack(alignment: .leading, spacing: 14) {
             header
             ScrollViewReader { proxy in
                 List {
                     ForEach(before) { row($0, target: target) }
-                    if restShown {
-                        RestPillRow().cardRow(afterRows: !before.isEmpty).id("rest")
+                    if restRow {
+                        RestPillRow().cardRow(afterRows: !before.isEmpty)
                     }
                     if let clock {
                         ClockPill(clock: clock.phases, startedAt: clock.running.startedAt)
-                            .cardRow(afterRows: !before.isEmpty || restShown)
+                            .cardRow(afterRows: !before.isEmpty || restRow)
                             .id("card")
                     } else if let target {
-                        card(target).cardRow(afterRows: !before.isEmpty || restShown).id("card")
+                        card(target)
+                            .overlay {
+                                if restOnCard, let rest = model.rest {
+                                    GeometryReader { box in
+                                        RestPill(rest: rest, fills: true)
+                                            .frame(width: box.size.width, height: box.size.height)
+                                    }
+                                }
+                            }
+                            .cardRow(afterRows: !before.isEmpty || restRow)
+                            .id("card")
                     }
                     ForEach(rowsAfter(target)) { row($0, target: target) }
                     AddRow(title: "Set", action: addSet)
@@ -107,11 +124,10 @@ private struct ExercisePage: View {
                 .overviewList()
                 .scrollBounceBehavior(.basedOnSize)
                 .animation(Motion.change, value: station.slots.map(\.logged?.id))
-                .onChange(of: target?.id) {
-                    withAnimation(Motion.change) { proxy.scrollTo(target == nil ? "rest" : "card", anchor: .center) }
-                }
+                .onChange(of: target?.id) { withAnimation(Motion.change) { proxy.scrollTo("card") } }
             }
             footer(target)
+                .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56, alignment: .bottom)
                 .padding(.horizontal, Space.page)
                 .padding(.trailing, 14)
         }
@@ -186,13 +202,19 @@ private struct ExercisePage: View {
     }
 
     private func rowsBefore(_ target: Slot?) -> [Row] {
-        if superset { return station.rounds.filter { $0.allSatisfy { $0.logged != nil } }.map(Row.round) }
+        let covered = restOnCard ? target?.id : nil
+        if superset {
+            return station.rounds.filter { round in
+                round.allSatisfy { $0.logged != nil } && !round.contains { $0.id == covered }
+            }.map(Row.round)
+        }
         let logged = mine.filter { $0.logged != nil }
+        let shown = logged.filter { $0.id != covered }
         let warmUps = mine.filter(\.isWarmUp)
         let foldable = !warmUps.isEmpty && warmUps.allSatisfy { $0.logged != nil } && logged.contains { !$0.isWarmUp }
         var rows: [Row] = foldable
-            ? [.folded(warmUps.count)] + logged.filter { warmUpsOpen || !$0.isWarmUp }.map(Row.set)
-            : logged.map(Row.set)
+            ? [.folded(warmUps.count)] + shown.filter { warmUpsOpen || !$0.isWarmUp }.map(Row.set)
+            : shown.map(Row.set)
         if canAddWarmUp, !mine.contains(where: { $0.isWarmUp && $0.logged == nil }) { rows.append(.addWarmUp) }
         return rows
     }
@@ -291,14 +313,15 @@ private struct ExercisePage: View {
                        onType: { field in typing = Typing(slot: slot, field: field, measure: values(slot)[field]) },
                        onNudge: { field, direction in nudge(field, direction, on: slot) },
                        onHeader: editing == nil ? nil : { close() })
-            .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
             .accessibilityElement(children: .contain)
             .identifier(.workoutSetCard)
     }
 
     @ViewBuilder
     private func footer(_ target: Slot?) -> some View {
-        if clock != nil {
+        if restOnCard {
+            RestBar(onAdd: { model.addRest() }, onSkip: { model.endRest() })
+        } else if clock != nil {
             Button("Stop") { model.stopClock() }
                 .buttonStyle(BarButtonStyle(prominent: false))
                 .identifier(.workoutClockStop)

@@ -6,6 +6,8 @@ import SwiftUI
 /// REST over the time left, on a bar that empties from the right as the rest runs down.
 struct RestPill: View {
     let rest: Countdown
+    /// As tall as the space it's given.
+    var fills = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { context in
@@ -18,7 +20,7 @@ struct RestPill: View {
                     .foregroundStyle(Style.text)
             }
             .padding(.top, 2)
-            .frame(maxWidth: .infinity, minHeight: 84, maxHeight: 84)
+            .frame(maxWidth: .infinity, minHeight: 84, maxHeight: fills ? .infinity : 84)
             .background(alignment: .leading) {
                 GeometryReader { box in
                     Rectangle().fill(Style.drain).frame(width: box.size.width * left)
@@ -42,13 +44,13 @@ struct RestBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Button(action: onAdd) { Text("+30s") }
-                .buttonStyle(BarButtonStyle(prominent: false, height: 64, radius: 20))
+                .buttonStyle(BarButtonStyle(prominent: false))
                 .accessibilityLabel("30 more seconds")
                 .identifier(.workoutRestAdd)
             Button(action: onSkip) {
                 Label("Skip rest", systemImage: "forward.end.fill")
             }
-            .buttonStyle(BarButtonStyle(prominent: true, height: 64, radius: 20))
+            .buttonStyle(BarButtonStyle(prominent: true))
             .identifier(.workoutRestSkip)
         }
     }

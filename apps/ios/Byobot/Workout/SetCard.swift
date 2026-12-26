@@ -88,7 +88,7 @@ struct SetCard: View {
                 Button(action: action) {
                     HStack(spacing: 6) {
                         Text("Effort").label()
-                        Image(systemName: "info.circle")
+                        Image(systemName: "info.circle").font(.caption.weight(.semibold))
                     }
                     .foregroundStyle(Style.secondary)
                 }
@@ -97,7 +97,7 @@ struct SetCard: View {
                 .identifier(.workoutEffortInfo)
             }
         }
-        .frame(minHeight: 16)
+        .frame(height: 22)
         .contentShape(Rectangle())
         .onTapGesture { onHeader?() }
     }
@@ -198,7 +198,7 @@ struct EffortChips: View {
                         Text(choice.detail).font(.caption).opacity(0.85)
                     }
                     .foregroundStyle(EffortShade.text(choice.rir))
-                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
                     .background(EffortShade.fill(choice.rir),
                                 in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                     .overlay {

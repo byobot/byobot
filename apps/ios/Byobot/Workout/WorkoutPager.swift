@@ -274,6 +274,12 @@ private struct WorkoutPageStack: View {
         return workout.next.flatMap { workout.station(of: $0.id)?.id }
     }
 
+    /// A lift's page has the rest's buttons in its own footer.
+    private func restsInBars(on id: String) -> Bool {
+        guard restPage == id, let station = workout.stations.first(where: { $0.id == id }) else { return false }
+        return station.kind == .cardio || station.kind == .warmUp
+    }
+
     /// At the foot of the page `id`: the cardio under way on another, and its rest's buttons.
     private func bars(on id: String) -> some View {
         VStack(spacing: 0) {
@@ -284,7 +290,7 @@ private struct WorkoutPageStack: View {
                 .padding(.top, Space.s)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if restPage == id {
+            if restsInBars(on: id) {
                 RestBar(onAdd: { model.addRest() }, onSkip: { withAnimation(Motion.change) { model.endRest() } })
                     .padding(.top, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
