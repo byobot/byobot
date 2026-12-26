@@ -897,3 +897,18 @@ fn an_overlay_conflict_is_resolved_by_a_version_never_a_combined_one() {
         m.finish();
     }
 }
+
+#[test]
+fn a_planned_day_keeps_its_times_when_the_home_zone_changes() {
+    let mut m = Machine::new();
+    m.run(&DefinePlan { r: 0 });
+    m.run(&PlanSession { r: 0, swap: false, rounds: 1, again: false });
+    m.run(&HomeZone { r: 0, zone: 1 });
+    m.run(&PlanSession { r: 0, swap: false, rounds: 2, again: true });
+    m.check();
+    m.run(&Edit { r: 0, which: 8, reps: 3, how: 0 });
+    m.check();
+    let planned = &m.w.expected(REPLICAS[0])["records"][&key("planned_session", "ps1")]["fields"];
+    assert_eq!(planned["time"], json!({"start": day(3, 0, 0), "end": day(4, 0, 0)}));
+    m.finish();
+}
