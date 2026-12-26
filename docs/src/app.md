@@ -24,7 +24,7 @@ Settings opens from the gear at the top right of each tab. **Appearance** at the
 
 Tap a session to open its overview. The warm-up drills come first, then each exercise and each part of the cardio. Tap one before you start to see its numbers. Tap a number to type a new one. The exercise's note is under its numbers. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Add exercise** and **Add drill** add more. All of this works before you start and during the workout.
 
-**Start** begins the workout. The clock at the top starts with the warmup. A session of only cardio goes straight to its first step.
+**Start** begins the workout. The clock at the top starts with the warmup. A session of only cardio goes straight to its first step. A cardio-only session started from Today opens on that step, and the overview stays a tap away. The workout clock sits at the right of the top bar.
 
 One session can hold a run and lifts. The run is a page among the exercises. Drag it to do it first or last. After **Start**, a mixed session stays on the overview with the warmup clock until you start the first exercise.
 

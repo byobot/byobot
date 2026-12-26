@@ -44,8 +44,12 @@ struct TodayView: View {
                 if let next {
                     BottomAction(aboveTabBar: true) {
                         Button {
-                            model.start(next)
-                            path.append(next.id)
+                            let planned = next
+                            let started = model.start(planned)
+                            Task {
+                                await started.value
+                                path.append(planned.id)
+                            }
                         } label: {
                             Label("Start \(next.name)", systemImage: "play.fill")
                         }
