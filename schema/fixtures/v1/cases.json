@@ -179,7 +179,7 @@
      "id": "example_gym"
     },
     "op": "put",
-    "kind_version": 1,
+    "kind_version": 3,
     "hlc": "1795100000000-000000",
     "ts": "2026-11-20T18:00:00-05:00",
     "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
@@ -201,9 +201,9 @@
    }
   },
   {
-   "name": "location/lacks",
+   "name": "location/lacks_at_version_2",
    "outcome": "accepted",
-   "description": "Kind version 2 says what you don't have there, whatever its exercises need.",
+   "description": "Kind version 2 said what you don't have there.",
    "data": {
     "id": "019aa000-0000-7000-8000-000000000009",
     "schema_version": 1,
@@ -245,6 +245,35 @@
     },
     "op": "put",
     "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Example Gym",
+     "lacks": [
+      "barbell"
+     ]
+    }
+   }
+  },
+  {
+   "name": "location/lacks",
+   "outcome": "rejected",
+   "description": "It lists what's there, not what isn't.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-00000000000b",
+    "schema_version": 1,
+    "record": {
+     "kind": "location",
+     "id": "example_gym"
+    },
+    "op": "put",
+    "kind_version": 3,
     "hlc": "1795100000000-000000",
     "ts": "2026-11-20T18:00:00-05:00",
     "device_id": "0193a0b0-0000-7000-8000-00000000aa01",

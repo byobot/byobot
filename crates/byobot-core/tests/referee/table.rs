@@ -5,7 +5,7 @@ use byobot_core::query;
 use byobot_core::reads;
 use byobot_core::review::readable_seconds;
 use byobot_core::sources;
-use byobot_core::store::Store;
+use byobot_core::store::{Change, Store};
 use byobot_core::table::{command, command_named, commands};
 use serde_json::{Value, json};
 
@@ -350,7 +350,7 @@ fn list_activities_by_library_muscle_and_equipment() {
     }
     let brief = s.run("list", json!({"kind": "activity", "detail": "brief", "limit": 1}));
     let keys: Vec<&String> = brief["items"][0].as_object().unwrap().keys().collect();
-    assert!(keys.len() < 8 && keys.iter().any(|k| *k == "id"), "{keys:?}");
+    assert!(keys.len() < 9 && keys.iter().any(|k| *k == "id"), "{keys:?}");
     let full = s.run("list", json!({"kind": "activity", "limit": 1}));
     assert!(full["items"][0].as_object().unwrap().len() > keys.len(), "{full}");
 }
@@ -380,10 +380,9 @@ fn swap_list_uses_the_equipment_where_you_train() {
         Value::Null
     );
     s.log("setting", Some("equipment"), json!({"value": ["dumbbell"]}));
-    assert_eq!(
-        s.run("swap list", json!({"activity": "pull_up_overhand_grip", "location": "home"}))["equipment"],
-        json!(["dumbbell"])
-    );
+    assert_eq!(s.run("swap list", json!({"activity": "pull_up_overhand_grip"}))["equipment"], json!(["dumbbell"]));
+    let home = s.run("swap list", json!({"activity": "pull_up_overhand_grip", "location": "home"}));
+    assert_eq!(home["equipment"], Value::Null, "a location without a list has everything, whatever the setting says");
     assert_eq!(
         s.run("swap list", json!({"activity": "pull_up_overhand_grip", "limit": 2}))["items"].as_array().unwrap().len(),
         2
@@ -393,63 +392,83 @@ fn swap_list_uses_the_equipment_where_you_train() {
     assert!(matches!(nowhere, Err(Error::NotFound(_))));
 }
 
+fn has(list: &Value, item: &str) -> bool {
+    list.as_array().unwrap().contains(&item.into())
+}
+
 #[test]
-fn a_location_has_the_equipment_its_exercises_need() {
+fn a_location_has_everything_until_its_equipment_is_listed() {
     let mut s = bench();
     s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
-    s.log("location", Some("home"), json!({"name": "Home"}));
+    s.log("location", Some("home"), json!({"name": "Home", "equipment": ["bench", "dumbbell"]}));
+    s.log("activity", Some("x.sled_push"), json!({"name": "Sled Push", "equipment": ["sled"]}));
     let listed = |s: &mut Bench, at: &str| s.run("equipment list", json!({"location": at}));
-    assert_eq!(listed(&mut s, "example_gym")["equipment"], Value::Null, "nothing known, so everything counts");
-
-    squat(&mut s, "2026-11-18T18:00:00Z", Some("example_gym"), None, Some(100));
-    let mut skipped = json!({"activity_id": "cable_hammer_curl", "location_id": "example_gym", "status": "skipped",
-        "time": {"start": "2026-11-18T18:10:00Z"}});
-    s.log("effort", None, skipped.take());
-    let planned = json!({"time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"}, "name": "Push",
-        "location_id": "example_gym", "blocks": [{"efforts": [{"activity_id": "barbell_bench_press"},
-        {"activity_id": "dumbbell_lateral_raise"}, {"activity_id": "push_up"}]}]});
-    s.log("planned_session", None, planned.clone());
-    let mut cancelled = planned;
-    cancelled["status"] = "cancelled".into();
-    cancelled["blocks"] = json!([{"efforts": [{"activity_id": "cable_front_raise"}]}]);
-    s.log("planned_session", None, cancelled);
 
     let gym = listed(&mut s, "example_gym");
-    assert_eq!(gym["by_hand"], Value::Null);
-    assert_eq!(gym["equipment"], json!(["barbell", "bench", "dumbbell", "rack"]), "{gym}");
-    let rack = gym["inferred"].as_array().unwrap().iter().find(|i| i["equipment"] == "rack").unwrap();
-    assert_eq!(rack["activities"], json!(["barbell_back_squat", "barbell_bench_press"]));
-    assert_eq!(listed(&mut s, "home")["equipment"], Value::Null, "another location's exercises don't count");
+    assert!(has(&gym["equipment"], "leg_press") && has(&gym["equipment"], "sled"), "{gym}");
+    assert_eq!(gym["missing"], json!([]));
+    for not_kit in ["machine", "plate_loaded_machine", "bodyweight"] {
+        assert!(!has(&gym["equipment"], not_kit), "{not_kit} is how a thing is loaded, not a thing a gym has");
+    }
 
-    s.run("edit", json!({"kind": "location", "id": "example_gym", "patch": {"equipment": ["cable"]}}));
-    let gym = listed(&mut s, "example_gym");
-    assert_eq!(gym["by_hand"], json!(["cable"]));
-    assert_eq!(gym["equipment"], json!(["barbell", "bench", "cable", "dumbbell", "rack"]));
-    let swaps = s.run("swap list", json!({"activity": "barbell_back_squat", "location": "example_gym"}));
-    assert_eq!(swaps["equipment"], gym["equipment"], "swaps rank by the same equipment");
+    let home = listed(&mut s, "home");
+    assert_eq!(home["equipment"], json!(["bench", "dumbbell"]));
+    assert!(has(&home["missing"], "leg_press") && has(&home["missing"], "sled"), "{home}");
 
-    s.run("equipment change", json!({"location": "example_gym", "has": ["band"], "lacks": ["barbell", "cable"]}));
-    let gym = listed(&mut s, "example_gym");
-    assert_eq!((gym["by_hand"].clone(), gym["lacks"].clone()), (json!(["band"]), json!(["barbell", "cable"])));
-    assert_eq!(gym["equipment"], json!(["band", "bench", "dumbbell", "rack"]), "a lack stays off though planned");
-    let swaps = s.run("swap list", json!({"activity": "barbell_back_squat", "location": "example_gym"}));
-    assert_eq!(swaps["equipment"], gym["equipment"]);
-    s.run("equipment change", json!({"location": "example_gym", "has": ["barbell"]}));
-    let gym = listed(&mut s, "example_gym");
-    assert_eq!((gym["by_hand"].clone(), gym["lacks"].clone()), (json!(["band", "barbell"]), json!(["cable"])));
-    let why = s.refused("equipment change", json!({"location": "example_gym", "has": ["band"], "lacks": ["band"]}));
+    squat(&mut s, "2026-11-18T18:00:00Z", Some("home"), None, Some(100));
+    assert_eq!(listed(&mut s, "home")["equipment"], json!(["bench", "dumbbell"]), "an exercise done there adds none");
+    let swaps = s.run("swap list", json!({"activity": "machine_leg_press", "location": "home", "limit": 100}));
+    assert_eq!(swaps["equipment"], json!(["bench", "dumbbell"]));
+    let hack = swaps["items"].as_array().unwrap().iter().find(|i| i["id"] == "hack_squat").unwrap();
+    assert_eq!(hack["missing_equipment"], json!(["hack_squat_machine"]), "it names the machine");
+}
+
+#[test]
+fn equipment_change_adds_to_and_takes_from_what_a_location_has() {
+    let mut s = bench();
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    s.log("location", Some("home"), json!({"name": "Home", "equipment": ["bench"]}));
+    let mut change = |at: &str, has: Value, lacks: Value| {
+        s.run("equipment change", json!({"location": at, "has": has, "lacks": lacks}));
+        s.run("equipment list", json!({"location": at}))
+    };
+    assert_eq!(change("home", json!(["dumbbell", "band"]), json!(["bench"]))["equipment"], json!(["band", "dumbbell"]));
+    assert_eq!(change("home", json!([]), json!(["band", "dumbbell"]))["equipment"], json!([]), "it can have nothing");
+    let gym = change("example_gym", json!([]), json!(["pendulum_squat_machine"]));
+    assert_eq!(gym["missing"], json!(["pendulum_squat_machine"]), "all the rest is listed now");
+    let why = s.refused("equipment change", json!({"location": "home", "has": ["band"], "lacks": ["band"]}));
     assert_eq!(why, "band is in both has and lacks");
-
-    s.run("equipment change", json!({"location": "home", "lacks": ["barbell"]}));
-    let home = listed(&mut s, "home")["equipment"].clone();
-    let home: Vec<&str> = home.as_array().unwrap().iter().map(|i| i.as_str().unwrap()).collect();
-    assert!(!home.contains(&"barbell") && home.contains(&"dumbbell"), "everything but what it lacks: {home:?}");
-    s.run("edit", json!({"kind": "location", "id": "home", "patch": {"lacks": null}}));
-
-    s.log("setting", Some("equipment"), json!({"value": ["band"]}));
-    assert_eq!(s.run("equipment list", json!({}))["equipment"], json!(["band"]));
-    assert_eq!(listed(&mut s, "home")["by_hand"], json!(["band"]), "a location without a list uses your default");
     assert!(matches!(s.try_run("equipment list", json!({"location": "nowhere"})), Err(Error::NotFound(_))));
+}
+
+#[test]
+fn a_location_from_before_version_3_has_everything_but_what_it_lacks() {
+    let mut s = bench();
+    let me = json!({"kind": "human", "id": "me"});
+    let mut older = |id: &str, version: u64, payload: Value| {
+        let (kind, op) = ("location".into(), "put".into());
+        let change = Change {
+            kind,
+            id: id.into(),
+            op,
+            payload: Some(payload),
+            kind_version: Some(version),
+            ..Change::default()
+        };
+        s.store.write(&me, &[change]).unwrap();
+    };
+    older("home", 1, json!({"name": "Home", "equipment": ["dumbbell"]}));
+    older("example_gym", 2, json!({"name": "Example gym", "equipment": ["cable"], "lacks": ["barbell", "machine"]}));
+    let listed = |s: &mut Bench, at: &str| s.run("equipment list", json!({"location": at}));
+    assert_eq!(listed(&mut s, "home")["missing"], json!([]));
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell"]));
+
+    let renamed = s.run("edit", json!({"kind": "location", "id": "example_gym", "patch": {"name": "The gym"}}));
+    let written = s.store.event(renamed["events"][0]["id"].as_str().unwrap()).unwrap().unwrap();
+    assert_eq!(written["kind_version"], 3, "a change to it is written as today's");
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell"]));
+    s.run("undo", json!({"event_id": renamed["events"][0]["id"]}));
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell"]));
 }
 
 fn squat(s: &mut Bench, start: &str, location: Option<&str>, session: Option<&str>, load: Option<i64>) {

@@ -329,83 +329,37 @@ pub(crate) fn workout_items(store: &Store, workout: &str) -> Result<Vec<Value>> 
     Ok(objects(store, sql, &[text(workout)])?.into_iter().map(Value::Object).collect())
 }
 
-/// The equipment at a location: the list you set by hand (the location's, else your default), the kit the
-/// exercises planned or done there need, each with the activities that need it, and what you said it lacks.
-pub(crate) struct Kit {
-    pub by_hand: Option<BTreeSet<String>>,
-    pub inferred: BTreeMap<String, BTreeSet<String>>,
-    pub lacks: BTreeSet<String>,
-}
-
-impl Kit {
-    /// What counts as there; None, with nothing known, means everything counts.
-    fn counted(&self, store: &Store) -> Result<Option<BTreeSet<String>>> {
-        let have: BTreeSet<String> = if self.by_hand.is_none() && self.inferred.is_empty() {
-            if self.lacks.is_empty() {
-                return Ok(None);
-            }
-            every_need(store)?
-        } else {
-            self.by_hand.iter().flatten().chain(self.inferred.keys()).cloned().collect()
-        };
-        Ok(Some(have.difference(&self.lacks).cloned().collect()))
-    }
-}
-
-/// Activities planned at `location` in a session not skipped or cancelled, or done there and not skipped.
-const DONE_OR_PLANNED_AT: &str = "SELECT id, load_type, equipment FROM activities WHERE id IN (\
-    SELECT e.activity_id FROM efforts e LEFT JOIN sessions s ON s.id = e.session_id \
-    WHERE coalesce(e.location_id, s.location_id) = ?1 AND e.status IS NOT 'skipped' \
-    UNION SELECT p.activity_id FROM planned_efforts p JOIN planned_sessions ps ON ps.id = p.planned_session_id \
-    WHERE ps.location_id = ?1 AND ps.status IS NOT 'skipped' AND ps.status IS NOT 'cancelled')";
-
-/// Each activity's id and what it needs, from rows of id, load_type and equipment.
-fn needed(rows: Vec<Map<String, Value>>) -> impl Iterator<Item = (String, Vec<String>)> {
-    rows.into_iter().map(|mut a| {
-        a["equipment"] = parsed(&a["equipment"]);
-        let id = a["id"].as_str().unwrap_or_default().to_string();
-        (id, needs(&Value::Object(a)))
-    })
-}
-
-/// Everything any activity needs.
-fn every_need(store: &Store) -> Result<BTreeSet<String>> {
-    let rows = objects(store, "SELECT id, load_type, equipment FROM activities", &[])?;
-    Ok(needed(rows).flat_map(|(_, n)| n).collect())
-}
-
 fn strings(v: &Value) -> Option<BTreeSet<String>> {
     v.as_array().map(|a| a.iter().filter_map(|e| e.as_str().map(String::from)).collect())
 }
 
-pub(crate) fn kit(store: &Store, location: Option<&str>) -> Result<Kit> {
-    let mut kit = Kit { by_hand: None, inferred: BTreeMap::new(), lacks: BTreeSet::new() };
-    if let Some(location) = location {
-        let found =
-            store.current("location", location)?.ok_or_else(|| Error::NotFound(format!("no location {location}")))?;
-        kit.by_hand = strings(&found["payload"]["equipment"]);
-        kit.lacks = strings(&found["payload"]["lacks"]).unwrap_or_default();
-        for (id, needs) in needed(objects(store, DONE_OR_PLANNED_AT, &[text(location)])?) {
-            for item in needs {
-                kit.inferred.entry(item).or_default().insert(id.clone());
-            }
-        }
-    }
-    if kit.by_hand.is_none() {
-        let rows = objects(store, "SELECT value FROM settings WHERE id = 'equipment'", &[])?;
-        kit.by_hand = rows.first().and_then(|r| strings(&parsed(&r["value"])));
-    }
-    Ok(kit)
+/// All the equipment there is: what the vocabulary names and what your own activities need.
+pub(crate) fn every_equipment(store: &Store) -> Result<BTreeSet<String>> {
+    let rows = objects(store, "SELECT load_type, equipment FROM activities", &[])?;
+    let needed = rows.into_iter().flat_map(|mut a| {
+        a["equipment"] = parsed(&a["equipment"]);
+        needs(&Value::Object(a))
+    });
+    Ok(needed.chain(crate::library::equipment().iter().cloned()).collect())
 }
 
-/// The equipment at `location`, else your default: what counts, what you set by hand, what the exercises planned or
-/// done there need and what you said it lacks.
-pub fn equipment_list(store: &Store, location: Option<&str>) -> Result<Value> {
-    let kit = kit(store, location)?;
-    let inferred: Vec<Value> =
-        kit.inferred.iter().map(|(item, from)| json!({"equipment": item, "activities": from})).collect();
-    Ok(json!({"location_id": location, "equipment": kit.counted(store)?, "by_hand": kit.by_hand,
-        "inferred": inferred, "lacks": kit.lacks}))
+/// The equipment at `location`, or with none named the `equipment` setting's; None means everything.
+fn equipment_at(store: &Store, location: Option<&str>) -> Result<Option<BTreeSet<String>>> {
+    let Some(location) = location else {
+        let rows = objects(store, "SELECT value FROM settings WHERE id = 'equipment'", &[])?;
+        return Ok(rows.first().and_then(|r| strings(&parsed(&r["value"]))));
+    };
+    let found = store.current("location", location)?;
+    let found = found.ok_or_else(|| Error::NotFound(format!("no location {location}")))?;
+    Ok(strings(&found["payload"]["equipment"]))
+}
+
+/// What the location has and what it's missing out of everything there is.
+pub fn equipment_list(store: &Store, location: &str) -> Result<Value> {
+    let every = every_equipment(store)?;
+    let have = equipment_at(store, Some(location))?.unwrap_or_else(|| every.clone());
+    let missing: Vec<&String> = every.difference(&have).collect();
+    Ok(json!({"location_id": location, "equipment": have, "missing": missing}))
 }
 
 /// Swaps for `activity`, ranked by the equipment at `location`, else your default.
@@ -423,7 +377,7 @@ pub fn swap_list(store: &Store, activity: &str, location: Option<&str>, limit: u
     if !library.iter().any(|(id, _)| id == activity) {
         return Err(Error::NotFound(format!("no activity {activity}")));
     }
-    let have = kit(store, location)?.counted(store)?;
+    let have = equipment_at(store, location)?;
     let items: Vec<Value> = alternatives(activity, &library, have.as_ref(), limit)
         .into_iter()
         .map(|s| {

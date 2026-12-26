@@ -450,7 +450,10 @@
             "const": "put"
           },
           "kind_version": {
-            "const": 1
+            "enum": [
+              1,
+              3
+            ]
           },
           "record": {
             "properties": {
@@ -472,7 +475,7 @@
       "then": {
         "properties": {
           "payload": {
-            "$ref": "records.schema.json#/$defs/location_1"
+            "$ref": "records.schema.json#/$defs/location"
           }
         }
       }
@@ -506,7 +509,7 @@
       "then": {
         "properties": {
           "payload": {
-            "$ref": "records.schema.json#/$defs/location"
+            "$ref": "records.schema.json#/$defs/location_2"
           }
         }
       }
