@@ -14,7 +14,7 @@ use crate::library::Library;
 use crate::live::{efforts_mut, put_or_take};
 use crate::mappers;
 use crate::query;
-use crate::reads::objects;
+use crate::reads::{every_equipment, objects};
 use crate::repeat;
 use crate::store::{Change, Store};
 use crate::time::{self, Moment};
@@ -417,8 +417,7 @@ pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Val
     Ok(one(store.write(actor, &[put(kind, rid, payload, Some(&found))])?))
 }
 
-/// Say a location has or lacks some equipment. What it has joins its list and leaves lacks; what it lacks leaves its
-/// list and joins lacks, so it stays off even where an exercise planned or done there needs it.
+/// Add what a location `has` to its equipment and take out what it `lacks`. One that lists none has everything.
 pub fn equipment_change(
     store: &mut Store,
     actor: &Value,
@@ -430,17 +429,13 @@ pub fn equipment_change(
         return Err(invalid(format!("{both} is in both has and lacks")));
     }
     let found = live(store, "location", location)?;
-    let list = |key: &str| -> BTreeSet<String> {
-        found["payload"][key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()
+    let mut have: BTreeSet<String> = match found["payload"]["equipment"].as_array() {
+        Some(listed) => listed.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+        None => every_equipment(store)?,
     };
-    let (mut listed, mut lacking) = (list("equipment"), list("lacks"));
-    listed.extend(has.iter().cloned());
-    lacking.retain(|l| !has.contains(l));
-    listed.retain(|l| !lacks.contains(l));
-    lacking.extend(lacks.iter().cloned());
-    let field = |items: BTreeSet<String>| if items.is_empty() { Value::Null } else { json!(items) };
-    let patch = json!({"equipment": field(listed), "lacks": field(lacking)});
-    edit(store, actor, "location", location, &patch)
+    have.extend(has.iter().cloned());
+    have.retain(|item| !lacks.contains(item));
+    edit(store, actor, "location", location, &json!({"equipment": have}))
 }
 
 /// Write a planned session's new version. Blocks and planned efforts given without ids keep their old ids (see

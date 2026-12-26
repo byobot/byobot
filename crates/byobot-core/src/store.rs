@@ -858,7 +858,9 @@ impl Store {
     /// The live record's current version.
     pub fn current(&self, kind: &str, rid: &str) -> Result<Option<Value>> {
         match self.record(kind, rid)? {
-            Some(Record { live: true, current: Some(current), .. }) => self.event(&current),
+            Some(Record { live: true, current: Some(current), .. }) => {
+                Ok(self.event(&current)?.map(crate::older::as_now))
+            }
             _ => Ok(None),
         }
     }
