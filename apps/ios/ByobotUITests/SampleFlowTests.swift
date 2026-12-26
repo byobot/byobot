@@ -272,7 +272,7 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertFalse(driver.find("recap.next").exists)
         let headline = driver.find("recap.headline").label
         XCTAssertTrue(headline.hasPrefix("You lifted ") && headline.hasSuffix("."), headline)
-        XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("3,000 kg · 9 sets · "), driver.find("recap.totals").label)
+        XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("3,360 kg · 9 sets · "), driver.find("recap.totals").label)
         XCTAssertTrue(driver.find("recap.item.barbell_back_squat").label.contains("80 kg × 5, 5, 5"),
                       driver.find("recap.item.barbell_back_squat").label)
         driver.shot("80 finish page")

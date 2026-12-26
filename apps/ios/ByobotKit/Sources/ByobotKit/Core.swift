@@ -124,6 +124,7 @@ public actor Core {
                                          uniquingKeysWith: { a, _ in a })
         book.asPlanned = prefs.asPlanned ?? [:]
         book.unreadable = unreadable
+        if let active = book.activeSession { book.lifted = try lifted(in: active) }
         if let active = book.activeSession, let planned = book.plannedSession(active.plannedSessionId) {
             let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
             book.swappedFrom = now.swappedFrom
@@ -150,9 +151,10 @@ public actor Core {
         }
     }
 
-    /// All the weight you've ever lifted in working sets, in kilograms.
-    public func liftedInAll() throws -> Double {
-        try first("SELECT sum(reps * load_kg) AS value FROM strength_sets WHERE warmup IS NULL") ?? 0
+    /// The weight you moved in a session's working sets, in kilograms, or in all you've ever done.
+    public func lifted(in session: PerformedSession? = nil) throws -> Double {
+        let only = session.map { " AND session_id = '\($0.id.replacingOccurrences(of: "'", with: "''"))'" } ?? ""
+        return try first("SELECT sum(volume_kg) AS value FROM strength_sets WHERE warmup IS NULL" + only) ?? 0
     }
 
     /// The highest heart rate of any workout from `day` on, such as WHOOP or Apple Health measured.
@@ -206,7 +208,7 @@ public actor Core {
         for id in Set(efforts.map(\.activityId)) {
             lastTimes[id] = try lastTime(id, at: session.locationId, before: session.startedAt)
         }
-        return workout.recap(efforts, lastTimes: lastTimes)
+        return workout.recap(efforts, lifted: try lifted(in: session), lastTimes: lastTimes)
     }
 
     // MARK: Sessions and sets

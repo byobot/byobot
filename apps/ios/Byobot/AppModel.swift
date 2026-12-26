@@ -804,7 +804,7 @@ final class AppModel: ObservableObject {
 
     /// All the weight you've ever lifted, in kilograms.
     func liftedInAll() async -> Double {
-        (try? await core?.liftedInAll()) ?? 0
+        (try? await core?.lifted()) ?? 0
     }
 
     /// The cardio under way and its step on the clock.

@@ -55,7 +55,7 @@ public struct Recap: Equatable, Sendable {
     /// Working sets done and planned. Cardio has none.
     public var setsDone = 0
     public var sets = 0
-    /// The weight of every rep of the working sets together.
+    /// The weight moved in the working sets.
     public var kilograms = 0.0
     public var meters = 0.0
     /// The average over the steps a strap was on for, by how long each took.
@@ -104,9 +104,11 @@ public struct Recap: Equatable, Sendable {
 }
 
 extension Workout {
-    /// What it came to with `efforts`, every set of its session, beside the `lastTimes` before it.
-    public func recap(_ efforts: [PerformedEffort], lastTimes: [String: LastTime]) -> Recap {
+    /// What it came to with `efforts`, every set of its session, and the kilograms `lifted` in them, beside the
+    /// `lastTimes` before it.
+    public func recap(_ efforts: [PerformedEffort], lifted: Double, lastTimes: [String: LastTime]) -> Recap {
         var out = Recap()
+        out.kilograms = lifted
         let planned = Set(logged.values.flatMap(\.values).map(\.id))
         let extras = efforts.filter { !planned.contains($0.id) && $0.isWorkingSet }
         let isCardio = { (id: String) in activity(id)?.isCardio == true }
@@ -152,23 +154,13 @@ extension Workout {
 
         out.setsDone = lifts.done.values.reduce(0) { $0 + $1.count }
         out.sets = out.setsDone + lifts.left.values.reduce(0, +)
-        out.add(efforts.filter { $0.isWorkingSet && !isCardio($0.activityId) }.compactMap(\.payload.metrics))
+        out.loadUnit = Recap.most(efforts.filter(\.isWorkingSet).map { $0.payload.metrics?["load"]?.unit })
         out.add(cardio: efforts.filter { isCardio($0.activityId) })
         return out
     }
 }
 
 extension Recap {
-    fileprivate mutating func add(_ sets: [Metrics]) {
-        let loaded = sets.compactMap { metrics -> (kilograms: Double, unit: String?)? in
-            guard let reps = metrics["reps"]?.value?.number, let load = metrics["load"],
-                  let each = load.bounds("load")?.lowerBound else { return nil }
-            return (reps * each, load.unit)
-        }
-        kilograms = loaded.reduce(0) { $0 + $1.kilograms }
-        loadUnit = Self.most(loaded.map(\.unit))
-    }
-
     fileprivate mutating func add(cardio efforts: [PerformedEffort]) {
         let far = efforts.compactMap { $0.payload.metrics?["distance"] }
         meters = far.reduce(0) { $0 + ($1.bounds("distance")?.lowerBound ?? 0) }
@@ -186,7 +178,7 @@ extension Recap {
         heartRate = seconds > 0 ? Int((read.reduce(0) { $0 + $1.bpm * $1.seconds } / seconds).rounded()) : nil
     }
 
-    private static func most(_ units: [String?]) -> String? {
+    fileprivate static func most(_ units: [String?]) -> String? {
         Dictionary(grouping: units.compactMap { $0 }, by: { $0 }).max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
     }
 }

@@ -40,7 +40,7 @@ The button beside **Swap** opens the exercise's note. It's pink when there is on
 
 A set done one side at a time shows which side to do. The left and the right count as one set.
 
-The last page shows what the workout came to. It comes by itself after the last set. The turtle acts out the total weight as something you can picture, such as an elephant or 10,000 basketballs. A run goes past Titanics. The page lists each exercise beside the last time you did it and says what went up. It adds up everything you've ever lifted. The button at the top right shares a picture. With something left to do the page says how far you are and leads you back to it.
+The last page shows what the workout came to. It comes by itself after the last set. The turtle acts out the total weight as something you can picture, such as an elephant or 10,000 basketballs. Both dumbbells of a pair count. A run goes past Titanics. The page lists each exercise beside the last time you did it and says what went up. It adds up everything you've ever lifted. The button at the top right shares a picture. With something left to do the page says how far you are and leads you back to it.
 
 **Finish** ends the workout. If sets or cardio are still unfinished the app asks first: keep going, or finish anyway. If you changed anything since it was planned the app then asks whether to keep the changes for the coming sessions of the same name.
 

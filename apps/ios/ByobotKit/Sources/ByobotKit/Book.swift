@@ -33,6 +33,8 @@ public struct Book: Sendable {
     public var lastTimes: [String: LastTime]
     /// The equipment a gym can have, in groups.
     public let equipment: [EquipmentGroup]
+    /// The kilograms moved in the working sets of the session you're in.
+    public var lifted = 0.0
     public var health: HealthState
     /// How many records this app couldn't read, such as one holding a number too large for it.
     public var unreadable = 0
@@ -159,7 +161,7 @@ public struct Book: Sendable {
 
     /// What the workout in progress comes to so far.
     public func recap(_ workout: Workout) -> Recap {
-        workout.recap(activeSession.map { efforts(inSession: $0.id) } ?? [], lastTimes: lastTimes)
+        workout.recap(activeSession.map { efforts(inSession: $0.id) } ?? [], lifted: lifted, lastTimes: lastTimes)
     }
 
     /// Working sets per muscle from `since` on: one for each muscle a set mainly works and a half for each it helps.
