@@ -1,5 +1,8 @@
 {
   "name": "Cable Bent Over One Arm Lateral Raise",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "cable",
   "movement_type": "isolation",
   "fatigue": 1,

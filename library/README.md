@@ -21,7 +21,7 @@ One file per activity in `activities/`, named `<id>.json`, holding its activity 
 - Muscles, load types, equipment and `movement_type` (`compound` or `isolation`) come from `vocabulary.json`. Add a new muscle there in sorted order. Add new equipment to its group, with the name the app shows.
 - An exercise on a machine names it in `equipment`, such as `leg_press`. `machine` and `plate_loaded_machine` only say how it's loaded.
 - No muscle is both main and synergist, no two exercises share a name, and empty lists are left out.
-- Tag warmup drills and stretches `mobility`, so they're only swapped for each other. An exercise with no such tag is strength. Tag runs, rides, rows and other machine or outdoor endurance work `cardio`, with no `targets`: it adds no sets to any muscle. Tag one done a side at a time `unilateral`.
+- Tag warmup drills and stretches `mobility`, so they're only swapped for each other. An exercise with no such tag is strength. Tag runs, rides, rows and other machine or outdoor endurance work `cardio`, with no `targets`: it adds no sets to any muscle. Tag one done a side at a time `unilateral`: its reps are each side's. Tag one that uses a single dumbbell or kettlebell, not a pair, `one_weight`.
 - Only add ratings and notes that are your own work.
 
 `cargo test -p byobot-core --test referee library` checks all of this. Then run `cargo xtask gen`, so the iPhone app ships the change.

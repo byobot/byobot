@@ -1,5 +1,9 @@
 {
   "name": "Dumbbell Single Leg Deadlift",
+  "tags": [
+    "one_weight",
+    "unilateral"
+  ],
   "load_type": "dumbbell",
   "movement_type": "compound",
   "fatigue": 4,

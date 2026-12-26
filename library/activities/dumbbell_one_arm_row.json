@@ -1,5 +1,9 @@
 {
   "name": "Dumbbell One Arm Row",
+  "tags": [
+    "one_weight",
+    "unilateral"
+  ],
   "load_type": "dumbbell",
   "equipment": [
     "bench"

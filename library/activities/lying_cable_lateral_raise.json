@@ -1,5 +1,8 @@
 {
   "name": "Lying Cable Lateral Raise",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "cable",
   "movement_type": "isolation",
   "fatigue": 1,

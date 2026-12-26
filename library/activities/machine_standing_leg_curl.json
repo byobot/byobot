@@ -1,5 +1,8 @@
 {
   "name": "Machine Standing Leg Curl",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "machine",
   "equipment": [
     "standing_leg_curl_machine"
