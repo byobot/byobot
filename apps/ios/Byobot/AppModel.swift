@@ -758,17 +758,27 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func setEquipment(_ item: String, has: Bool) {
-        guard let here = book.location(book.currentLocationId)?.id else { return }
-        write { core, _ in try await core.setEquipment(item, has: has, at: here) }
+    @discardableResult
+    func setEquipment(_ items: Set<String>, has: Bool, at gym: String) -> Task<Void, Never> {
+        write { core, _ in try await core.setEquipment(items, has: has, at: gym) }
     }
 
     func setLocation(_ id: String?) {
         write { core, book in try await core.setLocation(id, in: book) }
     }
 
-    func addLocation(name: String) {
-        write { core, book in try await core.addLocation(name: name, in: book) }
+    func addLocation(name: String, equipment: Set<String>) {
+        write { core, book in try await core.addLocation(name: name, equipment: equipment, in: book) }
+    }
+
+    func renameLocation(_ id: String, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        write { core, _ in try await core.renameLocation(id, to: name) }
+    }
+
+    func removeLocation(_ id: String) {
+        write { core, _ in try await core.removeLocation(id) }
     }
 
     func resolve(_ conflict: Conflict, keeping version: Conflict.Version) {

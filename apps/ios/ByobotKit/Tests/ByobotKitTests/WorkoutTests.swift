@@ -208,8 +208,9 @@ final class WorkoutTests: XCTestCase {
         lower.payload.locationId = "home"
         XCTAssertTrue(book.plannedElsewhere(lower))
 
-        XCTAssertEqual(book.activity("pull_up")?.needs, ["pull_up_bar"], "your own body you always have")
-        XCTAssertEqual(book.allEquipment, ["barbell", "cable", "pull_up_bar", "rack"])
+        book = try Fixtures.book(locations: [Location(id: "home", payload: LocationPayload(name: "Home", equipment: []))],
+                                 settings: settings("home"))
+        XCTAssertEqual(book.missing(for: try XCTUnwrap(book.activity("pull_up"))), ["pull_up_bar"], "your own body you always have")
     }
 
     // MARK: Clocks

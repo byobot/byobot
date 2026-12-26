@@ -23,6 +23,8 @@ final class ContractTests: XCTestCase {
                   (event["erased_by"] ?? .null) == .null,
                   let kind = event["record"]?["kind"]?.string, let payload = event["payload"] else { continue }
             let name = item.string("name") ?? kind
+            let coreConvertsIt = kind == "location" && event["kind_version"] == .number(2)
+            if coreConvertsIt { continue }
             switch kind {
             case "activity": try roundTrip(ActivityPayload.self, payload, name)
             case "location": try roundTrip(LocationPayload.self, payload, name)

@@ -412,25 +412,51 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("09 welcome")
     }
 
-    func testAGymHasWhatItsExercisesNeedAndATurnedOffItemStaysOff() {
+    func testAGymListsItsEquipmentAndANewOneStartsWithEverything() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openSettings()
-        XCTAssertEqual(driver.find("gym.menu").label, "Example Gym")
-        let barbell = driver.find("settings.equipment.barbell")
+        driver.tap("settings.gyms")
+        XCTAssertTrue(driver.find("gyms.here").waitForExistence(timeout: 15))
+        driver.shot("12 gyms")
+        driver.tap("gyms.gym.example_gym")
+        let barbell = driver.find("gym.equipment.barbell")
         XCTAssertTrue(barbell.waitForExistence(timeout: 15))
-        XCTAssertEqual(barbell.value as? String, "1", "the sample's squats there need a barbell")
-        XCTAssertEqual(driver.find("settings.equipment.dumbbell").value as? String, "0")
-        driver.shot("12 gym equipment")
-        barbell.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: barbell)
-        wait(for: [off], timeout: 15)
-        driver.closeSettings()
-        driver.openSettings()
-        let again = driver.find("settings.equipment.barbell")
-        XCTAssertTrue(again.waitForExistence(timeout: 15))
-        XCTAssertEqual(again.value as? String, "0", "an item turned off stays off")
-        driver.shot("13 barbell off")
+        XCTAssertTrue(barbell.isSelected)
+        XCTAssertFalse(driver.find("gym.equipment.kettlebell").isSelected)
+        driver.shot("13 a gym")
+        barbell.tap()
+        waitFor("gym.equipment.barbell", selected: false)
+        driver.back(from: "Example Gym")
+        driver.tap("gyms.gym.example_gym")
+        waitFor("gym.equipment.barbell", selected: false)
+        driver.back(from: "Example Gym")
+
+        driver.tap("gyms.add")
+        let name = driver.find("gym.name")
+        XCTAssertTrue(name.waitForExistence(timeout: 15))
+        name.tap()
+        name.typeText("Example Hotel\n")
+        XCTAssertTrue(driver.find("gym.equipment.barbell").isSelected, "a new gym has everything")
+        driver.shot("14 new gym")
+        driver.app.buttons["Hotel"].tap()
+        waitFor("gym.equipment.barbell", selected: false)
+        XCTAssertTrue(driver.find("gym.equipment.dumbbell").isSelected)
+        let find = driver.find("gym.find")
+        find.tap()
+        find.typeText("leg press\n")
+        driver.tap("gym.equipment.leg_press")
+        waitFor("gym.equipment.leg_press", selected: true)
+        driver.shot("15 found and checked")
+        driver.tap("gym.save")
+        XCTAssertTrue(driver.app.staticTexts["Example Hotel"].waitForExistence(timeout: 15))
+        driver.shot("16 the new gym in the list")
+    }
+
+    private func waitFor(_ id: String, selected: Bool) {
+        let state = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == %@", NSNumber(value: selected)),
+                                              object: driver.find(id))
+        wait(for: [state], timeout: 15)
     }
 
     func testAConflictCanBeSettled() {

@@ -147,7 +147,12 @@ final class AppDriver: NSObject {
 
     /// Settings' back button, to the tab it opened from.
     func closeSettings() {
-        app.navigationBars["Settings"].buttons.firstMatch.tap()
+        back(from: "Settings")
+    }
+
+    /// The back button of the page with this title.
+    func back(from title: String) {
+        app.navigationBars[title].buttons.firstMatch.tap()
     }
 
     func shot(_ name: String) {
