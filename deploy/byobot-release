@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# In a clone of the repo: lists what was merged since the last release you signed, then signs the newest main as the
+# next one, for servers that trust your key.
+set -euo pipefail
+
+key=${BYOBOT_RELEASE_KEY:-$HOME/.ssh/byobot-release}
+# macOS signs with a key kept in the Mac's security chip through this library.
+[ "$(uname)" != Darwin ] || export SSH_SK_PROVIDER=/usr/lib/ssh-keychain.dylib
+
+signers=$(mktemp)
+trap 'rm -f "$signers"' EXIT
+echo "byobot $(cat "$key.pub")" >"$signers"
+
+git fetch --quiet --tags --force origin main
+head=$(git rev-parse FETCH_HEAD)
+last=
+for tag in $(git tag --list --merged "$head" --sort=-version:refname); do
+	if git -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/$tag" 2>/dev/null; then
+		last=$tag
+		break
+	fi
+done
+if [ -n "$last" ] && [ "$(git rev-parse "refs/tags/$last^{commit}")" = "$head" ]; then
+	echo "nothing was merged since $last"
+	exit 0
+fi
+git --no-pager log --first-parent --format='%h  %s' "${last:+refs/tags/$last..}$head"
+
+today=$(date +%Y-%m-%d)
+name=$today
+n=1
+while git rev-parse --quiet --verify "refs/tags/$name" >/dev/null; do
+	n=$((n + 1))
+	name=$today.$n
+done
+git -c gpg.format=ssh -c user.signingkey="$key" tag --sign --message "byobot $name" "$name" "$head"
+git push --quiet origin "refs/tags/$name" || {
+	git tag --delete "$name" >/dev/null
+	exit 1
+}
+echo "released $name"
