@@ -82,20 +82,22 @@ private struct ExercisePage: View {
 
     var body: some View {
         let target = self.target
+        let before = rowsBefore(target)
+        let restShown = resting && station.next != nil
         VStack(alignment: .leading, spacing: 14) {
             header
             ScrollViewReader { proxy in
                 List {
-                    ForEach(rowsBefore(target)) { row($0, target: target) }
-                    if resting, station.next != nil {
-                        RestPillRow().plainRow().id("rest")
+                    ForEach(before) { row($0, target: target) }
+                    if restShown {
+                        RestPillRow().cardRow(afterRows: !before.isEmpty).id("rest")
                     }
                     if let clock {
                         ClockPill(clock: clock.phases, startedAt: clock.running.startedAt)
-                            .plainRow()
+                            .cardRow(afterRows: !before.isEmpty || restShown)
                             .id("card")
                     } else if let target {
-                        card(target).plainRow().id("card")
+                        card(target).cardRow(afterRows: !before.isEmpty || restShown).id("card")
                     }
                     ForEach(rowsAfter(target)) { row($0, target: target) }
                     AddRow(title: "Set", action: addSet)
@@ -290,6 +292,8 @@ private struct ExercisePage: View {
                        onNudge: { field, direction in nudge(field, direction, on: slot) },
                        onHeader: editing == nil ? nil : { close() })
             .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
+            .accessibilityElement(children: .contain)
+            .identifier(.workoutSetCard)
     }
 
     @ViewBuilder
@@ -706,6 +710,14 @@ private extension View {
     /// A List row that draws only itself, at the page's margins.
     func plainRow() -> some View {
         listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page + 14))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+
+    /// A card in the page's list, with `Space.m` from the set rows beside it.
+    func cardRow(afterRows: Bool) -> some View {
+        listRowInsets(EdgeInsets(top: afterRows ? Space.m : 0, leading: Space.page,
+                                 bottom: Space.m, trailing: Space.page + 14))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }

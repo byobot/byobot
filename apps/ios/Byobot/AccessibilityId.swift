@@ -110,6 +110,7 @@ enum AccessibilityId: String {
     case workoutNext = "workout.next"
     case workoutPageTitle = "workout.page_title"
     case workoutSetRow = "workout.set_row"
+    case workoutSetCard = "workout.set_card"
     case workoutSetLabel = "workout.set_label"
     case workoutWeight = "workout.weight"
     case workoutReps = "workout.reps"
