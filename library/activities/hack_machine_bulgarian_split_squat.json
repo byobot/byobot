@@ -1,6 +1,9 @@
 {
   "name": "Hack Machine Bulgarian Split Squat",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "hack_squat_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 3,
   "resistance_curve": {

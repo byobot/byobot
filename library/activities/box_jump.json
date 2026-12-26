@@ -1,6 +1,9 @@
 {
   "name": "Box Jump",
   "load_type": "bodyweight",
+  "equipment": [
+    "plyo_box"
+  ],
   "movement_type": "compound",
   "fatigue": 2,
   "resistance_curve": {

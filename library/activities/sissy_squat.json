@@ -1,6 +1,9 @@
 {
   "name": "Sissy Squat",
   "load_type": "machine",
+  "equipment": [
+    "sissy_squat_bench"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

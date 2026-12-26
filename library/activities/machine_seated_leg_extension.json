@@ -1,6 +1,9 @@
 {
   "name": "Machine Seated Leg Extension",
   "load_type": "machine",
+  "equipment": [
+    "leg_extension_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

@@ -1,6 +1,9 @@
 {
   "name": "Glute Ham Raise",
   "load_type": "bodyweight",
+  "equipment": [
+    "glute_ham_bench"
+  ],
   "movement_type": "compound",
   "fatigue": 3,
   "resistance_curve": {

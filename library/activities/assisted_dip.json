@@ -1,6 +1,9 @@
 {
   "name": "Assisted Dip",
   "load_type": "machine",
+  "equipment": [
+    "assisted_pull_up_machine"
+  ],
   "movement_type": "compound",
   "default_metrics": [
     "assistance",

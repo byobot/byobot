@@ -2,8 +2,8 @@
   "name": "EZ Bar Preacher Curl",
   "load_type": "barbell",
   "equipment": [
-    "bench",
-    "ez_bar"
+    "ez_bar",
+    "preacher_bench"
   ],
   "movement_type": "isolation",
   "fatigue": 1,

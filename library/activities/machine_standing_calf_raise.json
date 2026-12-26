@@ -1,6 +1,9 @@
 {
   "name": "Machine Standing Calf Raise",
   "load_type": "machine",
+  "equipment": [
+    "standing_calf_raise_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

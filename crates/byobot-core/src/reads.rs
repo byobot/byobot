@@ -461,9 +461,9 @@ fn kinds(activity: &Value) -> BTreeSet<&str> {
     if kinds.is_empty() { BTreeSet::from(["strength"]) } else { kinds }
 }
 
-/// Its load type and the kit it needs; your own body you always have.
+/// The kit it needs, and its load type when that is equipment itself, such as a barbell.
 fn needs(activity: &Value) -> Vec<String> {
-    let load = activity["load_type"].as_str().filter(|l| *l != "bodyweight");
+    let load = activity["load_type"].as_str().filter(|l| crate::library::equipment().iter().any(|e| e == l));
     let kit = activity["equipment"].as_array().into_iter().flatten().filter_map(Value::as_str);
     load.into_iter().chain(kit).map(String::from).collect()
 }

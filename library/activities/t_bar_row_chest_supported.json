@@ -1,6 +1,9 @@
 {
   "name": "T-Bar Row (Chest Supported)",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "t_bar_row"
+  ],
   "movement_type": "compound",
   "fatigue": 2,
   "resistance_curve": {

@@ -18,7 +18,8 @@ One file per activity in `activities/`, named `<id>.json`, holding its activity 
 ```
 
 - Ids are lowercase with underscores, and never change or go away: plans and logged sets point at them.
-- Muscles, load types, equipment and `movement_type` (`compound` or `isolation`) come from `vocabulary.json`. Add a new name there in sorted order.
+- Muscles, load types, equipment and `movement_type` (`compound` or `isolation`) come from `vocabulary.json`. Add a new muscle there in sorted order. Add new equipment to its group, with the name the app shows.
+- An exercise on a machine names it in `equipment`, such as `leg_press`. `machine` and `plate_loaded_machine` only say how it's loaded.
 - No muscle is both main and synergist, no two exercises share a name, and empty lists are left out.
 - Tag warmup drills and stretches `mobility`, so they're only swapped for each other. An exercise with no such tag is strength. Tag runs, rides, rows and other machine or outdoor endurance work `cardio`, with no `targets`: it adds no sets to any muscle. Tag one done a side at a time `unilateral`.
 - Only add ratings and notes that are your own work.

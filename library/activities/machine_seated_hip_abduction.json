@@ -1,6 +1,9 @@
 {
   "name": "Machine Seated Hip Abduction",
   "load_type": "machine",
+  "equipment": [
+    "hip_abductor_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

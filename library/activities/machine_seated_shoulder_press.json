@@ -1,6 +1,9 @@
 {
   "name": "Machine Seated Shoulder Press",
   "load_type": "machine",
+  "equipment": [
+    "shoulder_press_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 3,
   "resistance_curve": {

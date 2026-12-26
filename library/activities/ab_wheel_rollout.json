@@ -1,6 +1,9 @@
 {
   "name": "Ab Wheel Rollout",
   "load_type": "bodyweight",
+  "equipment": [
+    "ab_wheel"
+  ],
   "movement_type": "isolation",
   "fatigue": 2,
   "resistance_curve": {
