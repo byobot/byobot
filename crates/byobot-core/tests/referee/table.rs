@@ -458,10 +458,31 @@ fn a_location_from_before_version_3_has_everything_but_what_it_lacks() {
         s.store.write(&me, &[change]).unwrap();
     };
     older("home", 1, json!({"name": "Home", "equipment": ["dumbbell"]}));
-    older("example_gym", 2, json!({"name": "Example gym", "equipment": ["cable"], "lacks": ["barbell", "machine"]}));
+    older("example_gym", 2, json!({"name": "Example gym", "equipment": ["cable"], "lacks": ["barbell"]}));
+    older("garage", 1, json!({"name": "Garage", "equipment": ["belt_squat", "bench", "machine"]}));
+    let both = json!(["machine", "plate_loaded_machine"]);
+    older("no_machines", 2, json!({"name": "No machines", "equipment": ["belt_squat"], "lacks": both}));
+    older("no_stacks", 2, json!({"name": "No stacks", "lacks": ["machine"]}));
     let listed = |s: &mut Bench, at: &str| s.run("equipment list", json!({"location": at}));
     assert_eq!(listed(&mut s, "home")["missing"], json!([]));
     assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell"]));
+    let has =
+        |s: &mut Bench, at: &str, item: &str| listed(s, at)["equipment"].as_array().unwrap().iter().any(|e| e == item);
+    assert_eq!(listed(&mut s, "garage")["missing"], json!([]));
+    assert!(has(&mut s, "garage", "belt_squat"), "one the vocabulary doesn't name is kept");
+    assert!(!has(&mut s, "garage", "machine"), "that was a kind of load, not a machine");
+    for (item, at_no_machines, at_no_stacks) in [
+        ("belt_squat", true, false),
+        ("pec_deck", false, false),
+        ("leg_press", false, true),
+        ("hack_squat_machine", false, true),
+        ("smith_machine", true, true),
+        ("lat_pulldown", true, true),
+        ("bench", true, true),
+    ] {
+        assert_eq!(has(&mut s, "no_machines", item), at_no_machines, "{item} with no machines");
+        assert_eq!(has(&mut s, "no_stacks", item), at_no_stacks, "{item} with plate-loaded ones only");
+    }
 
     let renamed = s.run("edit", json!({"kind": "location", "id": "example_gym", "patch": {"name": "The gym"}}));
     let written = s.store.event(renamed["events"][0]["id"].as_str().unwrap()).unwrap().unwrap();
