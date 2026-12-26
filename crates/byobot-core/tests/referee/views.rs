@@ -104,6 +104,46 @@ fn a_warmup_is_a_strength_set_left_out_of_totals() {
 }
 
 #[test]
+fn volume_counts_both_of_a_pair_and_both_sides() {
+    let d = Scratch::new();
+    let mut s = open(&d);
+    let set = |activity: &str, side: Option<&str>| {
+        let mut set = lift(activity, "2026-03-04T10:00:00-05:00", 10, Some(20.0), None, "example_gym");
+        if let Some(side) = side {
+            set.payload["side"] = side.into();
+        }
+        set
+    };
+    let sets = [
+        set("barbell_back_squat", None),
+        set("dumbbell_bench_press", None),
+        set("goblet_squat", None),
+        set("dumbbell_one_arm_row", None),
+        set("dumbbell_one_arm_row", Some("left")),
+        set("cable_one_arm_curl", Some("both")),
+        set("bulgarian_split_squat", None),
+    ];
+    writes::log(&mut s, &me(), &sets).unwrap();
+    let by = "SELECT activity_id, side, load_kg, volume_kg FROM strength_sets ORDER BY activity_id, side";
+    let row = |activity: &str, side: Option<&str>, kg: f64| json!({"activity_id": activity, "side": side, "load_kg": 20.0, "volume_kg": kg});
+    assert_rows(
+        rows(&d, by),
+        json!([
+            row("barbell_back_squat", None, 200.0),
+            row("bulgarian_split_squat", None, 800.0),
+            row("cable_one_arm_curl", Some("both"), 400.0),
+            row("dumbbell_bench_press", None, 400.0),
+            row("dumbbell_one_arm_row", None, 400.0),
+            row("dumbbell_one_arm_row", Some("left"), 200.0),
+            row("goblet_squat", None, 200.0),
+        ]),
+    );
+    assert_rows(rows(&d, "SELECT sum(volume_kg) AS kg FROM exercise_progress"), json!([{"kg": 2600.0}]));
+    let pecs = "SELECT main_volume_kg AS kg FROM weekly_volume_by_muscle WHERE muscle = 'pecs'";
+    assert_rows(rows(&d, pecs), json!([{"kg": 400.0}]));
+}
+
+#[test]
 fn weekly_volume_counts_each_set_for_every_muscle_it_works() {
     let f = fixture();
     let week = |start: &str, muscle: &str, main: i64, synergist: i64, kg: Option<f64>| {
