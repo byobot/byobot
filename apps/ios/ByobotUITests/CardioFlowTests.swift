@@ -62,7 +62,12 @@ final class CardioFlowTests: XCTestCase {
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "cardio.part."))
         XCTAssertEqual(parts.count, 3)
         driver.tap("workout.add_exercise")
-        driver.tap("add.item.steady")
+        XCTAssertTrue(driver.find("add.item.outdoor_run").waitForExistence(timeout: 15))
+        driver.shot("14 add, with every kind of cardio")
+        for cardio in ["outdoor_ride", "outdoor_walk", "treadmill_run", "rower", "exercise_bike"] {
+            XCTAssertTrue(driver.find("add.item.\(cardio)").isEnabled, cardio)
+        }
+        driver.tap("add.item.outdoor_run")
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 4"), object: parts)], timeout: 15)
         driver.app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "cardio.swap.")).firstMatch.tap()
