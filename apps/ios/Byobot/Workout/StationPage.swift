@@ -189,7 +189,8 @@ private struct ExercisePage: View {
             }
             if !superset {
                 Text(meta).foregroundStyle(Style.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .identifier(.workoutPageMeta)
             }
         }
