@@ -12,7 +12,7 @@ final class CardioFlowTests: XCTestCase {
         driver = try AppDriver(self)
     }
 
-    func testATrackSessionFromWarmupToTheSummary() {
+    func testATrackSessionFromWarmupToTheFinish() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
@@ -84,14 +84,41 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("cardio.resume").waitForExistence(timeout: 10))
         driver.shot("16 cardio paused")
         driver.tap("cardio.finish")
+        XCTAssertNotNil(driver.showing("workout.finish"))
+        XCTAssertTrue(driver.find("recap.next").exists, "a way back to the intervals left")
+        driver.shot("17 cardio finish page")
+        driver.tapShowing("workout.finish")
         driver.finishAnywayIfAsked()
         driver.saveChangesSheetFits()
         driver.shot("16 keep the changes?")
         driver.tap("save_changes.once")
-        let heading = driver.find("cardio.summary_heading")
-        XCTAssertTrue(heading.waitForExistence(timeout: 15))
-        driver.shot("17 cardio summary")
-        driver.tap("cardio.summary_done")
+        driver.gone("workout.finish")
+    }
+
+    func testAFinishedTrackSessionSaysHowFarItWent() {
+        driver.launch("sample", dark: true)
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("week")
+        driver.tap("week.session.track_800s")
+        driver.tap("workout.start")
+        driver.tapShowing("cardio.end")
+        for interval in 1...6 {
+            let caption = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label == %@", "INTERVAL \(interval) OF 6 · 800 M"), object: driver.find("cardio.caption"))
+            wait(for: [caption], timeout: 15)
+            driver.tap("cardio.end")
+            if interval < 6 { driver.tap("workout.rest_skip") }
+        }
+        let coolDown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "COOL-DOWN"),
+                                                 object: driver.find("cardio.caption"))
+        wait(for: [coolDown], timeout: 15)
+        driver.tap("cardio.end")
+        XCTAssertNotNil(driver.showing("workout.finish"), "the finish page, by itself")
+        XCTAssertEqual(driver.find("recap.headline").label, "You ran past 18 Titanics.")
+        XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("4,800 m · "), driver.find("recap.totals").label)
+        driver.shot("28 finished track session")
+        driver.tapShowing("workout.finish")
+        XCTAssertTrue(driver.find("settings.open").waitForExistence(timeout: 15), "back where it was opened from")
     }
 
     func testStepsDoneLeaveUntilTheEndOfTheListShows() {
@@ -219,14 +246,12 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("today.continue")
         driver.tap("workout.continue")
         driver.page(to: "workout.finish")
+        XCTAssertTrue(driver.find("recap.totals").label.contains("1 of 6 sets"), driver.find("recap.totals").label)
+        driver.shot("27 mixed finish page")
         driver.tapShowing("workout.finish")
         driver.finishAnywayIfAsked()
         driver.tap("save_changes.once")
-        let sets = driver.find("summary.sets")
-        XCTAssertTrue(sets.waitForExistence(timeout: 15))
-        XCTAssertEqual(sets.label, "1/6")
-        driver.shot("27 mixed summary")
-        driver.tap("summary.close")
+        driver.gone("workout.finish")
     }
 
     func testStartFromOverviewLandsOnTheExerciseAfterLeaving() {

@@ -29,7 +29,7 @@
     },
     {
       "id": "workout",
-      "entry": "Today's Start, or See it first, or a session on the This Week tab. It opens on the overview: the warmup drills, then each exercise, superset or part of the cardio, which you drag to reorder or swipe to delete. Before Start, tap one for its numbers, workout.planned, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page finishes. If sets or cardio are still unfinished, finish.question asks first.",
+      "entry": "Today's Start, or See it first, or a session on the This Week tab. It opens on the overview: the warmup drills, then each exercise, superset or part of the cardio, which you drag to reorder or swipe to delete. Before Start, tap one for its numbers, workout.planned, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page is the finish page. If sets or cardio are still unfinished, finish.question asks first.",
       "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warmup", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.page_meta", "workout.swap", "workout.set_card", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warmup_set", "workout.warmup_sets", "workout.skip_warmup", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.sheet", "save_changes.question", "save_changes.once", "save_changes.save", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "add.cancel"]
     },
     {
@@ -44,8 +44,8 @@
     },
     {
       "id": "cardio",
-      "entry": "The cardio's page in a workout, such as the sample's Track 800s or Run and legs on the This Week tab: the step on its clock, then the steps to come. It starts at once when the workout is only cardio, else on cardio.start or workout.continue. cardio.lifts leads on to the lifts after it. With no lifts it finishes the workout. With a heart rate strap on, strap.now and strap.average show under the clock and strap.bpm at the top of every page. Debug launch strap adds a made-up one, together with sample. The step also shows on the Lock Screen and in the Dynamic Island with End, Pause, Resume, +30s and Skip rest.",
-      "identifiers": ["cardio.start", "cardio.caption", "cardio.clock", "cardio.target_time", "cardio.end", "cardio.pause", "cardio.resume", "cardio.finish", "cardio.done", "cardio.lifts", "cardio.bar", "strap.bpm", "strap.now", "strap.average", "workout.rest", "workout.rest_add", "workout.rest_skip", "cardio.summary_heading", "cardio.summary_heart_rate", "cardio.summary_done", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway"]
+      "entry": "The cardio's page in a workout, such as the sample's Track 800s or Run and legs on the This Week tab: the step on its clock, then the steps to come. It starts at once when the workout is only cardio, else on cardio.start or workout.continue. cardio.lifts leads on to the lifts after it. With no lifts the finish page comes next. With a heart rate strap on, strap.now and strap.average show under the clock and strap.bpm at the top of every page. Debug launch strap adds a made-up one, together with sample. The step also shows on the Lock Screen and in the Dynamic Island with End, Pause, Resume, +30s and Skip rest.",
+      "identifiers": ["cardio.start", "cardio.caption", "cardio.clock", "cardio.target_time", "cardio.end", "cardio.pause", "cardio.resume", "cardio.finish", "cardio.done", "cardio.lifts", "cardio.bar", "strap.bpm", "strap.now", "strap.average", "workout.rest", "workout.rest_add", "workout.rest_skip"]
     },
     {
       "id": "log",
@@ -53,9 +53,9 @@
       "identifiers": ["log.cancel", "log.save", "log.activity_field", "log.notes", "log.add_measure"]
     },
     {
-      "id": "summary",
-      "entry": "Finish, then confirm, at the end of a planned session.",
-      "identifiers": ["summary.sets", "summary.time", "summary.close"]
+      "id": "recap",
+      "entry": "The last page of a workout, reached by swiping up or once its last page is done. The turtle acts out what the workout came to, such as an elephant, basketballs or Titanics, over recap.headline and recap.totals. With sets or cardio left the headline ends in so far, what's left comes first, and recap.next goes back to it. Each exercise and run, recap.item.<id>, shows beside the last time, then the warmup, and with weights everything you've ever lifted. recap.share shares a picture. workout.finish ends the workout. If something is still unfinished, finish.question asks first.",
+      "identifiers": ["recap.headline", "recap.totals", "recap.next", "recap.all_time", "recap.share", "workout.finish", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway"]
     },
     {
       "id": "session",
@@ -159,7 +159,7 @@
     {"prefix": "swap.alternative", "suffix": "the activity id"},
     {"prefix": "log.field", "suffix": "the metric name"},
     {"prefix": "apps.remove", "suffix": "the app's name, lowercase, other characters as underscores"},
-    {"prefix": "summary.exercise", "suffix": "the activity id"},
+    {"prefix": "recap.item", "suffix": "the activity id, or the block id for cardio"},
     {"prefix": "gyms.gym", "suffix": "the gym's id"},
     {"prefix": "gyms.train", "suffix": "the gym's id"},
     {"prefix": "gym.equipment", "suffix": "the equipment id"},
@@ -168,7 +168,6 @@
     {"prefix": "cardio.target", "suffix": "the metric name"},
     {"prefix": "cardio.finished", "suffix": "the step id, the planned effort id and its round"},
     {"prefix": "cardio.upcoming", "suffix": "the step id, the planned effort id and its round"},
-    {"prefix": "cardio.summary_row", "suffix": "the step id, the planned effort id and its round"},
     {"prefix": "strap.found", "suffix": "the strap's name, lowercase, other characters as underscores"},
     {"prefix": "conflict.field", "suffix": "the field name"}
   ],
@@ -185,9 +184,9 @@
         "Tap workout.overview. Tap workout.add_exercise, with add.item.<activity id> for every kind of cardio, then add.item.outdoor_run: a fourth cardio.part.<id> appears.",
         "Tap its cardio.swap.<id>, then swap.alternative.outdoor_walk: the step reads Outdoor Walk.",
         "Swipe that step left and tap workout.delete; workout.undo shows. Tap workout.continue to go back.",
-        "Tap cardio.pause, then cardio.finish. finish.question shows; tap finish.anyway, then save_changes.once. cardio.summary_heading shows; tap cardio.summary_done."
+        "Tap cardio.pause, then cardio.finish: the finish page shows. Tap workout.finish. finish.question shows; tap finish.anyway, then save_changes.once."
       ],
-      "identifiers": ["cardio.part", "workout.planned", "keypad.key", "keypad.done", "workout.start", "cardio.caption", "cardio.end", "workout.rest_add", "workout.rest_skip", "workout.overview", "workout.add_exercise", "add.item", "cardio.swap", "swap.alternative", "workout.delete", "workout.undo", "workout.continue", "cardio.pause", "cardio.finish", "finish.question", "finish.anyway", "save_changes.once", "cardio.summary_heading", "cardio.summary_done"]
+      "identifiers": ["cardio.part", "workout.planned", "keypad.key", "keypad.done", "workout.start", "cardio.caption", "cardio.end", "workout.rest_add", "workout.rest_skip", "workout.overview", "workout.add_exercise", "add.item", "cardio.swap", "swap.alternative", "workout.delete", "workout.undo", "workout.continue", "cardio.pause", "cardio.finish", "recap.next", "workout.finish", "finish.question", "finish.anyway", "save_changes.once"]
     },
     {
       "id": "mixed_workout",
@@ -222,9 +221,9 @@
       "steps": [
         "Launch sample and strap, open the This Week tab, tap week.session.track_800s and workout.start.",
         "strap.bpm shows at the top and strap.now and strap.average under the clock. Tap cardio.end for the first interval.",
-        "Tap cardio.pause and cardio.finish. finish.question shows; tap finish.anyway. The summary has the average heart rate."
+        "Tap cardio.pause and cardio.finish: recap.totals ends with the average heart rate. Tap workout.finish, then finish.anyway."
       ],
-      "identifiers": ["week.session", "workout.start", "strap.bpm", "strap.now", "strap.average", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish", "finish.question", "finish.anyway", "cardio.summary_heading", "cardio.summary_heart_rate"]
+      "identifiers": ["week.session", "workout.start", "strap.bpm", "strap.now", "strap.average", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish", "recap.totals", "workout.finish", "finish.question", "finish.anyway"]
     },
     {
       "id": "lock_screen",
@@ -232,9 +231,9 @@
       "steps": [
         "Launch sample, open the This Week tab, tap week.session.track_800s and workout.start. Tap cardio.end for the first interval.",
         "Lock the phone. The Lock Screen shows the interval's clock and target. Unlock it and hold the Dynamic Island: tap Pause, then Resume, then End interval 1. Rest shows: tap +30s, then Skip rest, and interval 2 starts. On a real iPhone the same buttons work while it's locked.",
-        "Open byobot: cardio.caption says interval 2. Tap cardio.pause and cardio.finish. finish.question shows; tap finish.anyway."
+        "Open byobot: cardio.caption says interval 2. Tap cardio.pause, cardio.finish and workout.finish. finish.question shows; tap finish.anyway."
       ],
-      "identifiers": ["week.session", "workout.start", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish", "finish.question", "finish.anyway"]
+      "identifiers": ["week.session", "workout.start", "cardio.end", "cardio.caption", "cardio.pause", "cardio.finish", "workout.finish", "finish.question", "finish.anyway"]
     },
     {
       "id": "today",
@@ -314,13 +313,12 @@
     },
     {
       "id": "finish_session",
-      "summary": "Finish the session and read the summary.",
+      "summary": "Read what the session came to and finish it.",
       "steps": [
-        "Swipe up to the last page and tap workout.finish. If sets or cardio are still unfinished, finish.question shows: tap finish.keep_going to stay, or finish.anyway to end. If the workout changed since it began, tap save_changes.once to keep the plan as it was, or save_changes.save to keep the changes for its coming sessions.",
-        "The summary shows summary.sets.",
-        "Tap summary.close."
+        "Swipe up to the last page, or log every set and it comes by itself. recap.headline says what you lifted, and recap.item.<id> what each exercise came to.",
+        "Tap workout.finish. If sets or cardio are still unfinished, finish.question shows: tap finish.keep_going to stay, or finish.anyway to end. If the workout changed since it began, tap save_changes.once to keep the plan as it was, or save_changes.save to keep the changes for its coming sessions."
       ],
-      "identifiers": ["workout.finish", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "save_changes.once", "save_changes.save", "summary.sets", "summary.close"]
+      "identifiers": ["workout.finish", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "save_changes.once", "save_changes.save", "recap.headline", "recap.totals", "recap.item", "recap.next", "recap.all_time", "recap.share"]
     },
     {
       "id": "week",
@@ -398,7 +396,7 @@
         "Tap settings.whoop, then whoop.connect: the server's WHOOP page opens in Safari. Come back to the app and to Settings.",
         "Tap settings.account, then account.invite. Type guest into invite.name and tap invite.send: invite.link shows the link."
       ],
-      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "finish.anyway", "save_changes.once", "summary.close", "settings.open", "settings.account", "account.sync", "settings.whoop", "whoop.connect", "account.invite", "invite.name", "invite.send", "invite.link"]
+      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "finish.anyway", "save_changes.once", "settings.open", "settings.account", "account.sync", "settings.whoop", "whoop.connect", "account.invite", "invite.name", "invite.send", "invite.link"]
     }
   ]
 }

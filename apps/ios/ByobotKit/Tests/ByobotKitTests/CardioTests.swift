@@ -158,24 +158,9 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(rest.taken(at: start.addingTimeInterval(400)), 180, "run out, it's the whole rest")
     }
 
-    func testTheSummaryHasEachStepsTimeAndTheIntervalsOnTarget() throws {
-        func done(_ part: String, _ round: Int, _ seconds: Double, bpm: Double? = nil) -> PerformedEffort {
-            var metrics: Metrics = ["duration": .exact(seconds, unit: "s")]
-            if let bpm { metrics["heart_rate"] = .exact(bpm, unit: "/min") }
-            return PerformedEffort(id: "\(part)\(round)", activityId: "outdoor_run", performedAt: "2026-12-22T07:00:00-05:00",
-                                   planned: "sess_track", part: part, round: round, metrics: metrics)
-        }
-        let plan = try self.plan(track(["e_warm": [1: done("e_warm", 1, 600, bpm: 130)],
-                                   "e_800": [1: done("e_800", 1, 228, bpm: 160), 2: done("e_800", 2, 240)]]))
+    func testAPlanSaysHowLongItTakes() throws {
+        let plan = try self.plan(track())
         XCTAssertEqual(plan.estimate, 3042, "each step, an 800 at its slowest, and the rests")
         XCTAssertEqual(plan.steps[1].plan, "800 m · target 3:44–3:52")
-        let summary = CardioSummary(plan: plan)
-        XCTAssertEqual(summary.rows.map(\.title), ["Warmup", "Interval 1", "Interval 2"])
-        XCTAssertEqual(summary.rows.map(\.result), [nil, .onTarget, .slow(8)])
-        XCTAssertEqual(summary.intervalsDone, 2)
-        XCTAssertEqual(summary.intervals, 6)
-        XCTAssertEqual(summary.onTarget.hit, 1)
-        XCTAssertEqual(summary.onTarget.of, 2)
-        XCTAssertEqual(summary.heartRate, 138, "by each step's time, without the one the strap was off for")
     }
 }

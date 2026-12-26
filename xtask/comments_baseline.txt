@@ -16,7 +16,6 @@ apps/ios/Byobot/RootView.swift 2
 apps/ios/Byobot/SessionView.swift 2
 apps/ios/Byobot/SettingsView.swift 2
 apps/ios/Byobot/Style.swift 3
-apps/ios/Byobot/SummaryView.swift 2
 apps/ios/Byobot/TodayView.swift 2
 apps/ios/Byobot/Turtle.swift 2
 apps/ios/Byobot/TurtleMoves.swift 2

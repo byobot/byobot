@@ -94,12 +94,14 @@ final class StationTests: XCTestCase {
         XCTAssertEqual(workout.roundsDone(in: "legs"), 1)
         XCTAssertEqual(workout.glance(rest: nil, clock: nil, heartRate: nil).now.caption, "Set 1 of 2")
 
-        let rows = workout.summary().rows
-        XCTAssertEqual(rows.map(\.exercise.activityId), ["walking_lunge", "barbell_back_squat"])
-        XCTAssertEqual(rows.map { $0.sets.count }, [1, 0])
-        XCTAssertEqual(rows.map(\.exercise.total), [1, 2])
-        XCTAssertEqual(rows.map(\.exercise.plannedActivityId), [nil, "walking_lunge"])
-        XCTAssertEqual(Set(rows.map(\.id)).count, 2)
+        let exercises = workout.exercises
+        XCTAssertEqual(exercises.map(\.total), [1, 2])
+        XCTAssertEqual(exercises.map(\.plannedActivityId), [nil, "walking_lunge"])
+        XCTAssertEqual(Set(exercises.map(\.id)).count, 2)
+        let recap = workout.recap(workout.logged.values.flatMap(\.values), lastTimes: [:])
+        XCTAssertEqual(recap.items.map(\.id), ["walking_lunge", "barbell_back_squat"])
+        XCTAssertEqual(recap.items.map(\.left), [nil, "2 sets left"])
+        XCTAssertEqual(recap.setsDone, 1)
     }
 
     func testSwappingBackPutsTheSetsTogetherAgain() {

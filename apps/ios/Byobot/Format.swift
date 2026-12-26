@@ -19,11 +19,6 @@ enum Format {
             .joined(separator: " · ")
     }
 
-    /// `3 × Reps 5`: the planned effort, with how many sets when there are several.
-    static func plan(_ exercise: Exercise) -> String {
-        (exercise.total > 1 ? "\(exercise.total) × " : "") + metrics(exercise.effort.metrics)
-    }
-
     /// `3 entries`, or `1 entry`.
     static func entries(_ count: some BinaryInteger) -> String {
         count == 1 ? "1 entry" : "\(count) entries"

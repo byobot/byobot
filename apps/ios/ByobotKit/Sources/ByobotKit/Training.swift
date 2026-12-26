@@ -1,4 +1,4 @@
-// Done-as-planned values, +/- nudges, rest and interval clocks, and the session summary.
+// Done-as-planned values, +/- nudges, and rest and interval clocks.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -166,36 +166,5 @@ public struct IntervalClock: Equatable, Sendable {
             if phase.kind == .work, phase.finishesSlot { out.append(phase.slot) }
         }
         return out
-    }
-}
-
-public struct SummaryRow: Identifiable, Equatable, Sendable {
-    public var exercise: Exercise
-    public var sets: [PerformedEffort]
-    public var id: String { exercise.id }
-}
-
-public struct SessionSummary: Equatable, Sendable, Identifiable {
-    public var name: String
-    /// The lifts, with the warmup's drills.
-    public var rows: [SummaryRow]
-    public var cardio: [CardioSummary]
-    public var extras: [PerformedEffort]
-    public var done: Int
-    public var total: Int
-    public var duration: TimeInterval?
-    public var id: String { (rows.map(\.id) + cardio.map(\.id)).joined(separator: ",") + "\(done)" }
-}
-
-extension Workout {
-    public func summary(extras: [PerformedEffort] = [], performed: PerformedSession? = nil) -> SessionSummary {
-        let runs = cardio.map { CardioSummary(plan: $0) }
-        let lifts = Set(stations.filter { $0.kind != .cardio }.flatMap(\.blocks).map(\.id))
-        let rows = exercises.filter { lifts.contains($0.block.id) }.map { exercise in
-            let sets = (logged[exercise.effort.id] ?? [:]).sorted { $0.key < $1.key }.map(\.value)
-            return SummaryRow(exercise: exercise, sets: sets.filter { $0.activityId == exercise.activityId })
-        }
-        return SessionSummary(name: session.name, rows: rows, cardio: runs, extras: extras, done: sets.done,
-                              total: sets.total, duration: performed?.duration)
     }
 }

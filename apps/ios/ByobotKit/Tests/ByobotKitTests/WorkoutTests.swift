@@ -93,7 +93,7 @@ final class WorkoutTests: XCTestCase {
 
     // MARK: Logged sets
 
-    func testLoggedSetsFillTheirSlotsAndTheSummary() throws {
+    func testLoggedSetsFillTheirSlots() throws {
         let upper = try session("sess_upper")
         let slots = try Fixtures.book().workout(upper).slots
         let extra = PerformedEffort(id: "extra", activityId: "face_pull", performedAt: "2026-11-26T08:30:00Z", session: "s")
@@ -108,13 +108,6 @@ final class WorkoutTests: XCTestCase {
         XCTAssertEqual(workout.next?.id, "e_dip:2")
         XCTAssertEqual(workout.slots[0].logged?.id, "p0")
 
-        let summary = workout.summary(extras: book.extras(inSession: "s"), performed: performed)
-        XCTAssertEqual(summary.rows.map(\.exercise.id), ["e_pullup", "e_dip"])
-        XCTAssertEqual(summary.rows[0].sets.map(\.round), [1, 2])
-        XCTAssertEqual(summary.done, 3)
-        XCTAssertEqual(summary.total, 8)
-        XCTAssertEqual(summary.extras.map(\.id), ["extra"])
-        XCTAssertEqual(summary.duration, 45 * 60)
         XCTAssertEqual(book.efforts(inSession: "s").map(\.id), ["p0", "p1", "p2", "extra", "other"], "in the order done")
     }
 

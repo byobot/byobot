@@ -46,9 +46,8 @@ final class FirstWorkoutTests: XCTestCase {
         driver.saveChangesSheetFits()
         driver.shot("6 keep the changes?")
         driver.tap("save_changes.once")
-        XCTAssertTrue(driver.find("summary.close").waitForExistence(timeout: 10), "the session's summary")
+        XCTAssertTrue(driver.find("settings.open").waitForExistence(timeout: 10), "back on Today")
         driver.shot("7 finished")
-        driver.tap("summary.close")
 
         driver.openSettings()
         driver.shot("8 settings")
