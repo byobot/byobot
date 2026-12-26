@@ -44,13 +44,14 @@ struct WorkoutView: View {
                         WorkoutPager(workout: workout, selection: selection, warmupSkipped: $warmupSkipped,
                                      overview: {
                                          overviewOpen = true
-                                         withAnimation(Motion.change) { paging = false }
+                                         paging = false
                                      },
                                      swap: { swapping = $0 }, finish: finish)
                             .transition(workout.onlyCardio ? .opacity : .move(edge: .bottom))
                             .zIndex(1)
                     }
                 }
+                .animation(running ? Motion.change : nil, value: onPages)
                 .sheet(item: $adding) { item in
                     AddSheet(title: item.title(workout), parts: item.parts(model.book, workout)) { picked in
                         item.pick(picked, workout, model)
@@ -102,7 +103,7 @@ struct WorkoutView: View {
         if !onPages { selection.resting = nil }
         selection.show(station ?? selection.id)
         overviewOpen = false
-        withAnimation(Motion.change) { paging = true }
+        paging = true
     }
 
     /// Cardio under way opens on its clock, as does a workout of only cardio, which skips the overview on the way in.
