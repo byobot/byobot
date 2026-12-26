@@ -92,16 +92,16 @@ final class AppDriver: NSObject {
         notify_post(name)
     }
 
-    /// Show Face ID that face once it asks, and see that the app did what it was for.
-    func showFace(file: StaticString = #filePath, line: UInt = #line) {
-        face("match", file: file, line: line)
+    /// Show Face ID that face once `press` makes it ask, and see that the app did what it was for.
+    func showFace(file: StaticString = #filePath, line: UInt = #line, after press: () -> Void) {
+        face("match", file: file, line: line, after: press)
         RunLoop.current.run(until: Date().addingTimeInterval(5))
         XCTAssertFalse(find("alert.ok").exists, message(), file: file, line: line)
     }
 
-    /// Show Face ID another face, and cancel when iOS offers another try.
-    func showAnotherFace(file: StaticString = #filePath, line: UInt = #line) {
-        face("nomatch", file: file, line: line)
+    /// Show Face ID another face once `press` makes it ask, and cancel when iOS offers another try.
+    func showAnotherFace(file: StaticString = #filePath, line: UInt = #line, after press: () -> Void) {
+        face("nomatch", file: file, line: line, after: press)
         let cancel = Self.system.buttons["com.apple.localauthentication.ax.authentication.button.cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 15), "iOS says it's another face", file: file, line: line)
         cancel.tap()
@@ -109,9 +109,20 @@ final class AppDriver: NSObject {
 
     private static let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
-    /// The simulator's Face ID breaks when it's shown a face while it still starts, so this waits until it asks.
-    private func face(_ which: String, file: StaticString, line: UInt) {
-        XCTAssertTrue(Self.system.staticTexts["Face ID"].firstMatch.waitForExistence(timeout: 30), "Face ID asks", file: file, line: line)
+    /// iOS gives up on Face ID when its prompt takes more than 5 seconds to appear, as the first one can on a busy
+    /// simulator. The app must then say that nothing changed, and `press` works the next time.
+    private func face(_ which: String, file: StaticString, line: UInt, after press: () -> Void) {
+        let asks = Self.system.staticTexts["Face ID"].firstMatch
+        let gaveUp = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "nothing changed")).firstMatch
+        press()
+        let deadline = Date().addingTimeInterval(30)
+        while !asks.exists, !gaveUp.exists, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+        if !asks.exists, gaveUp.exists {
+            shot("Face ID never asked")
+            if find("alert.ok").exists { tap("alert.ok") }
+            press()
+        }
+        XCTAssertTrue(asks.waitForExistence(timeout: 30), "Face ID asks", file: file, line: line)
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         notify_post("com.apple.BiometricKit_Sim.pearl.\(which)")
     }
