@@ -140,7 +140,7 @@ extension Workout {
     }
 }
 
-/// What to log for each set not done yet: what you typed or nudged, else the plan.
+/// What to log for each set not done yet: what you typed or nudged, by `draftId`, else the plan.
 public enum Carry {
     /// `drafts` with `metric` set to `value` on `slot`, and on each later set not yet done in `station` that was
     /// planned with the same `metric` as `slot` and is a warmup just when `slot` is. A top set's change leaves the
@@ -154,9 +154,9 @@ public enum Carry {
             if other.id == slot.id { started = true }
             guard started, other.logged == nil, other.activityId == slot.activityId else { continue }
             if other.id != slot.id, other.isWarmup != slot.isWarmup || planned(other)[metric] != before { continue }
-            var metrics = out[other.id] ?? planned(other)
+            var metrics = out[other.draftId] ?? planned(other)
             metrics[metric] = value
-            out[other.id] = metrics
+            out[other.draftId] = metrics
         }
         return out
     }

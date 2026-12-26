@@ -401,7 +401,7 @@ private struct ExercisePage: View {
     }
 
     private func values(_ slot: Slot) -> Metrics {
-        slot.logged?.payload.metrics ?? model.drafts[slot.id] ?? model.book.asPlanned(slot, in: workout)
+        slot.logged?.payload.metrics ?? model.drafts[slot.draftId] ?? model.book.asPlanned(slot, in: workout)
     }
 
     /// What you did in the same set last time here.

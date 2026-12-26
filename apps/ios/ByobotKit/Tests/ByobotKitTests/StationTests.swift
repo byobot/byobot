@@ -144,22 +144,32 @@ final class StationTests: XCTestCase {
         XCTAssertTrue(workout.stations[0].done)
     }
 
+    func testANumberTypedForOneExerciseIsNotTheNextOnes() {
+        let lunge = Block(id: "legs", rounds: 2, efforts: [effort("e", "walking_lunge", reps: 10, load: 12)])
+        let page = workout([lunge]).stations[0]
+        let drafts = Carry.apply("load", .exact(14, unit: "kg"), to: page.slots[0], in: page, drafts: [:]) { $0.effort.metrics ?? [:] }
+        let squat = Block(id: "legs", rounds: 2, efforts: [effort("e", "barbell_back_squat", reps: 10)])
+        let now = swapped([squat], ["e": [1]], as: "walking_lunge", from: ["e": "walking_lunge"])
+        XCTAssertNotNil(drafts[page.slots[1].draftId])
+        XCTAssertNil(drafts[now.stations[1].slots[0].draftId])
+    }
+
     func testAnEditCarriesOnlyToSetsPlannedTheSame() {
         let workout = upper
         let bench = workout.stations[1]
         let planned = { (slot: Slot) in slot.effort.metrics ?? [:] }
         let top = bench.slots[2]
         let heavier = Carry.apply("load", .exact(210, unit: "[lb_av]"), to: top, in: bench, drafts: [:], planned: planned)
-        XCTAssertEqual(Set(heavier.keys), ["top:1"], "a top set's change leaves the back-offs alone")
+        XCTAssertEqual(Set(heavier.keys), ["top:1:barbell_bench_press"], "a top set's change leaves the back-offs alone")
 
         let backOff = bench.slots[3]
         let lighter = Carry.apply("load", .exact(170, unit: "[lb_av]"), to: backOff, in: bench, drafts: [:],
                                   planned: planned)
-        XCTAssertEqual(Set(lighter.keys), ["back:1", "back:2", "back:3"])
-        XCTAssertEqual(lighter["back:3"]?["reps"], .exact(8), "the rest of each set stays as planned")
+        XCTAssertEqual(Set(lighter.keys), Set((1...3).map { "back:\($0):barbell_bench_press" }))
+        XCTAssertEqual(lighter["back:3:barbell_bench_press"]?["reps"], .exact(8), "the rest of each set stays as planned")
 
         let fewer = Carry.apply("reps", .exact(3), to: bench.slots[0], in: bench, drafts: [:], planned: planned)
-        XCTAssertEqual(Set(fewer.keys), ["w1:1"], "warmups keep their own")
+        XCTAssertEqual(Set(fewer.keys), ["w1:1:barbell_bench_press"], "warmups keep their own")
     }
 
     func testEachWayOfPickingEffortSavesRepsInReserve() {

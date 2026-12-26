@@ -598,7 +598,7 @@ final class AppModel: ObservableObject {
             metrics["heart_rate"] = .exact(Double(average), unit: "/min")
         }
         logSlot(slot, metrics: metrics, notes: notes, startedAt: began, endedAt: ended, in: planned)
-        drafts[slot.id] = nil
+        drafts[slot.draftId] = nil
         finishes += 1
         setBegan = ended
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }

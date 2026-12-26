@@ -158,7 +158,7 @@ struct WarmupPage: View {
     private func nudge(_ field: String, _ direction: Int, _ slot: Slot) -> some View {
         Button {
             let next = Nudge.apply(values(slot), field, direction)
-            if let measure = next[field] { model.drafts[slot.id] = values(slot).merging([field: measure]) { $1 } }
+            if let measure = next[field] { model.drafts[slot.draftId] = values(slot).merging([field: measure]) { $1 } }
         } label: {
             Text(direction < 0 ? "−" : "+").font(.title3).foregroundStyle(Style.secondary).frame(width: 40, height: 56)
         }
@@ -172,7 +172,7 @@ struct WarmupPage: View {
     }
 
     private func values(_ slot: Slot) -> Metrics {
-        slot.logged?.payload.metrics ?? model.drafts[slot.id] ?? model.book.asPlanned(slot, in: workout)
+        slot.logged?.payload.metrics ?? model.drafts[slot.draftId] ?? model.book.asPlanned(slot, in: workout)
     }
 
     private func press(_ slot: Slot) {
@@ -197,7 +197,7 @@ struct WarmupPage: View {
     private func set(_ field: String, to value: Double, on slot: Slot) {
         var metrics = values(slot)
         metrics[field] = .exact(value.rounded(), unit: field == "duration" ? "s" : nil)
-        model.drafts[slot.id] = metrics
+        model.drafts[slot.draftId] = metrics
     }
 }
 

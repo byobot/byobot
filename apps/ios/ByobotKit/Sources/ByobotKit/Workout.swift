@@ -25,6 +25,8 @@ public struct Slot: Identifiable, Equatable, Sendable {
     public var activityId: String { logged?.activityId ?? effort.activityId }
     /// It was done as another activity than its exercise is now, as before a swap.
     public var beforeSwap: Bool { activityId != effort.activityId }
+    /// What names the numbers typed for it, which stay with the activity they were typed for.
+    public var draftId: String { "\(id):\(activityId)" }
     public var isTimed: Bool { effort.metrics?["duration"] != nil && effort.metrics?["reps"] == nil }
     /// The side it's done on, when that's one of the two.
     public var side: Side? { effort.side == .left || effort.side == .right ? effort.side : nil }
