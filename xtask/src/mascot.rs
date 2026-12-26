@@ -235,7 +235,13 @@ impl Mascot {
             }
             lines.push("    ]".into());
         }
-        lines.push("}".into());
+        lines.extend([
+            String::new(),
+            "    /// The wordmark, in any one color.".into(),
+            "    static let wordmark: [String] = [".into(),
+        ]);
+        lines.extend(text(&grid(&self.0["wordmark"])?).iter().map(|r| format!("        \"{r}\",")));
+        lines.extend(["    ]".into(), "}".into()]);
         Ok(lines.join("\n") + "\n")
     }
 
