@@ -246,8 +246,7 @@ fn part(shape: Shape, bases: &[Held], now: &[Held], own: usize) -> Combined {
         Shape::Effort if swapped(now) => Err(Clash),
         Shape::Whole => Err(Clash),
         Shape::List => list(bases, now, own),
-        Shape::Equipment if now.iter().all(Option::is_some) => Ok(Some(equipment(bases, now))),
-        Shape::Equipment => Err(Clash),
+        Shape::Equipment => equipment(bases, now),
         _ => fields(shape, bases, now, own),
     }
 }
@@ -268,15 +267,18 @@ fn fields(shape: Shape, bases: &[Held], now: &[Held], own: usize) -> Combined {
     Ok(Some(out.into()))
 }
 
-/// Each item is there unless a version took it out, and also when one added it.
-fn equipment(bases: &[Held], now: &[Held]) -> Value {
+/// Each item is there unless a version took it out, and also when one added it. A version that went back to everything
+/// has no items to combine.
+fn equipment(bases: &[Held], now: &[Held]) -> Combined {
+    let lists: Vec<&Vec<Value>> =
+        now.iter().map(|v| v.and_then(Value::as_array)).collect::<Option<_>>().ok_or(Clash)?;
     let has = |list: &Held, item: &str| list.is_none_or(|l| l.as_array().is_some_and(|l| l.iter().any(|i| i == item)));
-    let listed = now.iter().flatten().flat_map(|l| l.as_array().into_iter().flatten()).filter_map(Value::as_str);
+    let listed = lists.into_iter().flatten().filter_map(Value::as_str);
     let stays = |item: &&str| {
         let was = bases.iter().any(|b| has(b, item));
         if was { now.iter().all(|n| has(n, item)) } else { now.iter().any(|n| has(n, item)) }
     };
-    listed.collect::<BTreeSet<_>>().into_iter().filter(stays).collect()
+    Ok(Some(listed.collect::<BTreeSet<_>>().into_iter().filter(stays).collect()))
 }
 
 /// The ids in a list of blocks or efforts, in order.
