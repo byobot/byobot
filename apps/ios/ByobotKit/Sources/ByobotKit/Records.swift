@@ -42,7 +42,7 @@ extension Record where Payload == EffortPayload {
     public var sessionId: String? { payload.links?.parent(of: "session") }
     public var plannedSessionId: String? { payload.links?.answers?.id }
     public var plannedEffortId: String? { payload.links?.answers?.part }
-    /// A set that counts toward training: not a warm-up, and not skipped or cancelled.
+    /// A set that counts toward training: not a warmup, and not skipped or cancelled.
     public var isWorkingSet: Bool {
         payload.warmup != true && payload.status != .skipped && payload.status != .cancelled
     }

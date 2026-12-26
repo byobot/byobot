@@ -3,14 +3,14 @@
 import ByobotKit
 import SwiftUI
 
-/// Everything in a workout on one screen: the clock once it's started, the warm-up's drills, then each exercise,
+/// Everything in a workout on one screen: the clock once it's started, the warmup's drills, then each exercise,
 /// superset and part of the cardio to change, reorder, swap or take out, and the one big button that starts or takes you
 /// back.
 struct WorkoutOverview: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
     let editable: Bool
-    let warmUpSkipped: Bool
+    let warmupSkipped: Bool
     let open: (String?) -> Void
     let swap: (Swapping) -> Void
     let add: (Adding) -> Void
@@ -25,15 +25,15 @@ struct WorkoutOverview: View {
 
     var body: some View {
         let stations = workout.stations
-        let warmUp = stations.first { $0.kind == .warmUp }
+        let warmup = stations.first { $0.kind == .warmup }
         let rows = workout.rows
         List {
             WorkoutClock(workout: workout)
                 .listRowInsets(EdgeInsets(top: Space.s, leading: Space.page, bottom: 0, trailing: Space.page))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-            if let warmUp {
-                warmUpCard(warmUp)
+            if let warmup {
+                warmupCard(warmup)
             }
             OverviewHeader(title: rows.contains { $0.part != nil } ? "Workout" : "Exercises", trailing: setCount(rows))
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -98,8 +98,8 @@ struct WorkoutOverview: View {
     }
 
     @ViewBuilder
-    private func warmUpCard(_ station: Station) -> some View {
-        OverviewHeader(title: "Warm-up", trailing: drillCount(station)).identifier(.workoutWarmUp)
+    private func warmupCard(_ station: Station) -> some View {
+        OverviewHeader(title: "Warmup", trailing: drillCount(station)).identifier(.workoutWarmup)
         ForEach(Array(station.slots.enumerated()), id: \.element.id) { index, slot in
             DrillRow(workout: workout, slot: slot, first: index == 0, swap: editable ? swap : nil) {
                 if running {
@@ -136,7 +136,7 @@ struct WorkoutOverview: View {
     private func drillCount(_ station: Station) -> String {
         let done = station.slots.filter { $0.logged != nil }.count
         let drills = Format.drills(station.slots.count)
-        if warmUpSkipped && done == 0 { return "Skipped" }
+        if warmupSkipped && done == 0 { return "Skipped" }
         return running ? "\(done)/\(drills)" : drills
     }
 
@@ -148,11 +148,11 @@ struct WorkoutOverview: View {
 
     private func primaryLabel(_ stations: [Station]) -> String {
         guard running else { return model.book.activeSession == nil ? "Start" : "Finish your other workout first" }
-        guard let next = stations.first(where: { !$0.done && !($0.kind == .warmUp && warmUpSkipped) }) else {
+        guard let next = stations.first(where: { !$0.done && !($0.kind == .warmup && warmupSkipped) }) else {
             return "Finish workout"
         }
         let title = WorkoutNames.title(next, in: workout)
-        let name = next.kind == .warmUp ? title.lowercased() : title
+        let name = next.kind == .warmup ? title.lowercased() : title
         return next.started || next.slots.contains { $0.id == timing } ? "Back to \(name)" : "Start \(name)"
     }
 
@@ -174,13 +174,13 @@ private struct WorkoutClock: View {
             let first = workout.onlyCardio ? start : workout.workBegan(clock: model.cardioClock)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(first == nil ? "Warm-up" : "Workout").label().foregroundStyle(Style.tertiary)
+                    Text(first == nil ? "Warmup" : "Workout").label().foregroundStyle(Style.tertiary)
                     Text(Format.clock(context.date.timeIntervalSince(first ?? start)))
                         .font(.system(size: 64, weight: .bold).monospacedDigit())
                         .foregroundStyle(Style.text)
                         .identifier(.workoutClockTotal)
                     if let first, !workout.onlyCardio {
-                        Text("Warm-up \(Format.clock(first.timeIntervalSince(start)))")
+                        Text("Warmup \(Format.clock(first.timeIntervalSince(start)))")
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(Style.secondary)
                     }
@@ -214,7 +214,7 @@ private struct RowView: View {
 
     var body: some View {
         if let part = row.part {
-            let canSwap = swappable && !part.started && !part.steps.contains { $0.id == timing } && !part.steps[0].slot.isWarmUp
+            let canSwap = swappable && !part.started && !part.steps.contains { $0.id == timing } && !part.steps[0].slot.isWarmup
             VStack(spacing: 0) {
                 OverviewRow(number: row.number, name: part.name, meta: part.meta,
                             noted: part.steps.map(\.slot).noted?.notes != nil, done: part.done,
@@ -344,7 +344,7 @@ private struct DrillRow: View {
 enum WorkoutNames {
     static func title(_ station: Station, in workout: Workout) -> String {
         switch station.kind {
-        case .warmUp: "Warm-up"
+        case .warmup: "Warmup"
         case .exercise, .superset: station.activities.map { workout.name($0.id) }.joined(separator: " + ")
         case .cardio: CardioPlan(station, in: workout)?.name ?? ""
         }

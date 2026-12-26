@@ -331,7 +331,7 @@ fn a_swap_then_a_change_reads_as_one_swap_and_one_change() {
 }
 
 #[test]
-fn an_exercise_a_set_and_a_warm_up_drill_can_be_added() {
+fn an_exercise_a_set_and_a_warmup_drill_can_be_added() {
     let mut gym = Gym::new();
     gym.start();
     let targets = json!({"reps": {"value": 12}});
@@ -588,11 +588,11 @@ fn a_changed_note_leaves_alone_a_set_and_a_session_with_another() {
     let on = |id: &str, part: &str, notes: &str| json!({"planned_session": id, "id": part, "notes": notes});
     gym.run(&coach(), "workout change", on(PLAN, "bench", "Elbows in"));
     gym.run(&coach(), "workout change", on(LATER[0], "bench", "Pause at the chest"));
-    let warm_up = json!([{"id": "warm_up", "efforts": [{"id": "warm", "activity_id": "barbell_bench_press",
+    let warmup = json!([{"id": "warmup", "efforts": [{"id": "warm", "activity_id": "barbell_bench_press",
         "warmup": true, "notes": "Just the bar"}]}]);
     let blocks = gym.run(&me(), "list", json!({"kind": "planned_session", "id": PLAN, "detail": "payload"}));
     let blocks = blocks["items"][0]["payload"]["blocks"].as_array().unwrap().clone();
-    let blocks: Vec<Value> = warm_up.as_array().unwrap().iter().cloned().chain(blocks.into_iter().skip(1)).collect();
+    let blocks: Vec<Value> = warmup.as_array().unwrap().iter().cloned().chain(blocks.into_iter().skip(1)).collect();
     gym.run(&coach(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": {"blocks": blocks}}));
 
     gym.start();

@@ -15,7 +15,7 @@ final class NoteFlowTests: XCTestCase {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
         driver.tap("workout.continue")
-        driver.tapShowing("workout.skip_warm_up")
+        driver.tapShowing("workout.skip_warmup")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"))
         driver.shot("60 no note yet")
 

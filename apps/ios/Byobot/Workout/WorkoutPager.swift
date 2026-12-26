@@ -28,7 +28,7 @@ struct WorkoutPager: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
     let selection: PagerSelection
-    @Binding var warmUpSkipped: Bool
+    @Binding var warmupSkipped: Bool
     let overview: () -> Void
     let swap: (Swapping) -> Void
     let finish: () -> Void
@@ -47,7 +47,7 @@ struct WorkoutPager: View {
             GeometryReader { box in
                 if box.size.height > 1 {
                     WorkoutPageStack(workout: workout, selection: selection, height: box.size.height,
-                                     warmUpSkipped: $warmUpSkipped, swap: swap, finish: finish,
+                                     warmupSkipped: $warmupSkipped, swap: swap, finish: finish,
                                      go: { go(after: $0) })
                 }
             }
@@ -186,7 +186,7 @@ private struct WorkoutPageStack: View {
     let workout: Workout
     @ObservedObject var selection: PagerSelection
     let height: CGFloat
-    @Binding var warmUpSkipped: Bool
+    @Binding var warmupSkipped: Bool
     let swap: (Swapping) -> Void
     let finish: () -> Void
     let go: (String) -> Void
@@ -263,7 +263,7 @@ private struct WorkoutPageStack: View {
                        after: after.filter { !$0.done }, next: { go(station.id) }, finish: finish)
         } else {
             StationPage(workout: workout, station: station, resting: restPage == station.id,
-                        warmUpSkipped: $warmUpSkipped, swap: swap, skip: { go(station.id) })
+                        warmupSkipped: $warmupSkipped, swap: swap, skip: { go(station.id) })
         }
     }
 
@@ -277,7 +277,7 @@ private struct WorkoutPageStack: View {
     /// A lift's page has the rest's buttons in its own footer.
     private func restsInBars(on id: String) -> Bool {
         guard restPage == id, let station = workout.stations.first(where: { $0.id == id }) else { return false }
-        return station.kind == .cardio || station.kind == .warmUp
+        return station.kind == .cardio || station.kind == .warmup
     }
 
     /// At the foot of the page `id`: the cardio under way on another, and its rest's buttons.
@@ -354,8 +354,8 @@ private struct FinishPage: View {
     let finish: () -> Void
 
     var body: some View {
-        let allDone = workout.stations.allSatisfy { $0.kind == .warmUp || $0.working.allSatisfy { $0.logged != nil } }
-        let working = workout.stations.filter { $0.kind != .warmUp && $0.kind != .cardio }.flatMap(\.working)
+        let allDone = workout.stations.allSatisfy { $0.kind == .warmup || $0.working.allSatisfy { $0.logged != nil } }
+        let working = workout.stations.filter { $0.kind != .warmup && $0.kind != .cardio }.flatMap(\.working)
         let done = working.filter { $0.logged != nil }
         let volume = done.compactMap { slot -> Double? in
             guard let metrics = slot.logged?.payload.metrics, let reps = metrics["reps"]?.value?.number,

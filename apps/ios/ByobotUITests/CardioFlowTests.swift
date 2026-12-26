@@ -12,7 +12,7 @@ final class CardioFlowTests: XCTestCase {
         driver = try AppDriver(self)
     }
 
-    func testATrackSessionFromWarmUpToTheSummary() {
+    func testATrackSessionFromWarmupToTheSummary() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
@@ -35,10 +35,10 @@ final class CardioFlowTests: XCTestCase {
         let caption = driver.find("cardio.caption")
         XCTAssertTrue(caption.waitForExistence(timeout: 15))
         XCTAssertFalse(driver.find("workout.clock_total").exists, "a cardio-only start opens on the run, not the overview")
-        XCTAssertEqual(caption.label, "WARM-UP")
+        XCTAssertEqual(caption.label, "WARMUP")
         assertStopwatchOnTheRight()
         XCTAssertEqual(driver.find("cardio.target.pace").label, "PACE, 8:51 / mi")
-        driver.shot("11 cardio warm-up")
+        driver.shot("11 cardio warmup")
         driver.tap("cardio.end")
         let interval = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 1 OF 5 · 800 M"),
                                                  object: caption)
