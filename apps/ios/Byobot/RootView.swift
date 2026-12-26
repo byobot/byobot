@@ -46,7 +46,7 @@ private struct EraseAlert: View {
             Button("Erase", role: .destructive) { model.eraseHere() }.identifier(.eraseConfirm)
             Button("Not now", role: .cancel) {}.identifier(.eraseLater)
         } message: {
-            Text("Your server erased \(model.erasing == 1 ? "it" : "them") for good. If that wasn't you, choose Not now, then start your server copy again from this phone in Settings.")
+            Text("Your server erased \(model.erasing == 1 ? "it" : "them") for good. If that wasn't you, choose Not now, then Restart the server's copy on the Account page in Settings.")
         }
     }
 }
