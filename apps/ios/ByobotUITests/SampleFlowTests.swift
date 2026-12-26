@@ -80,6 +80,49 @@ final class SampleFlowTests: XCTestCase {
                         "the next page's name still moves the pager")
     }
 
+    func testTheSetCardKeepsClearOfTheSetList() throws {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        XCTAssertTrue(driver.find("workout.warm_up").waitForExistence(timeout: 15))
+        driver.tap("workout.continue")
+        driver.tapShowing("workout.timer")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
+                        "the squat page once the warm-up is done")
+        driver.shot("04 card above the set list")
+        try assertCardClear(below: setRow(2))
+        logAndSkipRest()
+        driver.shot("04 card between logged and remaining sets")
+        try assertCardClear(above: setRow(1, logged: true), below: setRow(3))
+        logAndSkipRest()
+        driver.shot("04 card above + Set")
+        let add = try XCTUnwrap(driver.showing("workout.add_set")).frame
+        try assertCardClear(above: setRow(2, logged: true), below: add)
+    }
+
+    private func logAndSkipRest() {
+        driver.tapShowing("workout.log_set")
+        driver.tapShowing("workout.effort.solid")
+        XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 10))
+        driver.tap("workout.rest_skip")
+        driver.gone("workout.rest")
+    }
+
+    /// The squat's row for `set`. Only its text can be found, which sits in the middle of the row.
+    private func setRow(_ set: Int, logged: Bool = false) throws -> CGRect {
+        let text = try XCTUnwrap(driver.showing("workout.set_row.demo_lower_squat_\(set)"), "set \(set)").frame
+        let height: CGFloat = logged ? 36 : 42
+        return CGRect(x: text.minX, y: text.midY - height / 2, width: text.width, height: height)
+    }
+
+    /// The set card keeps `Space.m` from the row above it and the one below.
+    private func assertCardClear(above: CGRect? = nil, below: CGRect) throws {
+        let card = try XCTUnwrap(driver.showing("workout.set_card")).frame
+        if let above {
+            XCTAssertGreaterThanOrEqual(card.minY - above.maxY, 11.5, "\(above) to the card: \(card)")
+        }
+        XCTAssertGreaterThanOrEqual(below.minY - card.maxY, 11.5, "the card to \(below): \(card)")
+    }
+
     func testEachPageComesToRestWhereASwipeLeavesIt() throws {
         continueAfterFailure = true
         driver.launch("sample", dark: true)
