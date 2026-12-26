@@ -27,9 +27,9 @@ enum Adding: String, Identifiable {
             if !recent.contains(effort.activityId) { recent.append(effort.activityId) }
         }
         let item = { (a: Activity) -> AddSheet.Item in
-            let missing = a.needs.filter { !(book.gym?.has($0) ?? true) }
+            let missing = book.missing(for: a)
             return AddSheet.Item(id: a.id, name: a.name,
-                                 detail: missing.isEmpty ? "" : "Needs " + missing.map(Format.words).joined(separator: ", "),
+                                 detail: missing.isEmpty ? "" : "Needs " + missing.map(book.equipmentName).joined(separator: ", "),
                                  available: missing.isEmpty)
         }
         let recents = recent.compactMap(book.activity).filter(fits).prefix(5).map(item)

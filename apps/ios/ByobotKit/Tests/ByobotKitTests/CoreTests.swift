@@ -39,7 +39,11 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(book.efforts.count, 3)
         XCTAssertEqual(book.location("example_gym")?.name, "Example Gym")
         XCTAssertEqual(book.currentLocationId, "example_gym")
-        XCTAssertEqual(book.gym?.equipment, ["barbell", "rack"], "what the sample's squats and deadlifts there need")
+        let gym = try XCTUnwrap(book.location("example_gym"))
+        XCTAssertTrue(book.equipment(at: gym).isStrictSubset(of: book.everyEquipment))
+        for id in Set(book.plannedSessions.flatMap(\.blocks).flatMap(\.efforts).map(\.activityId)) {
+            XCTAssertEqual(try book.missing(for: XCTUnwrap(book.activity(id))), [], "the sample's gym fits its plan: \(id)")
+        }
         let named = book.efforts.map { $0.activityId } + book.plannedSessions.flatMap { $0.blocks.flatMap(\.efforts) }.map(\.activityId)
         XCTAssertEqual(named.filter { book.activity($0) == nil }, [], "every activity is in the library")
         let track = try XCTUnwrap(book.plannedSessions.first { $0.name == "Track 800s" })
@@ -119,28 +123,72 @@ final class CoreTests: XCTestCase {
 
     func testLocationsAndTheirEquipment() async throws {
         let core = try open()
-        try await core.addLocation(name: " Home Gym ", in: try await core.book())
-        try await core.addLocation(name: "home gym!", in: try await core.book())
         var book = try await core.book()
+        let groups = book.equipment
+        XCTAssertEqual(groups.first { $0.name == "Leg machines" }?.items.first, Equipment(id: "leg_press", name: "Leg press"))
+        try await core.addLocation(name: " Home Gym ", equipment: GymStart.home.equipment(of: groups), in: book)
+        book = try await core.book()
+        try await core.addLocation(name: "home gym!", equipment: GymStart.full.equipment(of: groups), in: book)
+        book = try await core.book()
         XCTAssertEqual(book.locations.map(\.id).sorted(), ["home_gym", "home_gym_2"])
         XCTAssertEqual(book.location("home_gym")?.name, "Home Gym")
         XCTAssertEqual(book.pickedLocationId, "home_gym_2", "where you are from now on")
 
-        XCTAssertEqual(book.gym?.equipment, nil, "nothing known, so everything counts")
-        XCTAssertTrue(book.gym?.has("barbell") ?? false)
+        let there = { (book: Book, id: String) in try book.equipment(at: XCTUnwrap(book.location(id))) }
+        XCTAssertEqual(try there(book, "home_gym"), ["band", "bench", "dumbbell", "pull_up_bar"])
+        XCTAssertEqual(try there(book, "home_gym_2"), book.everyEquipment)
+        let legPress = try XCTUnwrap(book.activity("machine_leg_press"))
+        XCTAssertEqual(book.missing(for: legPress), [])
 
-        try await core.setEquipment("cable", has: true, at: "home_gym_2")
-        try await core.setEquipment("barbell", has: false, at: "home_gym_2")
+        try await core.setEquipment(["leg_press", "cable"], has: false, at: "home_gym_2")
+        try await core.setEquipment(["cable"], has: true, at: "home_gym_2")
         book = try await core.book()
-        XCTAssertEqual(book.location("home_gym_2")?.payload.equipment, ["cable"])
-        XCTAssertEqual(book.gym?.lacks, ["barbell"])
-        XCTAssertEqual(book.gym?.has("cable"), true)
-        XCTAssertEqual(book.gym?.has("barbell"), false)
-        XCTAssertTrue(book.gym?.items(book).contains("barbell") ?? false, "what it lacks stays listed")
+        XCTAssertEqual(try there(book, "home_gym_2"), book.everyEquipment.subtracting(["leg_press"]))
+        XCTAssertEqual(book.missing(for: legPress), ["leg_press"])
+        XCTAssertEqual(book.equipmentName("leg_press"), "Leg press")
+        let swaps = try await core.alternatives(to: "hack_squat", at: "home_gym_2", limit: 100)
+        XCTAssertEqual(swaps.first { $0.id == "machine_leg_press" }?.missingEquipment, ["leg_press"])
 
-        try await core.setLocation(nil, in: book)
+        try await core.renameLocation("home_gym_2", to: "Garage")
+        try await core.removeLocation("home_gym")
         book = try await core.book()
-        XCTAssertNil(book.gym)
+        XCTAssertEqual(book.locations.map(\.name), ["Garage"])
+        XCTAssertEqual(try there(book, "home_gym_2"), book.everyEquipment.subtracting(["leg_press"]))
+        try await core.removeLocation("home_gym_2")
+        book = try await core.book()
+        XCTAssertNil(book.currentLocationId)
+        XCTAssertEqual(book.missing(for: legPress), [], "with no gym picked nothing is missing")
+    }
+
+    func testAPlannedSessionStartsAfterItsGymIsRemoved() async throws {
+        let core = try open()
+        try await core.addLocation(name: "Gym", equipment: [], in: try await core.book())
+        let press = PlannedEffort(id: "press", activityId: "machine_leg_press")
+        let today = PlannedSessionPayload(time: RecordTime(start: LocalDate.today() + "T00:00:00"), name: "Legs",
+                                          locationId: "gym", blocks: [Block(id: "legs", efforts: [press])])
+        try await core.run("log", ["kind": "planned_session", "payload": try JSONValue.of(today)])
+        try await core.removeLocation("gym")
+        var book = try await core.book()
+        try await core.start(try XCTUnwrap(book.plannedSessions.first), in: book)
+        book = try await core.book()
+        XCTAssertNotNil(book.activeSession)
+        XCTAssertNil(book.activeSession?.locationId)
+    }
+
+    func testAnOwnActivitysEquipmentIsListedToo() async throws {
+        let core = try open()
+        try await core.run("log", ["kind": "activity", "id": "x.sled_push",
+                                   "payload": .object(["name": "Sled Push", "equipment": .array(["push_sled"])])])
+        let book = try await core.book()
+        XCTAssertEqual(book.equipment.last, EquipmentGroup(name: "Yours", items: [Equipment(id: "push_sled", name: "push sled")]))
+        XCTAssertTrue(book.everyEquipment.contains("push_sled"))
+    }
+
+    func testFindingEquipment() throws {
+        let legs = EquipmentGroup(name: "Leg machines", items: [Equipment(id: "a", name: "Leg press"), Equipment(id: "b", name: "Hack squat machine")])
+        XCTAssertEqual(legs.matching(" squat ")?.items.map(\.id), ["b"])
+        XCTAssertEqual(legs.matching("leg mach"), legs)
+        XCTAssertNil(legs.matching("rower"))
     }
 
     func testASwapAndAMoveInTheWorkoutGoInTheLogbook() async throws {

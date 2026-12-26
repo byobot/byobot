@@ -31,8 +31,8 @@ public struct Book: Sendable {
     public var highestHeartRate: Double?
     /// The last time you did each activity of the session you're in, before it started.
     public var lastTimes: [String: LastTime]
-    /// The equipment where you are; nil until you pick a gym.
-    public var gym: GymEquipment?
+    /// The equipment a gym can have, in groups.
+    public let equipment: [EquipmentGroup]
     public var health: HealthState
     /// How many records this app couldn't read, such as one holding a number too large for it.
     public var unreadable = 0
@@ -42,7 +42,7 @@ public struct Book: Sendable {
                 settings: [String: JSONValue] = [:], plannedSessions: [PlannedSession] = [],
                 sessions: [PerformedSession] = [], efforts: [PerformedEffort] = [], conflicts: [Conflict] = [],
                 swappedFrom: [String: String] = [:], lastTimes: [String: LastTime] = [:],
-                gym: GymEquipment? = nil, health: HealthState = HealthState()) {
+                equipment: [EquipmentGroup] = [], health: HealthState = HealthState()) {
         self.generation = generation
         self.activities = activities
         self.locations = locations
@@ -55,7 +55,7 @@ public struct Book: Sendable {
         self.conflicts = conflicts
         self.swappedFrom = swappedFrom
         self.lastTimes = lastTimes
-        self.gym = gym
+        self.equipment = Self.equipment(equipment, and: activities)
         self.health = health
         byId = Dictionary(activities.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -66,9 +66,6 @@ public struct Book: Sendable {
 
     /// The activity's name, else its id.
     public func name(of id: String) -> String { activity(id)?.name ?? id }
-
-    /// Every load type and piece of kit the activities need, sorted.
-    public var allEquipment: [String] { Set(activities.flatMap(\.needs)).sorted() }
 
     // MARK: Plan
 
@@ -195,36 +192,13 @@ public struct Book: Sendable {
 
 }
 
-/// The equipment at a gym, as `equipment list` counts it from what you said and the exercises planned or done there.
-public struct GymEquipment: Decodable, Equatable, Sendable {
-    /// What counts as there; nil means nothing is known, so everything counts.
-    public var equipment: [String]?
-    public var inferred: [Inferred]
-    public var lacks: [String]
-
-    public struct Inferred: Decodable, Equatable, Sendable {
-        public var equipment: String
-        public var activities: [String]
-    }
-
-    public func has(_ item: String) -> Bool { equipment?.contains(item) ?? true }
-
-    /// It counts because an exercise there needs it.
-    public func inferred(_ item: String) -> Bool { inferred.contains { $0.equipment == item } }
-
-    /// Every item to show: what the activities need, and what the gym has or lacks.
-    public func items(_ book: Book) -> [String] {
-        Set(book.allEquipment).union(equipment ?? []).union(lacks).sorted()
-    }
-}
-
 extension Book {
-    /// The other cardio activities, by name, with the equipment each needs that this gym lacks.
+    /// The other cardio activities, by name, with the equipment each needs that this gym doesn't have.
     public func cardioSwaps(for activityId: String) -> [Alternative] {
         activities.filter { $0.isCardio && $0.id != activityId }
             .sorted { $0.name < $1.name }
             .map { a in
-                Alternative(id: a.id, name: a.name, targets: nil, missingEquipment: a.needs.filter { !(gym?.has($0) ?? true) })
+                Alternative(id: a.id, name: a.name, targets: nil, missingEquipment: missing(for: a))
             }
     }
 }
@@ -234,7 +208,7 @@ public struct Alternative: Decodable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var targets: Targets?
-    /// Equipment it needs that you said you don't have.
+    /// The equipment it needs that this gym doesn't have.
     public var missingEquipment: [String]
 
     enum CodingKeys: String, CodingKey {

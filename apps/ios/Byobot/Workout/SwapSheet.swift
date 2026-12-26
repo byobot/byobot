@@ -95,7 +95,7 @@ struct SwapSheet: View {
         let last = model.book.lastTime(alternative.id)
         let detail = alternative.missingEquipment.isEmpty
             ? last.sets.first.map { Self.text($0) } ?? ""
-            : "Needs " + alternative.missingEquipment.map(Format.words).joined(separator: ", ")
+            : "Needs " + alternative.missingEquipment.map(model.book.equipmentName).joined(separator: ", ")
         return VStack(alignment: .leading, spacing: 3) {
             Text(alternative.name).foregroundStyle(Style.text)
             if !detail.isEmpty {
