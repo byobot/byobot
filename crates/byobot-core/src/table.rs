@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
+use crate::combine;
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::error::{Error, Result, invalid};
 use crate::live;
@@ -572,10 +573,22 @@ fn table() -> Vec<Command> {
             |store, _, args| {
                 let found =
                     store.conflicts(args.text("kind").unwrap_or_default(), args.text("id").unwrap_or_default())?;
-                let items: Vec<Value> =
-                    found.into_iter().map(|(r, v)| json!({"kind": r.kind, "id": r.id, "versions": v})).collect();
+                let mut items: Vec<Value> = vec![];
+                for (r, versions) in found {
+                    let mut item = json!({"kind": r.kind, "id": r.id, "versions": versions});
+                    if r.kind == combine::KIND
+                        && let Some(notes) = combine::differing_notes(store, &r.id)?
+                    {
+                        item["differing_notes"] = json!(notes);
+                    }
+                    items.push(item);
+                }
                 Ok(untrusted(json!({"count": items.len(), "items": items}), &["items"]))
             },
+        )
+        .about(
+            "A planned session whose versions differ in exercises' notes alone has differing_notes, by effort id. \
+             `workout change` picks one.",
         )
         .on_server(),
         command(

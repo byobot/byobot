@@ -265,7 +265,7 @@ pub fn now(store: &Store) -> Result<Value> {
         .map(|r| (text(&r["id"]), r["name"].clone()))
         .collect();
     let mut plan = current["payload"].clone();
-    let mut differing = combine::differing_notes(store, &rid)?;
+    let mut differing = combine::differing_notes(store, &rid)?.unwrap_or_default();
     for e in efforts_mut(&mut plan) {
         let (id, activity) = (text(&e["id"]), text(&e["activity_id"]));
         e["name"] = names.get(&activity).cloned().unwrap_or(Value::Null);

@@ -23,8 +23,8 @@ public struct Book: Sendable {
     public var swappedFrom: [String: String]
     /// The workout in progress changed since it started: a swap, a move, an exercise added or taken out.
     public var changedSinceStart = false
-    /// Each planned effort of the workout in progress that two writers gave different notes at once, to those notes.
-    public var differingNotes: [String: [NoteChoice]] = [:]
+    /// The notes to pick between that two writers gave an exercise at once, by planned session and planned effort.
+    public var differingNotes: [String: [String: [NoteChoice]]] = [:]
     /// The blocks of each session you changed before starting it, as they were planned.
     public var asPlanned: [String: [Block]] = [:]
     /// The highest heart rate of your workouts in the last year, during a workout; nil with none read.
@@ -96,6 +96,11 @@ public struct Book: Sendable {
             if let activity = planned[effort.id], activity != effort.activityId { out[effort.id] = activity }
         }
         return out
+    }
+
+    /// The notes to pick between for a planned effort of a planned session; nil when it has one or none.
+    public func differingNotes(for effortId: String, in planned: String) -> [NoteChoice]? {
+        differingNotes[planned]?[effortId]
     }
 
     /// The session isn't what was planned any more, by a change before or after its start. A note is no such change.

@@ -113,13 +113,15 @@ public actor Core {
         if let answered, !planned.contains(where: { $0.id == answered }) {
             planned += try list("planned_session", ["id": .string(answered)])
         }
+        let conflicts = try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items
         var book = Book(
             generation: generation, activities: try list("activity"), locations: try list("location"),
             settings: Dictionary(settings.map { ($0.id, $0.value) }, uniquingKeysWith: { a, _ in a }),
             plannedSessions: planned, sessions: sessions, efforts: try list("effort", ["since": day(-30)]),
-            conflicts: try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items
-                .filter { !$0.onlyNotesDiffer },
+            conflicts: conflicts.filter { $0.differingNotes == nil },
             health: prefs.health)
+        book.differingNotes = Dictionary(conflicts.compactMap { c in c.differingNotes.map { (c.recordId, $0) } },
+                                         uniquingKeysWith: { a, _ in a })
         book.asPlanned = prefs.asPlanned ?? [:]
         book.unreadable = unreadable
         if let here = book.location(book.currentLocationId) {
@@ -129,7 +131,6 @@ public actor Core {
             let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
             book.swappedFrom = now.swappedFrom
             book.changedSinceStart = (now.changes ?? []).contains { !$0.onlyNotes }
-            book.differingNotes = now.differingNotes
             book.highestHeartRate = try highestHeartRate(since: LocalDate.adding(days: -365))
             for id in Set(book.workout(planned).slots.map(\.activityId)) {
                 book.lastTimes[id] = try lastTime(id, at: book.currentLocationId, before: active.startedAt)
@@ -529,11 +530,9 @@ private struct WorkoutNow: Decodable {
     struct Effort: Decodable {
         var id: String
         var plannedActivityId: String?
-        var differingNotes: [NoteChoice]?
         enum CodingKeys: String, CodingKey {
             case id
             case plannedActivityId = "planned_activity_id"
-            case differingNotes = "differing_notes"
         }
     }
     struct Change: Decodable {
@@ -552,16 +551,11 @@ private struct WorkoutNow: Decodable {
         case changes
     }
 
-    private var efforts: [Effort] { (plannedSession?.blocks ?? []).flatMap(\.efforts) }
-
     /// Each planned effort swapped since the workout started, to the activity it started with.
     var swappedFrom: [String: String] {
-        Dictionary(efforts.compactMap { e in e.plannedActivityId.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
-    }
-
-    /// The notes to pick between, by planned effort.
-    var differingNotes: [String: [NoteChoice]] {
-        Dictionary(efforts.compactMap { e in e.differingNotes.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        let efforts = (plannedSession?.blocks ?? []).flatMap(\.efforts)
+        return Dictionary(efforts.compactMap { e in e.plannedActivityId.map { (e.id, $0) } },
+                          uniquingKeysWith: { a, _ in a })
     }
 }
 

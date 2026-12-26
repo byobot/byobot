@@ -31,30 +31,3 @@ extension [Block] {
         }
     }
 }
-
-extension Conflict {
-    /// The versions differ only in exercises' notes, which you pick between on the exercise's page.
-    var onlyNotesDiffer: Bool {
-        guard kind == "planned_session", versions.allSatisfy({ $0.payload != nil }) else { return false }
-        return Set(versions.map { $0.payload?.withoutNotes }).count == 1
-    }
-}
-
-private extension JSONValue {
-    /// A planned session without its exercises' notes.
-    var withoutNotes: JSONValue {
-        mapping("blocks") { $0.mapping("efforts") { $0.dropping("notes") } }
-    }
-
-    func mapping(_ key: String, _ change: (JSONValue) -> JSONValue) -> JSONValue {
-        guard case .object(var fields) = self, case .array(let items)? = fields[key] else { return self }
-        fields[key] = .array(items.map(change))
-        return .object(fields)
-    }
-
-    func dropping(_ key: String) -> JSONValue {
-        guard case .object(var fields) = self else { return self }
-        fields[key] = nil
-        return .object(fields)
-    }
-}
