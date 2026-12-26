@@ -37,30 +37,57 @@ public struct WeekProgress: Equatable, Sendable {
 }
 
 extension Workout {
-    /// Exercises in the order you'll do them, in runs that share a block. A run of two or more is a superset.
-    public var groups: [[Exercise]] {
-        var out: [[Exercise]] = []
-        for exercise in exercises {
-            if exercise.block.efforts.count > 1, let last = out.last?.last, last.block.id == exercise.block.id {
-                out[out.count - 1].append(exercise)
-            } else {
-                out.append([exercise])
+    /// Each exercise's sets in the order you'll do them, warmup sets only where it has no others: a drill, an exercise or
+    /// a part of the cardio on its own, and the exercises of a superset together.
+    public var groups: [[[Slot]]] {
+        stations.flatMap { station -> [[[Slot]]] in
+            switch station.kind {
+            case .warmup: station.slots.sets.map { [$0] }
+            case .exercise: [[station.slots.counted]]
+            case .superset: [station.activities.map { item in station.slots.filter { $0.activityId == item.id }.counted }]
+            case .cardio: (CardioPlan(station, in: self)?.parts ?? []).map { [$0.steps.map(\.slot)] }
             }
         }
-        return out
     }
 }
 
-extension Exercise {
-    /// `4 × 6`, `2 × 60 s` or `1 set`: how many sets, and the reps or time in each.
-    public var sets: String {
-        let metrics = effort.metrics ?? [:]
-        guard let each = metrics["reps"] ?? metrics["duration"] ?? metrics["distance"] else {
-            return "\(total) set\(total == 1 ? "" : "s")"
-        }
-        return "\(total) × \(each.display)"
+extension Sequence where Element == Slot {
+    /// The working sets, or the warmup's when there are no others.
+    public var counted: [Slot] {
+        let working = filter { !$0.isWarmup }
+        return working.isEmpty ? Array(self) : working
     }
 
-    /// The planned load, such as `100 kg`, or nil.
-    public var load: String? { effort.metrics?["load"]?.display }
+    /// The reps of each set: `5`, `5–8` when every set has the range, or `10, 8, 6` when they differ. Nil without any.
+    public var reps: String? {
+        let all = each { $0["reps"] }
+        return Set(all).count > 1 ? all.joined(separator: ", ") : all.first
+    }
+
+    /// `4 × 6`, `2 × 60 s`, `1 × 5, 3 × 8`, `10, 8, 6` or `1 set`: how many sets, and the reps or time in each.
+    public var amount: String {
+        let all = each { $0["reps"] ?? $0["duration"] ?? $0["distance"] }
+        guard !all.isEmpty else { return "\(sets.count) set\(sets.count == 1 ? "" : "s")" }
+        let runs = all.reduce(into: [(target: String, count: Int)]()) { out, target in
+            if out.last?.target == target { out[out.count - 1].count += 1 } else { out.append((target, 1)) }
+        }
+        return runs.count > 1 && runs.count == all.count ? all.joined(separator: ", ")
+            : runs.map { "\($0.count) × \($0.target)" }.joined(separator: ", ")
+    }
+
+    /// The planned load, `100 kg`, or `60–80 kg` when the sets' differ. Nil without one.
+    public var load: String? {
+        let loads = compactMap { $0.effort.metrics?["load"] }
+        let ranges = loads.compactMap(\.range)
+        guard Set(loads.map(\.display)).count > 1, Set(loads.map(\.unit)).count == 1,
+              let low = ranges.map(\.lowerBound).min(), let high = ranges.map(\.upperBound).max() else {
+            return loads.first?.display
+        }
+        return Measure(min: low, max: high, unit: loads[0].unit).display
+    }
+
+    /// `target` of each set in order.
+    private func each(_ target: (Metrics) -> Measure?) -> [String] {
+        sets.compactMap { target($0[0].effort.metrics ?? [:])?.display }
+    }
 }

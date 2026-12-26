@@ -351,6 +351,17 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("74 summary after the swap")
     }
 
+    func testSetsWithDifferentRepsReadInOrder() {
+        driver.launch("sample")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("week")
+        driver.tap("week.session.upper_body")
+        let curls = driver.find("workout.exercise.demo_upper_curls")
+        XCTAssertTrue(curls.waitForExistence(timeout: 15))
+        XCTAssertTrue(curls.label.contains("3 sets · 10, 8, 6 reps"), curls.label)
+        driver.shot("19 reps of each set")
+    }
+
     func testTheWeekAndProgressShowTheSample() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
