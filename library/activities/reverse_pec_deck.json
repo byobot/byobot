@@ -1,6 +1,9 @@
 {
   "name": "Reverse Pec Deck",
   "load_type": "machine",
+  "equipment": [
+    "pec_deck"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

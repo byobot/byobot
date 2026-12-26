@@ -1,6 +1,9 @@
 {
   "name": "Machine Lat Pullover",
   "load_type": "machine",
+  "equipment": [
+    "lat_pullover_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

@@ -1,6 +1,9 @@
 {
   "name": "Plate-Loaded Chest Press",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "chest_press_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 2,
   "resistance_curve": {

@@ -1,6 +1,9 @@
 {
   "name": "Roman Chair Leg Raise",
   "load_type": "bodyweight",
+  "equipment": [
+    "captains_chair"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

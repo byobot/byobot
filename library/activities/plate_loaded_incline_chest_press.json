@@ -1,6 +1,9 @@
 {
   "name": "Plate-Loaded Incline Chest Press",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "incline_chest_press_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 3,
   "resistance_curve": {

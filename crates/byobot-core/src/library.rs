@@ -13,6 +13,17 @@ const FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"))
 /// The muscle, load type, equipment and movement type names library activities use.
 pub(crate) const VOCABULARY: &str = include_str!("../../../library/vocabulary.json");
 
+/// Every piece of equipment the vocabulary names, in its order.
+pub(crate) fn equipment() -> &'static [String] {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let all: Value = serde_json::from_str(VOCABULARY).unwrap_or_default();
+        let groups = all["equipment"].as_array().into_iter().flatten();
+        let items = groups.flat_map(|g| g["items"].as_array().into_iter().flatten());
+        items.filter_map(|i| i["id"].as_str().map(String::from)).collect()
+    })
+}
+
 pub struct Library {
     by_id: BTreeMap<String, Value>,
     fingerprint: String,

@@ -1,6 +1,9 @@
 {
   "name": "Machine Hip Thrust",
   "load_type": "machine",
+  "equipment": [
+    "hip_thrust_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 3,
   "resistance_curve": {
