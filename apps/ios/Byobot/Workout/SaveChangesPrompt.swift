@@ -8,7 +8,6 @@ extension View {
                            save: @escaping () -> Void) -> some View {
         sheet(isPresented: isPresented) {
             SaveChangesSheet(planName: planName, justThisTime: justThisTime, save: save)
-                .presentationDetents([.height(240)])
                 .presentationBackground(Style.surface)
                 .byobotStyle()
         }
@@ -29,7 +28,6 @@ private struct SaveChangesSheet: View {
                 .foregroundStyle(Style.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .identifier(.saveChangesQuestion)
-            Spacer(minLength: 0)
             ActionBar(secondary: .init(title: "Just this time", id: .saveChangesOnce) {
                 dismiss()
                 justThisTime()
@@ -39,7 +37,10 @@ private struct SaveChangesSheet: View {
             })
         }
         .padding(.horizontal, Space.page)
-        .padding(.top, Space.xl)
-        .padding(.bottom, Space.s)
+        .padding(.vertical, Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fittedSheet()
+        .accessibilityElement(children: .contain)
+        .identifier(.saveChangesSheet)
     }
 }
