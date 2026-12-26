@@ -151,8 +151,10 @@ final class AppDriver: NSObject {
     }
 
     /// The back button of the page with this title.
-    func back(from title: String) {
-        app.navigationBars[title].buttons.firstMatch.tap()
+    func back(from title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.navigationBars[title].buttons.firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15), title, file: file, line: line)
+        button.tap()
     }
 
     func shot(_ name: String) {
