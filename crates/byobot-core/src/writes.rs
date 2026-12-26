@@ -7,9 +7,11 @@ use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
 use crate::canonical::same;
+use crate::combine::Next;
 use crate::contract::{instant, text, truthy};
 use crate::error::{Error, Result, invalid};
 use crate::library::Library;
+use crate::live::{efforts_mut, put_or_take};
 use crate::mappers;
 use crate::query;
 use crate::reads::objects;
@@ -449,18 +451,33 @@ pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Re
     Ok(one(store.write(actor, &[change])?))
 }
 
-/// A planned session's next version, written over `current` (an event) for `reason`.
+/// Write planned sessions' next versions together, for `reason`.
 pub(crate) fn replan_from(
     store: &mut Store,
     actor: &Value,
-    rid: &str,
-    current: &Value,
-    payload: Value,
+    next: Vec<Next>,
     reason: Option<&str>,
-) -> Result<Value> {
-    let mut change = planned(store, rid, payload, Some(current))?;
-    change.reason = reason.map(String::from);
-    Ok(one(store.write(actor, &[change])?))
+) -> Result<Vec<Value>> {
+    let mut changes: Vec<Change> = vec![];
+    for Next { id, made } in next {
+        let ids: Vec<String> = made.iter().map(|(from, _)| text(&from["id"])).collect();
+        let first = changes.len();
+        for (from, payload) in made.into_iter().rev() {
+            if changes[first..].iter().any(|c| c.payload.as_ref().is_some_and(|p| same(p, &payload))) {
+                continue;
+            }
+            let own = text(&from["id"]);
+            let others = ids.iter().filter(|i| **i != own).cloned();
+            let prev = Some(std::iter::once(own.clone()).chain(others).collect());
+            changes.push(Change {
+                prev,
+                reason: reason.map(String::from),
+                ..planned(store, &id, payload, Some(&from))?
+            });
+        }
+        changes[first..].reverse();
+    }
+    store.write(actor, &changes)
 }
 
 /// A planned session's version made from `current` (an event): parts keep their ids, and only what it names that
@@ -550,6 +567,13 @@ pub(crate) fn without_ids(blocks: &Value) -> Value {
         }
     }
     blocks
+}
+
+/// A planned session's payload without its exercises' notes.
+pub(crate) fn without_notes(payload: &Value) -> Value {
+    let mut out = payload.clone();
+    efforts_mut(&mut out).for_each(|e| put_or_take(e, "notes", None));
+    out
 }
 
 /// The payload of planned session `rid` for the same session as `from`, `days` later. It is planned again even if

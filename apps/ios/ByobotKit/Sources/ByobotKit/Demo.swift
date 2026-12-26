@@ -36,13 +36,19 @@ public enum Demo {
             if let unit { measure["unit"] = .string(unit) }
             return .object(measure)
         }
-        func target(_ id: String, _ activity: String, reps: Double, load: Double?, warmup: Bool = false) -> JSONValue {
+        func target(_ id: String, _ activity: String, reps: Double, load: Double?, warmup: Bool = false,
+                    notes: String? = nil) -> JSONValue {
             var metrics = ["reps": measure(reps)]
             if let load { metrics["load"] = measure(load, "kg") }
             var effort: [String: JSONValue] = ["id": .string(id), "activity_id": .string(activity),
                                                "metrics": .object(metrics)]
             if warmup { effort["warmup"] = .bool(true) }
+            if let notes { effort["notes"] = .string(notes) }
             return .object(effort)
+        }
+        func plank(_ side: Side) -> JSONValue {
+            .object(["id": .string("demo_upper_plank_\(side.rawValue)"), "activity_id": "side_plank",
+                     "side": .string(side.rawValue), "metrics": .object(["duration": measure(30, "s")])])
         }
         func block(_ id: String, rounds: Int, _ efforts: [JSONValue]) -> JSONValue {
             .object(["id": .string(id), "rounds": .number(Double(rounds)),
@@ -56,7 +62,8 @@ public enum Demo {
                   [target("demo_lower_goblet", "goblet_squat", reps: 10, load: 16, warmup: true)]),
             block("demo_lower_main", rounds: 3, [target("demo_lower_squat", "barbell_back_squat", reps: 5, load: 80)]),
             block("demo_lower_more", rounds: 3, [
-                target("demo_lower_rdl", "barbell_romanian_deadlift", reps: 8, load: 60),
+                target("demo_lower_rdl", "barbell_romanian_deadlift", reps: 8, load: 60,
+                       notes: "Soft knees. Push your hips back and keep the bar on your legs."),
                 target("demo_lower_lunge", "walking_lunge", reps: 10, load: 12),
             ]),
         ]
@@ -65,6 +72,7 @@ public enum Demo {
                 target("demo_upper_press", "dumbbell_bench_press", reps: 8, load: 22),
                 target("demo_upper_pull", "pull_up_overhand_grip", reps: 6, load: nil),
             ]),
+            block("demo_upper_core", rounds: 2, [plank(.left), plank(.right)]),
         ]
         func run(_ id: String, on activity: String = "outdoor_run", warmup: Bool = false,
                  _ metrics: [String: JSONValue]) -> JSONValue {

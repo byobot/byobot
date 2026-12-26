@@ -51,11 +51,12 @@ extension Workout {
     /// A set or a drill to do.
     private func phase(_ slot: Slot) -> Glance.Phase {
         let alike = station(of: slot.id)?.slots
-            .filter { $0.activityId == slot.activityId && $0.isWarmUp == slot.isWarmUp } ?? []
-        let number = (alike.firstIndex { $0.id == slot.id } ?? 0) + 1
+            .filter { $0.activityId == slot.activityId && $0.isWarmUp == slot.isWarmUp }.sets ?? []
+        let number = (alike.firstIndex { $0.contains { $0.id == slot.id } } ?? 0) + 1
         let planned = slot.effort.metrics ?? [:]
         let detail = [planned["reps"].map { "\($0.display) reps" }, planned["load"]?.display,
-                      planned["reps"] == nil ? planned["duration"]?.display : nil].compactMap { $0 }
+                      planned["reps"] == nil ? planned["duration"]?.display : nil,
+                      slot.side.map { "\($0.rawValue) side" }].compactMap { $0 }
         if let step = cardio(holding: slot.id)?.step(slot.id) {
             return .init(caption: "Next", clock: .name(step.title == step.name ? step.name : "\(step.name), \(step.title)"),
                          detail: step.amount)

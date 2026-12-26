@@ -164,15 +164,28 @@ final class SyncTests: XCTestCase {
         } catch {}
     }
 
-    func testASampleConflictKeepsBothNamesOfExampleGym() async throws {
+    func testTheSampleConflictsAreAGymsNamesAndAnExercisesNotes() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.sampleConflict()
-        let book = try await core.book()
+        var book = try await core.book()
+        XCTAssertEqual(book.conflicts.count, 1, "two notes aren't one for Settings")
         let conflict = try XCTUnwrap(book.conflicts.first)
         XCTAssertEqual(conflict.kind, "location")
         XCTAssertEqual(conflict.recordId, "example_gym")
         let names = Set(conflict.versions.compactMap { $0.payload?["name"]?.string })
         XCTAssertEqual(names, ["Example Gym North", "Example Gym South"])
+
+        let planned = try XCTUnwrap(book.upNext(today: LocalDate.today()))
+        try await core.start(planned, in: book)
+        book = try await core.book()
+        let notes = try XCTUnwrap(book.differingNotes["squat"])
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: notes.map { ($0.by.id, $0.notes) }),
+                       ["me": "Knees out", "example_ai": "Take three seconds on the way down"])
+        let workout = book.workout(try XCTUnwrap(book.plannedSession(planned.id)))
+        _ = try await core.note("Knees out", on: "squat", in: workout)
+        book = try await core.book()
+        XCTAssertEqual(book.differingNotes, [:])
+        XCTAssertEqual(book.plannedSession(planned.id)?.blocks[0].efforts[0].notes, "Knees out")
     }
 
     func testTheExchangeIsAnAuthorizedPostToSync() async throws {

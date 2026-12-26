@@ -38,6 +38,8 @@ struct OverviewRow: View {
     let number: Int
     let name: String
     var meta = ""
+    /// It has a note.
+    var noted = false
     var done = false
     /// In a superset, whose numbers sit on a pink wash.
     var grouped = false
@@ -65,7 +67,13 @@ struct OverviewRow: View {
                     .strikethrough(done)
                     .lineLimit(2)
                 if !meta.isEmpty {
-                    Text(meta).font(.footnote).foregroundStyle(Style.secondary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(meta).foregroundStyle(Style.secondary).lineLimit(1)
+                        if noted {
+                            Image(systemName: "note.text").foregroundStyle(Style.accent).accessibilityLabel("Has a note")
+                        }
+                    }
+                    .font(.footnote)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

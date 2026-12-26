@@ -35,8 +35,7 @@ final class LeavingTests: XCTestCase {
         typed.tap()
         typed.typeText("leaver")
         driver.shot("52 delete account")
-        driver.tap("delete.confirm")
-        driver.showFace()
+        driver.showFace { driver.tap("delete.confirm") }
         XCTAssertTrue(driver.find("sign_in.address").waitForExistence(timeout: 60), "signed out, with nothing left here")
         driver.shot("53 account deleted")
     }

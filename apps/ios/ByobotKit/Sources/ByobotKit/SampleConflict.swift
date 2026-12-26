@@ -4,8 +4,9 @@
 import Foundation
 
 extension Core {
-    /// A sample conflict for a debug build: `example_gym` named two ways, so Settings has one to settle.
-    /// The store must be empty. It takes the first version the way a phone takes a server's, then both sides rename it.
+    /// Sample conflicts for a debug build: `example_gym` named two ways, so Settings has one to settle, and today's
+    /// squats with a note from you and one from an AI. The store must be empty. It takes the first versions the way a
+    /// phone takes a server's, then both sides change them.
     public func sampleConflict() async throws {
         let peerDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("byobot-sample-conflict-\(UUID().uuidString)", isDirectory: true)
@@ -15,12 +16,24 @@ extension Core {
         let gym: [String: JSONValue] = ["kind": "location", "id": "example_gym",
                                          "payload": .object(["name": "Example Gym"])]
         try await peer.run("log", gym)
+        let squats = Block(id: "squats", rounds: 3, efforts: [
+            PlannedEffort(id: "squat", activityId: "barbell_back_squat",
+                          metrics: ["reps": .exact(5), "load": .exact(80, unit: "kg")]),
+        ])
+        let (planned, midnight) = (UUID().uuidString.lowercased(), Timestamp.string(Calendar.contract.startOfDay(for: Date())))
+        let today = PlannedSessionPayload(time: RecordTime(start: midnight), name: "Squat day", blocks: [squats])
+        try await peer.run("log", ["kind": "planned_session", "id": .string(planned), "payload": try JSONValue.of(today)])
         try await pull(from: peer)
         let patch = { (name: String) -> [String: JSONValue] in
             ["kind": "location", "id": "example_gym", "patch": .object(["name": .string(name)])]
         }
         try run("edit", patch("Example Gym North"))
         try await peer.run("edit", patch("Example Gym South"))
+        let note = { (notes: String) -> [String: JSONValue] in
+            ["planned_session": .string(planned), "id": "squat", "notes": .string(notes)]
+        }
+        try run("workout change", note("Knees out"))
+        try await peer.run("workout change", note("Take three seconds on the way down"))
         try await pull(from: peer)
     }
 
@@ -36,7 +49,7 @@ extension Core {
         }
     }
 
-    /// This store's events as a sync answer. `pushed` is the phone's cursor plus the events it sent, which is its
+    /// This store's events as a sync answer, as an AI wrote them. `pushed` is the phone's cursor plus the events it sent, which is its
     /// head before the answer, so one exchange is enough.
     private func answer(to request: JSONValue) throws -> Data {
         let file = FileManager.default.temporaryDirectory
@@ -51,7 +64,13 @@ extension Core {
         guard let storeId = header["store_id"]?.string, let storeKey = header["store_key"]?.string else {
             throw Refusal(code: "invalid", message: "sample export has no store")
         }
-        let events = try lines.dropFirst().map { try JSONValue.parse(Data($0.utf8)) }
+        let events = try lines.dropFirst().map { line in
+            guard case .object(var event) = try JSONValue.parse(Data(line.utf8)) else {
+                throw Refusal(code: "invalid", message: "sample event wasn't an object")
+            }
+            event["actor"] = .object(["kind": "agent", "id": "example_ai"])
+            return JSONValue.object(event)
+        }
         let cursor = Self.whole(request["pushed"])
         let sent = Double(request["events"]?.array.count ?? 0)
         var answer: [String: JSONValue] = [

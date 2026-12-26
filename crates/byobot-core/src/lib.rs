@@ -4,6 +4,7 @@
 #![warn(clippy::panic, clippy::print_stdout, clippy::print_stderr)]
 
 pub mod canonical;
+mod combine;
 pub mod contract;
 pub mod error;
 mod hlc;

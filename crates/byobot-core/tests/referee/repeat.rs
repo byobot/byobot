@@ -384,7 +384,7 @@ fn a_session_outside_a_plan_happens_once() {
 }
 
 #[test]
-fn a_review_marks_a_repeated_session_until_someone_changes_it() {
+fn a_review_marks_a_repeated_session_until_someone_changes_more_than_a_note() {
     let mut w = a_week();
     w.at("12-10T07:00");
     let marks = |w: &mut Weeks| -> Vec<bool> {
@@ -392,6 +392,9 @@ fn a_review_marks_a_repeated_session_until_someone_changes_it() {
         out["upcoming"].as_array().unwrap().iter().map(|p| p["repeated"] == true).collect()
     };
     assert_eq!(marks(&mut w), [false, true, true]);
+    let id = w.id("12-14 legs");
+    w.run("workout change", json!({"planned_session": id, "id": format!("{id}.0.0"), "notes": "Slow down"}));
+    assert_eq!(marks(&mut w), [false, true, true], "its numbers are still those of the week before");
     w.set_load("12-14 legs", 30);
     assert_eq!(marks(&mut w), [false, false, true]);
 }

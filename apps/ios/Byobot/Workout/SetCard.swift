@@ -36,6 +36,7 @@ struct SetCard: View {
     }
 
     let label: String
+    var side: Side?
     let trailing: Trailing
     let fields: [String]
     let values: Metrics
@@ -70,6 +71,7 @@ struct SetCard: View {
     private var header: some View {
         HStack {
             Text(label).label().foregroundStyle(Style.tertiary).identifier(.workoutSetLabel)
+            if let side { Text("· \(side.rawValue) side").label().foregroundStyle(Style.accent) }
             Spacer(minLength: 8)
             switch trailing {
             case .none:

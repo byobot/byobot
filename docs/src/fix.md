@@ -28,7 +28,7 @@ You don't edit what a device sent. You add your own fix on top. It stays even wh
 
 ## Conflicts
 
-Two devices might change the same thing before either sees the other's change. So might you and your agent. byobot then keeps both and shows a conflict instead of choosing for you. `byobot conflicts` lists each one with both versions. `byobot resolve` settles it by keeping one version, removing the record or writing a combined version. The app shows the same conflicts in Settings.
+Two devices might change the same thing before either sees the other's change. So might you and your agent. byobot then keeps both and shows a conflict instead of choosing for you. `byobot conflicts` lists each one with both versions. `byobot resolve` settles it by keeping one version, removing the record or writing a combined version. The app shows the same conflicts in Settings. Changes to different parts of one planned workout don't conflict. byobot [combines them](how-it-works.md#conflicts).
 
 ## Delete something for good
 

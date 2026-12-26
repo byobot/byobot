@@ -18,7 +18,9 @@ They train with the byobot app on their phone. A plan reaches it the next time t
 - Every planned session needs a date. Once that day has passed the app no longer offers the session unless you move it.
 - `remove` takes a session out of the app. One marked cancelled still shows.
 - In a workout they see each exercise's name, sets, reps, weight, time, distance, pace, heart rate and rest. They can swap an exercise and change its numbers.
-- They don't see `goal`, `notes`, `reason`, block names, `side`, a target `rir` or how to do an exercise.
+- An exercise's `notes` open from a button on its page, and the overview marks the ones that have them. Say how to do it there, in a line or two. The person can change your note or write one.
+- A set with a `side` says which side it is. A `left` and a `right` effort in one block count as one set.
+- They don't see `goal`, the `notes` of a plan, session or block, `reason`, block names or a target `rir`.
 - An exercise needs a `load` in the plan, or the app has no place to enter a weight and only the reps are saved. That's true the first time they do it too. They can change the weight in the app.
 - An exercise with a `duration` and no `reps` runs on a timer and shows no weight.
 - A dumbbell's or kettlebell's load is the weight of one, even when they hold two. The app shows the unit you write, `kg` or `[lb_av]`.
@@ -30,7 +32,7 @@ They train with the byobot app on their phone. A plan reaches it the next time t
 The newest plan repeats each week until it ends. On a session's day byobot adds the same session a week later, with the same weights. One they miss comes back too.
 
 - Before they next do an exercise or a workout, update its weights from what they did. The next one is there to change as soon as they've trained. `review` marks it `repeated` while it still has the numbers of the week before. How much to change them is up to you and the person.
-- What you change in a coming session carries into the weeks after it. What you change on its day is for that day only, unless `workout_keep` copies it onto the next.
+- What you change in a coming session carries into the weeks after it. What you change on its day is for that day only, unless `workout_keep` copies it onto the next. A note is the exception: from `workout_change` it goes on the coming ones too.
 - Before its day, `remove` takes a session out of the weeks after it too. To skip only one week, move it a week later with `edit`. On its day, `remove` takes out that one alone.
 - When you write out several weeks, byobot leaves those days as you wrote them. After the last session its last seven days repeat.
 - `ends_on` is the plan's last day. Leave it out for a plan that goes on, and set it to stop one.
@@ -42,7 +44,8 @@ The newest plan repeats each week until it ends. On a session's day byobot adds 
 
 - Read `status` and `review` before you ask anything, so they don't have to repeat what byobot already holds.
 - Show them the plan in chat and wait for their yes before you save it. Then save what you showed.
-- Say in chat what the app leaves out, such as which side to do and how to do an exercise.
+- Say in chat what the app leaves out, such as the plan's `goal`.
+- When you write a session or a plan over, copy the notes on its exercises unless they ask otherwise. They may have written them.
 - If you don't know what weight they use, save your best guess and tell them it's one.
 - Keep the plan's `notes` current with what a later chat will need.
 - If a logged set looks like a typing mistake, ask them and fix it with `edit`.
@@ -65,7 +68,7 @@ One `log` of kind `batch` writes it all or nothing. Make up a UUID for the plan 
       {"efforts": [{"activity_id": "goblet_squat", "warmup": true,
         "metrics": {"reps": {"value": 8}, "load": {"value": 10, "unit": "[lb_av]"}}}]},
       {"rounds": 3, "metrics": {"rest": {"value": 90, "unit": "s"}},
-        "efforts": [{"activity_id": "goblet_squat",
+        "efforts": [{"activity_id": "goblet_squat", "notes": "Hold the weight at your chest and keep your heels down.",
           "metrics": {"reps": {"min": 8, "max": 10}, "load": {"value": 25, "unit": "[lb_av]"}, "rir": {"value": 2}}}]},
       {"efforts": [{"activity_id": "treadmill_run",
         "metrics": {"duration": {"value": 10, "unit": "min"}, "heart_rate": {"min": 110, "max": 130, "unit": "/min"}}}]}
@@ -78,6 +81,7 @@ A time without an offset is where they live. A whole day runs from midnight to t
 ## Change a plan
 
 - One exercise in a planned session: `workout_swap`, `workout_change`, `workout_add`, `workout_remove` and `workout_move` with its `planned_session`. The ids are in the review's `upcoming`.
+- An exercise's note: `workout_change` with `notes`. `workout_swap` takes the note out, since it's about the exercise that left.
 - The workout they're doing now: read `workout_now`, then use the same commands without `planned_session`. Never `edit` it.
 - The same change in every coming session: make it in the next one, then `workout_keep` with its `planned_session` copies that one onto the later sessions of the same name. It replaces everything in them, so any sets, reps or weights that differ from week to week are lost.
 - A day, the notes or a whole session: `edit` or `remove`.
