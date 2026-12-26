@@ -51,6 +51,20 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(plan.parts.map(\.name), ["Warmup", "6 × 800 m", "Cool-down"])
     }
 
+    func testAPastWorkoutSaysWhatItCameTo() async throws {
+        let today = LocalDate.today()
+        let core = try await demo(today: today)
+        let book = try await core.book(today: today)
+        let session = try XCTUnwrap(book.finishedSessions.first)
+        let recap = try await core.recap(of: session, library: book.activities)
+        XCTAssertEqual(recap.items.map(\.done), ["77.5 kg × 5, 5", "57.5 kg × 8"])
+        XCTAssertEqual(recap.items.map(\.change), [.new, .new])
+        XCTAssertEqual(recap.kilograms, 1235)
+        let all = try await core.liftedInAll()
+        XCTAssertEqual(all, 1235)
+        XCTAssertEqual(book.place(of: session), 0)
+    }
+
     func testAWorkoutFromStartToFinish() async throws {
         let today = LocalDate.today()
         let core = try await demo(today: today)

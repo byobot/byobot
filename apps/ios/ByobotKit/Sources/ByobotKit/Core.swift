@@ -150,17 +150,26 @@ public actor Core {
         }
     }
 
+    /// All the weight you've ever lifted in working sets, in kilograms.
+    public func liftedInAll() throws -> Double {
+        try first("SELECT sum(reps * load_kg) AS value FROM strength_sets WHERE warmup IS NULL") ?? 0
+    }
+
     /// The highest heart rate of any workout from `day` on, such as WHOOP or Apple Health measured.
     private func highestHeartRate(since day: String) throws -> Double? {
+        try first("""
+            SELECT max(m.std_value) AS value FROM workout_metrics m JOIN workouts w ON w.id = m.workout_id
+            WHERE m.code = 'heart_rate_max' AND w.local_date >= '\(day)'
+            """)
+    }
+
+    /// The first row's `value`.
+    private func first(_ sql: String) throws -> Double? {
         struct Found: Decodable {
-            struct Row: Decodable { var top: Double? }
+            struct Row: Decodable { var value: Double? }
             var rows: [Row]
         }
-        let sql = """
-            SELECT max(m.std_value) AS top FROM workout_metrics m JOIN workouts w ON w.id = m.workout_id
-            WHERE m.code = 'heart_rate_max' AND w.local_date >= '\(day)'
-            """
-        return try JSONDecoder().decode(Found.self, from: run("query", ["sql": .string(sql)])).rows.first?.top
+        return try JSONDecoder().decode(Found.self, from: run("query", ["sql": .string(sql)])).rows.first?.value
     }
 
     /// The equipment the core's vocabulary names.
@@ -185,6 +194,19 @@ public actor Core {
         }
         let all: [PerformedEffort] = try list("effort", args)
         return Book(efforts: all.filter { $0.sessionId == session.id }).efforts
+    }
+
+    /// What a session you finished came to, beside the last times before it.
+    public func recap(of session: PerformedSession, library: [Activity]) throws -> Recap {
+        let efforts = try self.efforts(in: session)
+        let planned: [PlannedSession] = try session.plannedSessionId.map { try list("planned_session", ["id": .string($0)]) } ?? []
+        let unplanned = PlannedSession(id: "", payload: PlannedSessionPayload(time: session.payload.time, name: "", blocks: []))
+        let workout = Book(activities: library, efforts: efforts).workout(planned.first ?? unplanned)
+        var lastTimes: [String: LastTime] = [:]
+        for id in Set(efforts.map(\.activityId)) {
+            lastTimes[id] = try lastTime(id, at: session.locationId, before: session.startedAt)
+        }
+        return workout.recap(efforts, lastTimes: lastTimes)
     }
 
     // MARK: Sessions and sets
