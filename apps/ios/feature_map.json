@@ -3,6 +3,7 @@
     "fresh": "-byobot-fresh",
     "sample": "-byobot-sample",
     "unplanned": "-byobot-sample-unplanned",
+    "started": "-byobot-sample-started",
     "conflict": "-byobot-sample-conflict",
     "strap": "-byobot-sample-strap"
   },
@@ -26,7 +27,7 @@
       "id": "today",
       "entry": "The Today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan. With nothing planned, as with sample and unplanned, it holds everything you can start, as on the start screen.",
       "tab": "today",
-      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "workout.change", "today.continue", "today.finish", "today.else", "today.sample"]
+      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "workout.change", "today.continue", "today.else", "today.sample"]
     },
     {
       "id": "workout",

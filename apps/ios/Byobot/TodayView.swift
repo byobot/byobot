@@ -86,15 +86,6 @@ struct TodayView: View {
                     .padding(.top, Space.l)
                     .identifier(.todayContinue)
             }
-        } else {
-            Card {
-                CardLabel(text: "In progress")
-                Text(active.name ?? "Workout").font(.cardTitle).foregroundStyle(Style.text).padding(.top, 6)
-                Button("Finish") { Task { await model.finish() } }
-                    .buttonStyle(.primary)
-                    .padding(.top, Space.l)
-                    .identifier(.todayFinish)
-            }
         }
     }
 }

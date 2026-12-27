@@ -97,4 +97,22 @@ final class StartFlowTests: XCTestCase {
         driver.tapShowing("start.start")
         XCTAssertTrue(driver.find("cardio.clock").waitForExistence(timeout: 15))
     }
+
+    func testAWorkoutAnAgentStartedOpensLikeAnyOther() {
+        driver.launch("sample", "started")
+        XCTAssertTrue(driver.find("today.session_name").waitForExistence(timeout: 30))
+        XCTAssertEqual(driver.find("today.session_name").label, "Squats")
+        driver.tap("today.continue")
+        XCTAssertTrue(driver.find("workout.exercise.b1").waitForExistence(timeout: 15))
+        driver.shot("100 started by an agent")
+        driver.tap("workout.exercise.b1")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"))
+        driver.tapShowing("workout.add_set")
+        driver.tapShowing("workout.log_set")
+        driver.tapShowing("workout.effort.solid")
+        driver.page(to: "workout.finish")
+        let totals = driver.find("recap.totals").label
+        XCTAssertTrue(totals.contains("800 kg"), totals)
+        driver.shot("101 finish page, started by an agent")
+    }
 }
