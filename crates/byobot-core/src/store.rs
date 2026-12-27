@@ -436,10 +436,16 @@ impl Store {
     }
 
     /// This store's clock at `wall`: that highest reading, followed at most a week ahead so none can use the clock up.
-    fn clock(&self, wall: Moment) -> Reading {
+    /// Held back to a week ahead, it still moves past this device's own last write.
+    fn clock(&self, wall: Moment) -> Result<Reading> {
         let limit = u64::try_from(wall.millis() + FOLLOWED_MS).unwrap_or(0);
-        let highest = Reading::parse(&self.hlc()).unwrap_or(Reading::new(0, 0));
-        if highest.ms > limit { Reading::new(limit, 0) } else { highest }
+        let highest = reading(&self.hlc());
+        if highest.ms <= limit {
+            return Ok(highest);
+        }
+        let sql = "SELECT coalesce(max(hlc), '') FROM events WHERE device_id = ?";
+        let own = reading(&self.conn.query_row(sql, [self.device_id()], |r| r.get::<_, String>(0))?);
+        Ok(if own.ms == limit { own } else { Reading::new(limit, 0) })
     }
 
     // -- the logbook ----------------------------------------------------------------
@@ -644,9 +650,9 @@ impl Store {
             params![id, erased_by, payload, header(e), sha256_hex(&(last + id))],
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
-        let seen = Reading::parse(hlc).unwrap_or(Reading::new(0, 0));
+        let seen = reading(hlc);
         let wall = (self.wall)();
-        if seen > self.clock(wall) {
+        if seen > reading(&self.hlc()) {
             self.set("hlc", hlc)?;
         }
         if runaway(&e["ts"], seen, wall) {
@@ -1081,7 +1087,7 @@ impl Store {
             )));
         }
         let wall = (self.wall)();
-        let reading = self.clock(wall).tick(u64::try_from(wall.millis()).unwrap_or(0));
+        let reading = self.clock(wall)?.tick(u64::try_from(wall.millis()).unwrap_or(0));
         let hlc = reading.format().map_err(|e| invalid(e.to_string()))?;
         let actor: Map<String, Value> = actor
             .as_object()
@@ -1267,6 +1273,11 @@ const RUNAWAY_MS: i64 = 24 * 3600 * 1000;
 
 /// How far ahead of its own wall clock a store follows the readings it sees.
 const FOLLOWED_MS: i64 = 7 * RUNAWAY_MS;
+
+/// A stored reading, or the lowest when there is none.
+fn reading(hlc: &str) -> Reading {
+    Reading::parse(hlc).unwrap_or(Reading::new(0, 0))
+}
 
 /// Whether an event's author wrote it with a clock more than a day ahead of `wall`. Judged by its `ts`, its own wall
 /// clock, since a runaway peer drags every later `hlc` with it, and by an `hlc` further ahead than that drag goes.

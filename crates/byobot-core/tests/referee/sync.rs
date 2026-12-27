@@ -80,6 +80,23 @@ fn a_clock_years_ahead_leaves_the_others_theirs() {
 }
 
 #[test]
+fn a_far_clock_hides_none_of_the_others_seen() {
+    let mut w = apart(&["laptop", "ahead", "adrift"]);
+    w.clock("ahead").skew_ms = 7 * 86_400_000 + 3_600_000;
+    w.clock("adrift").skew_ms = 365 * 86_400_000;
+    let hlc = |w: &World, i: usize| w.changes[i].events[0]["hlc"].as_str().unwrap().to_string();
+    let seen = w.author("ahead", edit("e1", 7));
+    w.author("adrift", edit("e1", 8));
+    w.both_ways(&["laptop", "ahead", "adrift"]);
+    w.author("laptop", edit("e1", 9));
+    w.tick(2 * 3600);
+    let last = w.author("laptop", edit("e1", 10));
+    assert!(hlc(&w, last) > hlc(&w, seen), "a write comes after what its author saw within the week");
+    w.both_ways(&["laptop", "ahead", "adrift"]);
+    converged(&w, &["laptop", "ahead", "adrift"]);
+}
+
+#[test]
 fn a_clock_jumping_back_mid_session_keeps_the_device_order() {
     let mut w = apart(&["phone", "laptop"]);
     w.author("phone", edit("e1", 7));
