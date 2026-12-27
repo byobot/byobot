@@ -46,6 +46,11 @@ enum Style {
     /// Destructive fills, white label. The darker red in both modes.
     static let dangerFill = adaptive(0xEA0C00, 0xEA0C00)
 
+    /// A chart's marks before the latest.
+    static let past = adaptive(0xB4B8C4, 0x5A5E6B)
+    /// The target behind a chart's marks.
+    static let band = adaptive(0x23863C, 0x2CAA4C, lightAlpha: 0.13, darkAlpha: 0.16)
+
     /// The body map's figure where no muscle is drawn.
     static let bodyNeutral = adaptive(0xEEF0F4, 0x2D2F36)
     /// The body map's steps of sets per week, from none to ten or more.

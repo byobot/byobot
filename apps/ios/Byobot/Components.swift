@@ -30,22 +30,46 @@ struct ScreenHeader<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            HStack(alignment: .center, spacing: Space.s) {
-                if turtle { Turtle(cell: 2) }
-                Text(eyebrow).label().foregroundStyle(Style.accent)
-                Spacer(minLength: Space.s)
-                trailing
-                SettingsGear()
-            }
-            Text(title).font(.screenTitle).foregroundStyle(Style.text)
-                .padding(.top, Space.xs)
-                .accessibilityAddTraits(.isHeader)
+        HeaderRows {
+            if turtle { Turtle(cell: 2) }
+            Text(eyebrow).label().foregroundStyle(Style.accent)
+            Spacer(minLength: Space.s)
+            trailing
+        } title: {
+            ScreenTitle(title)
             if let subtitle {
                 Text(subtitle).font(.subheadline).foregroundStyle(Style.secondary)
             }
         }
+    }
+}
+
+/// A header's two rows, with Settings at the end of the first.
+struct HeaderRows<Top: View, Title: View>: View {
+    @ViewBuilder var top: Top
+    @ViewBuilder var title: Title
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(alignment: .center, spacing: Space.s) {
+                top
+                SettingsGear()
+            }
+            title
+        }
         .padding(.top, Space.s)
+    }
+}
+
+struct ScreenTitle: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.screenTitle).foregroundStyle(Style.text)
+            .padding(.top, Space.xs)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -215,7 +239,7 @@ struct BottomAction<Content: View>: View {
     }
 }
 
-/// Two or three choices side by side, like Strength and Cardio.
+/// Two or three choices side by side, as wide as their names, like Strength and Cardio.
 struct Switcher<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
     @Binding var selection: Value
@@ -229,12 +253,14 @@ struct Switcher<Value: Hashable>: View {
                     withAnimation(Motion.change) { selection = option.value }
                 } label: {
                     Text(option.title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(on ? Style.text : Style.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 34)
                         .background {
                             if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Style.raised) }
                         }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -242,6 +268,50 @@ struct Switcher<Value: Hashable>: View {
         }
         .padding(3)
         .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .fixedSize()
+    }
+}
+
+/// The small capitals over the cards that follow.
+struct SectionLabel: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).label().foregroundStyle(Style.tertiary)
+            .padding(.top, Space.s)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A card of rows with hairlines between them, and one under them that opens the rest.
+struct RowCard<Item, Row: View, Last: View>: View {
+    let items: [Item]
+    @ViewBuilder let row: (Item) -> Row
+    @ViewBuilder var last: Last
+
+    var body: some View {
+        Card(padding: 6) {
+            ForEach(items.indices, id: \.self) { index in
+                if index > 0 { RowDivider().padding(.horizontal, Space.m) }
+                row(items[index])
+            }
+            last
+        }
+    }
+}
+
+extension RowCard where Last == EmptyView {
+    init(_ items: [Item], @ViewBuilder row: @escaping (Item) -> Row) {
+        self.init(items: items, row: row) { EmptyView() }
+    }
+}
+
+/// A row's chevron.
+struct Chevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary)
     }
 }
 

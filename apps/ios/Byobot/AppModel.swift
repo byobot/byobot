@@ -133,8 +133,7 @@ final class AppModel: ObservableObject {
         syncProblem = nil
         serverAccount = nil
         hasLogbook = false
-        UserDefaults.standard.removeObject(forKey: "serverAddress")
-        UserDefaults.standard.removeObject(forKey: StrengthOrCardio.key)
+        for key in ["serverAddress", StrengthOrCardio.key, Lookback.key] { UserDefaults.standard.removeObject(forKey: key) }
         for name in [Self.directory, Self.demoDirectory] {
             if let dir = Self.url(name) { try? FileManager.default.removeItem(at: dir) }
         }
@@ -811,6 +810,32 @@ final class AppModel: ObservableObject {
         if book.activity(activityId)?.isCardio == true { return book.cardioSwaps(for: activityId) }
         let location = book.currentLocationId
         return (try? await core?.alternatives(to: activityId, at: location, limit: 1000)) ?? []
+    }
+
+    func strength(over lookback: Lookback) async -> StrengthProgress? {
+        await reading { try await $0.strength(over: lookback) }
+    }
+
+    func strength(of activityId: String, over lookback: Lookback) async -> LiftHistory? {
+        await reading { try await $0.strength(of: activityId, over: lookback) }
+    }
+
+    func cardio(over lookback: Lookback) async -> CardioProgress? {
+        await reading { try await $0.cardio(over: lookback) }
+    }
+
+    private func reading<T>(_ read: (Core) async throws -> T) async -> T? {
+        guard let core else { return nil }
+        do {
+            return try await read(core)
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+    }
+
+    func setDistance(_ distance: Double, unit: String, of effortId: String) {
+        write { core, _ in try await core.setDistance(distance, unit: unit, of: effortId) }
     }
 
     /// A session's sets, read when you open it.

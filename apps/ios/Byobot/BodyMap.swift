@@ -14,74 +14,89 @@ enum Figure: String, CaseIterable, Identifiable {
 
 enum BodySide: String, CaseIterable {
     case front, back
-
-    var title: String { rawValue.capitalized }
 }
 
-/// Each muscle filled by its sets per week, on the figure from BodyMap.json.
+/// Front and back side by side, each muscle filled by its step, over what the steps stand for.
 struct BodyMap: View {
-    let figure: Figure
-    let side: BodySide
-    let setsPerWeek: [String: Double]
+    let sets: [String: Double]
+    let steps: HeatSteps
+    var height: CGFloat = 318
+    @AppStorage(Figure.key) private var figure = Figure.man
 
     var body: some View {
-        let drawing = BodyOutlines.shared.drawing(figure, side)
+        VStack(spacing: Space.m) {
+            HStack(spacing: Space.m) {
+                ForEach(BodySide.allCases, id: \.self) { side in
+                    BodyFigure(drawing: BodyOutlines.shared.drawing(figure, side)) { steps.step(sets[$0] ?? 0) }
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(maxHeight: height)
+            HStack(spacing: Space.xs) {
+                ForEach(steps.labels.indices, id: \.self) { index in
+                    VStack(spacing: Space.xs) {
+                        Capsule().fill(Style.heat[index]).frame(height: 8)
+                        Text(steps.labels[index]).font(.caption2.monospacedDigit()).foregroundStyle(Style.tertiary)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+
+    /// Each muscle with sets, most first: `quads 12 sets, lats 11 sets`.
+    private var label: String {
+        let worked = sets.filter { $0.value > 0 }.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
+        let parts = worked.map { muscle, sets in
+            let count = sets.formatted(.number.precision(.fractionLength(0...1)))
+            return "\(muscle.replacingOccurrences(of: "_", with: " ")) \(count) \(sets == 1 ? "set" : "sets")"
+        }
+        return parts.isEmpty ? "No sets" : parts.joined(separator: ", ")
+    }
+}
+
+/// The sets at which a muscle's color steps up. The first step is none.
+struct HeatSteps {
+    /// Sets a week.
+    static let week = HeatSteps(from: [1, 4, 7, 10])
+
+    private let starts: [Int]
+    let labels: [String]
+
+    /// `starts` holds where each of the four steps after none begins.
+    init(from starts: [Int]) {
+        self.starts = starts
+        labels = ["0"] + starts.indices.map { index in
+            guard index + 1 < starts.count else { return "\(starts[index])+" }
+            let last = starts[index + 1] - 1
+            return last == starts[index] ? "\(last)" : "\(starts[index])–\(last)"
+        }
+    }
+
+    func step(_ sets: Double) -> Int {
+        sets <= 0 ? 0 : max(1, starts.filter { Double($0) <= sets }.count)
+    }
+}
+
+/// One side of the figure from BodyMap.json.
+private struct BodyFigure: View {
+    let drawing: BodyOutlines.Drawing
+    let step: (String) -> Int
+
+    var body: some View {
         Canvas { context, size in
             let scale = min(size.width / drawing.box.width, size.height / drawing.box.height)
             let origin = CGPoint(x: (size.width - drawing.box.width * scale) / 2 - drawing.box.minX * scale,
                                  y: (size.height - drawing.box.height * scale) / 2 - drawing.box.minY * scale)
             for piece in drawing.pieces {
-                let color = piece.muscle.map { Heat.color(setsPerWeek[$0] ?? 0) } ?? Style.bodyNeutral
+                let color = piece.muscle.map { Style.heat[step($0)] } ?? Style.bodyNeutral
                 context.fill(piece.path.applying(CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
                                                                     tx: origin.x, ty: origin.y)),
                              with: .color(color))
             }
         }
         .aspectRatio(drawing.box.width / drawing.box.height, contentMode: .fit)
-        .accessibilityElement()
-        .accessibilityLabel(label(drawing))
-    }
-
-    /// The muscles drawn on this side with their sets, most first.
-    private func label(_ drawing: BodyOutlines.Drawing) -> String {
-        var worked: [(muscle: String, sets: Double)] = []
-        for muscle in Set(drawing.pieces.compactMap(\.muscle)) {
-            if let sets = setsPerWeek[muscle], sets > 0 { worked.append((muscle, sets)) }
-        }
-        worked.sort { ($1.sets, $0.muscle) < ($0.sets, $1.muscle) }
-        let parts = worked.map { "\($0.muscle.replacingOccurrences(of: "_", with: " ")) \(Heat.sets($0.sets))" }
-        return "\(side.title): " + (parts.isEmpty ? "no sets" : parts.joined(separator: ", "))
-    }
-}
-
-/// The five steps of sets per week, from none to ten or more.
-enum Heat {
-    static let steps = ["0", "1–3", "4–6", "7–9", "10+"]
-
-    static func step(_ sets: Double) -> Int {
-        sets <= 0 ? 0 : sets < 4 ? 1 : sets < 7 ? 2 : sets < 10 ? 3 : 4
-    }
-
-    static func color(_ sets: Double) -> Color { Style.heat[step(sets)] }
-
-    /// `1 set`, `2.5 sets`.
-    static func sets(_ value: Double) -> String {
-        "\(value.formatted(.number.precision(.fractionLength(0...1)))) \(value == 1 ? "set" : "sets")"
-    }
-}
-
-/// The steps' colors in a row, each over its range.
-struct HeatLegend: View {
-    var body: some View {
-        HStack(spacing: Space.xs) {
-            ForEach(Heat.steps.indices, id: \.self) { index in
-                VStack(spacing: Space.xs) {
-                    Capsule().fill(Style.heat[index]).frame(height: 8)
-                    Text(Heat.steps[index]).font(.caption2.monospacedDigit()).foregroundStyle(Style.tertiary)
-                }
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 
