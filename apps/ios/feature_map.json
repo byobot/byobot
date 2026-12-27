@@ -86,13 +86,13 @@
     },
     {
       "id": "gym",
-      "entry": "A gym in Gyms. Each piece of equipment is a button, selected when the gym has it; gym.group.<name> checks or unchecks its whole group and gym.find looks through all of it. gym.more has Rename and Delete gym.",
-      "identifiers": ["gym.more", "gym.rename", "gym.new_name", "gym.rename_confirm", "gym.delete", "gym.delete_confirm", "gym.find", "gym.find_clear"]
+      "entry": "A gym in Gyms. Each piece of equipment is a button, selected when the gym has it. gym.find looks through all of it and offers gym.add_found when it finds nothing. gym.add_own under Yours at the end asks for a name and adds that. gym.more has Rename and Delete gym.",
+      "identifiers": ["gym.more", "gym.rename", "gym.new_name", "gym.rename_confirm", "gym.delete", "gym.delete_confirm", "gym.find", "gym.find_clear", "gym.add_found", "gym.add_own", "gym.own_name", "gym.own_confirm"]
     },
     {
       "id": "new_gym",
-      "entry": "gyms.add in Gyms, or Add a gym in a session's gym.menu. It starts with everything checked; gym.start picks Hotel or Home for a shorter list.",
-      "identifiers": ["gym.name", "gym.start", "gym.find", "gym.find_clear", "gym.save", "gym.cancel"]
+      "entry": "gyms.add in Gyms, or Add a gym in a session's gym.menu. It starts with everything checked; gym.start picks Hotel or Home for a shorter list. The list works as on a gym's page.",
+      "identifiers": ["gym.name", "gym.start", "gym.find", "gym.find_clear", "gym.add_found", "gym.add_own", "gym.own_name", "gym.own_confirm", "gym.save", "gym.cancel"]
     },
     {
       "id": "health",
@@ -162,7 +162,6 @@
     {"prefix": "summary.exercise", "suffix": "the activity id"},
     {"prefix": "gyms.gym", "suffix": "the gym's id"},
     {"prefix": "gyms.train", "suffix": "the gym's id"},
-    {"prefix": "gym.group", "suffix": "the group's name, lowercase, other characters as underscores"},
     {"prefix": "gym.equipment", "suffix": "the equipment id"},
     {"prefix": "cardio.part", "suffix": "the block id"},
     {"prefix": "cardio.swap", "suffix": "the block id"},
@@ -348,7 +347,7 @@
     },
     {
       "id": "gym_equipment",
-      "summary": "Cross out a piece of equipment at the sample's gym, then add a hotel gym with a leg press.",
+      "summary": "Uncheck a piece of equipment at the sample's gym. Add a hotel gym with a leg press and equipment of your own.",
       "steps": [
         "Launch sample.",
         "Tap settings.open, then settings.gyms. gyms.here is on Example Gym.",
@@ -357,9 +356,12 @@
         "Go back and tap gyms.add. Type Example Hotel into gym.name. Everything is selected.",
         "Pick Hotel in gym.start. gym.equipment.barbell isn't selected any more and gym.equipment.dumbbell is.",
         "Type leg press into gym.find and tap gym.equipment.leg_press.",
-        "Tap gym.save. Example Hotel is in the list."
+        "Tap gym.find_clear, type belt squat into gym.find and tap gym.add_found. gym.equipment.belt_squat is selected.",
+        "Tap gym.save. Example Hotel is in the list.",
+        "Tap gyms.gym.example_hotel, then gym.add_own. Type Climbing rope and tap gym.own_confirm. gym.equipment.climbing_rope is selected.",
+        "Tap gym.equipment.climbing_rope. It's no longer selected and still in the list."
       ],
-      "identifiers": ["settings.open", "settings.gyms", "gyms.here", "gyms.gym", "gyms.add", "gym.equipment", "gym.name", "gym.start", "gym.find", "gym.save"]
+      "identifiers": ["settings.open", "settings.gyms", "gyms.here", "gyms.gym", "gyms.add", "gym.equipment", "gym.name", "gym.start", "gym.find", "gym.find_clear", "gym.add_found", "gym.add_own", "gym.own_confirm", "gym.save"]
     },
     {
       "id": "sync_conflict",

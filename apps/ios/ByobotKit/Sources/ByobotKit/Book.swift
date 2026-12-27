@@ -55,7 +55,8 @@ public struct Book: Sendable {
         self.conflicts = conflicts
         self.swappedFrom = swappedFrom
         self.lastTimes = lastTimes
-        self.equipment = Self.equipment(equipment, and: activities, at: locations)
+        let named = activities.compactMap(\.payload.equipment) + locations.compactMap(\.payload.equipment)
+        self.equipment = Self.equipment(equipment, and: Set(named.joined()))
         self.health = health
         byId = Dictionary(activities.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }

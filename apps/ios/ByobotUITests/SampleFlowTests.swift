@@ -437,9 +437,28 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("gym.equipment.leg_press")
         waitFor("gym.equipment.leg_press", selected: true)
         driver.shot("15 found and checked")
+        driver.tap("gym.find_clear")
+        find.tap()
+        find.typeText("belt squat\n")
+        driver.shot("16 not found")
+        driver.tap("gym.add_found")
+        waitFor("gym.equipment.belt_squat", selected: true)
+        driver.shot("17 added")
         driver.tap("gym.save")
         XCTAssertTrue(driver.app.staticTexts["Example Hotel"].waitForExistence(timeout: 15))
-        driver.shot("16 the new gym in the list")
+        driver.shot("18 the new gym in the list")
+
+        driver.tap("gyms.gym.example_hotel")
+        waitFor("gym.equipment.belt_squat", selected: true)
+        driver.tap("gym.add_own")
+        let own = driver.app.alerts.textFields.firstMatch
+        XCTAssertTrue(own.waitForExistence(timeout: 15))
+        own.typeText("Climbing rope")
+        driver.tap("gym.own_confirm")
+        waitFor("gym.equipment.climbing_rope", selected: true)
+        driver.tap("gym.equipment.climbing_rope")
+        waitFor("gym.equipment.climbing_rope", selected: false)
+        driver.shot("19 your own equipment")
     }
 
     private func waitFor(_ id: String, selected: Bool) {

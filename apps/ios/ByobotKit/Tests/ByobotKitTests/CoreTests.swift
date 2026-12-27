@@ -181,9 +181,35 @@ final class CoreTests: XCTestCase {
                                    "payload": .object(["name": "Sled Push", "equipment": .array(["push_sled"])])])
         try await core.addLocation(name: "Garage", equipment: ["belt_squat"], in: try await core.book())
         let book = try await core.book()
-        let yours = [Equipment(id: "belt_squat", name: "belt squat"), Equipment(id: "push_sled", name: "push sled")]
+        let yours = [Equipment(id: "belt_squat", name: "Belt squat"), Equipment(id: "push_sled", name: "Push sled")]
         XCTAssertEqual(book.equipment.last, EquipmentGroup(name: "Yours", items: yours))
         XCTAssertTrue(book.everyEquipment.isSuperset(of: ["belt_squat", "push_sled"]))
+        XCTAssertEqual(book.equipment(with: ["ab_wheel", "barbell", "rope"]).last?.items.map(\.id),
+                       ["belt_squat", "push_sled", "rope"])
+    }
+
+    func testTypedEquipmentIsWhatGoesByThatNameOrYourOwn() async throws {
+        let book = try await open().book()
+        XCTAssertEqual(book.equipmentId("Hack squat"), "hack_squat_machine")
+        XCTAssertEqual(book.equipmentId("cable machine "), "cable")
+        XCTAssertEqual(book.equipmentId("T-bar row"), "t_bar_row")
+        XCTAssertNil(book.equipmentId(" - "))
+    }
+
+    func testAnExerciseCanNeedYourOwnEquipment() async throws {
+        let core = try open()
+        try await core.run("log", ["kind": "activity", "id": "x.belt_squat", "payload": .object([
+            "name": "Belt Squat", "equipment": .array(["belt_squat"]), "targets": .object(["main": .array(["quads"])]),
+        ])])
+        try await core.addLocation(name: "Garage", equipment: ["bench"], in: try await core.book())
+        var book = try await core.book()
+        let squat = try XCTUnwrap(book.activity("x.belt_squat"))
+        XCTAssertEqual(book.missing(for: squat), ["belt_squat"])
+        try await core.setEquipment([try XCTUnwrap(book.equipmentId("Belt squat"))], has: true, at: "garage")
+        book = try await core.book()
+        XCTAssertEqual(book.missing(for: squat), [])
+        let swaps = try await core.alternatives(to: "machine_leg_press", at: "garage", limit: 1000)
+        XCTAssertEqual(swaps.first { $0.id == "x.belt_squat" }?.missingEquipment, [])
     }
 
     func testFindingEquipment() throws {
@@ -191,6 +217,10 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(legs.matching(" squat ")?.items.map(\.id), ["b"])
         XCTAssertEqual(legs.matching("leg mach"), legs)
         XCTAssertNil(legs.matching("rower"))
+        let yours = EquipmentGroup(name: EquipmentGroup.yours, items: [Equipment(id: "t_bar_row", name: "T bar row")])
+        XCTAssertEqual(yours.matching("T-bar"), yours)
+        XCTAssertNil(yours.matching("-"))
+        XCTAssertNil(EquipmentGroup(name: EquipmentGroup.yours, items: []).matching("your"))
     }
 
     func testASwapAndAMoveInTheWorkoutGoInTheLogbook() async throws {
