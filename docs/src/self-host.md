@@ -107,6 +107,41 @@ sudo systemctl restart byobot
 
 Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server can open a logbook only while its person or one of their apps is connected. It imports from WHOOP then and at most once an hour. An account keeps one WHOOP. To change it disconnect the first in the app's Settings.
 
+## Email
+
+Your server can ask people for an email address when they join. Then you can write to all of them. You need this most after a break-in. An address can't sign anyone in or get back a lost key.
+
+You need an account with a mail service that takes messages over SMTP. The service gives you a server name, a username and a password. It also gives you DNS records for your domain so your mail isn't taken for spam.
+
+Make the key that reads the addresses. Run this on your own computer and not on the server:
+
+```bash
+byobot server notice_key
+```
+
+Save the notice key in your password manager. Anyone who has it and your server's files can read every address. The notice lock only seals them, so it can sit on the server. Put it in `/etc/byobot/host.env` with what your mail service gave you:
+
+```
+BYOBOT_MAIL_SERVER=smtp.example.com
+BYOBOT_MAIL_USERNAME=example
+BYOBOT_MAIL_PASSWORD=
+BYOBOT_MAIL_FROM=byobot <hello@byobot.example.com>
+BYOBOT_NOTICE_LOCK=
+```
+
+The server uses port 465. Add another to the name if your service needs it, as in `smtp.example.com:587`. Fill in all five and restart the server. From then on an invite asks for an address and sends a code to it before it gives a key. Someone who joined earlier can add an address in the app's Settings. To stop asking empty all five.
+
+To write to everyone put the message in a file on the server with the subject on its first line:
+
+```bash
+sudo install -o byobot -m 0600 notice.txt /var/lib/byobot/notice.txt
+sudo systemd-run --pty --wait --quiet -p User=byobot -p EnvironmentFile=/etc/byobot/host.env -E BYOBOT_HOME=/var/lib/byobot byobot server notice /var/lib/byobot/notice.txt
+```
+
+It asks for the notice key and shows the message and who gets it. It sends nothing until you type `send`. Each person gets a message of their own. It then lists anyone it couldn't reach. Add `--profile alex` after `byobot` to write to one person.
+
+Don't type the notice key on a server that someone else got into. Restore a backup on another computer. Make a new password at your mail service because the old one was on the server. Then run `byobot server notice` there with the same settings.
+
 ## Backups
 
 `byobot backup DIR` copies every account and its logbook into a new folder. The logbooks stay locked in it. Each one opens with the sign-in key its person had when the backup was made, so tell people to keep an old key for a month after they make a new one. It's safe to run while the server is up. The backup service runs it every hour and sends an encrypted copy to [restic](https://restic.net). restic keeps hourly copies for two days and daily copies for a month. Sign-ins to services such as WHOOP aren't copied.
