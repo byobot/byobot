@@ -79,8 +79,8 @@ struct SwapSheet: View {
             .task(id: "\(original)@\(model.book.currentLocationId ?? "")") {
                 let ranked = await model.alternatives(to: original)
                 let cardio = model.book.activity(original)?.isCardio == true
-                if let planned = model.book.plannedSession(plannedId) {
-                    alternatives = model.book.workout(planned).replacements(
+                if let workout = model.book.workout(plannedId) {
+                    alternatives = workout.replacements(
                         ranked, swapping: item.activityId, plannedActivityId: item.plannedActivityId,
                         limit: cardio ? nil : 8)
                 } else {

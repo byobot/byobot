@@ -1,4 +1,4 @@
-// Today, This Week and Progress once this phone holds your logbook, with Settings behind each tab's gear.
+// Today, This Week, Plan and Progress once this phone holds your logbook, with Settings behind each tab's gear.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -21,6 +21,8 @@ struct RootView: View {
                         .tabItem { AppTab.today.label }
                     WorkoutStack { WeekView() }
                         .tabItem { AppTab.week.label }
+                    PlanTab()
+                        .tabItem { AppTab.plan.label }
                     NavigationStack { ProgressScreen() }
                         .tabItem { AppTab.progress.label }
                 }
@@ -52,7 +54,7 @@ private struct EraseAlert: View {
 }
 
 private enum AppTab: String {
-    case today, week, progress
+    case today, week, plan, progress
 
     var label: some View { Label(title, systemImage: symbol) }
 
@@ -60,6 +62,7 @@ private enum AppTab: String {
         switch self {
         case .today: "Today"
         case .week: "This Week"
+        case .plan: "Plan"
         case .progress: "Progress"
         }
     }
@@ -68,6 +71,7 @@ private enum AppTab: String {
         switch self {
         case .today: "dumbbell"
         case .week: "calendar"
+        case .plan: "list.bullet.rectangle"
         case .progress: "chart.line.uptrend.xyaxis"
         }
     }
