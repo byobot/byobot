@@ -152,9 +152,7 @@ enum AccessibilityId: String {
     case finishKeepGoing = "finish.keep_going"
     case finishAnyway = "finish.anyway"
 
-    case logActivity = "log.activity"
     case logActivityField = "log.activity_field"
-    case logRound = "log.round"
     case logField = "log.field"
     case logAddMeasure = "log.add_measure"
     case logCustom = "log.custom"

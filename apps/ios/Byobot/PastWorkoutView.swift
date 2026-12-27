@@ -48,13 +48,13 @@ private struct SetsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let session: PerformedSession
     @State private var efforts: [PerformedEffort] = []
-    @State private var logging: LogTarget?
+    @State private var editing: PerformedEffort?
 
     var body: some View {
         NavigationStack {
             List(efforts) { effort in
                 Button {
-                    logging = LogTarget(editing: effort)
+                    editing = effort
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.book.name(of: effort.activityId)).font(.body.weight(.medium)).foregroundStyle(Style.text)
@@ -72,8 +72,8 @@ private struct SetsSheet: View {
             .toolbar { SheetButton("Done", .confirmationAction, id: .progressEditDone) { dismiss() } }
         }
         .task(id: model.book.generation) { efforts = await model.efforts(in: session) }
-        .sheet(item: $logging) { target in
-            NavigationStack { LogEffortView(planned: nil, round: nil, activity: nil, editing: target.editing) }
+        .sheet(item: $editing) { effort in
+            NavigationStack { EditSetView(effort: effort) }
                 .environmentObject(model)
                 .byobotStyle()
         }

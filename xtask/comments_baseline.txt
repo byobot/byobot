@@ -10,7 +10,6 @@ apps/ios/Byobot/Format.swift 2
 apps/ios/Byobot/Generated/Mascot.swift 3
 apps/ios/Byobot/HealthKitReader.swift 2
 apps/ios/Byobot/Keychain.swift 3
-apps/ios/Byobot/LogEffortView.swift 3
 apps/ios/Byobot/RootView.swift 2
 apps/ios/Byobot/SettingsView.swift 2
 apps/ios/Byobot/Style.swift 3

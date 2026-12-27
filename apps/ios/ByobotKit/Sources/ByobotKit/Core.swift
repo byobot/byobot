@@ -222,8 +222,7 @@ public actor Core {
     public func recap(of session: PerformedSession, library: [Activity]) throws -> Recap {
         let efforts = try self.efforts(in: session)
         let planned: [PlannedSession] = try session.plannedSessionId.map { try list("planned_session", ["id": .string($0)]) } ?? []
-        let unplanned = PlannedSession(id: "", payload: PlannedSessionPayload(time: session.payload.time, name: "", blocks: []))
-        let workout = Book(activities: library, efforts: efforts).workout(planned.first ?? unplanned)
+        let workout = Book(activities: library, efforts: efforts).workout(planned.first ?? .empty)
         var lastTimes: [String: LastTime] = [:]
         for id in Set(efforts.map(\.activityId)) {
             lastTimes[id] = try lastTime(id, at: session.locationId, before: session.startedAt)
@@ -311,33 +310,22 @@ public actor Core {
         return last.elsewhere ? [] : last.sets
     }
 
-    /// Log one effort in the session you're in, or a planned one when `planned` names it. Given `startedAt`, it ran
-    /// from then until `endedAt`, else until now.
-    public func log(activityId: String, metrics: Metrics, planned: (session: String, effort: String)? = nil,
-                    round: Int? = nil, side: Side? = nil, warmup: Bool? = nil, notes: String? = nil,
-                    startedAt: Date? = nil, endedAt: Date? = nil, in book: Book) throws {
-        let partOf = book.activeSession.map { Ref(kind: "session", id: $0.id) }
-        let answers = planned.map { Ref(kind: "planned_session", id: $0.session, part: $0.effort) }
-        let links = partOf == nil && answers == nil ? nil : Links(partOf: partOf, answers: answers)
+    /// Log a planned set, done from `startedAt` until `endedAt`, else until now: a planned warmup logs as a warmup.
+    public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil, endedAt: Date? = nil,
+                    in workout: Workout, book: Book) throws {
+        let links = Links(partOf: book.activeSession.map { Ref(kind: "session", id: $0.id) },
+                          answers: Ref(kind: "planned_session", id: workout.session.id, part: slot.effort.id))
         var time = now()
         if let startedAt {
             let end = min(endedAt ?? Date(), Date())
             time.end = Timestamp.string(end)
             time.start = Timestamp.string(min(startedAt, end))
         }
-        let effort = EffortPayload(time: time, origin: origin, status: .completed, links: links, activityId: activityId,
-                                   round: round, side: side, warmup: warmup == true ? true : nil,
+        let effort = EffortPayload(time: time, origin: origin, status: .completed, links: links, activityId: slot.activityId,
+                                   round: slot.round, side: slot.effort.side, warmup: slot.effort.warmup == true ? true : nil,
                                    metrics: metrics.isEmpty ? nil : metrics,
                                    notes: notes?.isEmpty == true ? nil : notes)
         try run("log", ["kind": "effort", "payload": .of(effort)])
-    }
-
-    /// Log a planned set, done from `startedAt` until `endedAt`, else until now: a planned warmup logs as a warmup.
-    public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil, endedAt: Date? = nil,
-                    in workout: Workout, book: Book) throws {
-        try log(activityId: slot.activityId, metrics: metrics, planned: (workout.session.id, slot.effort.id),
-                round: slot.round, side: slot.effort.side, warmup: slot.effort.warmup, notes: notes,
-                startedAt: startedAt, endedAt: endedAt, in: book)
     }
 
     /// Save the rest taken after a set, in whole seconds.
@@ -390,14 +378,6 @@ public actor Core {
             }
         }
         try update("effort", effort.id, from: effort.payload, to: new)
-    }
-
-    /// Take back the last change to a set: a set just logged goes away, an edit goes back.
-    public func undo(_ effort: PerformedEffort) throws {
-        let versions = try JSONDecoder().decode(Versions.self,
-                                                from: run("versions", ["kind": "effort", "id": .string(effort.id)]))
-        guard let last = versions.record?.current else { return }
-        try run("undo", ["event_id": .string(last)])
     }
 
     /// Keep one version of a record two writers changed at once.
@@ -639,11 +619,6 @@ private struct Readable<T: Decodable>: Decodable {
     init(from decoder: Decoder) throws {
         value = try? T(from: decoder)
     }
-}
-
-private struct Versions: Decodable {
-    struct Record: Decodable { var current: String? }
-    var record: Record?
 }
 
 private struct WorkoutNow: Decodable {
