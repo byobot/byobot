@@ -4,11 +4,21 @@ The byobot app is a workout tracker. Open today's session and log each set again
 
 The app isn't on the App Store yet. For now you can build it yourself with Xcode as [the app's README](https://github.com/byobot/byobot/tree/main/apps/ios) describes.
 
+## Join from an invite
+
+Whoever runs your server sends you an invite. Its page has a button that takes you to the app and copies the invite on the way. Open the app and tap **Accept invite**. Your iPhone asks if byobot may paste it. You can also tap the link again once you have the app, or paste it yourself from **I have an invite**.
+
+Pick a username. A green check means it's yours. Then tell the app what to call you, or skip it. A server that asks for your email uses it to reach you and never to sign you in.
+
+Then you get your sign-in key. **Save key** puts it in your password manager. Where the app can't do that you copy the key and fill it back in, which shows that you have it. You need it to sign in on a new phone. Nobody can look it up for you.
+
+The last page has what to set up first: the code from your email, your AI, Apple Health and WHOOP. Each is also in Settings.
+
 ## Sign in
 
-The app keeps your logbook on a byobot server. You sign in to [your own](self-host.md) or to one someone runs for you. Type the server's address (such as `byobot.example.com`) and sign in with your username and sign-in key. The key is the one you saved from your invite. The phone then downloads a copy of your logbook.
+The app keeps your logbook on a byobot server. Tap **Sign in** and fill in your username and sign-in key. For [a server of your own](self-host.md) type its address too (such as `byobot.example.com`). The phone then downloads a copy of your logbook.
 
-To try the app before you sign in, choose **Look around with sample data**. It opens a sample plan and history that are kept separate from your own. **Leave** at the top of Settings closes it.
+To try the app before you sign in, tap **Look around**. It opens a sample plan and history that are kept separate from your own. **Leave** at the top of Settings closes it.
 
 ## Tabs
 
@@ -96,7 +106,9 @@ When two devices change the same thing at once (or you and your agent do) the ap
 
 The Account page in Settings is about your server and your sign-in key.
 
-- **Invite someone** lets the server's admin make an account for another person. It gives you a link to send them.
+- **What we call you** is the name the app greets you with. Clear it to go back to your username.
+- **Email** is there if your server asks for one. Confirm it with the code the server sends you or change it.
+- **Invite someone** lets the server's admin send an invite. **Send invite** opens the share sheet. They pick their own username. The page lists the invites nobody has used and who joined. **Cancel** ends one.
 - **Rename server** lets the admin name the server. Everyone signed in to it then sees the name in place of its address. The address stays on this page. Save an empty name to go back to it.
 - **New sign-in key** opens a page that gives you another key. Use it if you lost yours. The old key works for 7 more days. If someone else made the new one, sign in with the old key and choose **Keep this key**.
 - **Lock everyone out and start fresh** signs out every phone and agent and gives you a new key. Use it if someone else may have your key or a phone of yours. It asks for your sign-in key first.
