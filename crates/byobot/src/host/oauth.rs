@@ -51,6 +51,7 @@ pub async fn server(State(host): State<Arc<Host>>) -> Json<Value> {
     Json(json!({
         "issuer": url,
         "authorization_endpoint": format!("{url}/oauth/authorize"),
+        "authorization_challenge_endpoint": format!("{url}/oauth/challenge"),
         "token_endpoint": format!("{url}/oauth/token"),
         "registration_endpoint": format!("{url}/oauth/register"),
         "revocation_endpoint": format!("{url}/oauth/revoke"),
@@ -271,30 +272,83 @@ pub async fn answer(State(host): State<Arc<Host>>, body: Bytes) -> Response {
         };
         (account, key) = (a.into(), k.into());
     }
-    let wrong = || sign_in(&a, StatusCode::UNAUTHORIZED, "That username or sign-in key isn't right.", access);
-    match host.accounts(|x| x.sign_in(&account, &key)) {
-        Ok(Some((_, Some(at)))) if answered.is_none() => return replaced(&host, &a, &account, &key, access, at),
-        Ok(Some((_, Some(_)))) if answered == Some("not_me") => {
-            if let Err(e) = host.accounts(|x| x.cancel_new_key(&account, &key)) {
-                return refusal(&e);
-            }
+    match approve(&host, &a, &account, &key, access, answered) {
+        Ok(Approval::Code(code)) => back_to(&host, &a.redirect, &a.state, &[("code", &code)]),
+        Ok(Approval::Replaced(at)) => replaced(&host, &a, &account, &key, access, at),
+        Ok(Approval::Wrong) => sign_in(&a, StatusCode::UNAUTHORIZED, WRONG_KEY, access),
+        Err(e) => refusal(&e),
+    }
+}
+
+const WRONG_KEY: &str = "That username or sign-in key isn't right.";
+
+/// What came of a username and a sign-in key.
+enum Approval {
+    Code(String),
+    /// The key was replaced at this time, so its person says first whether they did that.
+    Replaced(i64),
+    Wrong,
+}
+
+/// Approve the app for the account whose sign-in key was given. `answered` is what its person said of a replaced key:
+/// `me`, or `not_me` to take it back.
+fn approve(
+    host: &Host,
+    a: &Asked,
+    account: &str,
+    key: &str,
+    access: Access,
+    answered: Option<&str>,
+) -> Result<Approval, Error> {
+    match host.accounts(|x| x.sign_in(account, key))? {
+        Some((_, Some(at))) if !matches!(answered, Some("me" | "not_me")) => return Ok(Approval::Replaced(at)),
+        Some((_, Some(_))) if answered == Some("not_me") => {
+            host.accounts(|x| x.cancel_new_key(account, key))?;
             tracing::warn!(%account, "a new sign-in key was canceled");
         }
-        Ok(Some(_)) => {}
-        Ok(None) => {
-            if host.accounts(|x| x.joined(&account)).unwrap_or(false) {
+        Some(_) => {}
+        None => {
+            if host.accounts(|x| x.joined(account)).unwrap_or(false) {
                 tracing::warn!(%account, app = a.app.name, "wrong sign-in key");
             }
-            return wrong();
+            return Ok(Approval::Wrong);
         }
-        Err(e) => return refusal(&e),
     }
-    match host.accounts(|x| x.approve(&account, &key, &a.app_id, access, &a.challenge, &a.redirect)) {
+    match host.accounts(|x| x.approve(account, key, &a.app_id, access, &a.challenge, &a.redirect)) {
         Ok(code) => {
             tracing::warn!(%account, app = a.app.name, access = access.name(), "approved an app");
-            back_to(&host, &a.redirect, &a.state, &[("code", &code)])
+            Ok(Approval::Code(code))
         }
-        Err(Error::Forbidden(_)) => wrong(),
+        Err(Error::Forbidden(_)) => Ok(Approval::Wrong),
+        Err(e) => Err(e),
+    }
+}
+
+/// The byobot app signs in with a username and key typed into it, without a browser: `POST /oauth/challenge`, as OAuth
+/// for first-party apps has it. Any other app sends its person to the sign-in page.
+pub async fn challenge(State(host): State<Arc<Host>>, body: Bytes) -> Response {
+    let refuse = |code: &str, why: &str| oauth_error(StatusCode::BAD_REQUEST, code, why);
+    let given = match unique(&String::from_utf8_lossy(&body)) {
+        Ok(g) => g,
+        Err(why) => return refuse("invalid_request", &why),
+    };
+    let a = match asked(&host, &given) {
+        Ok(a) if a.access == Access::Sync => a,
+        Ok(_) => return refuse("redirect_to_web", "send the person to the sign-in page"),
+        Err(Refused::App { error, why, .. }) => return refuse(error, why),
+        Err(Refused::Page(_)) => return refuse("invalid_client", "the app or its return address isn't known"),
+    };
+    let text = |name: &str| given.get(name).map_or("", |v| v.trim());
+    let answered = given.get("replaced").map(String::as_str);
+    match approve(&host, &a, text("account"), text("password"), a.access, answered) {
+        Ok(Approval::Code(code)) => (no_store(), Json(json!({"authorization_code": code}))).into_response(),
+        Ok(Approval::Replaced(at)) => {
+            let body = json!({"error": "insufficient_authorization", "error_description":
+                "a newer sign-in key was made; say whether that was you",
+                "sign_in_key_replaced_at": super::accounts::when(at)});
+            (StatusCode::BAD_REQUEST, no_store(), Json(body)).into_response()
+        }
+        Ok(Approval::Wrong) => refuse("access_denied", "that username or sign-in key isn't right"),
         Err(e) => refusal(&e),
     }
 }
