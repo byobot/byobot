@@ -4,10 +4,18 @@ import ByobotKit
 import ImageIO
 import SwiftUI
 
-/// A story from Scenes, a pixel to a cell of the mascot's grid: its frames, and how long each holds.
-struct Reel {
+/// A story drawn as a GIF, a pixel to a cell of the mascot's grid: its frames, and how long each holds.
+struct Reel: @unchecked Sendable {
     let frames: [CGImage]
     let holds: [Double]
+
+    /// The one that shows `seconds` in.
+    func frame(at seconds: TimeInterval) -> CGImage {
+        frames[FrameClock.index(at: FrameClock.epoch + seconds, holds: holds)]
+    }
+
+    /// Read off the main thread, for a long one.
+    nonisolated static func read(_ name: String) async -> Reel? { Reel(name) }
 
     init?(_ name: String) {
         guard let url = Bundle.main.url(forResource: name, withExtension: "gif"),
