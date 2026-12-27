@@ -18,7 +18,7 @@ struct WelcomeView: View {
                 .listRowBackground(Color.clear)
                 if let server = model.server {
                     Section {
-                        LabeledContent("Signed in to", value: server.host() ?? server.absoluteString)
+                        LabeledContent("Signed in to", value: server.address)
                             .identifier(.welcomeSignedIn)
                         Button("Try again") { Task { await model.sync() } }
                             .disabled(model.syncing)

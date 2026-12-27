@@ -93,6 +93,7 @@ When two devices change the same thing at once (or you and your agent do) the ap
 The Account page in Settings is about your server and your sign-in key.
 
 - **Invite someone** lets the server's admin make an account for another person. It gives you a link to send them.
+- **Rename server** lets the admin name the server. Everyone signed in to it then sees the name in place of its address. The address stays on this page. Save an empty name to go back to it.
 - **New sign-in key** opens a page that gives you another key. Use it if you lost yours. The old key works for 7 more days. If someone else made the new one, sign in with the old key and choose **Keep this key**.
 - **Lock everyone out and start fresh** signs out every phone and agent and gives you a new key. Use it if someone else may have your key or a phone of yours. It asks for your sign-in key first.
 - **Restart the server's copy** replaces your server's copy of your logbook with the phone's. Use it if your server's copy is damaged or something was erased there by mistake. If another phone erased it, sign that phone out first.

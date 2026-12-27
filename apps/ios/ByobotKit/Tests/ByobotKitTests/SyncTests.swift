@@ -122,13 +122,15 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(places, 0)
     }
 
-    func testALogbookRemembersItsServer() async throws {
+    func testALogbookRemembersItsServerAndItsName() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.com"))
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.settle(on: server)
+        try await core.nameServer("Example home")
         let again = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
-        let kept = await again.prefs.server
-        XCTAssertEqual(kept, server)
+        let kept = await again.prefs
+        XCTAssertEqual(kept.server, server)
+        XCTAssertEqual(kept.serverName, "Example home")
     }
 
     func testACancelledSyncStopsBeforeItsNextExchange() async throws {
@@ -218,9 +220,9 @@ final class SyncTests: XCTestCase {
         config.protocolClasses = [Stub.self]
         let server = try Server(url: URL(string: "https://example.com")!, session: URLSession(configuration: config)) { "t0k" }
 
-        (Stub.status, Stub.body) = (200, #"{"account":"alex","admin":true,"whoop":"not_connected","sign_in_key_replaced_at":"2026-01-01T00:00:00.000Z"}"#)
+        (Stub.status, Stub.body) = (200, #"{"account":"alex","admin":true,"server_name":"Example home","whoop":"not_connected","sign_in_key_replaced_at":"2026-01-01T00:00:00.000Z"}"#)
         let account = try await server.account()
-        XCTAssertEqual(account, AccountStatus(account: "alex", admin: true, whoop: .notConnected, keyReplacedAt: "2026-01-01T00:00:00.000Z"))
+        XCTAssertEqual(account, AccountStatus(account: "alex", admin: true, whoop: .notConnected, serverName: "Example home", keyReplacedAt: "2026-01-01T00:00:00.000Z"))
         XCTAssertEqual(Stub.last?.httpMethod, "GET")
         XCTAssertEqual(Stub.last?.url?.path, "/account")
 
@@ -229,6 +231,11 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(invite, URL(string: "https://example.com/invite/c1"))
         XCTAssertEqual(Stub.last?.httpMethod, "POST")
         XCTAssertEqual(Stub.last?.url?.path, "/account/invite")
+
+        Stub.body = #"{"server_name":"Example gym"}"#
+        try await server.rename("Example gym")
+        XCTAssertEqual(Stub.last?.httpMethod, "POST")
+        XCTAssertEqual(Stub.last?.url?.path, "/server/name")
 
         Stub.body = #"{"link":"https://example.com/whoop/connect/c2","expires_at":"2026-01-01T01:00:00.000Z","connected":false}"#
         let whoop = try await server.connectWhoop()
