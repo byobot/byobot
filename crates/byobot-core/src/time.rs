@@ -122,12 +122,12 @@ pub fn date(s: &str) -> Option<Date> {
 }
 
 /// Days since 1970-01-01.
-fn days(date: Date) -> i64 {
+pub(crate) fn days(date: Date) -> i64 {
     date.duration_since(EPOCH).as_secs() / 86_400
 }
 
 /// The day `days` after 1970-01-01, if the calendar has it.
-fn day(days: i64) -> Option<Date> {
+pub(crate) fn day(days: i64) -> Option<Date> {
     EPOCH.checked_add(SignedDuration::from_hours(days.checked_mul(24)?)).ok()
 }
 

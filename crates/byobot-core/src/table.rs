@@ -10,6 +10,7 @@ use crate::combine;
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::error::{Error, Result, invalid};
 use crate::live;
+use crate::progress;
 use crate::query;
 use crate::reads::{self, Detail};
 use crate::repeat;
@@ -1184,6 +1185,38 @@ fn table() -> Vec<Command> {
             "Sets count once for each muscle an activity works, split into main and synergist. Loads compare only \
                 within one location. Each day's value comes from one source: yours, then sources in source_priority \
                 order.",
+        )
+        .on_server(),
+        command(
+            "progress",
+            "How strength or cardio moved over a lookback, as the app's Progress page shows it.",
+            vec![
+                param("of", Text, "Which side.").required().choices(&["strength", "cardio"]),
+                param("days", Integer, "How many days back to look, today included.").default(91.into()).bounds(7, 3660),
+                param(
+                    "activity",
+                    Text,
+                    "Only this exercise, with the best set of each workout. For strength.",
+                ),
+            ],
+            |store, _, args| {
+                let (days, activity) = (args.number("days"), args.text("activity"));
+                let found = match (args.need("of"), activity) {
+                    ("cardio", Some(_)) => return Err(invalid("activity goes with strength; cardio lists every kind")),
+                    ("cardio", None) => progress::cardio(store, days)?,
+                    _ => progress::strength(store, days, activity)?,
+                };
+                Ok(untrusted(found, &["workouts", "kinds"]))
+            },
+        )
+        .about(
+            "Strength has sets_per_week by muscle (one for each a set mainly works, half for each it helps) and \
+             exercises, most done in the past year first and those not done in the last 28 days of training after them. \
+             best is the best set of the last 28 days by estimated one-rep max, at the gym you last did it. change is against \
+             the best of the 28 days up to the last time before the lookback, else the first workout in it. Cardio has \
+             each kind you do, a workout from several sources counted once: measure says whether its values are a pace in \
+             s/km, an interval's time in s or a duration in s, now averages the last 28 days and change is against the \
+             same days as for strength. Distances are in m.",
         )
         .on_server(),
     ]
