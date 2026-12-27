@@ -27,6 +27,8 @@ public struct Book: Sendable {
     public var differingNotes: [String: [String: [NoteChoice]]] = [:]
     /// The blocks of each session you changed before starting it, as they were planned.
     public var asPlanned: [String: [Block]] = [:]
+    /// The planned sessions saved to change before you start them, in no plan.
+    public var drafts: Set<String> = []
     /// The highest heart rate of your workouts in the last year, during a workout; nil with none read.
     public var highestHeartRate: Double?
     /// The last time you did each activity of the session you're in, before it started.
@@ -105,6 +107,7 @@ public struct Book: Sendable {
 
     /// The session isn't what was planned any more, by a change before or after its start. A note is no such change.
     public func changed(_ planned: PlannedSession) -> Bool {
+        if isUnplanned(planned) { return false }
         if let before = asPlanned[planned.id] { return before.withoutNotes != planned.blocks.withoutNotes }
         return activeSession?.plannedSessionId == planned.id && changedSinceStart
     }
@@ -129,7 +132,9 @@ public struct Book: Sendable {
     /// The first planned session from `today` on that you haven't finished or logged in full.
     public func upNext(today: String) -> PlannedSession? {
         let finished = Set(finishedSessions.compactMap(\.plannedSessionId))
-        return plannedSessions.first { $0.day >= today && !finished.contains($0.id) && workout($0).next != nil }
+        return plannedSessions.first {
+            $0.day >= today && !finished.contains($0.id) && !isUnplanned($0) && workout($0).next != nil
+        }
     }
 
     /// "Done as planned" for a slot, starting from the round before and the last time you did it here.

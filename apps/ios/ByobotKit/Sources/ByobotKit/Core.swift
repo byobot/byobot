@@ -10,6 +10,8 @@ public struct Prefs: Codable, Equatable, Sendable {
     public var health = HealthState()
     /// The blocks of each session you changed before starting it, as they were planned, until you finish it.
     public var asPlanned: [String: [Block]]?
+    /// The planned sessions saved to change before you start them, in no plan.
+    public var drafts: Set<String>?
     /// The server this logbook syncs with, from its first sync on. It never goes to another.
     public var server: URL?
 
@@ -123,6 +125,7 @@ public actor Core {
         book.differingNotes = Dictionary(conflicts.compactMap { c in c.differingNotes.map { (c.recordId, $0) } },
                                          uniquingKeysWith: { a, _ in a })
         book.asPlanned = prefs.asPlanned ?? [:]
+        book.drafts = prefs.drafts ?? []
         book.unreadable = unreadable
         if let active = book.activeSession { book.lifted = try lifted(in: active) }
         if let active = book.activeSession, let planned = book.plannedSession(active.plannedSessionId) {
@@ -198,6 +201,23 @@ public actor Core {
         return Book(efforts: all.filter { $0.sessionId == session.id }).efforts
     }
 
+    /// The workouts you can start, from your plan, every session you finished and the library.
+    public func workouts(in book: Book, today: String = LocalDate.today()) throws -> Workouts {
+        struct Found: Decodable { var rows: [DoneActivity] }
+        let sql = """
+            SELECT e.session_id AS session, e.activity_id AS activity, count(*) AS sets, sum(far.std_value) AS meters,
+              sum(took.std_value) AS seconds, max(far.unit) AS unit,
+              CASE WHEN count(far.std_value) = count(*) AND min(far.std_value) = max(far.std_value) THEN min(far.std_value) END AS each
+            FROM efforts e
+            LEFT JOIN metrics far ON far.owner_kind = 'effort' AND far.owner_id = e.id AND far.code = 'distance'
+            LEFT JOIN metrics took ON took.owner_kind = 'effort' AND took.owner_id = e.id AND took.code = 'duration'
+            WHERE e.session_id IS NOT NULL AND e.warmup IS NULL AND e.status IS NOT 'skipped'
+            GROUP BY e.session_id, e.activity_id ORDER BY min(e.start_ms), min(e.rowid)
+            """
+        let found = try JSONDecoder().decode(Found.self, from: run("query", ["sql": .string(sql), "limit": .number(1_000_000)]))
+        return Workouts(book, done: found.rows, today: today)
+    }
+
     /// What a session you finished came to, beside the last times before it.
     public func recap(of session: PerformedSession, library: [Activity]) throws -> Recap {
         let efforts = try self.efforts(in: session)
@@ -213,17 +233,82 @@ public actor Core {
 
     // MARK: Sessions and sets
 
-    /// Start a session, from a planned one or on its own, where it was planned if that gym is still there, else where you
-    /// last trained.
-    public func start(_ planned: PlannedSession?, name: String? = nil, in book: Book) throws {
-        let location = book.location(planned?.locationId)?.id ?? book.pickedLocationId
-        let links = planned.map { p in
-            Links(partOf: p.planId.map { Ref(kind: "plan", id: $0) }, answers: Ref(kind: "planned_session", id: p.id))
-        }
+    /// Start a planned session where it was planned if that gym is still there, else where you last trained. One in no
+    /// plan gets a session of its id, and is saved first if it isn't there.
+    public func start(_ planned: PlannedSession, in book: Book) throws {
+        let planned = book.plannedSession(planned.id) == nil ? try saveDraft(planned, in: book) : planned
+        let isDraft = prefs.drafts?.contains(planned.id) == true
+        let location = book.location(planned.locationId)?.id ?? book.pickedLocationId
+        let links = Links(partOf: planned.planId.map { Ref(kind: "plan", id: $0) }, answers: Ref(kind: "planned_session", id: planned.id))
         let session = SessionPayload(time: now(), origin: origin, status: .inProgress, links: links,
-                                     name: planned?.name ?? name, locationId: location)
-        try run("log", ["kind": "session", "payload": .of(session)])
+                                     name: planned.name, locationId: location)
+        var args: [String: JSONValue] = ["kind": "session", "payload": try .of(session)]
+        if isDraft { args["id"] = .string(planned.id) }
+        try run("log", args)
+        if isDraft {
+            prefs.drafts?.remove(planned.id)
+            try savePrefs()
+        }
         if location != book.pickedLocationId { try setSetting(.currentLocation, location.map(JSONValue.string)) }
+    }
+
+    /// Save a workout in no plan, so it can change before you start it.
+    public func saveDraft(_ workout: PlannedSession, in book: Book) throws -> PlannedSession {
+        var draft = workout
+        draft.id = UUID().uuidString.lowercased()
+        draft.payload.time = now()
+        draft.payload.origin = origin
+        draft.payload.locationId = book.pickedLocationId
+        prefs.drafts = (prefs.drafts ?? []).union([draft.id])
+        try savePrefs()
+        try run("log", ["kind": "planned_session", "id": .string(draft.id), "payload": .of(draft.payload)])
+        return draft
+    }
+
+    /// Take back the drafts you never started.
+    public func dropDrafts() throws {
+        guard let drafts = prefs.drafts, !drafts.isEmpty else { return }
+        for id in drafts {
+            let saved: [PlannedSession] = try list("planned_session", ["id": .string(id)])
+            if !saved.isEmpty { try run("remove", ["kind": "planned_session", "id": .string(id)]) }
+            prefs.asPlanned?[id] = nil
+        }
+        prefs.drafts = nil
+        try savePrefs()
+    }
+
+    /// `activities` as a workout, each as you last did it where you are. It has no id until it's saved.
+    public func workout(of activities: [String], name: String? = nil, in book: Book) throws -> PlannedSession {
+        let blocks = try activities.compactMap(book.activity).enumerated().map { index, activity in
+            Block(activity, last: try setsHere(activity.id, in: book), number: index + 1)
+        }
+        return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: name ?? book.workoutName(activities),
+                                                                     blocks: blocks))
+    }
+
+    /// What starting `workout` asks for: your plan's session as it stands, else the blocks it was planned with, else each
+    /// exercise as you did it. Weights are your last ones here.
+    public func session(for workout: KnownWorkout, in book: Book) throws -> PlannedSession {
+        if case .planned(let id) = workout.kind, let planned = book.plannedSession(id) { return planned }
+        guard case .done(let id) = workout.kind, let asked = book.sessions.first(where: { $0.id == id })?.plannedSessionId,
+              let planned: PlannedSession = try list("planned_session", ["id": .string(asked)]).first else {
+            return try self.workout(of: workout.activityIds, name: workout.name, in: book)
+        }
+        var blocks = planned.blocks
+        for b in blocks.indices {
+            for e in blocks[b].efforts.indices where blocks[b].efforts[e].metrics?["load"] != nil {
+                let last = try setsHere(blocks[b].efforts[e].activityId, in: book)
+                blocks[b].efforts[e].metrics?["load"] = last.last?["load"]
+            }
+        }
+        return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: workout.name, metrics: planned.metrics,
+                                                                     blocks: blocks, notes: planned.notes))
+    }
+
+    /// The working sets of the last time you did `activityId` where you are.
+    private func setsHere(_ activityId: String, in book: Book) throws -> [Metrics] {
+        let last = try lastTime(activityId, at: book.pickedLocationId, before: Timestamp.now())
+        return last.elsewhere ? [] : last.sets
     }
 
     /// Log one effort in the session you're in, or a planned one when `planned` names it. Given `startedAt`, it ran

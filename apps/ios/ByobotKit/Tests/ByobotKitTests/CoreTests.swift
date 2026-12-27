@@ -65,6 +65,70 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(book.place(of: session), 0)
     }
 
+    func testAWorkoutWithNoPlanAndDoingItAgain() async throws {
+        let today = LocalDate.today()
+        let core = try await demo(today: today)
+        var book = try await core.book(today: today)
+        let week = LocalDate.week(containing: LocalDate.date(today) ?? Date())
+        let planned = book.plannedSessions(on: week).count
+
+        let picked = ["barbell_back_squat", "barbell_bench_press"]
+        let built = try await core.workout(of: picked, in: book)
+        XCTAssertEqual(built.blocks.map(\.rounds), [2, 3])
+        XCTAssertEqual(built.blocks[0].efforts[0].metrics?["load"], .exact(77.5, unit: "kg"))
+        let left = try await core.saveDraft(built, in: book)
+        try await core.dropDrafts()
+        let draft = try await core.saveDraft(built, in: book)
+        book = try await core.book(today: today)
+        XCTAssertNil(book.plannedSession(left.id))
+        XCTAssertEqual(book.plannedSessions(on: week).count, planned, "a draft isn't in the plan")
+        XCTAssertEqual(book.upNext(today: today)?.name, "Lower body")
+        try await core.add("plank", in: book.workout(draft))
+        try await core.start(draft, in: book)
+        try await core.dropDrafts()
+        book = try await core.book(today: today)
+        let active = try XCTUnwrap(book.activeSession)
+        let asked = try XCTUnwrap(book.plannedSession(active.plannedSessionId))
+        XCTAssertEqual([active.id, active.name, asked.name], [asked.id, "Full body", "Full body"])
+        XCTAssertEqual(active.locationId, "example_gym")
+        XCTAssertEqual(book.plannedSessions(on: week).count, planned, "not one of the week's")
+        XCTAssertEqual(book.upNext(today: today)?.name, "Lower body")
+
+        let workout = book.workout(asked)
+        XCTAssertTrue(workout.running)
+        let squat = try XCTUnwrap(workout.slots.first)
+        try await core.log(squat, metrics: book.asPlanned(squat, in: workout), in: workout, book: book)
+        try await core.add("walking_lunge", rounds: 3, in: workout)
+        book = try await core.book(today: today)
+        XCTAssertTrue(book.changedSinceStart)
+        XCTAssertFalse(book.changed(asked), "by a change before or after the start, with no plan to keep it for")
+        _ = try await core.finish(in: book)
+
+        book = try await core.book(today: today)
+        let known = try await core.workouts(in: book, today: today)
+        let again = try XCTUnwrap(known.find("full squat", cardio: false, in: book).first)
+        XCTAssertEqual(again.kind, .done(active.id))
+        XCTAssertEqual(again.activityIds, ["barbell_back_squat"], "what you did in it")
+        let same = try await core.session(for: again, in: book)
+        XCTAssertEqual(same.id, "")
+        XCTAssertEqual(same.blocks.flatMap(\.efforts).map(\.activityId), picked + ["plank", "walking_lunge"])
+
+        let lower = try XCTUnwrap(known.find("romanian", cardio: false, in: book).last)
+        let rebuilt = try await core.session(for: lower, in: book)
+        XCTAssertEqual(rebuilt.blocks.map(\.rounds), [1, 1], "from its sets, when no plan is left")
+        let dropped = try await core.saveDraft(rebuilt, in: book)
+        try await core.dropDrafts()
+        try await core.start(dropped, in: book)
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.activeSession?.plannedSessionId, book.activeSession?.id)
+
+        let upper = try XCTUnwrap(book.plannedSessions.first { $0.name == "Upper body" })
+        let coming = KnownWorkout(kind: .planned(upper.id), name: "", detail: "", activityIds: [], isCardio: false, day: "")
+        let asPlanned = try await core.session(for: coming, in: book)
+        XCTAssertEqual(asPlanned, upper)
+        XCTAssertEqual(Workouts.firstLifts.filter { book.activity($0) == nil }, [], "all in the library")
+    }
+
     func testAWorkoutFromStartToFinish() async throws {
         let today = LocalDate.today()
         let core = try await demo(today: today)
