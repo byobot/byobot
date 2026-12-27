@@ -58,6 +58,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/sync", post(sync_with))
         .route("/account", get(account))
         .route("/account/invite", post(invite))
+        .route("/server/name", post(rename))
         .route("/api/{name}", post(api))
         .route_service("/mcp", mcp_service)
         .merge(connections::routes())
@@ -193,7 +194,8 @@ async fn sync_with(request: Request) -> Response {
     answer(reach.owner.run(move |store| table::serve(store, &sent, table::BATCH)).await)
 }
 
-/// What the byobot app shows about its account: whether it is the admin, its WHOOP, and a sign-in key made lately.
+/// What the byobot app shows about its account: whether it is the admin, the server's name, its WHOOP, and a sign-in key
+/// made lately.
 async fn account(request: Request) -> Response {
     let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
         return refusal(&Error::Store("the request wasn't signed in".into()));
@@ -214,6 +216,15 @@ async fn invite(request: Request) -> Response {
     let account = sent["account"].as_str().unwrap_or_default().to_string();
     let Served { host, caller } = served;
     answer(blocking(move || host.invite(&caller, &account)).await)
+}
+
+/// The admin names the server from the byobot app, `{"name": name}`, as `byobot server name` does.
+async fn rename(request: Request) -> Response {
+    connections::from_phone(request, |host, caller, sent| {
+        let name = sent["name"].as_str().ok_or_else(|| Error::Invalid("send the server's name as text".into()))?;
+        host.rename(caller, name)
+    })
+    .await
 }
 
 /// `f` on a blocking thread.
