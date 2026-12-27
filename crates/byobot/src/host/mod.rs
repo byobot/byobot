@@ -4,6 +4,7 @@
 //! machine; HTTPS comes from what sits in front of it, such as Caddy or Tailscale.
 
 pub mod accounts;
+mod confirm;
 mod connections;
 mod deletion;
 pub mod email;
@@ -41,6 +42,8 @@ use crate::home::{Home, tilde};
 use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
 use accounts::{Access, Accounts, Caller};
+use confirm::Confirming;
+use mail::Asks;
 use stalls::Stalls;
 use tries::Tries;
 use zeroize::Zeroizing;
@@ -62,6 +65,9 @@ pub struct Host {
     stores: Mutex<HashMap<String, Owner>>,
     /// What seals a sign-in key while it travels in a page's form, made anew at each start.
     forms: Zeroizing<String>,
+    /// How the server asks people for an email address, once its owner set that up.
+    asks: Option<Asks>,
+    confirming: Confirming,
     /// The server's WHOOP app, which every account connects through, once its admin set one.
     whoop: Option<App>,
     whoop_at: Box<dyn Fn(&Place) -> Whoop + Send + Sync>,
@@ -130,7 +136,7 @@ struct Pending {
 }
 
 impl Host {
-    pub fn new(root: PathBuf, url: &str, whoop: Option<App>) -> Result<Host, Error> {
+    pub fn new(root: PathBuf, url: &str, whoop: Option<App>, asks: Option<Asks>) -> Result<Host, Error> {
         let url = public_url(url)?;
         let serving = hold(&root)?.ok_or_else(|| Error::Conflict("another byobot host is serving this home".into()))?;
         let accounts = Accounts::open(&root.join("host.db"))?;
@@ -142,6 +148,8 @@ impl Host {
             accounts: Mutex::new(accounts),
             stores: Mutex::default(),
             forms: Zeroizing::new(accounts::secret()?),
+            asks,
+            confirming: Confirming::new(),
             whoop,
             whoop_at: Box::new(Whoop::sealed),
             sign_ins: Mutex::default(),
@@ -172,7 +180,8 @@ impl Host {
         let (admin, name, replaced) =
             self.accounts(|a| Ok((a.admin()?, a.server_name()?, a.key_replaced(account)?)))?;
         Ok(json!({"account": account, "admin": admin.as_deref() == Some(account), "server_name": name,
-            "whoop": self.whoop_status(caller)?, "sign_in_key_replaced_at": replaced.map(accounts::when)}))
+            "email": self.email(caller)?, "whoop": self.whoop_status(caller)?,
+            "sign_in_key_replaced_at": replaced.map(accounts::when)}))
     }
 
     /// Refuse anyone but the server's admin on their phone.

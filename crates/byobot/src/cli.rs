@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
 use crate::home::{Home, tilde};
-use crate::host::mail::Mail;
+use crate::host::mail::{Asks, Mail};
 use crate::host::{self, Host, notice};
 use crate::whoop::{self, Whoop};
 use crate::{backup, commands, mascot, mcp};
@@ -119,7 +119,9 @@ fn own() -> Vec<clap::Command> {
                  front of it, such as Caddy or Tailscale, at --url. With BYOBOT_WHOOP_CLIENT_ID and \
                  BYOBOT_WHOOP_CLIENT_SECRET set to a WHOOP developer app whose redirect URL is --url followed by \
                  /whoop/callback, people connect their own WHOOP from a link, and the server imports it when \
-                 they or an app of theirs connects, at most hourly.",
+                 they or an app of theirs connects, at most hourly. With BYOBOT_MAIL_SERVER, BYOBOT_MAIL_USERNAME, \
+                 BYOBOT_MAIL_PASSWORD, BYOBOT_MAIL_FROM and BYOBOT_NOTICE_LOCK set, people give an email address \
+                 when they join.",
             )
             .arg(
                 Arg::new("url")
@@ -443,7 +445,12 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             Whoop::new(&home.dir).disconnect()?
         }
         "host" => {
-            let host = Host::new(home.root.clone(), &text("url").unwrap_or_default(), whoop_app()?)?;
+            let host = Host::new(
+                home.root.clone(),
+                &text("url").unwrap_or_default(),
+                whoop_app()?,
+                Asks::from_settings(var)?,
+            )?;
             host::run(host, &text("listen").unwrap_or_default())?;
             return Ok(None);
         }
