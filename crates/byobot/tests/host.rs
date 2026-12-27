@@ -550,7 +550,7 @@ fn a_request_that_doesnt_say_its_size_is_taken_up_to_512_kib() {
 }
 
 /// Every command the server offers. A new one is added here and to `hostile`.
-const SERVED: [&str; 32] = [
+const SERVED: [&str; 35] = [
     "conflicts",
     "connect_whoop",
     "correct",
@@ -563,6 +563,9 @@ const SERVED: [&str; 32] = [
     "import_activities",
     "list",
     "log",
+    "plan_follow",
+    "plan_now",
+    "plan_stop",
     "planning",
     "progress",
     "query",
@@ -636,6 +639,9 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         "same_as" => json!({"id": record, "other_id": record}),
         "schema" => json!({"name": "sql"}),
         "planning" | "status" => json!({}),
+        "plan_follow" => json!({"plan": record, "from": "0001-01-01", "until": "9999-12-31"}),
+        "plan_now" => json!({"weeks": 53, "from": "9999-12-31"}),
+        "plan_stop" => json!({"from": "0001-01-01"}),
         "undo" => json!({"event_id": event["id"]}),
         "validate" => json!({"kind": "event", "document": event}),
         "workout_add" => {

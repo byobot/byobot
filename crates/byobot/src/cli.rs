@@ -33,6 +33,7 @@ const SECTIONS: [(&str, &[&str]); 5] = [
             "query",
             "effort",
             "equipment",
+            "plan",
             "swap",
             "workout",
         ],
@@ -45,7 +46,7 @@ const SECTIONS: [(&str, &[&str]); 5] = [
     ("server", &["host", "server", "account", "app", "sync"]),
 ];
 
-const GROUPS: [(&str, &str); 11] = [
+const GROUPS: [(&str, &str); 12] = [
     ("account", "A profile as an account on this machine's server"),
     ("app", "Apps an account approved on this machine's server"),
     ("connect", "Sign in to a service to import from, such as WHOOP"),
@@ -53,6 +54,7 @@ const GROUPS: [(&str, &str); 11] = [
     ("effort", "What you did of one activity"),
     ("equipment", "The equipment at a gym"),
     ("import", "Bring in data from elsewhere"),
+    ("plan", "The plan you follow"),
     ("server", "This machine's server"),
     ("swap", "Activities that can stand in for one another"),
     ("sync", "What this phone's server refused"),

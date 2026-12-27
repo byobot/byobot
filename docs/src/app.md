@@ -14,7 +14,7 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 **Today** shows the session you're in or the next one planned. Each exercise is numbered. Exercises done as a superset share a pink band behind their numbers. **Start** at the bottom begins it. **Change** opens it to edit first. With nothing planned Today lists everything you can start.
 
-**This Week** runs from Monday to Sunday. It counts the sessions and sets you've done against the plan and lists each day with what's planned. Your plan [repeats](how-it-works.md#plans-that-repeat) until it ends or a new one starts.
+**This Week** runs from Monday to Sunday. It counts the sessions and sets you've done against the plan and lists each day with what's planned. You follow [your plan](how-it-works.md#your-plan) week after week until you follow another one or stop.
 
 **Progress** has a switch for strength and cardio. The line above the title picks how far back to look: 4 weeks, 3 months, 6 months or 1 year. Every number and chart on the page follows it.
 
