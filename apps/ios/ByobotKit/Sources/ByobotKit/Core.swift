@@ -172,6 +172,23 @@ public actor Core {
         return try first("SELECT sum(volume_kg) AS value FROM strength_sets WHERE warmup IS NULL" + only) ?? 0
     }
 
+    public func strength(over lookback: Lookback) throws -> StrengthProgress {
+        try JSONDecoder().decode(StrengthProgress.self, from: progress("strength", lookback))
+    }
+
+    /// One exercise over the lookback, with each workout's best set.
+    public func strength(of activityId: String, over lookback: Lookback) throws -> LiftHistory {
+        try JSONDecoder().decode(LiftHistory.self, from: progress("strength", lookback, ["activity": .string(activityId)]))
+    }
+
+    public func cardio(over lookback: Lookback) throws -> CardioProgress {
+        try JSONDecoder().decode(CardioProgress.self, from: progress("cardio", lookback))
+    }
+
+    private func progress(_ of: String, _ lookback: Lookback, _ more: [String: JSONValue] = [:]) throws -> Data {
+        try run("progress", more.merging(["of": .string(of), "days": .number(Double(lookback.rawValue))]) { a, _ in a })
+    }
+
     /// The highest heart rate of any workout from `day` on, such as WHOOP or Apple Health measured.
     private func highestHeartRate(since day: String) throws -> Double? {
         try first("""
@@ -361,6 +378,15 @@ public actor Core {
         metrics["rest"] = .exact(seconds.rounded(), unit: "s")
         new.metrics = metrics
         try update("effort", effort.id, from: effort.payload, to: new)
+    }
+
+    /// Say how far a run, a ride or a row went, in `unit`.
+    public func setDistance(_ distance: Double, unit: String, of effortId: String) throws {
+        let found: [PerformedEffort] = try list("effort", ["id": .string(effortId)])
+        guard let effort = found.first else { return }
+        var new = effort.payload
+        new.metrics = (new.metrics ?? [:]).merging(["distance": .exact(distance, unit: unit)]) { _, b in b }
+        try update("effort", effortId, from: effort.payload, to: new)
     }
 
     /// Take a logged set back out of the logbook; the event that did it, to undo.
