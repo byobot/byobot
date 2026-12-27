@@ -10,6 +10,8 @@ enum Launch: String {
     case sample = "-byobot-sample"
     /// The sample history with no plan.
     case unplanned = "-byobot-sample-unplanned"
+    /// The sample in a workout an agent started with no plan.
+    case started = "-byobot-sample-started"
     /// One record two writers changed, so Settings can settle it.
     case conflict = "-byobot-sample-conflict"
 

@@ -28,7 +28,7 @@ final class AppDriver: NSObject {
         map = try FeatureMap.load()
     }
 
-    /// Each name is a key of the map's `launch` object: fresh, sample, unplanned, conflict or strap. `dark` opens it in dark mode.
+    /// Each name is a key of the map's `launch` object: fresh, sample, unplanned, started, conflict or strap. `dark` opens it in dark mode.
     func launch(_ names: String..., dark: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         let arguments = names.compactMap { map.launch[$0] }
         XCTAssertEqual(arguments.count, names.count, "\(names)", file: file, line: line)

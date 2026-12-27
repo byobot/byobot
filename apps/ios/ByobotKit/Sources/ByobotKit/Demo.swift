@@ -138,5 +138,20 @@ public enum Demo {
         return .array(records)
     }
 
+    /// A session in progress that an agent started with no plan, with a set in it, as one `log batch`.
+    public static func started() -> JSONValue {
+        let session = uuid()
+        let set: [String: JSONValue] = [
+            "activity_id": "barbell_back_squat", "status": "completed", "time": .object(["start": .string(Timestamp.now())]),
+            "links": .object(["part_of": .object(["kind": "session", "id": .string(session)])]),
+            "metrics": .object(["reps": .object(["value": .number(5)]), "load": .object(["value": .number(80), "unit": "kg"])]),
+        ]
+        return .array([
+            .object(["kind": "session", "id": .string(session), "payload": .object([
+                "name": "Squats", "status": "in_progress", "time": .object(["start": .string(Timestamp.now())])])]),
+            .object(["kind": "effort", "payload": .object(set)]),
+        ])
+    }
+
     private static func uuid() -> String { UUID().uuidString.lowercased() }
 }

@@ -208,6 +208,11 @@ final class AppModel: ObservableObject {
         do {
             let sample = try await Self.open(Self.demoDirectory, origin: origin)
             try await sample.run("log", ["kind": "batch", "payload": Demo.records(today: LocalDate.today(), planned: planned)])
+            #if DEBUG
+            if Launch.requested().contains(.started) {
+                try await sample.run("log", ["kind": "batch", "payload": Demo.started()])
+            }
+            #endif
             demoStore = sample
             demo = true
             book = Book()

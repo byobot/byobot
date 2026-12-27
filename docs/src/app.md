@@ -34,6 +34,8 @@ One session can hold a run and lifts. The run is a page among the exercises. Dra
 
 Tap one to see what's in it. Swipe up for the next one in the list. **Start** opens it just like a planned session, with your last weights at that gym. Starting one of your plan's early counts for its day.
 
+A workout your agent starts opens the same way, with the sets it has logged already in it.
+
 **Build your own** lists the exercises that fit your gym. Pick the ones you want and byobot names the workout by the muscles it works. The clock waits until you tap **Start**.
 
 ## Lifting

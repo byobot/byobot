@@ -73,6 +73,12 @@ final class CoreTests: XCTestCase {
         let known = try await core.workouts(in: book, today: today).find("", cardio: false, in: book)
         XCTAssertEqual(known.map(\.name), ["Lower body"])
         XCTAssertFalse(known[0].isPlanned)
+
+        try await core.run("log", ["kind": "batch", "payload": Demo.started()])
+        let running = try await core.book(today: today)
+        let started = running.workout(try XCTUnwrap(running.plannedSession(running.activeSession?.plannedSessionId)))
+        XCTAssertEqual(started.session.name, "Squats")
+        XCTAssertEqual(started.slots.map { $0.logged == nil }, [false])
     }
 
     func testAWorkoutWithNoPlanAndDoingItAgain() async throws {
@@ -137,6 +143,74 @@ final class CoreTests: XCTestCase {
         let asPlanned = try await core.session(for: coming, in: book)
         XCTAssertEqual(asPlanned, upper)
         XCTAssertEqual(Workouts.firstLifts.filter { book.activity($0) == nil }, [], "all in the library")
+    }
+
+    func testASessionAnAgentStartedWithNoPlanOpensLikeAnyOther() async throws {
+        let (today, id) = (LocalDate.today(), UUID().uuidString.lowercased())
+        let core = try await demo(today: today, planned: false)
+        let start = Timestamp.now()
+        func log(_ activity: String, _ metrics: [String: JSONValue], side: String? = nil) async throws {
+            var payload: [String: JSONValue] = ["activity_id": .string(activity), "status": "completed", "metrics": .object(metrics),
+                                                "links": .object(["part_of": .object(["kind": "session", "id": .string(id)])]),
+                                                "time": .object(["start": .string(Timestamp.now())])]
+            if let side { payload["side"] = .string(side) }
+            try await core.run("log", ["kind": "effort", "payload": .object(payload)])
+        }
+        func lift(_ load: Double) -> [String: JSONValue] {
+            ["reps": .object(["value": .number(5)]), "load": .object(["value": .number(load), "unit": "kg"])]
+        }
+        try await core.run("log", ["kind": "session", "id": .string(id), "payload": .object([
+            "name": "Hotel gym", "status": "in_progress", "time": .object(["start": .string(start)])])])
+        var book = try await core.book(today: today)
+        func workout() throws -> Workout { book.workout(try XCTUnwrap(book.plannedSession(book.activeSession?.plannedSessionId))) }
+        XCTAssertTrue(try workout().running)
+        XCTAssertEqual(try workout().session.name, "Hotel gym")
+        XCTAssertEqual(try workout().slots.count, 0, "nothing in it yet")
+        XCTAssertNil(book.upNext(today: today))
+
+        try await log("barbell_back_squat", lift(80))
+        try await log("side_plank", ["duration": .object(["value": .number(30), "unit": "s"])], side: "left")
+        try await log("side_plank", ["duration": .object(["value": .number(30), "unit": "s"])], side: "right")
+        try await log("barbell_back_squat", lift(85))
+        book = try await core.book(today: today)
+        XCTAssertEqual(try workout().session.blocks.map(\.rounds), [2, 1])
+        XCTAssertTrue(try workout().slots.allSatisfy { $0.logged != nil })
+        XCTAssertEqual(try workout().slots.compactMap { $0.logged?.metrics?["load"]?.value?.number }, [80, 85])
+        let saved = try JSONDecoder().decode(JSONValue.self, from: await core.run("list", ["kind": "planned_session"]))
+        XCTAssertEqual(saved["items"], .array([]), "nothing written to look at it")
+
+        try await core.change(TargetChange(id: "b1", rounds: 3), in: try workout())
+        book = try await core.book(today: today)
+        let next = try XCTUnwrap(try workout().next)
+        XCTAssertEqual(book.asPlanned(next, in: try workout())["load"], .exact(85, unit: "kg"), "from the last one")
+        try await core.log(next, metrics: ["reps": .exact(5), "load": .exact(90, unit: "kg")], in: try workout(), book: book)
+        try await core.run("workout add", ["activity": "walking_lunge", "rounds": .number(2)])
+        try await log("walking_lunge", lift(12))
+        try await log("barbell_back_squat", lift(95))
+        book = try await core.book(today: today)
+        XCTAssertEqual(try workout().session.blocks.map(\.rounds), [4, 1, 2], "the agent goes on from what the phone did")
+        XCTAssertEqual(try workout().slots.filter { $0.logged == nil }.map(\.activityId), ["walking_lunge"])
+        XCTAssertFalse(book.changed(try workout().session))
+        let finished = try await core.finish(in: book)
+        XCTAssertEqual(finished, id)
+        book = try await core.book(today: today)
+        XCTAssertNil(book.activeSession)
+        let again = try await core.workouts(in: book, today: today).find("hotel", cardio: false, in: book)
+        XCTAssertEqual(again.map(\.name), ["Hotel gym"])
+    }
+
+    func testTheFirstExerciseOfASessionStartedWithNothingInIt() async throws {
+        let (today, id) = (LocalDate.today(), UUID().uuidString.lowercased())
+        let core = try open()
+        try await core.run("log", ["kind": "session", "id": .string(id), "payload": .object([
+            "status": "in_progress", "time": .object(["start": .string(Timestamp.now())])])])
+        var book = try await core.book(today: today)
+        let empty = book.workout(try XCTUnwrap(book.plannedSession(id)))
+        XCTAssertEqual(empty.session.name, "Workout")
+        try await core.add("barbell_back_squat", rounds: 3, in: empty)
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.activeSession?.plannedSessionId, id)
+        XCTAssertEqual(book.workout(try XCTUnwrap(book.plannedSession(id))).slots.count, 3)
     }
 
     func testAWorkoutFromStartToFinish() async throws {

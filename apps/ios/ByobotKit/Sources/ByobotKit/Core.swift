@@ -52,6 +52,8 @@ public actor Core {
     private var serverKnown = false
     /// How many records the lists read so far held that this app can't read.
     private var unreadable = 0
+    /// The session you're in, as the last book showed it, when its workout isn't saved as shown.
+    private var loose: LooseSets?
 
     /// The store in `directory`, made if there is none. Opening may rebuild it, so call this off the main thread.
     public init(directory: URL, origin: Origin) throws {
@@ -109,17 +111,27 @@ public actor Core {
         unreadable = 0
         let day = { (offset: Int) in JSONValue.string(LocalDate.adding(days: offset, to: LocalDate.date(today) ?? Date())) }
         let settings: [Setting] = try list("setting")
-        let sessions: [PerformedSession] = try list("session")
+        var sessions: [PerformedSession] = try list("session")
         var planned: [PlannedSession] = try list("planned_session", ["since": day(-7), "until": day(14)])
         let answered = sessions.first { $0.status == .inProgress }?.plannedSessionId
         if let answered, !planned.contains(where: { $0.id == answered }) {
             planned += try list("planned_session", ["id": .string(answered)])
         }
+        var efforts: [PerformedEffort] = try list("effort", ["since": day(-30)])
+        loose = sessions.first { $0.status == .inProgress }.flatMap { active in
+            LooseSets(active, efforts: Book(efforts: efforts).efforts, planned: planned)
+        }
+        if let loose {
+            planned = planned.filter { $0.id != loose.workout.id } + [loose.workout]
+            sessions = sessions.map { $0.id == loose.session.now.id ? loose.session.now : $0 }
+            let placed = Dictionary(loose.sets.map { ($0.now.id, $0.now) }, uniquingKeysWith: { a, _ in a })
+            efforts = efforts.map { placed[$0.id] ?? $0 }
+        }
         let conflicts = try JSONDecoder().decode(Items<Conflict>.self, from: run("conflicts")).items
         var book = Book(
             generation: generation, activities: try list("activity"), locations: try list("location"),
             settings: Dictionary(settings.map { ($0.id, $0.value) }, uniquingKeysWith: { a, _ in a }),
-            plannedSessions: planned, sessions: sessions, efforts: try list("effort", ["since": day(-30)]),
+            plannedSessions: planned, sessions: sessions, efforts: efforts,
             conflicts: conflicts.filter { $0.differingNotes == nil },
             equipment: try equipment(), health: prefs.health)
         book.differingNotes = Dictionary(conflicts.compactMap { c in c.differingNotes.map { (c.recordId, $0) } },
@@ -232,6 +244,19 @@ public actor Core {
 
     // MARK: Sessions and sets
 
+    /// Save the workout you're in as the book shows it, before a change to it.
+    private func saveLoose() throws {
+        guard let loose else { return }
+        if let saved = loose.saved {
+            try update("planned_session", saved.id, from: saved.payload, to: loose.workout.payload)
+        } else {
+            try run("log", ["kind": "planned_session", "id": .string(loose.workout.id), "payload": .of(loose.workout.payload)])
+        }
+        for set in loose.sets { try update("effort", set.was.id, from: set.was.payload, to: set.now.payload) }
+        try update("session", loose.session.was.id, from: loose.session.was.payload, to: loose.session.now.payload)
+        self.loose = nil
+    }
+
     /// Start a planned session where it was planned if that gym is still there, else where you last trained. One in no
     /// plan gets a session of its id, and is saved first if it isn't there.
     public func start(_ planned: PlannedSession, in book: Book) throws {
@@ -313,6 +338,7 @@ public actor Core {
     /// Log a planned set, done from `startedAt` until `endedAt`, else until now: a planned warmup logs as a warmup.
     public func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, startedAt: Date? = nil, endedAt: Date? = nil,
                     in workout: Workout, book: Book) throws {
+        try saveLoose()
         let links = Links(partOf: book.activeSession.map { Ref(kind: "session", id: $0.id) },
                           answers: Ref(kind: "planned_session", id: workout.session.id, part: slot.effort.id))
         var time = now()
@@ -391,6 +417,7 @@ public actor Core {
     @discardableResult
     private func change(_ workout: Workout, _ command: String, _ args: [String: JSONValue]) throws -> String? {
         let id = workout.session.id
+        if workout.running { try saveLoose() }
         if !workout.running, prefs.asPlanned?[id] == nil {
             prefs.asPlanned = (prefs.asPlanned ?? [:]).merging([id: workout.session.blocks]) { a, _ in a }
             try savePrefs()
@@ -414,6 +441,12 @@ public actor Core {
     /// at `at` counting from 1, else at the end.
     public func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
                     warmup: Bool = false, rounds: Int? = nil, in workout: Workout) throws {
+        if workout.running, loose?.workout.blocks.isEmpty == true {
+            loose?.begin(with: Block(id: "b1", rounds: rounds, efforts: [
+                PlannedEffort(id: "b1_1", activityId: activityId, warmup: warmup ? true : nil, metrics: targets),
+            ]))
+            return try saveLoose()
+        }
         var args: [String: JSONValue] = ["activity": .string(activityId)]
         if let block { args["to"] = .string(block) }
         if let position { args["at"] = .number(Double(position)) }

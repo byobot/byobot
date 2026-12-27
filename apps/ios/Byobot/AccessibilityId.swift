@@ -19,7 +19,6 @@ enum AccessibilityId: String {
     case todayStart = "today.start"
     case todayContinue = "today.continue"
     case todayElse = "today.else"
-    case todayFinish = "today.finish"
     case todaySample = "today.sample"
     case todayPlanLine = "today.plan_line"
 

@@ -162,11 +162,13 @@ extension Book {
 }
 
 extension Block {
+    /// What a set came to rather than what it asked for.
+    static let measured: Set<String> = ["heart_rate", "rest", "rpe", "rir"]
+
     /// `activity` as you did it `last`, in block `number`: as many sets, with the reps and weight of each when the
     /// weight changed, else the first's. With no last time, three sets to fill in, or 20 minutes of cardio.
     init(_ activity: Activity, last: [Metrics], number: Int) {
-        let measured: Set<String> = ["heart_rate", "rest", "rpe", "rir"]
-        let done = last.map { $0.filter { !measured.contains($0.key) } }
+        let done = last.map { $0.filter { !Self.measured.contains($0.key) } }
         let sets: [Metrics]
         let rounds: Int
         if activity.isCardio {
