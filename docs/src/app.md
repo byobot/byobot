@@ -1,6 +1,6 @@
 # Use the iPhone app
 
-The byobot app is a workout tracker. Open today's session and log each set against the plan. During a workout you can swap an exercise for another that works the same muscles or change the order. You can also see what you lifted last time at the same gym. Plans your agent writes appear in the app. Each set you log goes back to your server where your agent can see it.
+The byobot app is a workout tracker. Open today's session and log each set against the plan. During a workout you can swap an exercise for another that works the same muscles or change the order. You can also see what you lifted last time at the same gym. You can make a plan in the app or have your agent write one. Each set you log goes back to your server where your agent can see it.
 
 The app isn't on the App Store yet. For now you can build it yourself with Xcode as [the app's README](https://github.com/byobot/byobot/tree/main/apps/ios) describes.
 
@@ -14,7 +14,11 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 **Today** shows the session you're in or the next one planned. Each exercise is numbered. Exercises done as a superset share a pink band behind their numbers. **Start** at the bottom begins it. **Change** opens it to edit first. With nothing planned Today lists everything you can start.
 
-**This Week** runs from Monday to Sunday. It counts the sessions and sets you've done against the plan and lists each day with what's planned. You follow [your plan](how-it-works.md#your-plan) week after week until you follow another one or stop.
+**This Week** runs from Monday to Sunday. It counts the workouts and sets you've done against the plan and lists each day with what's planned. Hold a day to start it now, move it or skip it. That changes this week alone. **Back to plan** undoes it.
+
+**Plan** shows the plan you follow and each day of its week. You do the same week [again and again](how-it-works.md#your-plan) until you change the plan or follow another one. Under it is the body with its sets per week. Tap a workout to change its exercises, sets, reps, effort and rest. There are no weights here because those change from week to week. Tap the days above its name to move it to others.
+
+Tap the plan's name to see all your plans. A plan opens on its own page, where you can change it before you follow it. **Follow** starts it today, next Monday, or for next week alone. After that week you're back on the plan you had.
 
 **Progress** has a switch for strength and cardio. The line above the title picks how far back to look: 4 weeks, 3 months, 6 months or 1 year. Every number and chart on the page follows it.
 
@@ -28,7 +32,7 @@ Settings opens from the gear at the top right of each tab. The card near the top
 
 ## The overview
 
-Tap a session to open its overview. The warmup drills come first, then each exercise and each part of the cardio. Tap one before you start to see its numbers. Tap a number to type a new one. The exercise's note is under its numbers. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Add exercise** and **Add drill** add more. All of this works before you start and during the workout.
+Tap a workout to open its overview. The warmup drills come first, then each exercise and each part of the cardio. Each exercise shows the weight to use. byobot works it out from [last time](how-it-works.md#your-plan), and an arrow marks one that goes up. Tap an exercise before you start to see its numbers and what you did last time. Tap a number to type a new one. The exercise's note is under its numbers. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Exercise** and **Drill** add more. All of this works before you start and during the workout.
 
 **Start** begins the workout. The clock at the top starts with the warmup. A session of only cardio goes straight to its first step. A cardio-only session started from Today opens on that step, and the overview stays a tap away. The workout clock sits at the right of the top bar.
 
@@ -36,7 +40,7 @@ One session can hold a run and lifts. The run is a page among the exercises. Dra
 
 ## Start something else
 
-**Start something else** on Today or This Week lists the workouts you can start. Your plan's coming ones are first, by day. Then come the ones you've done, newest first. A switch at the top goes between strength and cardio. **Search** finds a workout by its name or by an exercise in it.
+**Start something else** on Today or This Week lists the workouts you can start. The ones your plan has in the week ahead are first, by day. Then come the ones you've done, newest first. A switch at the top goes between strength and cardio. **Search** finds a workout by its name or by an exercise in it.
 
 Tap one to see what's in it. Swipe up for the next one in the list. **Start** opens it just like a planned session, with your last weights at that gym. Starting one of your plan's early counts for its day.
 
@@ -52,13 +56,13 @@ The set to do sits on a card. Tap the weight or the reps to type them, or use th
 
 Tap a logged set to fix it. Swipe a set to delete it. **Swap** lists exercises that work the same muscles, with the ones your gym has the equipment for first, and leaves out any already in the workout. The sets you've done stay the exercise you did them as. They keep a page of their own before the new one. **Warmup set** adds one before the working sets.
 
-The button beside **Swap** opens the exercise's note. It's pink when there is one. You and your agent share the note. Your agent can say there how to do the exercise. You can change what it wrote or write your own. The note carries on to the coming sessions of the same name. If you both write one before the app syncs, the button turns amber and you pick the note to keep.
+The button beside **Swap** opens the exercise's note. It's pink when there is one. You and your agent share the note. Your agent can say there how to do the exercise. You can change what it wrote or write your own. The note is there every week. If you both write one before the app syncs, the button turns amber and you pick the note to keep.
 
 A set done one side at a time shows which side to do. The left and the right count as one set.
 
 The last page shows what the workout came to. It comes by itself after the last set. The turtle acts out the total weight as something you can picture, such as an elephant or 10,000 basketballs. Both dumbbells of a pair count. A run goes past Titanics. The page lists each exercise beside the last time you did it and says what went up. It adds up everything you've ever lifted. The button at the top right shares a picture. With something left to do the page says how far you are and leads you back to it.
 
-**Finish** ends the workout. If sets or cardio are still unfinished the app asks first: keep going, or finish anyway. If you changed anything since it was planned the app then asks whether to keep the changes for the coming sessions of the same name.
+**Finish** ends the workout. If sets or cardio are still unfinished the app asks first: keep going, or finish anyway. If you did something your plan doesn't have, such as another exercise or one more set, the app lists it and asks whether to change the plan too. Weights are never part of that.
 
 ## Cardio
 
