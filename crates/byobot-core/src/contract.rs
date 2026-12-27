@@ -373,7 +373,7 @@ impl Contract {
                 }
                 continue;
             };
-            if kind != "overlay" && !spec.on.iter().any(|on| on == kind) {
+            if kind != "overlay" && !self.goes_on(code, kind) {
                 let instead = if kind == "plan" { "; set it on a day of the plan instead" } else { "" };
                 out.push(format!("{code} isn't used on {kind}{instead}"));
             }
@@ -391,6 +391,11 @@ impl Contract {
             }
         }
         out
+    }
+
+    /// Whether `code` may be written on a `kind`. Your own codes go on any.
+    pub(crate) fn goes_on(&self, code: &str, kind: &str) -> bool {
+        self.codes.get(code).is_none_or(|spec| spec.on.iter().any(|on| on == kind))
     }
 
     /// `m[key]` in the code's own unit, or None when it can't be converted.

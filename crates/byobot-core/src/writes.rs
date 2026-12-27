@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
@@ -13,6 +14,7 @@ use crate::error::{Error, Result, invalid};
 use crate::library::Library;
 use crate::live::{self, efforts_mut, put_or_take};
 use crate::mappers;
+use crate::plans;
 use crate::query;
 use crate::reads::{every_equipment, objects};
 use crate::store::{Change, Store};
@@ -74,18 +76,25 @@ fn home_zone(store: &Store) -> Result<Option<TimeZone>> {
     time::zone(name).map(Some).ok_or_else(unknown)
 }
 
-/// Now where the person is: in the home zone, else the zone of their last session, else as this machine has it.
-pub(crate) fn here(store: &mut Store) -> Result<Moment> {
-    let zone = match home_zone(store)? {
-        Some(zone) => Some(zone),
-        None => {
-            let sql = "SELECT zone FROM sessions WHERE zone IS NOT NULL ORDER BY start_ms DESC, id LIMIT 1";
-            let last = objects(store, sql, &[])?.pop();
-            last.as_ref().and_then(|s| s["zone"].as_str()).and_then(time::zone)
-        }
-    };
+/// The zone the person is in: the home zone, else that of their last session. None leaves it to this machine's.
+pub(crate) fn zone(store: &Store) -> Result<Option<TimeZone>> {
+    if let Some(zone) = home_zone(store)? {
+        return Ok(Some(zone));
+    }
+    let sql = "SELECT zone FROM sessions WHERE zone IS NOT NULL ORDER BY start_ms DESC, id LIMIT 1";
+    let last = objects(store, sql, &[])?.pop();
+    Ok(last.as_ref().and_then(|s| s["zone"].as_str()).and_then(time::zone))
+}
+
+/// Now where the person is.
+pub(crate) fn here(store: &Store) -> Result<Moment> {
     let now = store.now();
-    Ok(zone.map_or(now, |zone| now.seen_in(&zone)))
+    Ok(zone(store)?.map_or(now, |zone| now.seen_in(&zone)))
+}
+
+/// Today's date where the person is.
+pub(crate) fn today(store: &Store) -> Result<Date> {
+    here(store)?.date().ok_or_else(|| invalid("the clock is out of range"))
 }
 
 fn local(ts: &Value, zone: Option<&TimeZone>) -> Result<Value> {
@@ -194,9 +203,9 @@ fn put(kind: &str, rid: &str, payload: Value, read: Option<&Value>) -> Change {
     }
 }
 
-/// The `prev` of a write made from what `current` returned.
+/// The `prev` of a write made from what `current` returned, none for a plan's day no one has written yet.
 fn from(read: Option<&Value>) -> Option<Vec<String>> {
-    read.map(|e| vec![text(&e["id"])])
+    Some(vec![read?["id"].as_str()?.into()])
 }
 
 fn one(mut written: Vec<Value>) -> Value {
@@ -267,7 +276,7 @@ fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -
 /// in, each payload held to the contract and the registry, then what planned sessions name, then that no id is in
 /// use.
 pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>> {
-    let (mut changes, mut seen) = (vec![], BTreeSet::new());
+    let (mut changes, mut seen): (Vec<Change>, _) = (vec![], BTreeSet::new());
     let zone = records.iter().find(|r| r.kind == "setting" && r.id.as_deref() == Some("home_zone"));
     let zone = zone.and_then(|r| r.payload["value"].as_str()).and_then(time::zone);
     for (i, r) in records.iter().enumerate() {
@@ -286,6 +295,9 @@ pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>
         if r.kind == "activity" {
             check_activity_id(&store.library, &rid).map_err(at)?;
         }
+        if r.kind == SCHEDULED && plans::is_day(&rid) {
+            return Err(at(invalid(format!("{rid} is an id of a plan's day; change the day with `edit`"))));
+        }
         let payload = with_part_ids(&r.kind, &rid, r.payload.clone(), None);
         let payload = written(store, &r.kind, &rid, payload, None, zone.as_ref()).map_err(at)?;
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
@@ -294,7 +306,26 @@ pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>
     for c in &changes {
         store.unused(&c.kind, &c.id)?;
     }
-    Ok(changes)
+    let mut out = started(store, &changes)?;
+    out.append(&mut changes);
+    Ok(out)
+}
+
+/// The plan's days that `changes` start, each written as it stands, so later changes to the plan leave it as it was
+/// asked for.
+fn started(store: &Store, changes: &[Change]) -> Result<Vec<Change>> {
+    let answered = |c: &Change| {
+        let answers = c.payload.as_ref()?["links"]["answers"].as_object().filter(|a| a["kind"] == SCHEDULED)?;
+        Some(answers.get("id")?.as_str()?.to_string())
+    };
+    let days: BTreeSet<String> = changes.iter().filter_map(answered).collect();
+    let mut out = vec![];
+    for id in days {
+        if let Some((current, payload)) = plans::to_start(store, &id)? {
+            out.push(put(SCHEDULED, &id, payload, current.as_ref()));
+        }
+    }
+    Ok(out)
 }
 
 /// Create records, all or none. An id already in use is refused, never overwritten.
@@ -405,7 +436,8 @@ fn held(store: &Store, kind: &str, rid: &str) -> Result<Value> {
 /// a plan or a planned session keep their old ids as `replan` keeps them.
 pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Value) -> Result<Value> {
     authored(kind)?;
-    let found = held(store, kind, rid)?;
+    let found = if kind == SCHEDULED { plans::current(store, rid)? } else { store.current(kind, rid)? };
+    let found = found.ok_or_else(|| Error::NotFound(format!("no {kind} {rid}")))?;
     let merged = merge_patch(&found["payload"], patch);
     if PLANNED.contains(&kind) {
         let change = planned(store, kind, rid, merged, Some(&found))?;
@@ -439,12 +471,12 @@ pub fn equipment_change(
 /// Write a planned session's new version. Blocks and planned efforts given without ids keep their old ids (see
 /// `parts`), so efforts already logged against them stay linked.
 pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Result<Value> {
-    let current = store.current("planned_session", rid)?;
+    let current = plans::current(store, rid)?;
     let change = planned(store, SCHEDULED, rid, payload, current.as_ref())?;
     Ok(one(store.write(actor, &[change])?))
 }
 
-/// Write planned sessions' next versions together, for `reason`.
+/// Write the next versions of plans and planned sessions together, for `reason`.
 pub(crate) fn replan_from(
     store: &mut Store,
     actor: &Value,
@@ -452,20 +484,21 @@ pub(crate) fn replan_from(
     reason: Option<&str>,
 ) -> Result<Vec<Value>> {
     let mut changes: Vec<Change> = vec![];
-    for Next { id, made } in next {
-        let ids: Vec<String> = made.iter().map(|(from, _)| text(&from["id"])).collect();
+    for Next { kind, id, made } in next {
+        let ids: Vec<String> = made.iter().filter_map(|(from, _)| from["id"].as_str().map(String::from)).collect();
         let first = changes.len();
         for (from, payload) in made.into_iter().rev() {
             if changes[first..].iter().any(|c| c.payload.as_ref().is_some_and(|p| same(p, &payload))) {
                 continue;
             }
-            let own = text(&from["id"]);
-            let others = ids.iter().filter(|i| **i != own).cloned();
-            let prev = Some(std::iter::once(own.clone()).chain(others).collect());
+            let prev = from["id"].as_str().map(|own| {
+                let others = ids.iter().filter(|i| *i != own).cloned();
+                std::iter::once(own.to_string()).chain(others).collect()
+            });
             changes.push(Change {
                 prev,
                 reason: reason.map(String::from),
-                ..planned(store, SCHEDULED, &id, payload, Some(&from))?
+                ..planned(store, kind, &id, payload, Some(&from))?
             });
         }
         changes[first..].reverse();
@@ -585,23 +618,7 @@ fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
     Value::Object(payload)
 }
 
-/// `blocks` without their ids or their efforts', to be written into another session.
-pub(crate) fn without_ids(blocks: &Value) -> Value {
-    let mut blocks = blocks.clone();
-    for block in blocks.as_array_mut().into_iter().flatten() {
-        if let Some(b) = block.as_object_mut() {
-            b.remove("id");
-        }
-        for effort in block.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten() {
-            if let Some(e) = effort.as_object_mut() {
-                e.remove("id");
-            }
-        }
-    }
-    blocks
-}
-
-/// A planned session's payload without its exercises' notes.
+/// The payload of a plan or a planned session without its exercises' notes.
 pub(crate) fn without_notes(payload: &Value) -> Value {
     let mut out = payload.clone();
     efforts_mut(&mut out).for_each(|e| put_or_take(e, "notes", None));
@@ -628,7 +645,12 @@ pub fn remove(store: &mut Store, actor: &Value, kind: &str, rid: &str, reason: O
     if !taken_back(kind) {
         return Err(invalid(format!("{kind} isn't removed by hand")));
     }
-    let found = held(store, kind, rid)?;
+    let found = store.current(kind, rid)?;
+    if found.is_none() && kind == SCHEDULED && plans::current(store, rid)?.is_some() {
+        let skip = "nobody changed that day, so there's nothing to remove; to skip it, `edit` its status to skipped";
+        return Err(invalid(skip));
+    }
+    let found = found.ok_or_else(|| Error::NotFound(format!("no {kind} {rid}")))?;
     let change =
         Change { op: "retract".into(), reason: reason.map(str::to_string), ..put(kind, rid, json!({}), Some(&found)) };
     Ok(one(store.write(actor, &[change])?))
@@ -797,7 +819,7 @@ pub fn resolve(store: &mut Store, actor: &Value, kind: &str, rid: &str, choice: 
             return Err(invalid("keep one version of an overlay or remove it; then correct it again"));
         }
         Value::Object(_) if PLANNED.contains(&kind) => {
-            let current = store.current(kind, rid)?;
+            let current = plans::versions(store, kind, rid)?.pop();
             planned(store, kind, rid, choice.clone(), current.as_ref())?
         }
         Value::Object(_) => put(kind, rid, written(store, kind, rid, choice.clone(), None, None)?, None),

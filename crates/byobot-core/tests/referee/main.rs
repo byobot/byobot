@@ -23,6 +23,7 @@ mod library;
 mod live;
 mod machine;
 mod model;
+mod plans;
 mod progress;
 mod sources;
 mod sync;

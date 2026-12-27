@@ -7,10 +7,11 @@ use jiff::civil::Date;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Result, invalid};
+use crate::plans::{self, Calendar};
 use crate::reads::{metrics, objects, workout_items, workout_metrics};
 use crate::store::{Store, text};
 use crate::time;
-use crate::writes::here;
+use crate::writes::today;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
 pub fn readable_seconds(seconds: f64) -> String {
@@ -150,13 +151,6 @@ fn by_day(days: &BTreeMap<String, BTreeMap<&str, f64>>, shown: &[Shown]) -> Vec<
     out
 }
 
-/// The Monday a day's week starts on.
-fn monday(day: &str) -> String {
-    let monday =
-        time::date(day).and_then(|d| d.checked_sub(Span::new().days(d.weekday().to_monday_zero_offset())).ok());
-    monday.map(|d| d.to_string()).unwrap_or_default()
-}
-
 type Weekly = BTreeMap<String, BTreeMap<String, (u64, u64)>>;
 /// (activity, location) and the sets done there each day.
 type Occasion = ((Value, Value), BTreeMap<String, Vec<Value>>);
@@ -189,7 +183,7 @@ fn exercises(store: &Store, first: &str, last: &str) -> Result<(Vec<Value>, Week
         }
         occasions[at].1.entry(day.clone()).or_default().push(entry.into());
         let worked = &targets.get(e["activity_id"].as_str().unwrap_or_default()).cloned().unwrap_or_default();
-        let week = weekly.entry(monday(&day)).or_default();
+        let week = weekly.entry(time::date(&day).map(plans::monday).unwrap_or_default().to_string()).or_default();
         for (role, main) in [("main", true), ("synergists", false)] {
             for muscle in worked[role].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 let count = week.entry(muscle.into()).or_default();
@@ -241,35 +235,31 @@ fn workouts(store: &Store, first: &str, last: &str) -> Result<Vec<Value>> {
     Ok(out)
 }
 
-/// How many planned sessions before `last` were done, and the planned sessions from `first` on.
-fn adherence(store: &Store, first: &str, last: &str) -> Result<(Value, Vec<Map<String, Value>>)> {
-    let sql = "SELECT planned_session_id AS p FROM sessions WHERE planned_session_id IS NOT NULL \
-               UNION SELECT planned_session_id FROM efforts WHERE planned_session_id IS NOT NULL";
-    let done: BTreeSet<String> =
-        objects(store, sql, &[])?.into_iter().filter_map(|r| r["p"].as_str().map(String::from)).collect();
-    let sql = "SELECT id, local_date, started_at, ended_at, name, plan_id, location_id, status FROM planned_sessions \
-               WHERE local_date >= ? ORDER BY start_ms, id";
-    let planned = objects(store, sql, &[text(first)])?;
-    let past: Vec<&Map<String, Value>> = planned
-        .iter()
-        .filter(|p| {
-            p["local_date"].as_str() < Some(last)
-                && !["skipped", "cancelled"].contains(&p["status"].as_str().unwrap_or_default())
-        })
-        .collect();
+/// How many of the workouts planned from `first` until the day before `last` were done.
+fn adherence(calendar: &Calendar, first: Date, last: Date) -> Result<Value> {
+    let mut past = calendar.days(first, plans::plus(last, -1))?;
+    past.retain(|d| !["skipped", "cancelled"].contains(&d.payload["status"].as_str().unwrap_or_default()));
     let missed: Vec<Value> = past
         .iter()
-        .filter(|p| !p["id"].as_str().is_some_and(|id| done.contains(id)))
-        .map(|p| json!({"id": p["id"], "local_date": p["local_date"], "name": p["name"]}))
+        .filter(|d| d.started.is_none())
+        .map(|d| json!({"id": d.id, "local_date": d.date(), "name": d.payload["name"]}))
         .collect();
-    let adherence = json!({"planned": past.len(), "done": past.len() - missed.len(), "missed": missed});
-    Ok((adherence, planned))
+    Ok(json!({"planned": past.len(), "done": past.len() - missed.len(), "missed": missed}))
 }
 
-/// Every plan, with the goal and notes the last writer left the next.
-fn plans(store: &Store) -> Result<Vec<Value>> {
-    let ids = objects(store, "SELECT id FROM plans ORDER BY name, id", &[])?;
-    ids.iter().filter_map(|r| plan(store, r["id"].as_str().unwrap_or_default()).transpose()).collect()
+/// Every plan with the goal and notes the last writer left the next, those followed from `first` on marked and first.
+fn plans(store: &Store, first: Date) -> Result<Vec<Value>> {
+    let followed = plans::followed_from(store, first)?;
+    let all = objects(store, "SELECT id FROM plans ORDER BY name, id", &[])?;
+    let all = all.iter().filter_map(|r| r["id"].as_str().map(String::from)).filter(|id| !followed.contains(id));
+    let shown = |id: String| {
+        let mut found = plan(store, &id)?;
+        if let Some(plan) = found.as_mut().filter(|_| followed.contains(&id)) {
+            plan["followed"] = true.into();
+        }
+        Ok(found)
+    };
+    followed.iter().cloned().chain(all).filter_map(|id| shown(id).transpose()).collect()
 }
 
 /// The plan `id` as written, with its id, if there is one.
@@ -285,7 +275,7 @@ pub(crate) fn plan(store: &Store, id: &str) -> Result<Option<Value>> {
     }))
 }
 
-/// The blocks of `planned`, a planned session's current event, each target as one short value.
+/// The blocks of a planned session, each target as one short value.
 fn blocks(planned: &Value) -> Vec<Value> {
     let short = |part: &Value, keys: &[&str]| {
         let mut out: Map<String, Value> =
@@ -295,7 +285,7 @@ fn blocks(planned: &Value) -> Vec<Value> {
         }
         out
     };
-    let blocks = planned["payload"]["blocks"].as_array().into_iter().flatten().map(|b| {
+    let blocks = planned["blocks"].as_array().into_iter().flatten().map(|b| {
         let efforts = b["efforts"].as_array().into_iter().flatten();
         let efforts: Vec<_> = efforts.map(|e| short(e, &["id", "activity_id", "side", "warmup", "notes"])).collect();
         let mut block = short(b, &["id", "rounds"]);
@@ -305,36 +295,43 @@ fn blocks(planned: &Value) -> Vec<Value> {
     blocks.collect()
 }
 
-/// The planned sessions from `today` on, with what's in those of its two weeks.
-fn upcoming(store: &Store, planned: Vec<Map<String, Value>>, today: Date) -> Result<Vec<Value>> {
-    let detailed = today.checked_add(Span::new().weeks(2)).unwrap_or(today).to_string();
-    let today = today.to_string();
+/// The two weeks from `today` on as they're laid out, and what is planned after them.
+fn upcoming(calendar: &Calendar, today: Date) -> Result<Vec<Value>> {
+    let last = plans::plus(today, 13);
     let mut out = vec![];
-    for mut p in planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(today.as_str())) {
-        let id = p["id"].as_str().unwrap_or_default();
-        let planned = store.current("planned_session", id)?.unwrap_or_default();
-        if p["local_date"].as_str() < Some(detailed.as_str()) {
-            p.insert("blocks".into(), blocks(&planned).into());
+    for day in calendar.days(today, last)?.into_iter().chain(calendar.written_after(last)?) {
+        let mut shown = json!({"id": day.id, "local_date": day.date()});
+        for key in ["name", "location_id", "status", "notes"] {
+            if let Some(v) = day.payload.get(key) {
+                shown[key] = v.clone();
+            }
         }
-        out.push(p.into());
+        let in_full = time::date(day.date()).is_some_and(|d| d <= last);
+        day.placed(&mut shown);
+        if in_full {
+            shown["blocks"] = blocks(&day.payload).into();
+        }
+        out.push(shown);
     }
     Ok(out)
 }
 
 /// The `weeks` up to `until` (a date; today if None).
-pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Result<Value> {
+pub(crate) fn review(store: &Store, weeks: u32, until: Option<&str>) -> Result<Value> {
     let last = match until {
         Some(day) => time::date(day)
             .ok_or_else(|| invalid(format!("until must be a date such as 2026-11-23, not {}", Value::from(day))))?,
-        None => here(store)?.date().ok_or_else(|| invalid("the clock is out of range"))?,
+        None => today(store)?,
     };
     let first = Span::new()
         .try_weeks(weeks)
         .and_then(|w| last.checked_sub(w))
         .map_err(|_| invalid("until is too early for so many weeks"))?;
-    let (first, today, last) = (first.to_string(), last, last.to_string());
+    let calendar = Calendar::new(store)?;
+    let (adherence, upcoming) = (adherence(&calendar, first, last)?, upcoming(&calendar, last)?);
+    let plans = plans(store, first)?;
+    let (first, last) = (first.to_string(), last.to_string());
     let (exercises, weekly) = exercises(store, &first, &last)?;
-    let (adherence, planned) = adherence(store, &first, &last)?;
     let days = daily(store, &first, &last)?;
     let weekly: Map<String, Value> = weekly
         .into_iter()
@@ -347,7 +344,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
     Ok(json!({
         "from": first,
         "to": last,
-        "plans": plans(store)?,
+        "plans": plans,
         "workouts": workouts(store, &first, &last)?,
         "plan_adherence": adherence,
         "exercises": exercises,
@@ -357,7 +354,7 @@ pub(crate) fn review(store: &mut Store, weeks: u32, until: Option<&str>) -> Resu
         "activity": by_day(&days, &ACTIVITY),
         "mobility": by_day(&days, &MOBILITY),
         "vitals": by_day(&days, &VITALS),
-        "upcoming": upcoming(store, planned, today)?,
+        "upcoming": upcoming,
     }))
 }
 
@@ -369,11 +366,5 @@ mod tests {
     fn a_number_reads_to_two_decimals() {
         let read = [json!(1_824.224_000_1), json!(68.75), json!(60.0), json!(5)].map(|v| super::number(&v));
         assert_eq!(read, ["1824.22", "68.75", "60", "5"]);
-    }
-
-    #[test]
-    fn a_week_starts_on_its_monday() {
-        let days = ["2026-11-16", "2026-11-18", "2026-11-22", "2026-11-23"].map(super::monday);
-        assert_eq!(days, ["2026-11-16", "2026-11-16", "2026-11-16", "2026-11-23"]);
     }
 }

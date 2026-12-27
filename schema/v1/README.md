@@ -18,7 +18,7 @@ A record is `kind` + `id`. Each event writes exactly one; its type is `<kind>.<o
 | Kinds | Record id |
 |---|---|
 | `activity`, `location`, `setting` | A slug. Library activity ids never change. |
-| `plan`, `planned_session`, `session`, `effort`, `observation` | A UUIDv7, minted when the record is created. |
+| `plan`, `planned_session`, `session`, `effort`, `observation` | A UUIDv7, minted when the record is created; a plan's day has a UUIDv5 (see "A plan's days"). |
 | `source_record`, `overlay` | A UUIDv5 derived as below, so two devices produce the same id. |
 
 Derived ids are UUIDv5 over the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of an array, with the namespace from `registry.json`. Numbers are doubles: a payload is refused if a number isn't finite, or is written without a fraction or exponent and its double doesn't write it back the same, in full or as ECMAScript writes it (`9007199254740993` is refused; `9007199254740993.0` reads as `9007199254740992`). [`canonical.json`](../fixtures/v1/canonical.json) has test vectors, and [`ids.json`](../fixtures/v1/ids.json) the ids of example payloads.
@@ -90,6 +90,19 @@ Writing a planned session gives each block and planned effort without an `id` on
 - A block takes the id of the block at its position before, else `<record id>.<block>`.
 - First, each planned effort takes the id of the one at its position before, if that has the same `activity_id` and its id isn't taken.
 - Then each one still without an id takes the id of the first planned effort before with the same `activity_id` whose id isn't taken, else `<record id>.<block>.<effort>`, with `.2`, `.3`, … added until no planned effort before has it and it isn't taken.
+
+A plan's blocks and planned efforts get their ids the same way, within their workout. A workout without an `id` takes that of the workout before with the same `name`, else of the one at its position if no new one has that name, else `<plan id>.<position>`, counting on from there until no workout before or now has it.
+
+## A plan's days
+
+The plan followed on a date is the one in the `followed_plans` entry with the latest `from` on or before it. Each of its workouts falls on that date if `days` names its weekday and it has blocks. Nothing is written for the day until someone changes or starts it.
+
+- The day's record is a `planned_session` whose id is the UUIDv5 of `[<workout id>, <date>]` in the namespace of the plan's id, so two devices that write one day write one record. Its `links.part_of` names the plan and, as `part`, the workout. No other planned session has a UUIDv5.
+- A day that was moved keeps its id. Its `time` says where it is now.
+- A day counts as started once a session or an effort `answers` it. Starting one writes it as it stands, before the session, and it changes no further with the plan.
+- Until then it reads as the plan's workout with the day's own changes. The plan as it stood in clock order when the day's version was written is the base, and a part is a workout, block, effort, target or note. What only one of the two changed stands, and where both did the day's own does.
+- A date that has passed reads from the plan as it stood when the date ended.
+- A retracted day is the plan's again. An erased one is gone.
 
 ## Rules beyond the schemas
 

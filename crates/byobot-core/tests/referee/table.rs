@@ -103,6 +103,8 @@ fn names_are_lowercase_and_unique() {
             "exclude",
             "same_as",
             "import activities",
+            "plan follow",
+            "plan stop",
             "equipment change",
             "workout swap",
             "workout change",
