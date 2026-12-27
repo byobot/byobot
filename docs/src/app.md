@@ -62,7 +62,7 @@ Once you're signed in you can log offline. The app syncs over HTTPS when you ope
 
 The app compares a load only with sets at the same gym because the same weight can feel different on different equipment. Your gyms open from the card near the top of Settings. **Train here** picks the one you're at.
 
-Tap a gym to see its equipment. Tap a piece to cross it out or bring it back. A new gym starts with all the equipment byobot knows, so cross out what yours doesn't have. **Hotel** and **Home** start with a few common items instead. Swaps that use equipment your gym has are listed first.
+Tap a gym to see its equipment. A check marks what it has. Tap a piece to check or uncheck it. A new gym starts with all the equipment byobot knows, so uncheck what yours doesn't have. **Hotel** and **Home** start with a few common items instead. Search for a piece byobot doesn't know and you can add it. **Add equipment** at the end of the list does the same. Swaps that use equipment your gym has are listed first.
 
 When two devices change the same thing at once (or you and your agent do) the app shows both versions under **Conflicts** in Settings. You pick the one to keep.
 

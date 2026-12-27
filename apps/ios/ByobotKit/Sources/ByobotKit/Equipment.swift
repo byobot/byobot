@@ -10,10 +10,24 @@ public struct Equipment: Decodable, Equatable, Hashable, Sendable, Identifiable 
         self.id = id
         self.name = name
     }
+
+    /// Your own, named by its id.
+    init(yours id: String) {
+        self.init(id: id, name: id.prefix(1).uppercased() + id.dropFirst().replacingOccurrences(of: "_", with: " "))
+    }
+
+    /// Its name without the word its group already says.
+    public var short: String {
+        let word = " machine"
+        return name.hasSuffix(word) && !["cable", "smith_machine"].contains(id) ? String(name.dropLast(word.count)) : name
+    }
 }
 
 /// Equipment found together, such as the leg machines, as the core's vocabulary has it.
 public struct EquipmentGroup: Decodable, Equatable, Sendable, Identifiable {
+    /// The last group: what your own activities need or your gyms have that the vocabulary doesn't name.
+    public static let yours = "Yours"
+
     public var name: String
     public var items: [Equipment]
     public var id: String { name }
@@ -31,8 +45,11 @@ public struct EquipmentGroup: Decodable, Equatable, Sendable, Identifiable {
     /// The group with the items a search for `words` finds, by their name or the group's; nil with none.
     public func matching(_ words: String) -> EquipmentGroup? {
         let words = words.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty, !name.localizedCaseInsensitiveContains(words) else { return self }
-        let found = items.filter { $0.name.localizedCaseInsensitiveContains(words) }
+        if words.isEmpty { return self }
+        let slug = Slug.make(words)
+        let found = name.localizedCaseInsensitiveContains(words) ? items : items.filter {
+            $0.name.localizedCaseInsensitiveContains(words) || !slug.isEmpty && $0.id.contains(slug)
+        }
         return found.isEmpty ? nil : EquipmentGroup(name: name, items: found)
     }
 }
@@ -74,13 +91,22 @@ extension Book {
         equipment.lazy.flatMap(\.items).first { $0.id == id }?.name ?? id
     }
 
-    /// `groups`, and one more for what your own activities need or your gyms have that isn't in them.
-    static func equipment(_ groups: [EquipmentGroup], and activities: [Activity],
-                          at gyms: [Location]) -> [EquipmentGroup] {
-        let known = Set(groups.flatMap(\.items).map(\.id))
-        let named = activities.flatMap { $0.payload.equipment ?? [] } + gyms.flatMap { $0.payload.equipment ?? [] }
-        let yours = Set(named).subtracting(known).sorted()
-        let items = yours.map { Equipment(id: $0, name: $0.replacingOccurrences(of: "_", with: " ")) }
-        return items.isEmpty ? groups : groups + [EquipmentGroup(name: "Yours", items: items)]
+    /// The equipment someone typed: what already goes by that name, else a new id; nil when none can be made of it.
+    public func equipmentId(_ typed: String) -> String? {
+        let slug = Slug.make(typed)
+        guard !slug.isEmpty else { return nil }
+        let known = equipment.lazy.flatMap(\.items).first { [$0.id, Slug.make($0.name), Slug.make($0.short)].contains(slug) }
+        return known?.id ?? slug
+    }
+
+    /// The equipment in groups, with `ids` among yours when they're new.
+    public func equipment(with ids: Set<String>) -> [EquipmentGroup] {
+        Self.equipment(Array(equipment.dropLast()), and: ids.union(equipment.last?.items.map(\.id) ?? []))
+    }
+
+    /// `groups`, and yours: what `ids` names that isn't in them.
+    static func equipment(_ groups: [EquipmentGroup], and ids: Set<String>) -> [EquipmentGroup] {
+        let yours = ids.subtracting(groups.flatMap(\.items).map(\.id)).sorted()
+        return groups + [EquipmentGroup(name: EquipmentGroup.yours, items: yours.map(Equipment.init(yours:)))]
     }
 }

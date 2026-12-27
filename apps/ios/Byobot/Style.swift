@@ -116,9 +116,8 @@ enum Space {
     static let tabBar: CGFloat = 21
 }
 
-/// Corner radii, from a chip to a card.
+/// Corner radii, from a control to a card.
 enum Radius {
-    static let chip: CGFloat = 12
     static let control: CGFloat = 13
     static let tile: CGFloat = 16
     static let button: CGFloat = 18
