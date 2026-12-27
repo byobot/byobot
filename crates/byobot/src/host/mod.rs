@@ -169,11 +169,17 @@ impl Host {
             "whoop": self.whoop_status(caller)?, "sign_in_key_replaced_at": replaced.map(accounts::when)}))
     }
 
-    /// The admin invites a person from the byobot app to a new account: the link that gives its sign-in key.
-    pub fn invite(&self, by: &str, access: Access, account: &str) -> Result<Value, Error> {
-        if access != Access::Sync || self.accounts(|a| a.admin())?.as_deref() != Some(by) {
-            return Err(Error::Forbidden("only the server's admin invites people, from the byobot app".into()));
+    /// Refuse anyone but the server's admin on their phone.
+    fn admin_only(&self, caller: &Caller) -> Result<(), Error> {
+        if caller.access != Access::Sync || self.accounts(|a| a.admin())?.as_ref() != Some(&caller.account) {
+            return Err(Error::Forbidden("only the server's admin does this, from the byobot app".into()));
         }
+        Ok(())
+    }
+
+    /// The admin invites a person from the byobot app to a new account: the link that gives its sign-in key.
+    pub fn invite(&self, caller: &Caller, account: &str) -> Result<Value, Error> {
+        self.admin_only(caller)?;
         if !crate::home::valid_profile(account) {
             return Err(Error::Invalid("a username is 1 to 40 lowercase letters, digits and underscores".into()));
         }
