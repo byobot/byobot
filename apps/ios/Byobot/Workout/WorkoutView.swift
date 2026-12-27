@@ -14,6 +14,8 @@ struct WorkoutView: View {
     @State private var selection = PagerSelection()
     @State private var swapping: Swapping?
     @State private var adding: Adding?
+    /// What you changed that the plan could keep, while it asks.
+    @State private var changes: [PlanChange] = []
     @State private var askToSave = false
     @State private var askUnfinished = false
     @State private var finishAnyway = false
@@ -82,8 +84,8 @@ struct WorkoutView: View {
             finishAnyway = false
             proceed()
         }
-        .saveChangesPrompt(isPresented: $askToSave, planName: planned?.name ?? "this workout",
-                           justThisTime: { end(keeping: false) }, save: { end(keeping: true) })
+        .saveChangesPrompt(isPresented: $askToSave, name: planned?.name ?? "this workout", changes: changes,
+                          justToday: { end(keeping: false) }, change: { end(keeping: true) })
     }
 
     /// Open the page for `station`, or the next one to do.
@@ -123,11 +125,8 @@ struct WorkoutView: View {
     }
 
     private func proceed() {
-        if let planned, model.book.changed(planned) {
-            askToSave = true
-        } else {
-            end(keeping: false)
-        }
+        changes = planned.map(model.book.changesToPlan) ?? []
+        if changes.isEmpty { end(keeping: false) } else { askToSave = true }
     }
 
     private func end(keeping: Bool) {
