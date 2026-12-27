@@ -1,6 +1,6 @@
 //! The server's own database, `host.db` in the byobot home: accounts, the apps people approved and the codes and
 //! tokens those apps hold, as `spec/access.qnt` models them. Sign-in keys, codes and tokens are kept only as hashes,
-//! each with a copy of its logbook's key that only it opens.
+//! each with a copy of its logbook's key that only it opens. Email addresses are kept only sealed.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -12,6 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::email::{self, Address, NoticeKey, NoticeLock, Sealed};
 use super::locks::{lock, typed, unlock};
 
 const VERSION: i64 = 2;
@@ -20,6 +21,8 @@ const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY, file TEXT NOT NULL, key BLOB NOT NULL, locked BLOB NOT NULL,
   key_made_at INTEGER NOT NULL, old_key BLOB, old_locked BLOB) STRICT;
+CREATE TABLE IF NOT EXISTS emails (account TEXT PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+  notice_lock BLOB NOT NULL, notice BLOB NOT NULL, own BLOB NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, secret BLOB,
   created_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
@@ -311,8 +314,16 @@ impl Accounts {
     }
 
     /// Spend a link: from now on `sign_in_key` opens its account, whose logbook is what `opens` says. A new key leaves
-    /// the one before it working for a week. A fresh start ends that one at once, and every app.
-    pub fn accept(&mut self, code: &str, link: &Link, sign_in_key: &str, opens: &Opens) -> Result<(), Error> {
+    /// the one before it working for a week. A fresh start ends that one at once, and every app. A new account's `email`
+    /// is kept with it.
+    pub fn accept(
+        &mut self,
+        code: &str,
+        link: &Link,
+        sign_in_key: &str,
+        opens: &Opens,
+        email: Option<&Sealed>,
+    ) -> Result<(), Error> {
         let typed = typed(sign_in_key);
         let locked = lock(&opens.key, &typed, &account_about(&link.account))?;
         let tx = self.conn.transaction()?;
@@ -345,9 +356,42 @@ impl Accounts {
         if changed == 0 {
             return Err(Error::NotFound("this link was used or has expired".into()));
         }
+        match &link.opens {
+            Some(old) if old.key != opens.key => relock_email(&tx, &link.account, &old.key, &opens.key)?,
+            _ => {}
+        }
+        if let Some(email) = email {
+            keep_email(&tx, &link.account, email)?;
+        }
         tx.execute("DELETE FROM links WHERE account = ?", [&link.account])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Keep `email` as `account`'s address, in place of any before it.
+    pub fn set_email(&self, account: &str, email: &Sealed) -> Result<(), Error> {
+        keep_email(&self.conn, account, email)
+    }
+
+    /// The address `account` gave, which its logbook's `key` opens, and the notice lock it was sealed to.
+    pub fn own_email(&self, account: &str, key: &Key) -> Result<Option<(Address, Option<NoticeLock>)>, Error> {
+        let sql = "SELECT own, notice_lock FROM emails WHERE account = ?";
+        let row: Option<(Vec<u8>, Vec<u8>)> =
+            self.conn.query_row(sql, [account], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        Ok(row.and_then(|(own, lock)| Some((email::open_own(&own, account, key)?, NoticeLock::from_bytes(&lock)))))
+    }
+
+    /// Every account and the address `key` opens for it, if it gave one that `key` opens.
+    pub fn emails(&self, key: &NoticeKey) -> Result<Vec<(String, Option<Address>)>, Error> {
+        let sql = "SELECT name, notice FROM accounts LEFT JOIN emails ON account = name ORDER BY name";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)))?;
+        rows.map(|row| {
+            let (name, sealed) = row?;
+            let address = sealed.and_then(|s| key.open(&s, &name));
+            Ok((name, address))
+        })
+        .collect()
     }
 
     /// The logbook `account`'s sign-in key opens, and when the key was replaced if it was; None for any other key.
@@ -678,6 +722,24 @@ fn settle(conn: &Connection, token: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
+fn keep_email(conn: &Connection, account: &str, email: &Sealed) -> Result<(), Error> {
+    let sql = "INSERT INTO emails VALUES (?1, ?2, ?3, ?4) \
+               ON CONFLICT DO UPDATE SET notice_lock = ?2, notice = ?3, own = ?4";
+    conn.execute(sql, params![account, email.lock.bytes(), email.notice, email.own])?;
+    Ok(())
+}
+
+/// The account's own copy of its address follows its logbook to a new key.
+fn relock_email(tx: &Transaction, account: &str, old: &Key, new: &Key) -> Result<(), Error> {
+    let own: Option<Vec<u8>> =
+        tx.query_row("SELECT own FROM emails WHERE account = ?", [account], |r| r.get(0)).optional()?;
+    if let Some(address) = own.and_then(|own| email::open_own(&own, account, old)) {
+        let sql = "UPDATE emails SET own = ? WHERE account = ?";
+        tx.execute(sql, params![email::own(&address, account, new)?, account])?;
+    }
+    Ok(())
+}
+
 /// What each lock is for, so one moved to another row opens nothing.
 fn account_about(account: &str) -> String {
     format!("sign in {account}")
@@ -761,7 +823,7 @@ pub mod tests {
         let code = db.invite(account).unwrap().0;
         let link = db.linked(&code).unwrap().unwrap();
         let opens = Opens { file: format!("locked-{account}.db"), key: Key::random().unwrap() };
-        db.accept(&code, &link, key, &opens).unwrap();
+        db.accept(&code, &link, key, &opens, None).unwrap();
         opens
     }
 
@@ -1088,16 +1150,16 @@ pub mod tests {
         let link = db.linked(&code).unwrap().unwrap();
         assert!(link.account == "guest_2" && link.gives == Gives::First && link.opens.is_none());
         let opens = other();
-        db.accept(&code, &link, "a-key", &opens).unwrap();
+        db.accept(&code, &link, "a-key", &opens, None).unwrap();
         let (opened, replaced) = db.sign_in("guest_2", "A KEY").unwrap().unwrap();
         assert!(opened.key == opens.key && opened.file == opens.file && replaced.is_none());
-        assert!(matches!(db.accept(&code, &link, "again", &opens), Err(Error::NotFound(_))));
+        assert!(matches!(db.accept(&code, &link, "again", &opens, None), Err(Error::NotFound(_))));
         assert!(db.sign_in("guest", "a-key").unwrap().is_none() && db.sign_in("guest_2", KEY).unwrap().is_none());
 
         let late = db.invite("guest_3").unwrap().0;
         let link = db.linked(&late).unwrap().unwrap();
         db.conn.execute("UPDATE links SET expires_at = ?", [now()]).unwrap();
-        assert!(db.linked(&late).unwrap().is_none() && db.accept(&late, &link, "late", &opens).is_err());
+        assert!(db.linked(&late).unwrap().is_none() && db.accept(&late, &link, "late", &opens, None).is_err());
         assert!(!db.joined("guest_3").unwrap());
     }
 
@@ -1121,7 +1183,7 @@ pub mod tests {
         let (code, link) = linked(db, &caller, Gives::Again);
         let opens = link.opens.clone().unwrap();
         assert!(opens.key == caller.opens.key);
-        db.accept(&code, &link, "new", &opens).unwrap();
+        db.accept(&code, &link, "new", &opens, None).unwrap();
         assert!(db.sign_in("guest", "new").unwrap().is_some_and(|(o, at)| o.key == opens.key && at.is_none()));
         assert!(db.sign_in("guest", KEY).unwrap().is_some_and(|(o, at)| o.key == opens.key && at.is_some()));
         assert_eq!(db.grants("guest").unwrap().len(), 1, "nobody is signed out");
@@ -1144,7 +1206,7 @@ pub mod tests {
         let caller = phone(db, "guest", KEY);
         assert!(db.cancel_new_key("guest", KEY).is_err(), "nothing to cancel");
         let (code, link) = linked(db, &caller, Gives::Again);
-        db.accept(&code, &link, "new", &caller.opens).unwrap();
+        db.accept(&code, &link, "new", &caller.opens, None).unwrap();
         assert!(db.cancel_new_key("guest", "new").is_err(), "the new one can't");
         db.cancel_new_key("guest", KEY).unwrap();
         assert!(db.sign_in("guest", "new").unwrap().is_none());
@@ -1161,7 +1223,7 @@ pub mod tests {
         let caller = phone(db, "guest", KEY);
         let (code, link) = linked(db, &caller, Gives::Fresh);
         let opens = other();
-        db.accept(&code, &link, "new", &opens).unwrap();
+        db.accept(&code, &link, "new", &opens, None).unwrap();
         assert!(db.sign_in("guest", KEY).unwrap().is_none());
         assert!(db.sign_in("guest", "new").unwrap().is_some_and(|(o, _)| o.file == opens.file && o.key == opens.key));
         assert_eq!((db.grants("guest").unwrap().len(), db.grants("guest_2").unwrap().len()), (0, 1));
@@ -1175,7 +1237,7 @@ pub mod tests {
         let (code, link) = linked(db, &caller, Gives::Again);
         assert!(db.revoke("guest", &short(&caller.grant)).unwrap());
         assert!(db.linked(&code).unwrap().is_none());
-        assert!(db.accept(&code, &link, "new", &caller.opens).is_err());
+        assert!(db.accept(&code, &link, "new", &caller.opens, None).is_err());
         assert!(db.sign_in("guest", KEY).unwrap().is_some_and(|(_, at)| at.is_none()));
     }
 
@@ -1310,5 +1372,68 @@ pub mod tests {
         assert!(db.revoke("guest", &id).unwrap());
         assert!(db.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
         assert_eq!(db.grants("guest").unwrap().len(), 1);
+    }
+
+    fn sealed(address: &str, account: &str, key: &Key, notice: &str) -> Sealed {
+        let lock = NoticeKey::read(notice).unwrap().lock();
+        Sealed::new(&Address::parse(address).unwrap(), account, &lock, key).unwrap()
+    }
+
+    #[test]
+    fn an_address_is_read_by_its_person_and_the_notice_key_and_goes_with_its_account() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (code, opens) = (db.invite("guest_2").unwrap().0, other());
+        let link = db.linked(&code).unwrap().unwrap();
+        db.accept(&code, &link, "a-key", &opens, Some(&sealed("sam@example.com", "guest_2", &opens.key, "n"))).unwrap();
+        let own = |db: &Accounts, key: &Key| db.own_email("guest_2", key).unwrap().map(|(a, _)| a.as_str().to_string());
+        assert_eq!(own(db, &opens.key).as_deref(), Some("sam@example.com"));
+        assert_eq!(own(db, &other().key), None);
+        let read = |db: &Accounts, notice: &str| {
+            let all = db.emails(&NoticeKey::read(notice).unwrap()).unwrap();
+            all.into_iter().map(|(n, a)| (n, a.map(|a| a.as_str().to_string()))).collect::<Vec<_>>()
+        };
+        let sam = Some("sam@example.com".to_string());
+        assert_eq!(read(db, "n"), [("guest".into(), None), ("guest_2".into(), sam)]);
+        assert_eq!(read(db, "another"), [("guest".into(), None), ("guest_2".into(), None)]);
+        db.set_email("guest_2", &sealed("new@example.com", "guest_2", &opens.key, "n")).unwrap();
+        assert_eq!(own(db, &opens.key).as_deref(), Some("new@example.com"));
+        assert!(db.set_email("nobody", &sealed("sam@example.com", "nobody", &opens.key, "n")).is_err());
+
+        let raw = |name: &str| std::fs::read(kept.1.join(name)).unwrap_or_default();
+        let found = [raw("host.db"), raw("host.db-wal")].concat();
+        assert!(!found.windows(11).any(|w| w == b"example.com"));
+        kept.0.remove("guest_2").unwrap();
+        let left: i64 = kept.0.conn.query_row("SELECT count(*) FROM emails", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn an_address_stays_its_person_s_through_a_new_key_and_a_fresh_start() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let caller = phone(db, "guest", KEY);
+        db.set_email("guest", &sealed("sam@example.com", "guest", &caller.opens.key, "n")).unwrap();
+        let (code, link) = linked(db, &caller, Gives::Again);
+        db.accept(&code, &link, "new", &caller.opens, None).unwrap();
+        assert!(db.own_email("guest", &caller.opens.key).unwrap().is_some());
+        let (code, link) = linked(db, &caller, Gives::Fresh);
+        let opens = other();
+        db.accept(&code, &link, "newer", &opens, None).unwrap();
+        assert!(db.own_email("guest", &caller.opens.key).unwrap().is_none(), "the old key opens nothing");
+        assert_eq!(db.own_email("guest", &opens.key).unwrap().unwrap().0.as_str(), "sam@example.com");
+        assert!(db.emails(&NoticeKey::read("n").unwrap()).unwrap()[0].1.is_some());
+    }
+
+    #[test]
+    fn a_host_db_from_before_addresses_opens_and_so_does_this_one_there() {
+        let kept = db();
+        let path = kept.1.join("host.db");
+        kept.0.conn.execute_batch("DROP TABLE emails").unwrap();
+        let opens = kept.0.sign_in("guest", KEY).unwrap().unwrap().0;
+        let now = Accounts::open(&path).unwrap();
+        now.set_email("guest", &sealed("sam@example.com", "guest", &opens.key, "n")).unwrap();
+        let version: i64 = now.conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(version, 2, "a server put back to the version before still opens it");
     }
 }

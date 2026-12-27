@@ -137,7 +137,7 @@ impl Host {
     /// already holds is locked. A fresh start copies the logbook to a new file under a new key and signs out every app.
     pub(super) fn join(&self, code: &str, link: &Link, sign_in_key: &str) -> Result<(), Error> {
         let dir = self.folder(&link.account);
-        let accept = |opens: &Opens| self.accounts(|a| a.accept(code, link, sign_in_key, opens));
+        let accept = |opens: &Opens| self.accounts(|a| a.accept(code, link, sign_in_key, opens, None));
         if let (Gives::Again, Some(opens)) = (link.gives, &link.opens) {
             return accept(opens);
         }
