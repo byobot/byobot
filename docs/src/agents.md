@@ -36,15 +36,15 @@ Apps sign in the way MCP clients do. They register themselves first and then use
 
 ## Instructions and prompts
 
-byobot gives your agent instructions for using the commands and a guide to every table and column it can query. `byobot planning` tells it how byobot stores a plan, what the app shows of it and how to use byobot well. For example it should show you a plan before it saves one. Your plan [repeats each week](how-it-works.md#plans-that-repeat), so it should also update the weights before you next do a workout. How to train you is up to your agent and you. byobot also gives a `weekly_plan` prompt that your agent lists as Plan my week. That prompt asks it to plan your next seven days. The plan then shows up in the app.
+byobot gives your agent instructions for using the commands and a guide to every table and column it can query. `byobot planning` tells it how byobot stores a plan, what the app shows of it and how to use byobot well. For example it should show you a plan before it saves one. You follow [your plan](how-it-works.md#your-plan) week after week and byobot works out the weights. Your agent can set a weight for any day. How to train you is up to your agent and you. byobot also gives a `weekly_plan` prompt that your agent lists as Plan my week. That prompt asks it to plan your week. The plan then shows up in the app every week.
 
 Your agent can keep what it learns about you in the plan's notes, such as your days, your equipment and any injury. A new chat can read them there. Ask your agent to show you what it wrote.
 
 ## During a workout
 
-You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. It changes the numbers with `workout change`: reps, load, sets, a pace, a heart rate range or how many intervals. The same command writes a note on an exercise such as how to do it. The note also goes on the coming sessions of the same name. It adds an exercise, a set or a warmup drill with `workout add` and takes out one you haven't done with `workout remove`. When the changes should last, `workout keep` puts them in the coming sessions of the same name in your plan, as the app's Save does when you finish. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds. Swaps and moves you make in the app show up in `workout now` the same way.
+You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. It changes the numbers with `workout change`: reps, load, sets, a pace, a heart rate range or how many intervals. The same command writes a note on an exercise such as how to do it. The note also goes in your plan. It adds an exercise, a set or a warmup drill with `workout add` and takes out one you haven't done with `workout remove`. When the changes should last, `workout keep` puts them in your plan. The app asks the same when you finish. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds. Swaps and moves you make in the app show up in `workout now` the same way.
 
-The same commands change a workout you haven't started when they're given its `planned_session`. `workout keep` then copies that one onto the later ones of its name.
+The same commands change one day you haven't started when they're given its `planned_session`. Given a `plan` and a `workout` they change it for every week. `plan now` shows the plan you follow and the days it lays out.
 
 ## Who made a change
 

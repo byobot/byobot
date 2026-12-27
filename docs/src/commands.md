@@ -27,17 +27,20 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot progress` | Show how your lifts or your cardio moved over the last weeks or months. The app's Progress page shows the same. | `progress` |
 | `byobot describe` | Show what tables there are and what each one holds. | `describe` |
 | `byobot query` | Run one read-only SQL query. | `query` |
+| `byobot plan now` | Show the plan you follow with this week and the next laid out: each day's sets, reps and weights. | `plan_now` |
+| `byobot plan follow` | Follow a plan from a date on. | `plan_follow` |
+| `byobot plan stop` | Follow no plan from a date on. The plan stays. | `plan_stop` |
 | `byobot effort history` | Show the sets you did of an exercise the last few times and where. | `effort_history` |
 | `byobot equipment list` | Show what a gym has and what it's missing. A gym with nothing listed has everything. | `equipment_list` |
 | `byobot equipment change` | Say what a gym has or lacks. | `equipment_change` |
 | `byobot swap list` | Show exercises that can stand in for one in the order the app ranks them. | `swap_list` |
 | `byobot workout now` | Show the workout you're doing now and what changed in it since you started. | `workout_now` |
-| `byobot workout swap` | Do another exercise in place of one in the workout you're doing now or a planned one. | `workout_swap` |
-| `byobot workout change` | Change the targets, rounds or note of an exercise in the workout you're doing now or a planned one. | `workout_change` |
-| `byobot workout move` | Move an exercise or a superset to another place in the workout you're doing now or a planned one. | `workout_move` |
-| `byobot workout add` | Add an exercise, a set or a warmup drill to the workout you're doing now or a planned one. | `workout_add` |
-| `byobot workout remove` | Take an exercise or a set you haven't done out of the workout you're doing now or a planned one. | `workout_remove` |
-| `byobot workout keep` | Copy the workout you're doing now or a planned one onto the coming sessions of its name. | `workout_keep` |
+| `byobot workout swap` | Do another exercise in place of one in the workout you're doing now, a day to come or a plan. | `workout_swap` |
+| `byobot workout change` | Change the targets, rounds or note of an exercise in the workout you're doing now, a day to come or a plan. | `workout_change` |
+| `byobot workout move` | Move an exercise or a superset to another place in the workout you're doing now, a day to come or a plan. | `workout_move` |
+| `byobot workout add` | Add an exercise, a set or a warmup drill to the workout you're doing now, a day to come or a plan. | `workout_add` |
+| `byobot workout remove` | Take an exercise or a set you haven't done out of the workout you're doing now, a day to come or a plan. | `workout_remove` |
+| `byobot workout keep` | Change your plan to do the workout you're doing now or a day to come the way it now stands. Weights stay out of the plan. | `workout_keep` |
 
 ## Fixing
 

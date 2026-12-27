@@ -10,18 +10,45 @@ What to plan is up to you and the person. This page says how byobot stores a pla
 - `list` kind `activity` with detail `brief` finds exercises by `muscle` or `equipment`. If none fits, `log` your own activity with an id such as `x.wall_push_up`, a `load_type`, `targets` and `default_metrics`.
 - A load compares only with loads at the same `location_id`, because equipment differs between gyms. `effort_history` with a location gives the sets done there. `equipment_list` says what a gym has. Plan exercises it has the equipment for. If they want one it's missing, ask whether it's there and add it with `equipment_change`.
 
+## A plan and its weeks
+
+- A plan is what they do in a week: its workouts, the weekdays each falls on, and the sets, reps, effort and rest. It has no dates and no weights.
+- It does nothing until they follow it. `plan_follow` starts it on a day. The workouts then come up on their weekdays every week until they follow another plan or stop.
+- `plan_now` lays out this week and the next: each day's workout with its id, its sets and the weight for each exercise.
+- A change to the plan shows on every day they haven't started. A change to one day stays on that day, and the plan carries on after it.
+- What they've done keeps what it asked for at the time.
+- They follow one plan at a time, so keep everything they train in one plan. For a week of something else, such as a trip, write a second plan and follow it with `until`. The first goes on after it.
+- A workout on two days, such as Monday and Thursday, is one workout with two `days`. If the two differ, make two workouts.
+- Something that happens once, such as a race, is a `planned_session` with its own date and no plan.
+
+## Weights
+
+byobot works out each weight from the last time they did the exercise for the same reps at that gym. `plan_now` says why it's that in each exercise's `weight`.
+
+- `raised`: one step up, 5 lb or 2.5 kg, with the reps back at the low end. It's earned when every set felt easier than planned, or every set reached the top of its reps and none was harder than planned. When a step is more than a tenth of the weight, the sets at the top have to feel easy too.
+- `more_reps`: the same weight, with one more rep on a set that felt easier than planned.
+- `same`: as last time. So is the first time back after four weeks away.
+- `lowered`: a tenth off, after the first set fell short of its reps two times running.
+- `elsewhere`: the last weight at another gym, for barbells, dumbbells, kettlebells and bodyweight. Machines and cables start blank at a new gym.
+- `first`: nothing to go on yet. They type the weight in the app, and the next one comes from it.
+- `set`: you or they set it. It stands.
+
+"Than planned" is the exercise's `rir` in the plan. Without one byobot takes 1 or 2 left. An exercise planned as easy, with a `rir` of 3 or more, goes up only from the top of its reps.
+
+- This works on a range of reps, such as 5 to 8. With one number, such as 5, every good day adds weight.
+- To set a weight yourself, change the day: `workout_change` with its `planned_session` and a `load`. byobot leaves that number alone and builds on what they do with it. After a light week set the week after too, or it starts from the light one.
+- `"weights": "repeat"` in a plan keeps every weight as it was last time.
+
 ## What the app shows
 
-They train with the byobot app on their phone. A plan reaches it the next time the app syncs, such as when they open it.
+They train with the byobot app on their phone. A change reaches it the next time the app syncs, such as when they open it.
 
-- Today offers the next planned session of the coming two weeks. They can start it early. This Week lists Monday to Sunday, where a day with nothing planned reads Rest.
-- Every planned session needs a date. Once that day has passed the app no longer offers the session unless you move it.
-- `remove` takes a session out of the app. One marked cancelled still shows.
+- Today offers the next workout of the coming two weeks. They can start it early. This Week lists Monday to Sunday, where a day with nothing planned reads Rest. They can move or skip a day there.
 - In a workout they see each exercise's name, sets, reps, weight, time, distance, pace, heart rate and rest. They can swap an exercise and change its numbers.
-- An exercise's `notes` open from a button on its page, and the overview marks the ones that have them. Say how to do it there, in a line or two. The person can change your note or write one.
+- An exercise's `notes` open from a button on its page, and the overview marks the ones that have them. Say how to do it there, in a line or two. The person can change your note or write one. A note is for every week.
 - A set with a `side` says which side it is. A `left` and a `right` effort in one block count as one set.
-- They don't see `goal`, the `notes` of a plan, session or block, `reason`, block names or a target `rir`.
-- An exercise needs a `load` in the plan, or the app has no place to enter a weight and only the reps are saved. That's true the first time they do it too. They can change the weight in the app.
+- Plan shows the plan they follow, each workout with its sets, reps, effort and rest, and their other plans. They can change all of it, so read a plan again before you change it.
+- They don't see `goal`, the `notes` of a plan, workout or block, `reason` or block names. Effort reads as Easy, Solid or Failure from the `rir`.
 - An exercise with a `duration` and no `reps` runs on a timer and shows no weight.
 - A dumbbell's or kettlebell's load is the weight of one, even when they hold two. The app shows the unit you write, `kg` or `[lb_av]`.
 - After each set they pick Easy, Solid or Failure. The app saves these as `rir` (reps in reserve) 3, 1 and 0. Easy means three or more left and Solid means one or two. In Settings they can choose to type a number.
@@ -30,46 +57,43 @@ They train with the byobot app on their phone. A plan reaches it the next time t
 ## Good practice
 
 - Read `status` and `review` before you ask anything, so they don't have to repeat what byobot already holds.
-- Show them the plan in chat and wait for their yes before you save it. Then save what you showed.
+- Show them the plan in chat and wait for their yes before you save it. Then save what you showed and follow it from the day they said.
 - Say in chat what the app leaves out, such as the plan's `goal`.
-- When you write a session or a plan over, copy the notes on its exercises unless they ask otherwise. They may have written them.
-- If you don't know what weight they use, save your best guess and tell them it's one.
+- When you write a workout or a plan over, copy the notes on its exercises unless they ask otherwise. They may have written them. Keep the ids too, so the days they moved or changed stay as they are.
 - Keep the plan's `notes` current with what a later chat will need.
 - If a logged set looks like a typing mistake, ask them and fix it with `edit`.
-- The app has nothing to show after a plan's `ends_on`, so offer to plan more before then.
 
 ## Write a plan
 
-One `log` of kind `batch` writes it all or nothing. Make up a UUID for the plan so its sessions can name it.
+One `log` of kind `batch` writes it all or nothing. Then `plan_follow` it.
 
 ```json
 {"kind": "batch", "payload": [
   {"kind": "location", "id": "home_gym", "payload": {"name": "Home gym", "equipment": ["bench", "dumbbell", "treadmill"]}},
-  {"kind": "plan", "id": "7d1f6a52-3c84-4b0e-9a57-2f6c1e8b4d90", "payload": {"name": "Legs for hiking",
-    "goal": "Hike without knee pain",
-    "notes": "Can train Mon and Thu for 40 minutes. Left knee aches on lunges."}},
-  {"kind": "planned_session", "payload": {"name": "Legs", "location_id": "home_gym",
-    "time": {"start": "2026-11-23T00:00:00", "end": "2026-11-24T00:00:00"},
-    "links": {"part_of": {"kind": "plan", "id": "7d1f6a52-3c84-4b0e-9a57-2f6c1e8b4d90"}},
-    "blocks": [
-      {"efforts": [{"activity_id": "goblet_squat", "warmup": true,
-        "metrics": {"reps": {"value": 8}, "load": {"value": 10, "unit": "[lb_av]"}}}]},
-      {"rounds": 3, "metrics": {"rest": {"value": 90, "unit": "s"}},
-        "efforts": [{"activity_id": "goblet_squat", "notes": "Hold the weight at your chest and keep your heels down.",
-          "metrics": {"reps": {"min": 8, "max": 10}, "load": {"value": 25, "unit": "[lb_av]"}, "rir": {"value": 2}}}]},
-      {"efforts": [{"activity_id": "treadmill_run",
-        "metrics": {"duration": {"value": 10, "unit": "min"}, "heart_rate": {"min": 110, "max": 130, "unit": "/min"}}}]}
+  {"kind": "plan", "payload": {"name": "Legs for hiking", "goal": "Hike without knee pain",
+    "notes": "Can train Mon and Thu for 40 minutes. Left knee aches on lunges.",
+    "workouts": [
+      {"name": "Legs", "days": ["monday", "thursday"], "location_id": "home_gym", "blocks": [
+        {"efforts": [{"activity_id": "goblet_squat", "warmup": true, "metrics": {"reps": {"value": 8}}}]},
+        {"rounds": 3, "metrics": {"rest": {"value": 90, "unit": "s"}},
+          "efforts": [{"activity_id": "goblet_squat", "notes": "Hold the weight at your chest and keep your heels down.",
+            "metrics": {"reps": {"min": 8, "max": 10}, "rir": {"value": 2}}}]},
+        {"efforts": [{"activity_id": "treadmill_run",
+          "metrics": {"duration": {"value": 10, "unit": "min"}, "heart_rate": {"min": 110, "max": 130, "unit": "/min"}}}]}
+      ]}
     ]}}
 ]}
 ```
 
-A time without an offset is where they live. A whole day runs from midnight to the next. Other units: `s`, `min`, `m`, `km`, `[mi_i]`, and `s/km` or `s/[mi_i]` for pace.
+Other units: `s`, `min`, `m`, `km`, `[mi_i]`, and `s/km` or `s/[mi_i]` for pace.
 
 ## Change a plan
 
-- One exercise in a planned session: `workout_swap`, `workout_change`, `workout_add`, `workout_remove` and `workout_move` with its `planned_session`. The ids are in the review's `upcoming`.
+- An exercise in the plan, for every week: `workout_swap`, `workout_change`, `workout_add`, `workout_remove` and `workout_move` with `plan` and `workout`. The ids are in `plan_now`.
+- An exercise on one day: the same commands with that day's `planned_session`.
+- The workout they're doing now: read `workout_now`, then use the same commands without either. Never `edit` it.
+- What they changed today, for every week: `workout_keep` puts it in the plan, less the weights. With a `planned_session` it takes another day's.
+- Move a day: `edit` the `planned_session` with a new `time`. A whole day runs from midnight to the next, and a time without an offset is where they live. Skip one: `edit` it with `{"status": "skipped"}`. Put it back as the plan has it: `remove` it.
+- The plan's name, goal, notes, days or whole workouts: `edit` the plan. Its `workouts` are replaced whole.
 - An exercise's note: `workout_change` with `notes`. `workout_swap` takes the note out, since it's about the exercise that left.
-- The workout they're doing now: read `workout_now`, then use the same commands without `planned_session`. Never `edit` it.
-- The same change in every coming session: make it in the next one, then `workout_keep` with its `planned_session` copies that one onto the later sessions of the same name. It replaces everything in them, so any sets, reps or weights that differ from week to week are lost.
-- A day, the notes or a whole session: `edit` or `remove`.
 - `undo` takes back any write.
