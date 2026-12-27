@@ -20,8 +20,8 @@
       "description": "One setting, named by its id."
     },
     "plan": {
-      "version": 1,
-      "description": "A training plan over a span of days."
+      "version": 2,
+      "description": "A training plan: the workouts of a week and their days."
     },
     "planned_session": {
       "version": 1,
@@ -52,7 +52,8 @@
     "source_priority": "Which source wins where several saw the same thing.",
     "home_zone": "The zone for anything without an offset of its own.",
     "equipment": "Equipment you have, for ranking swaps.",
-    "current_location": "Where the next session starts."
+    "current_location": "Where the next session starts.",
+    "followed_plans": "Which plan you follow, and from when."
   },
   "codes": {
     "reps": {
@@ -60,6 +61,7 @@
       "value": "integer",
       "minimum": 0,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -117,6 +119,7 @@
       },
       "minimum": 0,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -135,6 +138,7 @@
       },
       "minimum": 0,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -152,6 +156,7 @@
       },
       "minimum": 0,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -167,6 +172,7 @@
       "exclusive_minimum": 0,
       "maximum": 300,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort",
@@ -185,6 +191,7 @@
       "exclusive_minimum": 0,
       "maximum": 300,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -199,6 +206,7 @@
       },
       "minimum": 0,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -210,6 +218,7 @@
       "minimum": 0,
       "maximum": 10,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -220,6 +229,7 @@
       "value": "number",
       "minimum": 0,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -235,6 +245,7 @@
       },
       "minimum": 0,
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -245,6 +256,7 @@
       "value": "text",
       "pattern": "^[0-9xX]{4}$",
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"
@@ -259,6 +271,7 @@
         "deg": null
       },
       "on": [
+        "plan",
         "planned_session",
         "session",
         "effort"

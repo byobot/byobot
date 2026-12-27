@@ -245,6 +245,13 @@ impl Contract {
                 broken.insert("real_date");
             }
         }
+        if kind == "setting" && rid == "followed_plans" {
+            for entry in items(index(p, "value")?)? {
+                if !real_day("date", index(entry, "from")?)? {
+                    broken.insert("real_date");
+                }
+            }
+        }
         if kind == "plan" && get(p, "ends_on")?.is_some() && p["ends_on"].as_str() < index(p, "starts_on")?.as_str() {
             broken.insert("date_order");
         }
@@ -270,14 +277,17 @@ impl Contract {
         {
             broken.insert("range_order");
         }
-        if kind == "planned_session" {
+        if matches!(kind, "plan" | "planned_session") {
             let mut parts = vec![];
-            for block in items(index(p, "blocks")?)? {
-                parts.push(index(block, "id")?);
-            }
-            for block in items(index(p, "blocks")?)? {
-                for effort in items(index(block, "efforts")?)? {
-                    parts.push(index(effort, "id")?);
+            for holder in block_holders(kind, p)? {
+                if kind == "plan" {
+                    parts.push(index(holder, "id")?);
+                }
+                for block in items(index(holder, "blocks")?)? {
+                    parts.push(index(block, "id")?);
+                    for effort in items(index(block, "efforts")?)? {
+                        parts.push(index(effort, "id")?);
+                    }
                 }
             }
             if parts.iter().enumerate().any(|(i, k)| parts[..i].iter().any(|p| same(p, k))) {
@@ -364,7 +374,8 @@ impl Contract {
                 continue;
             };
             if kind != "overlay" && !spec.on.iter().any(|on| on == kind) {
-                out.push(format!("{code} isn't used on {kind}"));
+                let instead = if kind == "plan" { "; set it on a day of the plan instead" } else { "" };
+                out.push(format!("{code} isn't used on {kind}{instead}"));
             }
             if let Some(u) = m.get("unit")
                 && u.as_str().is_none_or(|u| !spec.units.iter().any(|(k, _)| k == u))
@@ -527,6 +538,15 @@ fn place(error: &jsonschema::ValidationError, default: &str) -> String {
     if path.is_empty() { default.to_string() } else { path.join("/") }
 }
 
+/// What holds blocks in a payload: a planned session itself, each workout of a plan.
+fn block_holders<'a>(kind: &str, p: &'a Value) -> Read<Vec<&'a Value>> {
+    Ok(match kind {
+        "planned_session" => vec![p],
+        "plan" => get(p, "workouts")?.map_or(Ok(&[][..]), items)?.iter().collect(),
+        _ => vec![],
+    })
+}
+
 /// The metrics a payload holds, with their codes.
 fn measures(kind: &str, p: &Value) -> Read<Vec<(Value, Value)>> {
     fn metrics(out: &mut Vec<(Value, Value)>, holder: &Value) -> Read<()> {
@@ -538,8 +558,8 @@ fn measures(kind: &str, p: &Value) -> Read<Vec<(Value, Value)>> {
     if matches!(kind, "session" | "effort" | "planned_session") {
         metrics(&mut out, p)?;
     }
-    if kind == "planned_session" {
-        for block in items(get(p, "blocks")?.unwrap_or(&json!([])))? {
+    for holder in block_holders(kind, p)? {
+        for block in items(get(holder, "blocks")?.unwrap_or(&json!([])))? {
             metrics(&mut out, block)?;
             for effort in items(get(block, "efforts")?.unwrap_or(&json!([])))? {
                 metrics(&mut out, effort)?;
@@ -663,13 +683,25 @@ mod tests {
     }
 
     #[test]
-    fn a_time_may_end_as_it_starts_and_a_plan_the_day_it_starts() {
+    fn a_time_may_end_as_it_starts() {
         let contract = Contract::shipped().unwrap();
         let at = "2026-03-02T10:00:00-05:00";
         let effort = json!({"activity_id": "ab_wheel", "time": {"start": at, "end": at}});
         assert!(contract.payload_errors("effort", &effort, None).is_empty());
-        let plan = json!({"name": "Strength", "starts_on": "2026-03-02", "ends_on": "2026-03-02"});
-        assert!(contract.payload_errors("plan", &plan, None).is_empty());
+    }
+
+    #[test]
+    fn a_plan_holds_no_weights() {
+        let contract = Contract::shipped().unwrap();
+        let errors = |metrics: Value| {
+            let blocks = json!([{"id": "b", "efforts": [{"id": "e", "activity_id": "ab_wheel", "metrics": metrics}]}]);
+            let workout = json!({"id": "w", "name": "Lower", "days": ["monday"], "blocks": blocks});
+            contract.payload_errors("plan", &json!({"name": "Strength", "workouts": [workout]}), None)
+        };
+        assert!(errors(json!({"reps": {"min": 5, "max": 8}})).is_empty());
+        let load = json!({"load": {"value": 100, "unit": "kg"}});
+        assert_eq!(errors(load), ["load isn't used on plan; set it on a day of the plan instead"]);
+        assert_eq!(errors(json!({"pct_of_1rm": {"value": 75}})).len(), 1);
     }
 
     #[test]

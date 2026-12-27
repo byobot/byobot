@@ -108,7 +108,7 @@ fn order(now: &Value) -> Vec<Vec<String>> {
 fn a_workout_comes_with_the_goal_and_notes_of_its_plan() {
     let mut gym = Gym::new();
     let id = "01a2147e-0000-7000-8000-0000000000a3";
-    let plan = json!({"name": "Winter", "starts_on": "2026-05-18", "notes": "No deep knee bends."});
+    let plan = json!({"name": "Winter", "notes": "No deep knee bends."});
     gym.run(&me(), "log", json!({"kind": "plan", "id": id, "payload": plan}));
     let part_of = json!({"links": {"part_of": {"kind": "plan", "id": id}}});
     gym.run(&me(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": part_of}));
@@ -399,7 +399,7 @@ fn a_changed_workout_is_kept_for_the_coming_sessions_of_its_name() {
     let mut gym = Gym::new();
     let plan = "01a2147e-0000-7000-8000-0000000000b1";
     let (next, other) = ("01a2147e-0000-7000-8000-0000000000b2", "01a2147e-0000-7000-8000-0000000000b3");
-    let ends = json!({"name": "Block", "starts_on": "2026-05-18", "ends_on": "2026-05-23"});
+    let ends = json!({"name": "Block"});
     gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": ends}));
     let part_of = json!({"part_of": {"kind": "plan", "id": plan}});
     gym.run(&me(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": {"links": part_of}}));
@@ -437,7 +437,7 @@ fn a_planned_session_is_copied_onto_the_later_ones_of_its_name() {
     let mut gym = Gym::new();
     let plan = "01a2147e-0000-7000-8000-0000000000b1";
     let ids = ["01a2147e-0000-7000-8000-0000000000b2", "01a2147e-0000-7000-8000-0000000000b3"];
-    gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": {"name": "Block", "starts_on": "2026-05-18"}}));
+    gym.run(&me(), "log", json!({"kind": "plan", "id": plan, "payload": {"name": "Block"}}));
     for (id, day) in ids.into_iter().zip(["2026-05-30", "2026-06-06"]) {
         let session = json!({"time": {"start": format!("{day}T00:00:00-05:00")}, "name": "Legs",
             "links": {"part_of": {"kind": "plan", "id": plan}},
@@ -551,7 +551,7 @@ const LATER: [&str; 2] = ["01a2147e-0000-7000-8000-0000000000b2", "01a2147e-0000
 /// A workout in a plan, with two more of its name to come.
 fn weeks(blocks: Value) -> Gym {
     let mut gym = Gym::planned(blocks.clone());
-    let plan = json!({"name": "Block", "starts_on": "2026-05-18", "ends_on": "2026-06-06"});
+    let plan = json!({"name": "Block"});
     gym.run(&me(), "log", json!({"kind": "plan", "id": PLANNED, "payload": plan}));
     let links = json!({"part_of": {"kind": "plan", "id": PLANNED}});
     gym.run(&me(), "edit", json!({"kind": "planned_session", "id": PLAN, "patch": {"links": links}}));

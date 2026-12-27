@@ -517,7 +517,7 @@ impl Machine {
             }
             DefinePlan { r } => {
                 let notes = self.mark(&key("plan", "p1"));
-                let payload = json!({"name": "Strength", "starts_on": "2026-03-01", "notes": notes});
+                let payload = json!({"name": "Strength", "notes": notes});
                 self.author_as(r, Intent::Log(vec![log("plan", "p1", payload)]), AGENT);
             }
             PlanSession { r, swap, rounds, again } => {

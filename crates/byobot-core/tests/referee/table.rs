@@ -205,11 +205,11 @@ fn a_planned_session_must_name_records_that_exist() {
             "blocks": [{"efforts": [{"activity_id": activity}]}], "links": {"part_of": {"kind": "plan", "id": PLAN}}})
     };
     let why = s.refused("log", json!({"kind": "planned_session", "payload": plan("back_squat")}));
-    assert!(why.contains("the planned session names records that don't exist"), "{why}");
+    assert!(why.contains("the plan names records that don't exist"), "{why}");
     assert!(why.contains("barbell_back_squat") && why.contains("example_gim") && why.contains("\"plan\""), "{why}");
 
     s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
-    let batch = json!([{"kind": "plan", "id": PLAN, "payload": {"name": "Strength", "starts_on": "2026-11-23"}},
+    let batch = json!([{"kind": "plan", "id": PLAN, "payload": {"name": "Strength"}},
         {"kind": "planned_session", "payload": plan("barbell_back_squat")}]);
     let why = s.refused("log", json!({"kind": "batch", "payload": batch}));
     assert!(why.contains("example_gim") && why.contains("example_gym") && !why.contains("\"plan\""), "{why}");
@@ -293,19 +293,6 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
     let one = s.run("list", json!({"kind": "effort", "id": out["items"][1]["id"]}));
     assert_eq!(one["count"], 1);
     assert_eq!(s.run("list", json!({"kind": "effort", "activity": "x.none"}))["count"], 0);
-}
-
-#[test]
-fn list_bounds_a_kind_with_only_a_date_by_that_date() {
-    let mut s = bench();
-    for day in [25, 26, 27] {
-        s.log("plan", None, json!({"name": "Block", "starts_on": format!("2026-11-{day}")}));
-    }
-    let on = |s: &mut Bench, since: &str, until: &str| {
-        s.run("list", json!({"kind": "plan", "since": since, "until": until}))["count"].clone()
-    };
-    assert_eq!(on(&mut s, "2026-11-26", "2026-11-26"), 1, "until takes the day it names");
-    assert_eq!(on(&mut s, "2026-11-25", "2026-11-26T12:00:00-05:00"), 1, "until stops before a timestamp's day");
 }
 
 #[test]
@@ -707,7 +694,7 @@ fn validate_answers_as_log_would() {
     assert!(matches!(&checked, Err(Error::Conflict(m)) if m == "location example_gym already exists"), "{checked:?}");
     assert_eq!(format!("{checked:?}"), format!("{logged:?}"));
     let checked = s.run("validate", json!({"kind": "planned_session", "document": typo}));
-    assert_eq!(checked["errors"], json!(["the planned session names records that don't exist"]));
+    assert_eq!(checked["errors"], json!(["the plan names records that don't exist"]));
     assert!(checked["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));
     let batch = json!([{"kind": "location", "id": "a", "payload": {"name": "A"}},
         {"kind": "location", "id": "b", "payload": {}}]);
@@ -725,7 +712,7 @@ fn validate_answers_as_log_would() {
 #[test]
 fn writes_answer_with_their_events_and_take_back() {
     let mut s = bench();
-    let out = s.log("plan", Some(PLAN), json!({"name": "Strength", "starts_on": "2026-11-23"}));
+    let out = s.log("plan", Some(PLAN), json!({"name": "Strength"}));
     let event = out["events"][0]["id"].as_str().unwrap().to_string();
     s.run("edit", json!({"kind": "plan", "id": PLAN, "patch": {"name": "Power"}}));
     let versions = s.run("versions", json!({"kind": "plan", "id": PLAN}));
@@ -746,7 +733,7 @@ fn erase_says_what_still_links_to_the_record() {
     let mut s = bench();
     let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T18:00:00Z"}})));
     squat(&mut s, "2026-11-20T18:00:00Z", None, Some(&sid), None);
-    s.log("plan", Some(&sid), json!({"name": "Strength", "starts_on": "2026-11-23"}));
+    s.log("plan", Some(&sid), json!({"name": "Strength"}));
     let legs = json!({"name": "Legs", "time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"},
         "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}], "links": {"part_of": {"kind": "plan", "id": sid}}});
     s.log("planned_session", None, legs);
@@ -1071,15 +1058,12 @@ fn a_write_answers_with_what_it_wrote_to_and_not_the_payload_back() {
 }
 
 #[test]
-fn review_opens_with_the_plans_running_then_and_what_their_notes_say() {
+fn review_opens_with_the_plans_and_what_their_notes_say() {
     let mut s = bench();
-    let over = json!({"name": "Autumn", "starts_on": "2026-09-01", "ends_on": "2026-10-31", "notes": "Over."});
-    let on =
-        json!({"name": "Winter", "goal": "Get stronger.", "starts_on": "2026-11-02", "notes": "No deep knee bends."});
-    s.log("plan", None, over);
-    s.log("plan", Some(PLAN), on.clone());
+    let plan = json!({"name": "Winter", "goal": "Get stronger.", "notes": "No deep knee bends."});
+    s.log("plan", Some(PLAN), plan.clone());
     let out = s.run("review", json!({"weeks": 1, "until": "2026-11-23"}));
-    let mut wanted = on;
+    let mut wanted = plan;
     wanted["id"] = PLAN.into();
     assert_eq!(out["plans"], json!([wanted]));
 }

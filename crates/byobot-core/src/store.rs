@@ -25,6 +25,7 @@ use crate::index::Index;
 use crate::key::Place;
 use crate::library::Library;
 use crate::mappers::RevisionOrder;
+use crate::older::as_now;
 use crate::reducers::{self, Fault};
 use crate::time::Moment;
 use crate::workouts::{self, Key};
@@ -864,9 +865,7 @@ impl Store {
     /// The live record's current version.
     pub fn current(&self, kind: &str, rid: &str) -> Result<Option<Value>> {
         match self.record(kind, rid)? {
-            Some(Record { live: true, current: Some(current), .. }) => {
-                Ok(self.event(&current)?.map(crate::older::as_now))
-            }
+            Some(Record { live: true, current: Some(current), .. }) => Ok(self.event(&current)?.map(as_now)),
             _ => Ok(None),
         }
     }
@@ -885,7 +884,7 @@ impl Store {
                    r.heads, r.tips FROM records r JOIN events e ON e.id = r.current \
                    WHERE r.live = 1 AND (?1 = '' OR r.kind = ?1) ORDER BY r.kind, r.id";
         let mut stmt = self.conn.prepare(sql)?;
-        stmt.query_and_then([kind], |r| Ok((record_at(r, 3)?, crate::older::as_now(self.envelope(r)?))))?.collect()
+        stmt.query_and_then([kind], |r| Ok((record_at(r, 3)?, as_now(self.envelope(r)?))))?.collect()
     }
 
     /// Records with more than one current version, each version as held; an empty `kind` or `rid` matches any.

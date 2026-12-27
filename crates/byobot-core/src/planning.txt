@@ -46,7 +46,7 @@ One `log` of kind `batch` writes it all or nothing. Make up a UUID for the plan 
 {"kind": "batch", "payload": [
   {"kind": "location", "id": "home_gym", "payload": {"name": "Home gym", "equipment": ["bench", "dumbbell", "treadmill"]}},
   {"kind": "plan", "id": "7d1f6a52-3c84-4b0e-9a57-2f6c1e8b4d90", "payload": {"name": "Legs for hiking",
-    "starts_on": "2026-11-23", "goal": "Hike without knee pain",
+    "goal": "Hike without knee pain",
     "notes": "Can train Mon and Thu for 40 minutes. Left knee aches on lunges."}},
   {"kind": "planned_session", "payload": {"name": "Legs", "location_id": "home_gym",
     "time": {"start": "2026-11-23T00:00:00", "end": "2026-11-24T00:00:00"},

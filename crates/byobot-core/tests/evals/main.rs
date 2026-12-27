@@ -90,11 +90,7 @@ fn build(path: &Path) {
         ),
         new("location", Some("example_gym".into()), json!({"name": "Example gym"})),
         new("location", Some("home".into()), json!({"name": "Home"})),
-        new(
-            "plan",
-            Some(plan.clone()),
-            json!({"name": "Base block", "starts_on": "2026-11-02", "ends_on": "2026-11-20"}),
-        ),
+        new("plan", Some(plan.clone()), json!({"name": "Base block"})),
     ];
     for day in TRAINING {
         records.push(new(

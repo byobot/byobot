@@ -340,7 +340,7 @@ fn an_exchange_stops_adding_events_past_four_mib() {
     let mut server = open(&d, "server");
     let mut phone = phone_of(&d, &mut server, "phone");
     let text = "💪".repeat(3999);
-    let plan = json!({"name": "Example plan", "goal": text, "notes": text, "starts_on": "2026-03-02"});
+    let plan = json!({"name": "Example plan", "goal": text, "notes": text});
     let plans: Vec<New> = (0..200).map(|_| New { kind: "plan".into(), id: None, payload: plan.clone() }).collect();
     writes::log(&mut phone, &json!({"kind": "human", "id": "me"}), &plans).unwrap();
     let request = sync::request(&phone, sync::BATCH).unwrap();

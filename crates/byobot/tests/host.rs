@@ -1470,7 +1470,7 @@ fn big_events_sync_in_exchanges_the_server_takes() {
     let mut mine = phone(&home, "phone");
     settle(&server, token(&app), &mut mine);
     let text = "💪".repeat(3999);
-    let plan = json!({"name": "Example plan", "goal": text, "notes": text, "starts_on": "2026-03-02"});
+    let plan = json!({"name": "Example plan", "goal": text, "notes": text});
     for _ in 0..6 {
         let payload: Vec<Value> = (0..50).map(|_| json!({"kind": "plan", "payload": plan})).collect();
         run(&mut mine, "log", json!({"kind": "batch", "payload": payload}));
