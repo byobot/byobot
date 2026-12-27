@@ -47,6 +47,7 @@ enum AccessibilityId: String {
     case progressLatest = "progress.latest"
     case progressChart = "progress.chart"
     case progressWeekly = "progress.weekly"
+    case progressWeeks = "progress.weeks"
     case progressTitle = "progress.title"
     case progressBest = "progress.best"
     case progressAllWorkouts = "progress.all_workouts"

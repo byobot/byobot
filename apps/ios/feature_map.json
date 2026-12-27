@@ -74,7 +74,7 @@
       "id": "progress",
       "entry": "The Progress tab, over the lookback that progress.lookback at the top left opens. Strength shows each muscle's sets per week on the body, the five exercises you do most and your last workouts; Cardio charts the kind you pick of the three you do most, then your time a week and your last workouts. progress.all_exercises, progress.all_cardio and progress.all_workouts open the rest, and a row opens its own page.",
       "tab": "progress",
-      "identifiers": ["progress.mode", "progress.lookback", "progress.body_map", "progress.exercise", "progress.all_exercises", "progress.kind", "progress.latest", "progress.chart", "progress.all_cardio", "progress.weekly", "progress.session", "progress.all_workouts", "progress.edit", "progress.edit_done", "progress.add_distance", "progress.empty"]
+      "identifiers": ["progress.mode", "progress.lookback", "progress.body_map", "progress.exercise", "progress.all_exercises", "progress.kind", "progress.latest", "progress.chart", "progress.all_cardio", "progress.weekly", "progress.weeks", "progress.session", "progress.all_workouts", "progress.edit", "progress.edit_done", "progress.add_distance", "progress.empty"]
     },
     {
       "id": "settings",
