@@ -180,6 +180,9 @@ public struct Book: Sendable {
         id.flatMap { id in locations.first { $0.id == id } }
     }
 
+    /// What you asked to be called.
+    public var displayName: String? { settings[SettingId.displayName.rawValue]?.string }
+
     /// The last place you picked, while it is still one of your locations.
     public var pickedLocationId: String? {
         settings[SettingId.currentLocation.rawValue]?.string.flatMap { location($0)?.id }

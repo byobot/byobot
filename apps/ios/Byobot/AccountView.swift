@@ -10,9 +10,10 @@ struct AccountView: View {
     @Environment(\.openURL) private var openURL
     @State private var export: URL?
     @State private var leaving: UInt64?
-    @State private var inviting = false
     @State private var renaming = false
     @State private var name = ""
+    @State private var naming = false
+    @State private var called = ""
     @State private var lockingOut = false
     @State private var startingOver = false
     @State private var serverAhead: JSONValue?
@@ -21,11 +22,14 @@ struct AccountView: View {
     var body: some View {
         SettingsPage(title: "Account") {
             server
-            if model.server != nil { signInKey }
+            if model.server != nil {
+                you
+                signInKey
+            }
             logbook
             if model.serverAccount?.admin == true {
                 Section {
-                    Button("Invite someone") { inviting = true }.identifier(.accountInvite)
+                    NavigationLink("Invite someone") { InviteView() }.identifier(.accountInvite)
                     Button("Rename server") {
                         name = model.givenServerName ?? ""
                         renaming = true
@@ -39,7 +43,6 @@ struct AccountView: View {
         .sheet(isPresented: Binding(get: { export != nil }, set: { if !$0 { exported() } })) {
             if let export { ShareSheet(file: export, finished: exported) }
         }
-        .sheet(isPresented: $inviting) { InviteSheet() }
         .alert("Rename server", isPresented: $renaming) {
             TextField(model.server?.host() ?? "Name", text: $name).identifier(.accountServerName)
             Button("Save") { Task { await model.renameServer(name) } }.identifier(.accountRenameServerConfirm)
@@ -62,9 +65,38 @@ struct AccountView: View {
                     Text(problem).foregroundStyle(Style.danger).identifier(.accountProblem)
                 }
             } else {
-                SignInForm()
+                NavigationLink("Sign in") { SignInView(ownServer: SignInView.usesOwnServer) }.identifier(.accountSignIn)
+                if let problem = model.syncProblem {
+                    Text(problem).foregroundStyle(Style.danger).identifier(.accountProblem)
+                }
             }
         }
+    }
+
+    private var you: some View {
+        Section {
+            Button {
+                called = model.book.displayName ?? ""
+                naming = true
+            } label: {
+                LabeledContent("What we call you", value: model.book.displayName ?? model.serverAccount?.account ?? "")
+            }
+            .identifier(.accountCalled)
+            .alert("What should we call you?", isPresented: $naming) {
+                TextField("Your name", text: $called).identifier(.accountCalledName)
+                Button("Save") { model.callMe(called) }.identifier(.accountCalledConfirm)
+                Button("Cancel", role: .cancel) {}
+            }
+            if let email = model.serverAccount?.email, email.asked {
+                NavigationLink { EmailView(sent: false) } label: {
+                    LabeledContent("Email", value: email.address.map { email.confirmed ? $0 : "Confirm it" } ?? "Add one")
+                }
+                .identifier(.accountEmail)
+            }
+        } header: {
+            CardLabel(text: "You")
+        }
+        .tint(Style.text)
     }
 
     private var signInKey: some View {
