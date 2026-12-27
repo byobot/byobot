@@ -21,11 +21,20 @@ CREATE TABLE IF NOT EXISTS activities (
 CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS plans (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, goal TEXT, starts_on TEXT NOT NULL, ends_on TEXT);
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, goal TEXT, weights TEXT);
+CREATE TABLE IF NOT EXISTS plan_workouts (
+  plan_id TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, name TEXT NOT NULL, days TEXT NOT NULL,
+  location_id TEXT, PRIMARY KEY (plan_id, id));
+CREATE TABLE IF NOT EXISTS plan_blocks (
+  plan_id TEXT NOT NULL, workout_id TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, name TEXT,
+  rounds INTEGER, PRIMARY KEY (plan_id, id));
+CREATE TABLE IF NOT EXISTS plan_efforts (
+  plan_id TEXT NOT NULL, workout_id TEXT NOT NULL, block_id TEXT NOT NULL, id TEXT NOT NULL,
+  position INTEGER NOT NULL, activity_id TEXT NOT NULL, side TEXT, warmup INTEGER, PRIMARY KEY (plan_id, id));
 CREATE TABLE IF NOT EXISTS planned_sessions (
-  id TEXT PRIMARY KEY, plan_id TEXT, name TEXT NOT NULL, location_id TEXT, started_at TEXT NOT NULL, ended_at TEXT,
-  start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL, local_date TEXT NOT NULL, zone TEXT,
-  status TEXT);
+  id TEXT PRIMARY KEY, plan_id TEXT, workout_id TEXT, name TEXT NOT NULL, location_id TEXT, started_at TEXT NOT NULL,
+  ended_at TEXT, start_ms INTEGER NOT NULL, end_ms INTEGER, offset_min INTEGER NOT NULL, local_date TEXT NOT NULL,
+  zone TEXT, status TEXT);
 CREATE INDEX IF NOT EXISTS planned_sessions_day ON planned_sessions (local_date);
 CREATE TABLE IF NOT EXISTS planned_blocks (
   planned_session_id TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, name TEXT, rounds INTEGER,
@@ -48,6 +57,7 @@ CREATE TABLE IF NOT EXISTS efforts (
 CREATE INDEX IF NOT EXISTS efforts_start ON efforts (start_ms);
 CREATE INDEX IF NOT EXISTS efforts_day ON efforts (local_date);
 CREATE INDEX IF NOT EXISTS efforts_session ON efforts (session_id);
+CREATE INDEX IF NOT EXISTS efforts_activity ON efforts (activity_id, start_ms);
 CREATE INDEX IF NOT EXISTS efforts_planned ON efforts (planned_session_id, planned_effort_id);
 CREATE TABLE IF NOT EXISTS observations (
   id TEXT PRIMARY KEY, code TEXT NOT NULL, value REAL, min REAL, max REAL, text TEXT, unit TEXT,
@@ -80,13 +90,13 @@ CREATE INDEX IF NOT EXISTS overlays_with ON overlays (with_kind, with_id) WHERE 
 "#;
 
 /// Raise when records are derived differently, so stores rebuild on open.
-pub(crate) const RULES: u32 = 1;
+pub(crate) const RULES: u32 = 2;
 /// The tables each kind writes; its rows are those whose owner column (`id` unless named here) is the record's id.
 const TABLES: [(&str, &[&str]); 10] = [
     ("activity", &["activities"]),
     ("location", &["locations"]),
     ("setting", &["settings"]),
-    ("plan", &["plans"]),
+    ("plan", &["plans", "plan_workouts", "plan_blocks", "plan_efforts"]),
     ("planned_session", &["planned_sessions", "planned_blocks", "planned_efforts"]),
     ("session", &["sessions"]),
     ("effort", &["efforts"]),
@@ -94,7 +104,10 @@ const TABLES: [(&str, &[&str]); 10] = [
     ("source_record", &["source_records", "source_links", "source_sessions", "observations"]),
     ("overlay", &["overlays"]),
 ];
-const OWNER_COLUMN: [(&str, &str, &str); 3] = [
+const OWNER_COLUMN: [(&str, &str, &str); 6] = [
+    ("plan", "plan_workouts", "plan_id"),
+    ("plan", "plan_blocks", "plan_id"),
+    ("plan", "plan_efforts", "plan_id"),
     ("planned_session", "planned_blocks", "planned_session_id"),
     ("planned_session", "planned_efforts", "planned_session_id"),
     ("source_record", "observations", "source_record_id"),
@@ -157,7 +170,7 @@ pub(crate) fn project(
                 let value = jcs(need(p, "value")?).map_err(Unreadable::from)?;
                 insert(conn, "settings", [text(rid), Sql::Text(value)])
             }
-            "plan" => plan(conn, rid, p),
+            "plan" => plan(conn, c, rid, p),
             "planned_session" => planned_session(conn, c, rid, p),
             "session" => session(conn, c, rid, p),
             "effort" => effort(conn, c, rid, p),
@@ -344,18 +357,58 @@ fn activity(conn: &Connection, rid: &str, p: &Value, library: bool) -> Out {
     )
 }
 
-fn plan(conn: &Connection, rid: &str, p: &Value) -> Out {
-    insert(
-        conn,
-        "plans",
-        [
-            text(rid),
-            sql(need(p, "name")?)?,
-            sql(get(p, "goal")?)?,
-            sql(need(p, "starts_on")?)?,
-            sql(get(p, "ends_on")?)?,
-        ],
-    )
+fn plan(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
+    let row = [text(rid), sql(need(p, "name")?)?, sql(get(p, "goal")?)?, sql(get(p, "weights")?)?];
+    insert(conn, "plans", row)?;
+    for (at, workout) in each(p, "workouts")?.iter().enumerate() {
+        let id = sql(need(workout, "id")?)?;
+        insert(
+            conn,
+            "plan_workouts",
+            [
+                text(rid),
+                id.clone(),
+                Sql::Integer(at as i64),
+                sql(need(workout, "name")?)?,
+                json(need(workout, "days")?)?,
+                sql(get(workout, "location_id")?)?,
+            ],
+        )?;
+        blocks(conn, c, ["plan", rid], &[text(rid), id], workout)?;
+    }
+    Ok(())
+}
+
+/// The blocks and planned efforts of a planned session or a plan's workout, whose rows start with `within`.
+fn blocks(conn: &Connection, c: &Contract, owner: [&str; 2], within: &[Sql], holder: &Value) -> Out {
+    let row = |table: &str, columns: Vec<Sql>| -> Out {
+        let row = [within.to_vec(), columns].concat();
+        let sql = format!("INSERT INTO {table} VALUES ({})", vec!["?"; row.len()].join(", "));
+        conn.prepare_cached(&sql)?.execute(params_from_iter(row))?;
+        Ok(())
+    };
+    let [block_table, effort_table] =
+        if owner[0] == "plan" { ["plan_blocks", "plan_efforts"] } else { ["planned_blocks", "planned_efforts"] };
+    for (bi, block) in each(holder, "blocks")?.iter().enumerate() {
+        let id = sql(need(block, "id")?)?;
+        let columns = vec![id.clone(), Sql::Integer(bi as i64), sql(get(block, "name")?)?, sql(get(block, "rounds")?)?];
+        row(block_table, columns)?;
+        metrics(conn, c, owner, get(block, "metrics")?, id.clone(), &BTreeMap::new())?;
+        for (ei, effort) in each(block, "efforts")?.iter().enumerate() {
+            let effort_id = sql(need(effort, "id")?)?;
+            let columns = vec![
+                id.clone(),
+                effort_id.clone(),
+                Sql::Integer(ei as i64),
+                sql(need(effort, "activity_id")?)?,
+                sql(get(effort, "side")?)?,
+                sql(get(effort, "warmup")?)?,
+            ];
+            row(effort_table, columns)?;
+            metrics(conn, c, owner, get(effort, "metrics")?, effort_id, &BTreeMap::new())?;
+        }
+    }
+    Ok(())
 }
 
 fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {
@@ -366,6 +419,7 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
         [
             text(rid),
             sql(parent(p, "plan")?)?,
+            sql(if link(p, "part_of", "kind")? == "plan" { link(p, "part_of", "part")? } else { &Value::Null })?,
             sql(need(p, "name")?)?,
             sql(get(p, "location_id")?)?,
             start,
@@ -380,31 +434,7 @@ fn planned_session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out
     )?;
     let owner = ["planned_session", rid];
     metrics(conn, c, owner, get(p, "metrics")?, text(""), &BTreeMap::new())?;
-    for (bi, block) in each(p, "blocks")?.iter().enumerate() {
-        let id = sql(need(block, "id")?)?;
-        let row =
-            [text(rid), id.clone(), Sql::Integer(bi as i64), sql(get(block, "name")?)?, sql(get(block, "rounds")?)?];
-        insert(conn, "planned_blocks", row)?;
-        metrics(conn, c, owner, get(block, "metrics")?, id.clone(), &BTreeMap::new())?;
-        for (ei, effort) in each(block, "efforts")?.iter().enumerate() {
-            let effort_id = sql(need(effort, "id")?)?;
-            insert(
-                conn,
-                "planned_efforts",
-                [
-                    text(rid),
-                    id.clone(),
-                    effort_id.clone(),
-                    Sql::Integer(ei as i64),
-                    sql(need(effort, "activity_id")?)?,
-                    sql(get(effort, "side")?)?,
-                    sql(get(effort, "warmup")?)?,
-                ],
-            )?;
-            metrics(conn, c, owner, get(effort, "metrics")?, effort_id, &BTreeMap::new())?;
-        }
-    }
-    Ok(())
+    blocks(conn, c, owner, &[text(rid)], p)
 }
 
 fn session(conn: &Connection, c: &Contract, rid: &str, p: &Value) -> Out {

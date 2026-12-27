@@ -5,7 +5,7 @@ Schema 1: the byobot logbook, one append-only log of events, each writing one re
 | File | Defines |
 |---|---|
 | `event.schema.json` | The envelope, its three ops, and which payload each known kind carries |
-| `records.schema.json` | The header and each kind's payload at its kind version in `registry.json`, and `location_2` for a location as kind version 2 wrote it |
+| `records.schema.json` | The header and each kind's payload at its kind version in `registry.json`, and `location_2` and `plan_1` for a location as kind version 2 wrote it and a plan as kind version 1 did |
 | `common.schema.json` | Ids, times, refs, measures |
 | `registry.schema.json`, `registry.json` | Kinds, settings, derived-id namespaces and codes |
 | `health.schema.json` | Samples as an app reads them from a health store |
@@ -96,10 +96,10 @@ Writing a planned session gives each block and planned effort without an `id` on
 Fixture cases that break one of these name it in `rule`, and must be rejected:
 
 - `time_order`: `time.start <= time.end`, as instants.
-- `date_order`: a plan's `starts_on <= ends_on`.
+- `date_order`: `starts_on <= ends_on` in a plan of kind version 1.
 - `real_date`: every timestamp and date in the event, `ts` included, names a day the calendar has.
 - `range_order`: in a measure or an observation's `reference`, `min <= max`, and an estimate's `value` lies within its bounds.
 - `code_value`: a known code's value has its type (a quantity carries a unit, others don't), matches its `pattern`, and lies within its bounds once converted to its unit.
-- `part_ids`: block and planned effort ids are unique within a planned session.
+- `part_ids`: block and planned effort ids are unique within a planned session, and with its workouts' ids within a plan.
 - `self_reference`: an event's `prev` and `reverts` don't name the event itself.
 - `derived_id`: a source record's or overlay's record id is the one derived above.

@@ -20,31 +20,36 @@ const FILES: [(&str, &str); 4] = [
 ];
 
 /// Definitions that become Swift types; an empty definition is the schema's root.
-const TYPES: [(&str, &str, &str); 14] = [
+const TYPES: [(&str, &str, &str); 18] = [
     ("common", "ref", "Ref"),
     ("common", "time", "RecordTime"),
     ("records", "side", "Side"),
     ("records", "activity", "ActivityPayload"),
     ("records", "location", "LocationPayload"),
+    ("records", "plan", "PlanPayload"),
+    ("records", "weekday", "Weekday"),
+    ("records", "workout", "PlanWorkout"),
     ("records", "planned_effort", "PlannedEffort"),
     ("records", "block", "Block"),
     ("records", "planned_session", "PlannedSessionPayload"),
     ("records", "session", "SessionPayload"),
     ("records", "effort", "EffortPayload"),
     ("records", "setting", "SettingPayload"),
+    ("records", "followed_plan", "FollowedPlan"),
     ("event", "actor", "Actor"),
     ("health", "sample", "Sample"),
     ("health", "deletion", "Deletion"),
 ];
 
 /// Enums and objects declared inline on a property: (file, definition, property, Swift name).
-const INLINE: [(&str, &str, &str, &str); 7] = [
+const INLINE: [(&str, &str, &str, &str); 8] = [
     ("records", "header", "status", "RecordStatus"),
     ("records", "header", "origin", "Origin"),
     ("records", "header", "links", "Links"),
     ("records", "header", "attachments", "Attachment"),
     ("records", "activity", "targets", "Targets"),
     ("records", "activity", "resistance_curve", "ResistanceCurve"),
+    ("records", "plan", "weights", "PlanWeights"),
     ("event", "actor", "kind", "ActorKind"),
 ];
 
@@ -52,8 +57,9 @@ const INLINE: [(&str, &str, &str, &str); 7] = [
 const NOT_IDENTIFIABLE: [&str; 2] = ["Actor", "Ref"];
 
 /// Definitions written as an existing Swift type rather than a type of their own.
-const REF_TYPES: [(&str, &str, &str); 11] = [
+const REF_TYPES: [(&str, &str, &str); 12] = [
     ("common", "id", "String"),
+    ("common", "uuid", "String"),
     ("common", "slug", "String"),
     ("common", "activity_id", "String"),
     ("common", "kind", "String"),

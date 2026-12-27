@@ -88,8 +88,14 @@ fn changes(store: &Store, live: &Live, rid: &str) -> Result<(Option<Value>, Vec<
     Ok((base, after))
 }
 
+/// Every block of a planned session, or of a plan's workouts.
+fn blocks(payload: &Value) -> impl Iterator<Item = &Value> {
+    let holders = payload["workouts"].as_array().into_iter().flatten().chain([payload]);
+    holders.flat_map(|h| h["blocks"].as_array().into_iter().flatten())
+}
+
 pub(crate) fn efforts(payload: &Value) -> impl Iterator<Item = &Value> {
-    payload["blocks"].as_array().into_iter().flatten().flat_map(|b| b["efforts"].as_array().into_iter().flatten())
+    blocks(payload).flat_map(|b| b["efforts"].as_array().into_iter().flatten())
 }
 
 fn order(payload: &Value) -> Vec<(String, Vec<String>)> {
@@ -147,8 +153,14 @@ fn summary(store: &Store, event: &Value) -> Result<Value> {
 }
 
 pub(crate) fn efforts_mut(payload: &mut Value) -> impl Iterator<Item = &mut Value> {
-    let blocks = payload.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten();
+    let holders: Vec<&mut Value> =
+        if payload.get("workouts").is_some() { items_mut(payload, "workouts").collect() } else { vec![payload] };
+    let blocks = holders.into_iter().flat_map(|h| items_mut(h, "blocks"));
     blocks.flat_map(|b| b.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten())
+}
+
+fn items_mut<'a>(holder: &'a mut Value, key: &str) -> impl Iterator<Item = &'a mut Value> {
+    holder.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten()
 }
 
 /// `before` with each effort `after` swapped as `after` has it, activity and targets.

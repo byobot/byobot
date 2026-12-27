@@ -11,7 +11,7 @@ use crate::combine::Next;
 use crate::contract::{instant, text, truthy};
 use crate::error::{Error, Result, invalid};
 use crate::library::Library;
-use crate::live::{efforts_mut, put_or_take};
+use crate::live::{self, efforts_mut, put_or_take};
 use crate::mappers;
 use crate::query;
 use crate::reads::{every_equipment, objects};
@@ -22,6 +22,8 @@ pub(crate) const AUTHORED: [&str; 8] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
 const SCHEDULED: &str = "planned_session";
+/// The kinds that hold blocks, whose parts have ids of their own.
+pub(crate) const PLANNED: [&str; 2] = ["plan", SCHEDULED];
 
 /// What remove, undo and resolve work on: every kind written by hand.
 pub(crate) const TAKEN_BACK: [&str; 9] =
@@ -201,16 +203,15 @@ fn one(mut written: Vec<Value>) -> Value {
     written.swap_remove(0)
 }
 
-/// What a planned session may name, and the table each is in.
+/// What a plan or a planned session may name, and the table each is in.
 const REFERENCED: [(&str, &str); 3] = [("activity", "activities"), ("location", "locations"), ("plan", "plans")];
 
-/// The ids a planned session names, of each kind in `REFERENCED`.
+/// The ids a plan or a planned session names, of each kind in `REFERENCED`.
 fn named(p: &Value) -> [BTreeSet<&str>; 3] {
-    let blocks = p["blocks"].as_array().into_iter().flatten();
-    let efforts = blocks.flat_map(|b| b["efforts"].as_array().into_iter().flatten());
+    let workouts = p["workouts"].as_array().into_iter().flatten();
     [
-        efforts.filter_map(|e| e["activity_id"].as_str()).collect(),
-        p["location_id"].as_str().into_iter().collect(),
+        live::efforts(p).filter_map(|e| e["activity_id"].as_str()).collect(),
+        workouts.chain([p]).filter_map(|w| w["location_id"].as_str()).collect(),
         p["links"]["part_of"]
             .as_object()
             .filter(|l| l["kind"] == "plan")
@@ -220,13 +221,13 @@ fn named(p: &Value) -> [BTreeSet<&str>; 3] {
     ]
 }
 
-/// The activities, location and plan a planned session names must exist, or be written with it, or the app can't
-/// show it. Those `before` already named are kept as they are.
+/// The activities, locations and plan a plan or a planned session names must exist, or be written with it, or the app
+/// can't show it. Those `before` already named are kept as they are.
 fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -> Result<()> {
     let pending: BTreeSet<(&str, &str)> = changes.iter().map(|c| (c.kind.as_str(), c.id.as_str())).collect();
     let kept = before.map(named).unwrap_or_default();
     let mut wanted: [BTreeSet<&str>; 3] = Default::default();
-    for p in changes.iter().filter(|c| c.kind == "planned_session").filter_map(|c| c.payload.as_ref()) {
+    for p in changes.iter().filter(|c| PLANNED.contains(&c.kind.as_str())).filter_map(|c| c.payload.as_ref()) {
         for (w, found) in wanted.iter_mut().zip(named(p)) {
             w.extend(found);
         }
@@ -259,7 +260,7 @@ fn check_references(store: &Store, changes: &[Change], before: Option<&Value>) -
     if errors.is_empty() {
         return Ok(());
     }
-    Err(Error::Hinted("the planned session names records that don't exist".into(), errors.into()))
+    Err(Error::Hinted("the plan names records that don't exist".into(), errors.into()))
 }
 
 /// What `log` writes for `records`, checked as `log` checks them: ids, times and a planned session's part ids filled
@@ -285,7 +286,7 @@ pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>
         if r.kind == "activity" {
             check_activity_id(&store.library, &rid).map_err(at)?;
         }
-        let payload = if r.kind == "planned_session" { parts(&rid, r.payload.clone(), &[]) } else { r.payload.clone() };
+        let payload = with_part_ids(&r.kind, &rid, r.payload.clone(), None);
         let payload = written(store, &r.kind, &rid, payload, None, zone.as_ref()).map_err(at)?;
         changes.push(Change { create: true, ..put(&r.kind, &rid, payload, None) });
     }
@@ -311,7 +312,7 @@ fn source_record(store: &Store, target: &str) -> Result<()> {
     if store.record("source_record", target)?.is_some_and(|f| f.erased) {
         return Err(Error::Conflict(format!("source_record {target} was erased")));
     }
-    live(store, "source_record", target).map(drop)
+    held(store, "source_record", target).map(drop)
 }
 
 fn overlay(
@@ -390,24 +391,25 @@ pub fn exclude(store: &mut Store, actor: &Value, target: &str, notes: Option<&st
 /// Say a source record is the same thing as another record, so reads count it once.
 pub fn same_as(store: &mut Store, actor: &Value, target: &str, kind: &str, rid: &str) -> Result<Value> {
     source_record(store, target)?;
-    live(store, kind, rid)?;
+    held(store, kind, rid)?;
     let mut body = Map::new();
     body.insert("with".into(), json!({"kind": kind, "id": rid}));
     overlay(store, actor, "same_as", target, body, None)
 }
 
-fn live(store: &Store, kind: &str, rid: &str) -> Result<Value> {
+fn held(store: &Store, kind: &str, rid: &str) -> Result<Value> {
     store.current(kind, rid)?.ok_or_else(|| Error::NotFound(format!("no {kind} {rid}")))
 }
 
-/// Change a live record by a JSON merge patch over its current version. A planned session's new blocks and planned
-/// efforts keep their old ids as `replan` keeps them.
+/// Change a live record by a JSON merge patch over its current version. The new workouts, blocks and planned efforts of
+/// a plan or a planned session keep their old ids as `replan` keeps them.
 pub fn edit(store: &mut Store, actor: &Value, kind: &str, rid: &str, patch: &Value) -> Result<Value> {
     authored(kind)?;
-    let found = live(store, kind, rid)?;
+    let found = held(store, kind, rid)?;
     let merged = merge_patch(&found["payload"], patch);
-    if kind == "planned_session" {
-        return replan(store, actor, rid, merged);
+    if PLANNED.contains(&kind) {
+        let change = planned(store, kind, rid, merged, Some(&found))?;
+        return Ok(one(store.write(actor, &[change])?));
     }
     let payload = written(store, kind, rid, merged, Some(&found["payload"]), None)?;
     Ok(one(store.write(actor, &[put(kind, rid, payload, Some(&found))])?))
@@ -424,7 +426,7 @@ pub fn equipment_change(
     if let Some(both) = has.iter().find(|h| lacks.contains(h)) {
         return Err(invalid(format!("{both} is in both has and lacks")));
     }
-    let found = live(store, "location", location)?;
+    let found = held(store, "location", location)?;
     let mut have: BTreeSet<String> = match found["payload"]["equipment"].as_array() {
         Some(listed) => listed.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
         None => every_equipment(store)?,
@@ -438,7 +440,7 @@ pub fn equipment_change(
 /// `parts`), so efforts already logged against them stay linked.
 pub fn replan(store: &mut Store, actor: &Value, rid: &str, payload: Value) -> Result<Value> {
     let current = store.current("planned_session", rid)?;
-    let change = planned(store, rid, payload, current.as_ref())?;
+    let change = planned(store, SCHEDULED, rid, payload, current.as_ref())?;
     Ok(one(store.write(actor, &[change])?))
 }
 
@@ -463,7 +465,7 @@ pub(crate) fn replan_from(
             changes.push(Change {
                 prev,
                 reason: reason.map(String::from),
-                ..planned(store, &id, payload, Some(&from))?
+                ..planned(store, SCHEDULED, &id, payload, Some(&from))?
             });
         }
         changes[first..].reverse();
@@ -471,16 +473,55 @@ pub(crate) fn replan_from(
     store.write(actor, &changes)
 }
 
-/// A planned session's version made from `current` (an event): parts keep their ids, and only what it names that
-/// `current` didn't must exist.
-fn planned(store: &mut Store, rid: &str, payload: Value, current: Option<&Value>) -> Result<Change> {
+/// A plan's or a planned session's version made from `current` (an event): parts keep their ids, and only what it names
+/// that `current` didn't must exist.
+fn planned(store: &mut Store, kind: &str, rid: &str, payload: Value, current: Option<&Value>) -> Result<Change> {
     let before = current.map(|e| &e["payload"]);
-    let old = before.and_then(|p| p["blocks"].as_array()).map_or(&[][..], Vec::as_slice);
-    let payload = parts(rid, payload, old);
-    let payload = written(store, "planned_session", rid, payload, before, None)?;
-    let change = put("planned_session", rid, payload, current);
+    let payload = with_part_ids(kind, rid, payload, before);
+    let payload = written(store, kind, rid, payload, before, None)?;
+    let change = put(kind, rid, payload, current);
     check_references(store, std::slice::from_ref(&change), before)?;
     Ok(change)
+}
+
+/// The payload with an id on each of its parts given without one: `before`'s for the same part, else a new one.
+fn with_part_ids(kind: &str, rid: &str, payload: Value, before: Option<&Value>) -> Value {
+    match kind {
+        "plan" => workouts(rid, payload, before.and_then(|p| p["workouts"].as_array()).map_or(&[], Vec::as_slice)),
+        SCHEDULED => parts(rid, payload, before.and_then(|p| p["blocks"].as_array()).map_or(&[], Vec::as_slice)),
+        _ => payload,
+    }
+}
+
+/// Ids for a plan's workouts given without them, and for their parts. A workout keeps the id of the one of its name in
+/// `old`, else the one at its position if that name is gone, so a day already moved or done stays the workout's.
+fn workouts(rid: &str, payload: Value, old: &[Value]) -> Value {
+    let Value::Object(mut payload) = payload else { return payload };
+    let Some(Value::Array(given)) = payload.get("workouts") else { return Value::Object(payload) };
+    let taken: Vec<Value> = old.iter().map(|w| w["id"].clone()).collect();
+    let mut kept: Vec<Value> = given.iter().filter_map(|w| w.get("id").cloned()).collect();
+    let mut out: Vec<Value> = vec![];
+    for (at, workout) in given.iter().enumerate() {
+        let Some(fields) = workout.as_object() else { return Value::Object(payload) };
+        let mut workout = workout.clone();
+        if !fields.contains_key("id") {
+            let free = |w: &&Value| !kept.contains(&w["id"]);
+            let renamed = |w: &&Value| !given.iter().any(|g| g["name"] == w["name"]);
+            let same = old.iter().find(|w| w["name"] == workout["name"] && free(w));
+            let id = same.or_else(|| old.get(at).filter(|w| free(w) && renamed(w))).map(|w| w["id"].clone());
+            let id = id.unwrap_or_else(|| {
+                let new = (at..).map(|n| Value::from(format!("{rid}.{n}")));
+                new.into_iter().find(|n| !taken.contains(n) && !kept.contains(n)).unwrap_or_default()
+            });
+            kept.push(id.clone());
+            workout = with_id(id, fields);
+        }
+        let before = old.iter().find(|w| w["id"] == workout["id"]).and_then(|w| w["blocks"].as_array());
+        let id = text(&workout["id"]);
+        out.push(parts(&id, workout, before.map_or(&[], Vec::as_slice)));
+    }
+    payload.insert("workouts".into(), out.into());
+    Value::Object(payload)
 }
 
 fn efforts(block: &Value) -> &[Value] {
@@ -587,7 +628,7 @@ pub fn remove(store: &mut Store, actor: &Value, kind: &str, rid: &str, reason: O
     if !taken_back(kind) {
         return Err(invalid(format!("{kind} isn't removed by hand")));
     }
-    let found = live(store, kind, rid)?;
+    let found = held(store, kind, rid)?;
     let change =
         Change { op: "retract".into(), reason: reason.map(str::to_string), ..put(kind, rid, json!({}), Some(&found)) };
     Ok(one(store.write(actor, &[change])?))
@@ -755,9 +796,9 @@ pub fn resolve(store: &mut Store, actor: &Value, kind: &str, rid: &str, choice: 
         Value::Object(_) if kind == "overlay" => {
             return Err(invalid("keep one version of an overlay or remove it; then correct it again"));
         }
-        Value::Object(_) if kind == "planned_session" => {
+        Value::Object(_) if PLANNED.contains(&kind) => {
             let current = store.current(kind, rid)?;
-            planned(store, rid, choice.clone(), current.as_ref())?
+            planned(store, kind, rid, choice.clone(), current.as_ref())?
         }
         Value::Object(_) => put(kind, rid, written(store, kind, rid, choice.clone(), None, None)?, None),
         Value::String(c) if c == "remove" => Change { op: "retract".into(), ..put(kind, rid, json!({}), None) },
@@ -909,6 +950,28 @@ mod tests {
         let ids: Vec<&Value> = out["blocks"][0]["efforts"].as_array().unwrap().iter().map(|e| &e["id"]).collect();
         assert_eq!(out["blocks"][0]["id"], "p.0");
         assert_eq!(ids, ["p.0.1", "p.0.0", "p.0.2"]);
+    }
+
+    #[test]
+    fn a_plan_s_workouts_keep_their_ids_by_name_then_by_place() {
+        let row = json!([{"efforts": [{"activity_id": "row"}]}]);
+        let workout = |name: &str| json!({"name": name, "days": ["monday"], "blocks": row});
+        let ids = |p: &Value| -> Vec<Value> {
+            p["workouts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| json!([w["id"], w["blocks"][0]["efforts"][0]["id"]]))
+                .collect()
+        };
+        let old = workouts("p", json!({"workouts": [workout("Lower"), workout("Upper")]}), &[]);
+        assert_eq!(ids(&old), [json!(["p.0", "p.0.0.0"]), json!(["p.1", "p.1.0.0"])]);
+        let old = old["workouts"].as_array().unwrap();
+        let new = json!({"workouts": [workout("Run"), workout("Upper"), workout("Lower")]});
+        let new = ids(&workouts("p", new, old));
+        assert_eq!(new, [json!(["p.2", "p.2.0.0"]), json!(["p.1", "p.1.0.0"]), json!(["p.0", "p.0.0.0"])]);
+        let new = ids(&workouts("p", json!({"workouts": [workout("Legs"), workout("Upper")]}), old));
+        assert_eq!(new[0], json!(["p.0", "p.0.0.0"]), "a new name in its place");
     }
 
     #[test]
