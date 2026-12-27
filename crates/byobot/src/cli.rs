@@ -10,9 +10,11 @@ use byobot_core::table::{self, Param, Type};
 use clap::error::{ContextKind, ErrorKind};
 use clap::{Arg, ArgAction, ArgMatches};
 use serde_json::{Map, Value, json};
+use zeroize::Zeroizing;
 
 use crate::home::{Home, tilde};
-use crate::host::{self, Host};
+use crate::host::mail::Mail;
+use crate::host::{self, Host, notice};
 use crate::whoop::{self, Whoop};
 use crate::{backup, commands, mascot, mcp};
 
@@ -133,11 +135,31 @@ fn own() -> Vec<clap::Command> {
                     .default_value(host::LISTEN)
                     .help("The address to listen on, behind HTTPS."),
             ),
-        clap::Command::new("server").about(group_about("server")).subcommand(
-            clap::Command::new("name")
-                .about("Name the server. The byobot app shows the name in place of its address.")
-                .arg(Arg::new("name").value_name("NAME").required(true).help("Such as Home. \"\" removes the name.")),
-        ),
+        clap::Command::new("server")
+            .about(group_about("server"))
+            .subcommand(
+                clap::Command::new("name")
+                    .about("Name the server. The byobot app shows the name in place of its address.")
+                    .arg(Arg::new("name").value_name("NAME").required(true).help("Such as Home. \"\" removes the name.")),
+            )
+            .subcommand(clap::Command::new("notice_key").about(
+                "Make the key that reads people's email addresses, to keep away from the server, and the lock the \
+                 server seals them with.",
+            ))
+            .subcommand(
+                clap::Command::new("notice")
+                    .about("Email everyone on the server, such as about a break-in. Asks for the notice key.")
+                    .long_about(
+                        "Email everyone on the server who gave an address, each in a message of their own, or only \
+                         --profile. It asks for the notice key, shows the message and how many people it goes to, and \
+                         sends nothing until you say so. It sends through the mail service that BYOBOT_MAIL_SERVER, \
+                         BYOBOT_MAIL_USERNAME, BYOBOT_MAIL_PASSWORD and BYOBOT_MAIL_FROM set, and works on any \
+                         computer that has the byobot home or a backup of it.",
+                    )
+                    .arg(Arg::new("file").value_name("FILE").required(true).help(
+                        "A text file with the subject on its first line and the message under it.",
+                    )),
+            ),
         clap::Command::new("account")
             .about(group_about("account"))
             .subcommand(
@@ -426,6 +448,11 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             return Ok(None);
         }
         "server name" => host::name_server(&home, &text("name").unwrap_or_default())?,
+        "server notice_key" => notice::key()?,
+        "server notice" => {
+            let file = text("file").unwrap_or_default();
+            notice::send(&home, Path::new(&file), &Mail::from_settings(var)?, notice_key, send_notice)?
+        }
         "account invite" => host::invite(&home)?,
         "account admin" => host::make_admin(&home)?,
         "account list" => host::list(&home)?,
@@ -450,9 +477,13 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
     Ok(Some(out))
 }
 
+/// A setting from the environment, None if it's empty.
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
 /// The server's WHOOP app, from BYOBOT_WHOOP_CLIENT_ID and BYOBOT_WHOOP_CLIENT_SECRET.
 fn whoop_app() -> Result<Option<whoop::App>, Error> {
-    let var = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     match (var("BYOBOT_WHOOP_CLIENT_ID"), var("BYOBOT_WHOOP_CLIENT_SECRET")) {
         (Some(client_id), Some(client_secret)) => Ok(Some(whoop::App { client_id, client_secret })),
         (None, None) => Ok(None),
@@ -461,7 +492,7 @@ fn whoop_app() -> Result<Option<whoop::App>, Error> {
 }
 
 fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error> {
-    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+    if !terminal() {
         return Err(Error::Invalid(
             "run `byobot connect whoop` in a terminal, so it can ask for your client secret".into(),
         ));
@@ -493,10 +524,31 @@ fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error>
     })
 }
 
+fn notice_key() -> Result<Zeroizing<String>, Error> {
+    if !terminal() {
+        return Err(Error::Invalid(
+            "run `byobot server notice` in a terminal, so it can ask for your notice key".into(),
+        ));
+    }
+    rpassword::prompt_password("Notice key (not shown): ")
+        .map(Zeroizing::new)
+        .map_err(|e| Error::Invalid(format!("can't read the notice key: {e}")))
+}
+
+fn send_notice(shown: &str) -> Result<bool, Error> {
+    eprint!("\n{shown}\nType send to send it: ");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
+    Ok(line.trim() == "send")
+}
+
+fn terminal() -> bool {
+    std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
+}
+
 /// Whether the person typed `account` to confirm removing it.
 fn typed_name(account: &str) -> Result<bool, Error> {
-    let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-    confirm(account, terminal, &mut std::io::stdin().lock(), &mut std::io::stderr())
+    confirm(account, terminal(), &mut std::io::stdin().lock(), &mut std::io::stderr())
 }
 
 fn confirm(account: &str, terminal: bool, typed: &mut impl BufRead, asked: &mut impl Write) -> Result<bool, Error> {
