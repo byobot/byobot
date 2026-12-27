@@ -44,7 +44,7 @@ use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
 use accounts::{Access, Accounts, Caller};
 use confirm::Confirming;
-use links::AppLink;
+use links::{AppId, AppLink};
 use mail::Asks;
 use stalls::Stalls;
 use tries::Tries;
@@ -74,6 +74,7 @@ pub struct Host {
     picks: Tries,
     /// Where the byobot app comes from, which an invite's page offers first.
     app: Option<AppLink>,
+    app_id: Option<AppId>,
     /// The server's WHOOP app, which every account connects through, once its admin set one.
     whoop: Option<App>,
     whoop_at: Box<dyn Fn(&Place) -> Whoop + Send + Sync>,
@@ -94,6 +95,7 @@ pub struct Settings {
     pub whoop: Option<App>,
     pub asks: Option<Asks>,
     pub app: Option<AppLink>,
+    pub app_id: Option<AppId>,
 }
 
 /// A signed-in request on a server: the server, and whom it speaks for.
@@ -151,7 +153,7 @@ struct Pending {
 
 impl Host {
     pub fn new(root: PathBuf, url: &str, settings: Settings) -> Result<Host, Error> {
-        let Settings { whoop, asks, app } = settings;
+        let Settings { whoop, asks, app, app_id } = settings;
         let url = public_url(url)?;
         let serving = hold(&root)?.ok_or_else(|| Error::Conflict("another byobot host is serving this home".into()))?;
         let accounts = Accounts::open(&root.join("host.db"))?;
@@ -167,6 +169,7 @@ impl Host {
             confirming: Confirming::new(),
             picks: Tries::new("usernames tried on an invite", 100, 15),
             app,
+            app_id,
             whoop,
             whoop_at: Box::new(Whoop::sealed),
             sign_ins: Mutex::default(),

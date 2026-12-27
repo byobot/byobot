@@ -121,6 +121,12 @@ BYOBOT_APP_LINK=https://testflight.apple.com/join/example
 
 The button there copies the invite and opens that address. The app finds the invite when it opens for the first time.
 
+If you build the app yourself for your own server it can also open invites by itself and save sign-in keys in the phone's password manager. Name your Apple team and the app's id here. Then set the same domain in the app as [its README](https://github.com/byobot/byobot/tree/main/apps/ios) describes:
+
+```
+BYOBOT_APP_ID=ABCDE12345.com.example.byobot
+```
+
 ## Email
 
 Your server can ask people for an email address when they join. Then you can write to all of them. You need this most after a break-in. An address can't sign anyone in or get back a lost key.

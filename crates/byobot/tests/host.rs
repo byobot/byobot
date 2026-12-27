@@ -2045,7 +2045,15 @@ fn the_app_joins_from_an_invite_without_a_browser() {
 fn an_invite_s_page_offers_the_app_and_a_preview_of_it_uses_nothing_up() {
     let home = Home::new();
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let server = Server::with(&home, port, &[("BYOBOT_APP_LINK", "https://testflight.apple.com/join/example")]);
+    let app = [
+        ("BYOBOT_APP_LINK", "https://testflight.apple.com/join/example"),
+        ("BYOBOT_APP_ID", "ABCDE12345.com.example.byobot"),
+    ];
+    let server = Server::with(&home, port, &app);
+    let association = "/.well-known/apple-app-site-association";
+    let named: Value = serde_json::from_str(&server.get(association).1).unwrap();
+    assert_eq!(named["webcredentials"]["apps"], json!(["ABCDE12345.com.example.byobot"]));
+    assert_eq!(named["applinks"]["details"][0]["components"], json!([{"/": "/invite/*"}]));
     let link = invite(&home);
     let path = link.strip_prefix(&server.url).unwrap();
     let mut opened = server.browse("GET", path, &[]);
@@ -2083,14 +2091,17 @@ fn an_invite_s_page_offers_the_app_and_a_preview_of_it_uses_nothing_up() {
     drop(server);
 
     let plain = Server::at(&home, port);
+    assert_eq!(plain.get(association).0, 404);
     let link = invite(&home);
     let page = plain.get(link.strip_prefix(&plain.url).unwrap()).1;
     assert!(page.contains("class=\"get\" href=\"io.github.byobot:/invite?") && page.contains("Open byobot"), "{page}");
     drop(plain);
-    let mut elsewhere = home.command();
-    elsewhere.args(["host", "--url", "http://127.0.0.1:1"]).env("BYOBOT_APP_LINK", "https://example.com/app");
-    let out = elsewhere.output().unwrap();
-    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("BYOBOT_APP_LINK"));
+    for (name, wrong) in [("BYOBOT_APP_LINK", "https://example.com/app"), ("BYOBOT_APP_ID", "com.example.byobot")] {
+        let mut elsewhere = home.command();
+        elsewhere.args(["host", "--url", "http://127.0.0.1:1"]).env(name, wrong);
+        let out = elsewhere.output().unwrap();
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains(name));
+    }
 }
 
 /// The app's sign-in without a browser: the server's status, and its tokens or its refusal.
