@@ -6,15 +6,16 @@ import SwiftUI
 /// This week from Monday: how far along you are, then each day with what's planned and what's done.
 struct WeekView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.navigate) private var navigate
 
     var body: some View {
         let days = LocalDate.week()
         let progress = WeekProgress(model.book, days: days)
         Screen {
-            ScreenHeader(eyebrow: Self.range(days), title: "This Week")
+            ScreenHeader(eyebrow: LocalDate.range(days[0], days[6]), title: "This Week")
         } content: {
             HStack(spacing: Space.m) {
-                StatTile(label: "Sessions", value: "\(progress.sessionsDone)", of: "\(progress.sessionsPlanned)")
+                StatTile(label: "Workouts", value: "\(progress.sessionsDone)", of: "\(progress.sessionsPlanned)")
                 StatTile(label: "Sets", value: "\(progress.setsDone)", of: "\(progress.setsPlanned)")
             }
             if let active = model.book.activeSession, let id = active.plannedSessionId {
@@ -31,7 +32,13 @@ struct WeekView: View {
                         .identifier(.weekEmpty)
                 }
                 ForEach(days, id: \.self) { day in
-                    DayRow(date: day, sessions: model.book.plannedSessions(on: [day]))
+                    DayRow(date: day, sessions: model.book.plannedSessions(on: [day])) { session in
+                        let write = model.start(session)
+                        Task {
+                            await write.value
+                            navigate.into(session.id)
+                        }
+                    }
                 }
             }
             if model.book.activeSession == nil {
@@ -42,15 +49,7 @@ struct WeekView: View {
                 .identifier(.weekElse)
             }
         }
-    }
-
-    /// `Dec 14 – 20`, or `Dec 28 – Jan 3`.
-    private static func range(_ days: [String]) -> String {
-        guard let first = days.first.flatMap({ LocalDate.date($0) }), let last = days.last.flatMap({ LocalDate.date($0) }) else { return "" }
-        let start = first.formatted(.dateTime.month(.abbreviated).day())
-        let sameMonth = Calendar.contract.component(.month, from: first) == Calendar.contract.component(.month, from: last)
-        let end = sameMonth ? last.formatted(.dateTime.day()) : last.formatted(.dateTime.month(.abbreviated).day())
-        return "\(start) – \(end)"
+        .undoToast()
     }
 }
 
@@ -59,6 +58,7 @@ private struct DayRow: View {
     @EnvironmentObject var model: AppModel
     let date: String
     let sessions: [PlannedSession]
+    let start: (PlannedSession) -> Void
 
     var body: some View {
         let today = date == LocalDate.today()
@@ -71,14 +71,16 @@ private struct DayRow: View {
                 NavigationLink(value: Route.workout(session.id)) {
                     row(today: today) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.name).font(.body.weight(.semibold)).foregroundStyle(Style.text)
+                            Text(session.name).font(.body.weight(.semibold))
+                                .foregroundStyle(session.isOn ? Style.text : Style.tertiary)
                             Text(detail(session)).font(.footnote.monospacedDigit()).foregroundStyle(Style.secondary)
                         }
                         Spacer(minLength: Space.s)
-                        mark(session, today: today)
+                        if session.isOn { mark(session, today: today) }
                     }
                 }
                 .buttonStyle(.plain)
+                .contextMenu { if canChange(session) { menu(session) } }
                 .identifier(AccessibilityId.child(.weekSession, session.name))
             }
         }
@@ -87,7 +89,7 @@ private struct DayRow: View {
     private func row(today: Bool, @ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: Space.m) {
             VStack(spacing: 1) {
-                Text(weekday).font(.caption2.weight(.semibold)).textCase(.uppercase)
+                Text(Self.weekday(date)).font(.caption2.weight(.semibold)).textCase(.uppercase)
                     .foregroundStyle(today ? Style.accent : Style.tertiary)
                 Text(dayNumber).font(.headline.monospacedDigit()).foregroundStyle(today ? Style.accent : Style.text)
             }
@@ -103,9 +105,37 @@ private struct DayRow: View {
         .contentShape(Rectangle())
     }
 
+    /// `15 sets`, `6 × 800 m · from Thu` once it moved, or `Skipped`.
     private func detail(_ session: PlannedSession) -> String {
+        guard session.isOn else { return "Skipped" }
         let workout = model.book.workout(session)
-        return workout.done == 0 ? workout.size : workout.progress
+        let from = model.book.planDays[session.id]?.movedFrom.map { "from \(Self.weekday($0))" }
+        return [workout.done == 0 ? workout.size : workout.progress, from].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Nothing done in it yet.
+    private func canChange(_ session: PlannedSession) -> Bool {
+        !model.book.isDone(session) && model.book.activeSession?.plannedSessionId != session.id
+    }
+
+    @ViewBuilder
+    private func menu(_ session: PlannedSession) -> some View {
+        if model.book.activeSession == nil {
+            Button("Start now", systemImage: "play") { start(session) }.identifier(.weekStartNow)
+        }
+        Menu("Move", systemImage: "arrow.right") {
+            ForEach((0..<7).map { LocalDate.adding(days: $0) }.filter { $0 != session.day }, id: \.self) { day in
+                Button(Format.day(day)) { model.move(session, to: day) }
+                    .identifier(AccessibilityId.child(.weekMove, day))
+            }
+        }
+        .identifier(.weekMove)
+        if session.isOn {
+            Button("Skip this week", systemImage: "minus") { model.skip(session) }.identifier(.weekSkip)
+        }
+        if let day = model.book.planDays[session.id], day.place != nil, day.changed || day.movedFrom != nil {
+            Button("Back to plan", systemImage: "arrow.uturn.backward") { model.restore(session) }.identifier(.weekRestore)
+        }
     }
 
     @ViewBuilder
@@ -129,7 +159,7 @@ private struct DayRow: View {
         }
     }
 
-    private var weekday: String {
+    private static func weekday(_ date: String) -> String {
         LocalDate.date(date)?.formatted(.dateTime.weekday(.abbreviated)) ?? ""
     }
 
