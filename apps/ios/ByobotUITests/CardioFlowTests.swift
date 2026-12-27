@@ -93,6 +93,11 @@ final class CardioFlowTests: XCTestCase {
         driver.shot("16 keep the changes?")
         driver.tap("save_changes.once")
         driver.gone("workout.finish")
+        driver.openTab("progress")
+        driver.app.buttons["Cardio"].tap()
+        let done = driver.scroll(to: "progress.session.track_800s").label
+        XCTAssertTrue(done.contains("Today"), "the session just finished: \(done)")
+        driver.shot("18 progress after the track")
     }
 
     func testAFinishedTrackSessionSaysHowFarItWent() {

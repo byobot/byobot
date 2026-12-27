@@ -57,9 +57,8 @@ final class SampleFlowTests: XCTestCase {
         driver.finishAnywayIfAsked()
         driver.gone("workout.finish")
         driver.openTab("progress")
-        let map = driver.find("progress.body_map")
-        XCTAssertTrue(map.waitForExistence(timeout: 10))
-        XCTAssertTrue(map.label.contains("quads 0.8 sets"), "a quarter set a week more for one squat set, none for the warmup: \(map.label)")
+        let today = driver.scroll(to: "progress.session.lower_body").label
+        XCTAssertTrue(today.contains("Today") && today.contains("1 set"), "the squat set, and not the warmup: \(today)")
         driver.shot("09 progress, warmup left out")
     }
 
@@ -399,19 +398,48 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(upper.exists)
         XCTAssertTrue(upper.label.contains("Upper body"))
         driver.shot("06 week")
+    }
+
+    func testStrengthProgressOverEachLookback() {
+        driver.launch("sample")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("progress")
-        let map = driver.find("progress.body_map")
-        XCTAssertTrue(map.waitForExistence(timeout: 10))
-        XCTAssertTrue(map.label.hasPrefix("Front:"), map.label)
-        XCTAssertFalse(map.label.contains("no sets"), map.label)
+        let map = driver.find("progress.body_map"), lookback = driver.find("progress.lookback")
+        XCTAssertTrue(map.waitForExistence(timeout: 15))
+        XCTAssertTrue(map.label.contains("quads"), map.label)
         driver.shot("07 progress")
-        driver.app.buttons["Back"].tap()
-        XCTAssertTrue(map.label.hasPrefix("Back:"), map.label)
-        driver.shot("07 progress, back")
-        let past = driver.find("progress.session.lower_body")
-        XCTAssertTrue(past.waitForExistence(timeout: 10))
-        XCTAssertTrue(past.label.contains("Lower body"))
-        past.tap()
+        let bar = driver.app.tabBars.firstMatch.frame
+        XCTAssertLessThanOrEqual(map.frame.maxY + 18, bar.minY, "the body's card ends above the tab bar: \(map.frame), \(bar)")
+        XCTAssertEqual(lookback.label.lowercased(), "last 3 months")
+        let squat = "progress.exercise.barbell_back_squat"
+        XCTAssertTrue(driver.scroll(to: squat).label.contains("15 kg up"), driver.find(squat).label)
+        driver.shot("07 progress, exercises")
+        driver.tap(squat)
+        XCTAssertTrue(driver.find("progress.chart").waitForExistence(timeout: 15))
+        XCTAssertEqual(driver.find("progress.title").label, "Barbell Back Squat")
+        driver.shot("07 one exercise")
+        pick("4 weeks")
+        XCTAssertTrue(driver.waitFor("progress.chart", label: "of 4 workouts"), driver.find("progress.chart").label)
+        driver.shot("07 one exercise, 4 weeks")
+        back()
+        XCTAssertEqual(lookback.label.lowercased(), "last 4 weeks", "the lookback you pick holds everywhere")
+        driver.tap("progress.all_exercises")
+        let field = driver.app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.scroll(to: "progress.exercise.barbell_standing_overhead_press").label.contains("Last done"))
+        driver.shot("07 all exercises")
+        field.tap()
+        field.typeText("curl")
+        driver.gone(squat)
+        XCTAssertTrue(driver.find("progress.exercise.barbell_curl").exists)
+    }
+
+    func testAPastWorkoutShowsWhatItCameTo() {
+        driver.launch("sample")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("progress")
+        XCTAssertTrue(driver.scroll(to: "progress.session.lower_body").label.contains("Lower body"))
+        driver.tap("progress.session.lower_body")
         XCTAssertTrue(driver.find("recap.headline").waitForExistence(timeout: 10))
         XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("1,235 kg · 3 sets · 50 min"), driver.find("recap.totals").label)
         XCTAssertTrue(driver.find("recap.share").exists)
@@ -421,9 +449,51 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("07 past workout, its sets")
         driver.tap("progress.edit_done")
         driver.app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(driver.find("progress.lookback").waitForExistence(timeout: 10))
+    }
+
+    func testCardioProgressOverEachLookback() {
+        driver.launch("sample")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("progress")
         driver.app.buttons["Cardio"].tap()
-        XCTAssertTrue(driver.find("progress.cardio_empty").waitForExistence(timeout: 10))
-        driver.shot("07 cardio")
+        let run = driver.find("progress.kind.outdoor_run"), intervals = driver.find("progress.kind.outdoor_run_800_m")
+        XCTAssertTrue(run.waitForExistence(timeout: 15))
+        XCTAssertTrue(run.isSelected, "what you do most")
+        XCTAssertTrue(run.label.contains("faster"), run.label)
+        driver.shot("07 cardio, runs")
+        intervals.tap()
+        XCTAssertTrue(driver.waitFor("progress.latest", label: "6 intervals"), driver.find("progress.latest").label)
+        XCTAssertTrue(intervals.label.contains("800 m"), intervals.label)
+        driver.shot("07 cardio, intervals")
+        driver.tap("progress.lookback")
+        XCTAssertTrue(driver.app.buttons["1 year"].waitForExistence(timeout: 10))
+        driver.shot("07 lookbacks")
+        driver.app.buttons["1 year"].tap()
+        XCTAssertEqual(driver.find("progress.lookback").label.lowercased(), "last year")
+        driver.shot("07 cardio, a year")
+        XCTAssertTrue(driver.scroll(to: "progress.weekly").exists)
+        driver.scroll(to: "progress.all_workouts")
+        driver.shot("07 cardio, workouts")
+        driver.tap("progress.all_cardio")
+        let ride = driver.find("progress.kind.outdoor_ride")
+        XCTAssertTrue(ride.waitForExistence(timeout: 15))
+        XCTAssertTrue(ride.label.contains("Last done"), ride.label)
+        driver.shot("07 all cardio")
+        ride.tap()
+        XCTAssertTrue(driver.find("progress.chart").waitForExistence(timeout: 15))
+        driver.shot("07 one kind of cardio")
+    }
+
+    private func pick(_ lookback: String) {
+        driver.tap("progress.lookback")
+        let choice = driver.app.buttons[lookback]
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        choice.tap()
+    }
+
+    private func back() {
+        driver.app.navigationBars.buttons.firstMatch.tap()
     }
 
     func testSettingsLeavesTheSample() {

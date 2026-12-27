@@ -72,9 +72,9 @@
     },
     {
       "id": "progress",
-      "entry": "The Progress tab. Strength shows each muscle's sets per week on the body map, front or back, then lists the sessions you finished; Cardio waits for runs, rides and swims.",
+      "entry": "The Progress tab, over the lookback that progress.lookback at the top left opens. Strength shows each muscle's sets per week on the body, the five exercises you do most and your last workouts; Cardio charts the kind you pick of the three you do most, then your time a week and your last workouts. progress.all_exercises, progress.all_cardio and progress.all_workouts open the rest, and a row opens its own page.",
       "tab": "progress",
-      "identifiers": ["progress.mode", "progress.side", "progress.body_map", "progress.session", "progress.empty", "progress.cardio_empty", "progress.edit", "progress.edit_done"]
+      "identifiers": ["progress.mode", "progress.lookback", "progress.body_map", "progress.exercise", "progress.all_exercises", "progress.kind", "progress.latest", "progress.chart", "progress.all_cardio", "progress.weekly", "progress.session", "progress.all_workouts", "progress.edit", "progress.edit_done", "progress.add_distance", "progress.empty"]
     },
     {
       "id": "settings",
@@ -147,6 +147,8 @@
     {"prefix": "start.workout", "suffix": "the workout's name, lowercase, other characters as underscores"},
     {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.session", "suffix": "the session name, lowercase, other characters as underscores"},
+    {"prefix": "progress.exercise", "suffix": "the activity id"},
+    {"prefix": "progress.kind", "suffix": "the activity id, or the sport's name, with the distance after it for intervals"},
     {"prefix": "progress.effort", "suffix": "the effort id"},
     {"prefix": "workout.exercise", "suffix": "the exercise's first block id, with the activity id after it for each one in a superset and for sets done before a swap"},
     {"prefix": "workout.planned", "suffix": "the planned effort id, or the block id for sets, intervals and rest, and the number's name"},
@@ -336,15 +338,19 @@
     },
     {
       "id": "progress",
-      "summary": "Progress shows the sample's sets per week on the body map and lists the session from a few days ago.",
+      "summary": "Progress shows how the sample's lifts and cardio moved over the lookback you pick.",
       "steps": [
-        "Launch sample.",
-        "Open the Progress tab.",
-        "progress.body_map's label starts with Front and names muscles with sets.",
-        "progress.session.lower_body is listed. Tap it: the page it ended with shows, with recap.share and progress.edit, which lists its sets to correct."
+        "Launch sample and open the Progress tab.",
+        "progress.body_map names each muscle's sets a week, most first.",
+        "Tap progress.exercise.barbell_back_squat: progress.best and progress.chart show its best sets.",
+        "Tap progress.lookback, then 4 weeks. Go back: the tab has the same lookback.",
+        "Tap progress.all_exercises: progress.exercise.barbell_standing_overhead_press says when you last did it.",
+        "Back on the tab, tap Cardio, then progress.kind.outdoor_run_800_m: progress.latest reads 6 intervals.",
+        "progress.session.track_800s is listed, and progress.all_cardio lists every kind.",
+        "Tap a workout: the page it ended with shows, with recap.share and progress.edit, which lists its sets to correct."
       ],
       "tab": "progress",
-      "identifiers": ["progress.body_map", "progress.session"]
+      "identifiers": ["progress.body_map", "progress.exercise", "progress.best", "progress.chart", "progress.title", "progress.lookback", "progress.all_exercises", "progress.kind", "progress.latest", "progress.session", "progress.all_cardio"]
     },
     {
       "id": "settings",

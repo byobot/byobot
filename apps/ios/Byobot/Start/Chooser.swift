@@ -11,7 +11,7 @@ struct ChoosePage: View {
         Chooser { EmptyView() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                BarItem(placement: .principal) { StrengthOrCardio(cardio: $cardio).frame(width: 260) }
+                BarItem(placement: .principal) { StrengthOrCardio(cardio: $cardio) }
             }
             .toolbar(.hidden, for: .tabBar)
     }

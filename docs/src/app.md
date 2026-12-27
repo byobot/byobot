@@ -16,7 +16,13 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 **This Week** runs from Monday to Sunday. It counts the sessions and sets you've done against the plan and lists each day with what's planned. Your plan [repeats](how-it-works.md#plans-that-repeat) until it ends or a new one starts.
 
-**Progress** has a switch for strength and cardio. Strength shows your sessions and sets over the last four weeks. A body map below them colors each muscle by its sets per week, front or back. A set counts in full for the muscles it mainly works and as half for the ones that help. Warmups don't count. Every session you've finished is listed after the map. Tap one to see what it came to, and **Edit** to fix a set. Cardio will show runs, rides and swims once they reach the app.
+**Progress** has a switch for strength and cardio. The line above the title picks how far back to look: 4 weeks, 3 months, 6 months or 1 year. Every number and chart on the page follows it.
+
+Strength starts with the body, front and back. Each muscle is colored by its sets per week. A set counts in full for the muscles it mainly works and as half for the ones that help. Warmups don't count. Below it are the exercises you do most, each with your best set of the last four weeks and how that differs from where you were when the lookback began. Weights are only compared within one gym. **All exercises** has the rest, and tapping one shows its best set in every workout.
+
+Cardio shows the three kinds you do most. A run, a ride or a row is one kind. So is each interval distance, like 800 m. Tap one to chart it. Intervals are drawn against the target you planned. Your time per week and your workouts are below. A run you logged without a distance has **Add distance** beside it.
+
+Tap a workout to see what it came to. **Edit** on its page fixes a set.
 
 Settings opens from the gear at the top right of each tab. The card near the top opens your gyms. **Appearance** picks light, dark or auto. Auto follows your phone. **Body map** picks a man's or a woman's figure. **Effort** picks how you rate a set when you log it. **Connections** and **Account** are under them.
 

@@ -65,6 +65,12 @@ final class AppDriver: NSObject {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id)).firstMatch
     }
 
+    /// Whether the element with `id` comes to have `text` in its label.
+    func waitFor(_ id: String, label text: String, timeout: TimeInterval = 15) -> Bool {
+        let says = NSPredicate(format: "label CONTAINS %@", text)
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: says, object: find(id))], timeout: timeout) == .completed
+    }
+
     func tap(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         scroll(to: id, timeout: timeout, file: file, line: line).tap()
     }
