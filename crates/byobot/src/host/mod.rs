@@ -145,7 +145,7 @@ impl Host {
             whoop,
             whoop_at: Box::new(Whoop::sealed),
             sign_ins: Mutex::default(),
-            trades: Tries::new("WHOOP sign-ins that failed"),
+            trades: Tries::new("WHOOP sign-ins that failed", 10, 15),
             imports: Mutex::default(),
             imported: Mutex::default(),
             nudge: Notify::new(),
