@@ -1,16 +1,14 @@
-# What a person does in a browser and their agent does over HTTP, at a server on this machine. Source it.
+# What a person does in the app and their agent does over HTTP, at a server on this machine. Source it.
 # Copyright The byobot Authors. Licensed under Apache-2.0.
 
 SERVER=http://127.0.0.1:8765
 
 # Open the invite `$1` and print the sign-in key it gives.
 join() {
-  local page key made url="$SERVER/invite/${1##*/}"
-  page=$(curl -fsS "$url")
-  key=$(sed -n 's/.*<p class="key">\([^<]*\)<.*/\1/p' <<<"$page")
-  made=$(sed -n 's/.*name="made" value="\([^"]*\)".*/\1/p' <<<"$page")
-  curl -fsS --data-urlencode "password=$key" -d "step=finish&made=$made" "$url" | grep -q "all set"
-  echo "$key"
+  local made link="$SERVER/key/${1##*/}"
+  made=$(curl -fsS --json '{"email": "alex@example.com"}' "$link/new")
+  curl -fsS -o /dev/null --json "$made" "$link/finish"
+  jq -r .sign_in_key <<<"$made"
 }
 
 # Sign an agent in to the account `$1` with the sign-in key `$2` and print its token. With `sync`, a phone.

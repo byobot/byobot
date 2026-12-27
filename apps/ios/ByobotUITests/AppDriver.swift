@@ -1,6 +1,7 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import notify
+import UIKit
 import XCTest
 
 /// `feature_map.json`, for the launch arguments the debug app accepts and each tab's title.
@@ -28,8 +29,12 @@ final class AppDriver: NSObject {
         map = try FeatureMap.load()
     }
 
-    /// Each name is a key of the map's `launch` object: fresh, sample, unplanned, started, conflict or strap. `dark` opens it in dark mode.
-    func launch(_ names: String..., dark: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+    /// Each name is a key of the map's `launch` object: fresh, sample, unplanned, started, conflict or strap. `dark` opens it in dark mode, and `clipboard` is
+    /// what was copied before.
+    func launch(_ names: String..., dark: Bool = false, clipboard: String? = nil, file: StaticString = #filePath,
+                line: UInt = #line) {
+        UIPasteboard.general.items = []
+        if let clipboard { UIPasteboard.general.string = clipboard }
         let arguments = names.compactMap { map.launch[$0] }
         XCTAssertEqual(arguments.count, names.count, "\(names)", file: file, line: line)
         app.launchArguments = arguments + (dark ? ["-appearance", "dark"] : [])
@@ -41,24 +46,41 @@ final class AppDriver: NSObject {
         let env = ProcessInfo.processInfo.environment
         let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
         let key = try XCTUnwrap(env[key], "\(account)'s sign-in key")
-        let address = find("sign_in.address")
-        XCTAssertTrue(address.waitForExistence(timeout: 30))
-        address.tap()
-        address.typeText(server)
-        shot("1 server")
+        tap("welcome.sign_in", timeout: 30)
+        write(server, in: "sign_in.address")
+        write(account, in: "sign_in.username")
+        write(key, in: "sign_in.key")
+        shot("1 sign in")
         tap("sign_in.button")
+    }
 
-        let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        let name = page.textFields.firstMatch
-        let secret = page.secureTextFields.firstMatch
-        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in a browser outside the app")
-        // The keyboard covers the key's field once it's up, so fill that first, then the account above it.
-        secret.tap()
-        secret.typeText(key)
-        name.tap()
-        name.typeText(account)
-        shot("2 sign in")
-        name.typeText("\n")
+    /// Type `text` into the field with `id`, in place of what's there.
+    func write(_ text: String, in id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = find(id)
+        XCTAssertTrue(field.waitForExistence(timeout: 15), id, file: file, line: line)
+        field.tap()
+        if let there = field.value as? String, there != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: there.count))
+        }
+        field.typeText(text)
+    }
+
+    /// What a person sets on their iPhone and a test can't. iOS 27's simulator never asks whether an app may paste, so
+    /// the answer is one of them.
+    enum Setting: String {
+        case reduceMotion = "reduce_motion", allowMotion = "allow_motion"
+        case allowPaste = "allow_paste", refusePaste = "refuse_paste"
+    }
+
+    /// Have CI set it, for what's launched after: it does what the file asks and answers there.
+    func set(_ setting: Setting, file: StaticString = #filePath, line: UInt = #line) throws {
+        let asked = try XCTUnwrap(ProcessInfo.processInfo.environment["BYOBOT_SETTING"], "where to ask")
+        try setting.rawValue.write(toFile: asked, atomically: true, encoding: .utf8)
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline, (try? String(contentsOfFile: asked, encoding: .utf8)) != "done\n" {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertEqual(try String(contentsOfFile: asked, encoding: .utf8), "done\n", setting.rawValue, file: file, line: line)
     }
 
     func find(_ id: String) -> XCUIElement {

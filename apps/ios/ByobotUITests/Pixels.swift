@@ -4,7 +4,7 @@ import UIKit
 import XCTest
 
 /// What a part of the screen looks like now, for checks on color and margins that no element carries.
-struct Pixels {
+struct Pixels: Equatable {
     private let width: Int
     private let scale: CGFloat
     private let bytes: [UInt8]
@@ -33,6 +33,9 @@ struct Pixels {
 
     /// The dark mode's pink as text.
     var hasPink: Bool { has { $0 > 200 && $1 < 140 && $2 > 110 } }
+
+    /// One color all over, as before anything is drawn.
+    var isPlain: Bool { bytes.indices.allSatisfy { bytes[$0] == bytes[$0 % 4] } }
 
     /// The average of every color, from 0 to 255.
     var brightness: Double {

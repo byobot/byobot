@@ -18,7 +18,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.launch("fresh")
 
         try driver.signIn(as: "example", key: "BYOBOT_KEY")
-        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's workout, from the server's plan; this waits on the app, since the browser can stop answering while it closes")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 60), "today's workout, from the server's plan")
         let calves = driver.app.descendants(matching: .any)
             .matching(identifier: "today.plan_line.machine_standing_calf_raise")
         XCTAssertEqual(calves.count, 1, "one line for sets planned apart")
@@ -86,15 +86,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.back(from: "WHOOP")
 
         driver.tap("settings.account", timeout: 30)
-        driver.tap("account.invite", timeout: 30)
-        let invitee = driver.find("invite.name")
-        XCTAssertTrue(invitee.waitForExistence(timeout: 10))
-        invitee.tap()
-        invitee.typeText("guest")
-        driver.tap("invite.send")
-        XCTAssertTrue(driver.find("invite.link").waitForExistence(timeout: 30), "the link that gives guest a sign-in key")
-        driver.shot("13 invited")
-        driver.tap("invite.done")
+        inviteSomeone()
 
         driver.tap("account.rename_server", timeout: 30)
         let name = driver.app.alerts.textFields.firstMatch
@@ -132,6 +124,37 @@ final class FirstWorkoutTests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
         driver.shot("18 new sign-in key")
+    }
+
+    /// CI made two invites already. One that's copied waits with them until it's cancelled, and one that's never sent
+    /// doesn't wait at all.
+    private func inviteSomeone() {
+        driver.tap("account.invite", timeout: 30)
+        waiting(2)
+        driver.shot("13 invite someone")
+        driver.tap("invite.copy")
+        waiting(3)
+        driver.shot("13 invite copied")
+        driver.tap("invite.cancel")
+        waiting(2)
+        driver.tap("invite.send")
+        let sheet = driver.app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30), "the share sheet")
+        driver.shot("13 send invite")
+        let top = driver.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
+        for _ in 0..<3 where sheet.exists {
+            top.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+        }
+        XCTAssertFalse(sheet.exists, "closed without sending")
+        waiting(2)
+        driver.back(from: "Invite someone")
+    }
+
+    private func waiting(_ count: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let invites = driver.app.buttons.matching(identifier: "invite.cancel")
+        let there = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in invites.count == count }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 30), .completed, "\(invites.count) wait, not \(count)", file: file, line: line)
     }
 
     private func assertNamed(_ row: String) {
