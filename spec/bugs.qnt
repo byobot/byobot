@@ -42,3 +42,5 @@ module stale { import access(BUG = "stale", IDS = 16).* from "./access" }
 module ghost { import access(BUG = "ghost", IDS = 16).* from "./access" }
 module remover { import access(BUG = "remover", IDS = 16).* from "./access" }
 module others { import access(BUG = "others", IDS = 16).* from "./access" }
+module writer { import access(BUG = "writer", IDS = 16).* from "./access" }
+module address { import access(BUG = "address", IDS = 16).* from "./access" }

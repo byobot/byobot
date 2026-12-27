@@ -9,7 +9,8 @@
 // The server's owner, and its admin from their phone, invite people only to new accounts, so neither can replace a
 // sign-in key. A person's own phone makes a link to a new sign-in key: the old one still works for a week and can cancel
 // it. Or it makes a link to start fresh, which ends every app and locks the store with a new key. It can also delete the
-// account: the store, its keys and links go, every app is signed out, and the name can be invited again.
+// account: the store, its keys and links go, every app is signed out, and the name can be invited again. And it can change
+// the account's email address, which nothing here reads: an address signs nobody in and opens no store.
 module access {
   // "none" is the design; any other value puts back one bug, to show the rules catch it.
   const BUG: str
@@ -62,6 +63,8 @@ module access {
     canceled: Set[int],
     // Each account that was deleted, with the grant whose app deleted it.
     deleted: Set[{ account: str, by: int }],
+    // Each account whose email address changed, with the grant whose app changed it.
+    emailed: Set[{ account: str, by: int }],
     next: int,
   }
 
@@ -89,6 +92,7 @@ module access {
     ended: Set(),
     canceled: Set(),
     deleted: Set(),
+    emailed: Set(),
     next: 1,
   }
 
@@ -312,6 +316,21 @@ module access {
     },
   }
 
+  // An app changes the email address of account `a` with access token `t`: only a phone, and only its own account's.
+  action setEmail(t: int, a: str): bool = all {
+    val tok = s.tokens.get(t)
+    val g = s.grants.get(tok.grant)
+    all {
+      not(tok.refresh),
+      not(tok.spent),
+      g.live,
+      g.reach == 2 or BUG == "writer",
+      g.account == a or BUG == "address",
+      s.key.get(a) > 0,
+      s' = { ...s, emailed: s.emailed.union(Set({ account: a, by: tok.grant })) },
+    },
+  }
+
   action inviteAny = {
     nondet a = ACCOUNTS.oneOf()
     invite(a)
@@ -392,7 +411,14 @@ module access {
     all { held.size() > 0, delete(t, a) }
   }
 
-  action step = any { inviteAny, appInviteAny, acceptAny, weekAny, cancelAny, forgeAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny, deleteAny,
+  action setEmailAny = {
+    val held = s.tokens.keys().filter(t => not(s.tokens.get(t).refresh))
+    nondet t = held.oneOf()
+    nondet a = ACCOUNTS.oneOf()
+    all { held.size() > 0, setEmail(t, a) }
+  }
+
+  action step = any { inviteAny, appInviteAny, acceptAny, weekAny, cancelAny, forgeAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny, deleteAny, setEmailAny,
     s' = s }
 
   // ---- rules
@@ -422,6 +448,9 @@ module access {
   // Only a person's own phone deletes their account, never an assistant or anyone else's app.
   val phonesDelete = s.deleted.forall(d => s.grants.get(d.by).reach == 2 and s.grants.get(d.by).account == d.account)
 
+  // Only a person's own phone changes their email address.
+  val phonesSetEmail = s.emailed.forall(e => s.grants.get(e.by).reach == 2 and s.grants.get(e.by).account == e.account)
+
   // A code is traded for tokens once.
   val codesOnce = s.issued.keys().forall(c => s.issued.get(c) <= 1)
 
@@ -450,7 +479,7 @@ module access {
   // A store opens only for a token that holds its key, never for one the server's owner made up.
   val storesLocked = s.uses.forall(u => u.opened)
 
-  val rules = invitesOnce and phonesInvite and keysStay and weekKept and personApproves and canceledStays and phonesDelete and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
+  val rules = invitesOnce and phonesInvite and keysStay and weekKept and personApproves and canceledStays and phonesDelete and phonesSetEmail and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
     and reachGranted and removedStaysOut and storesLocked
 }
 
