@@ -4,7 +4,7 @@ byobot's maintainers receive none of your data. byobot collects no analytics.
 
 ## What byobot keeps
 
-Your logbook holds your training, your plans and what you import. That can include body measurements, heart, activity, vitals and sleep from Apple Health or WHOOP. Your account on a server is a username and a sign-in key.
+Your logbook holds your training, your plans and what you import. That can include body measurements, heart, activity, vitals and sleep from Apple Health or WHOOP. Your account on a server is a username and a sign-in key. A server can also ask for your email address when you join.
 
 byobot uses this only to show it to you and to the agents you connect. It's never sold or used for advertising.
 
@@ -14,6 +14,10 @@ byobot uses this only to show it to you and to the agents you connect. It's neve
 - On a server each account reaches only its own logbook. Each logbook is locked with its own key. The server keeps no copy of that key that it can open by itself. Your sign-in key opens it and so do the phones and agents you let in. Whoever runs the server can't read a logbook from its disk or its backups. They can see usernames, the names of the apps you let in, when those were used and how big a logbook is.
 - The server opens your logbook while it answers you or one of your apps. Someone who changed the server's program could read it then. Use a server run by someone you trust or [run your own](https://docs.byobot.app/self-host.html).
 - An export holds the whole logbook and the store's key. Keep it private.
+
+## Your email address
+
+Whoever runs the server uses your address only to write to you about the server and your account. A break-in is one reason. It can't sign you in or get back a lost key. The server keeps it locked. Your sign-in key opens it and so does a second key that whoever runs the server keeps somewhere else. The mail service that carries a message sees your address and the message. You can change your address in the app's Settings.
 
 ## Other services
 
