@@ -76,6 +76,7 @@ struct LookbackMenu: View {
             .frame(minHeight: 40)
             .contentShape(Rectangle())
         }
+        .accessibilityLabel(lookback.line)
         .identifier(.progressLookback)
     }
 }

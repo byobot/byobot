@@ -410,7 +410,7 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("07 progress")
         let bar = driver.app.tabBars.firstMatch.frame
         XCTAssertLessThanOrEqual(map.frame.maxY + 18, bar.minY, "the body's card ends above the tab bar: \(map.frame), \(bar)")
-        XCTAssertEqual(lookback.label.lowercased(), "last 3 months")
+        XCTAssertEqual(lookback.label, "Last 3 months")
         let squat = "progress.exercise.barbell_back_squat"
         XCTAssertTrue(driver.scroll(to: squat).label.contains("15 kg up"), driver.find(squat).label)
         driver.shot("07 progress, exercises")
@@ -422,7 +422,7 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.waitFor("progress.chart", label: "of 4 workouts"), driver.find("progress.chart").label)
         driver.shot("07 one exercise, 4 weeks")
         back()
-        XCTAssertEqual(lookback.label.lowercased(), "last 4 weeks", "the lookback you pick holds everywhere")
+        XCTAssertEqual(lookback.label, "Last 4 weeks", "the lookback you pick holds everywhere")
         driver.tap("progress.all_exercises")
         let field = driver.app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 15))
@@ -470,7 +470,7 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.app.buttons["1 year"].waitForExistence(timeout: 10))
         driver.shot("07 lookbacks")
         driver.app.buttons["1 year"].tap()
-        XCTAssertEqual(driver.find("progress.lookback").label.lowercased(), "last year")
+        XCTAssertEqual(driver.find("progress.lookback").label, "Last year")
         driver.shot("07 cardio, a year")
         XCTAssertTrue(driver.scroll(to: "progress.weekly").exists)
         driver.scroll(to: "progress.all_workouts")

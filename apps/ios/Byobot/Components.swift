@@ -312,6 +312,7 @@ extension RowCard where Last == EmptyView {
 struct Chevron: View {
     var body: some View {
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary)
+            .accessibilityHidden(true)
     }
 }
 
