@@ -213,7 +213,7 @@ async fn invite(request: Request) -> Response {
     };
     let account = sent["account"].as_str().unwrap_or_default().to_string();
     let Served { host, caller } = served;
-    answer(blocking(move || host.invite(&caller.account, caller.access, &account)).await)
+    answer(blocking(move || host.invite(&caller, &account)).await)
 }
 
 /// `f` on a blocking thread.
