@@ -413,6 +413,12 @@
         "from": { "$ref": "common.schema.json#/$defs/date" },
         "plan_id": { "$ref": "common.schema.json#/$defs/uuid" }
       }
+    },
+    "display_name": {
+      "description": "What to call you, such as `Sam`.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
     }
   }
 }

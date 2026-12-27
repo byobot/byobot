@@ -2077,6 +2077,32 @@
    }
   },
   {
+   "name": "setting/display_name",
+   "outcome": "accepted",
+   "description": "What to call you.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000000f1",
+    "schema_version": 1,
+    "record": {
+     "kind": "setting",
+     "id": "display_name"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "value": "Sam"
+    }
+   }
+  },
+  {
    "name": "setting/equipment",
    "outcome": "accepted",
    "description": "Null means every piece of equipment.",
@@ -4389,6 +4415,32 @@
     "prev": [],
     "payload": {
      "value": "Eastern"
+    }
+   }
+  },
+  {
+   "name": "setting/empty_display_name",
+   "outcome": "rejected",
+   "description": "A name to call you has something in it.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000000f2",
+    "schema_version": 1,
+    "record": {
+     "kind": "setting",
+     "id": "display_name"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "value": ""
     }
    }
   },

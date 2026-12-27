@@ -777,6 +777,7 @@ public enum SettingId: String, CaseIterable, Sendable {
     case equipment
     case currentLocation = "current_location"
     case followedPlans = "followed_plans"
+    case displayName = "display_name"
 }
 
 /// The registry's codes: what each measures, its units (the first is its own) and bounds.
