@@ -370,3 +370,119 @@ fn two_changes_to_a_plan_at_once_both_stay() {
     assert_eq!(w.run("conflicts", json!({}))["count"], 0);
     assert_eq!((&w.day("12-10")["blocks"][0]["rounds"], activities(&w.day("12-13")).len()), (&json!(5), 2));
 }
+
+fn pounds(value: i64) -> Value {
+    json!({"value": value, "unit": "[lb_av]"})
+}
+
+/// The squats of a day: their weight, why it's that and the reps of each set.
+fn squats(day: &Value) -> (Value, String, Vec<Value>) {
+    let squat = &day["blocks"][0]["efforts"][0];
+    let sets = squat["weight"]["sets"].as_array().cloned().unwrap_or_default();
+    let load = squat["metrics"].get("load").cloned().unwrap_or_default();
+    (load, squat["weight"]["why"].as_str().unwrap().into(), sets.iter().map(|s| s["reps"].clone()).collect())
+}
+
+impl Weeks {
+    /// Start the workout on `on` and squat `lb` for `reps`, with `rir` left each time.
+    fn squat(&mut self, on: &str, lb: i64, reps: &[i64], rir: i64) {
+        let id = self.id(on);
+        let session = self.start_id(&id);
+        for reps in reps {
+            let effort = json!({"activity_id": "barbell_back_squat", "links": {
+                "part_of": {"kind": "session", "id": session},
+                "answers": {"kind": "planned_session", "id": id, "part": "squat_set"}},
+                "metrics": {"reps": {"value": reps}, "load": pounds(lb), "rir": {"value": rir}}});
+            self.run("log", json!({"kind": "effort", "payload": effort}));
+        }
+        self.finish(&session);
+    }
+}
+
+#[test]
+fn next_time_s_weight_comes_from_the_last_time() {
+    let mut w = weeks();
+    assert_eq!(squats(&w.day("12-07")), (Value::Null, "first".into(), vec![]));
+    w.squat("12-07", 185, &[8, 8, 8], 1);
+    assert_eq!(squats(&w.day("12-10")), (pounds(190), "raised".into(), vec![json!(5); 3]));
+    let last = &w.day("12-10")["blocks"][0]["efforts"][0]["weight"]["last"];
+    assert_eq!(
+        (&last["date"], &last["sets"][2]),
+        (&json!("2026-12-07"), &json!({"reps": 8, "load": pounds(185), "rir": 1}))
+    );
+    assert_eq!(w.records(), 1, "a weight is worked out, not written");
+
+    w.at("12-10T12:00");
+    w.squat("12-10", 190, &[6, 5, 5], 1);
+    assert_eq!(squats(&w.day("12-14")), (pounds(190), "same".into(), vec![json!(6), json!(5), json!(5)]));
+    assert_eq!(squats(&w.day("12-10")).1, "raised", "a day done says what it was asked for");
+    let asked = w.run("list", json!({"kind": "planned_session", "since": "2026-12-10", "detail": "payload"}));
+    assert_eq!(asked["items"][0]["payload"]["blocks"][0]["efforts"][0]["metrics"]["load"], pounds(190));
+
+    w.run("edit", json!({"kind": "plan", "id": PLAN, "patch": {"weights": "repeat"}}));
+    w.at("12-14T12:00");
+    w.squat("12-14", 190, &[8, 8, 8], 3);
+    assert_eq!(squats(&w.day("12-17")), (pounds(190), "same".into(), vec![json!(8); 3]), "the plan repeats weights");
+    w.run("edit", json!({"kind": "plan", "id": PLAN, "patch": {"weights": null}}));
+    assert_eq!(squats(&w.day("12-17")).1, "raised");
+}
+
+#[test]
+fn a_weight_someone_set_stands_and_stays_on_its_day() {
+    let mut w = weeks();
+    w.squat("12-07", 185, &[8, 8, 8], 1);
+    w.on_day("12-10", "change", json!({"id": "squat_set", "targets": {"load": pounds(155)}}));
+    assert_eq!(squats(&w.day("12-10")), (pounds(155), "set".into(), vec![]));
+    assert_eq!(squats(&w.day("12-14")).0, pounds(190));
+    w.at("12-10T12:00");
+    w.start("12-10");
+    let now = w.run("workout now", json!({}));
+    assert_eq!(squats(&now["planned_session"]), (pounds(155), "set".into(), vec![]));
+}
+
+#[test]
+fn a_new_gym_starts_from_a_free_weight_and_leaves_a_machine_blank() {
+    let mut w = weeks();
+    for gym in ["example_gym", "example_hotel"] {
+        w.run("log", json!({"kind": "location", "id": gym, "payload": {"name": gym}}));
+    }
+    w.in_plan(
+        "lower",
+        "add",
+        json!({"activity": "machine_leg_press", "rounds": 2, "targets": {"reps": {"value": 10}}}),
+    );
+    let here = |w: &mut Weeks, gym: &str| {
+        let setting = json!({"kind": "setting", "id": "current_location"});
+        let mut args = setting.clone();
+        args["patch"] = json!({"value": gym});
+        if run_on(&mut w.store, "edit", args).is_err() {
+            w.run("log", json!({"kind": "setting", "id": "current_location", "payload": {"value": gym}}));
+        }
+    };
+    here(&mut w, "example_gym");
+    let session = w.start("12-07");
+    w.run("edit", json!({"kind": "session", "id": session, "patch": {"location_id": "example_gym"}}));
+    for (activity, reps) in [("barbell_back_squat", 8), ("machine_leg_press", 10)] {
+        let effort = json!({"activity_id": activity, "links": {"part_of": {"kind": "session", "id": session}},
+            "metrics": {"reps": {"value": reps}, "load": pounds(200)}});
+        w.run("log", json!({"kind": "effort", "payload": effort}));
+    }
+    let weight = |day: &Value, block: usize| day["blocks"][block]["efforts"][0]["weight"]["why"].clone();
+    let press = |day: &Value| (weight(day, 0), weight(day, 2));
+    assert_eq!(press(&w.day("12-10")), (json!("raised"), json!("raised")));
+    here(&mut w, "example_hotel");
+    assert_eq!(press(&w.day("12-10")), (json!("elsewhere"), json!("first")));
+    assert_eq!(squats(&w.day("12-10")).0, pounds(200), "never raised from another gym");
+}
+
+#[test]
+fn after_a_month_away_the_weight_repeats() {
+    let mut w = weeks();
+    w.squat("12-07", 185, &[8, 8, 8], 3);
+    let on = |w: &mut Weeks, from: &str| {
+        let out = w.run("plan now", json!({"from": from, "weeks": 1}));
+        squats(&out["days"][0])
+    };
+    assert_eq!(on(&mut w, "2027-01-04").1, "raised");
+    assert_eq!(on(&mut w, "2027-01-11"), (pounds(185), "same".into(), vec![json!(8); 3]));
+}

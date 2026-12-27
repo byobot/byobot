@@ -26,6 +26,7 @@ use crate::reads::objects;
 use crate::review;
 use crate::store::{Store, order_key};
 use crate::time;
+use crate::weights::{Occasion, Weights};
 use crate::writes::{self, New};
 
 pub(crate) const DAY: &str = "planned_session";
@@ -244,6 +245,19 @@ impl<'a> Calendar<'a> {
         Ok(None)
     }
 
+    /// Fill in the weights of `day` in `payload`, and say for each planned effort where its weight is from.
+    pub(crate) fn weigh(&self, weights: &Weights, day: &Day, payload: &mut Value) -> Result<BTreeMap<String, Value>> {
+        let Some(on) = time::date(day.date()) else { return Ok(BTreeMap::new()) };
+        let part_of = &day.payload["links"]["part_of"];
+        let plan = match part_of["id"].as_str().filter(|_| part_of["kind"] == "plan") {
+            Some(plan) => self.plan_on(plan, on)?,
+            None => None,
+        };
+        let location = day.payload["location_id"].as_str();
+        let repeat = plan.is_some_and(|p| p["weights"] == "repeat");
+        weights.fill(payload, &Occasion { on, before: day.started.as_ref().map(|(_, at)| *at), location, repeat })
+    }
+
     /// The session or, without one, the first set that carries out the day `id`.
     fn started(&self, id: &str) -> Result<Option<(Option<String>, i64)>> {
         let sql = "SELECT id, start_ms FROM sessions WHERE planned_session_id = ?1 UNION ALL \
@@ -380,17 +394,25 @@ pub(crate) fn laid_out_first(store: &Store, kind: &str, id: &str, history: &mut 
     calendar.laid_out(&slot.plan, &slot.workout, slot.date).map(Some)
 }
 
-/// The day `id` as it stands now, to be written as it starts; none if it isn't a plan's or was started before.
-pub(crate) fn to_start(store: &Store, id: &str) -> Result<Option<(Option<Value>, Value)>> {
-    let day = Calendar::new(store)?.day(id)?.filter(|d| is_day(id) && d.started.is_none());
-    Ok(day.map(|d| (d.event, d.payload)))
+/// The day `id` as it stands now, its weights filled in, to be written as it starts; none if it isn't a plan's or was
+/// started before.
+pub(crate) fn to_start(store: &Store, id: &str, before: Option<i64>) -> Result<Option<(Option<Value>, Value)>> {
+    let calendar = Calendar::new(store)?;
+    let Some(mut day) = calendar.day(id)?.filter(|d| is_day(id) && d.started.is_none()) else { return Ok(None) };
+    let mut payload = day.payload.clone();
+    day.started = before.map(|at| (None, at));
+    calendar.weigh(&Weights::new(store)?, &day, &mut payload)?;
+    Ok(Some((day.event, payload)))
 }
 
-/// The planned session `id` with each exercise's name, as it's read.
+/// The planned session `id` with each exercise's name, weight and last time, as it's read.
 pub(crate) fn read(store: &Store, id: &str) -> Result<Option<Value>> {
-    let Some(mut day) = Calendar::new(store)?.day(id)? else { return Ok(None) };
-    name_efforts(&mut day.payload, &names(store)?);
-    Ok(Some(day.payload))
+    let calendar = Calendar::new(store)?;
+    let Some(day) = calendar.day(id)? else { return Ok(None) };
+    let mut payload = day.payload.clone();
+    let said = calendar.weigh(&Weights::new(store)?, &day, &mut payload)?;
+    name_efforts(&mut payload, &names(store)?, said);
+    Ok(Some(payload))
 }
 
 fn write_followed(store: &mut Store, actor: &Value, entries: Vec<Followed>) -> Result<Vec<Value>> {
@@ -476,7 +498,7 @@ pub(crate) fn now(store: &Store, from: Option<&str>, weeks: i64) -> Result<Value
     };
     let names = names(store)?;
     let plan = plan.map(|(id, mut payload)| {
-        name_efforts(&mut payload, &names);
+        name_efforts(&mut payload, &names, BTreeMap::new());
         let mut out = Map::from_iter([("id".to_string(), id.into())]);
         out.extend(payload.as_object().cloned().unwrap_or_default());
         Value::Object(out)
@@ -489,7 +511,9 @@ pub(crate) fn now(store: &Store, from: Option<&str>, weeks: i64) -> Result<Value
             Ok(json!({"from": e.from.to_string(), "plan_id": e.plan, "name": name.map(|p| p["name"].clone())}))
         })
         .collect::<Result<_>>()?;
-    let days: Vec<Value> = calendar.days(first, last)?.into_iter().map(|d| shown(&d, &names)).collect();
+    let weights = Weights::new(store)?;
+    let days = calendar.days(first, last)?.into_iter().map(|d| shown(&calendar, &weights, &d, &names));
+    let days: Vec<Value> = days.collect::<Result<_>>()?;
     Ok(json!({"today": today.to_string(), "from": first.to_string(), "to": last.to_string(), "plan": plan,
         "followed": followed, "days": days}))
 }
@@ -500,21 +524,24 @@ pub(crate) fn names(store: &Store) -> Result<BTreeMap<String, Value>> {
     Ok(rows.into_iter().map(|r| (text(&r["id"]), r["name"].clone())).collect())
 }
 
-fn name_efforts(payload: &mut Value, names: &BTreeMap<String, Value>) {
+/// Each planned effort with its exercise's name and what's said of its weight.
+fn name_efforts(payload: &mut Value, names: &BTreeMap<String, Value>, mut weights: BTreeMap<String, Value>) {
     for e in efforts_mut(payload) {
         e["name"] = names.get(&text(&e["activity_id"])).cloned().unwrap_or_default();
+        put_or_take(e, "weight", weights.remove(&text(&e["id"])));
     }
 }
 
-fn shown(day: &Day, names: &BTreeMap<String, Value>) -> Value {
+fn shown(calendar: &Calendar, weights: &Weights, day: &Day, names: &BTreeMap<String, Value>) -> Result<Value> {
     let mut out = json!({"id": day.id, "local_date": day.date()});
     day.placed(&mut out);
     let mut payload = day.payload.clone();
-    name_efforts(&mut payload, names);
+    let said = calendar.weigh(weights, day, &mut payload)?;
+    name_efforts(&mut payload, names, said);
     if let (Some(out), Value::Object(payload)) = (out.as_object_mut(), payload) {
         out.extend(payload);
     }
-    out
+    Ok(out)
 }
 
 /// The ids of the plans followed at any time from `date` on, the one followed then first.

@@ -29,5 +29,6 @@ pub mod sync;
 pub mod table;
 pub mod time;
 mod views;
+mod weights;
 mod workouts;
 pub mod writes;

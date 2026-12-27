@@ -7,10 +7,12 @@ use jiff::civil::Date;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Result, invalid};
+use crate::live::{efforts_mut, put_or_take};
 use crate::plans::{self, Calendar};
 use crate::reads::{metrics, objects, workout_items, workout_metrics};
 use crate::store::{Store, text};
 use crate::time;
+use crate::weights::Weights;
 use crate::writes::today;
 
 /// 45 s, 1 min 30 s, 38 min, 1 h 12 min. Seconds only show under ten minutes.
@@ -287,7 +289,8 @@ fn blocks(planned: &Value) -> Vec<Value> {
     };
     let blocks = planned["blocks"].as_array().into_iter().flatten().map(|b| {
         let efforts = b["efforts"].as_array().into_iter().flatten();
-        let efforts: Vec<_> = efforts.map(|e| short(e, &["id", "activity_id", "side", "warmup", "notes"])).collect();
+        let efforts: Vec<_> =
+            efforts.map(|e| short(e, &["id", "activity_id", "side", "warmup", "notes", "weight"])).collect();
         let mut block = short(b, &["id", "rounds"]);
         block.insert("efforts".into(), json!(efforts));
         block.into()
@@ -296,8 +299,9 @@ fn blocks(planned: &Value) -> Vec<Value> {
 }
 
 /// The two weeks from `today` on as they're laid out, and what is planned after them.
-fn upcoming(calendar: &Calendar, today: Date) -> Result<Vec<Value>> {
+fn upcoming(store: &Store, calendar: &Calendar, today: Date) -> Result<Vec<Value>> {
     let last = plans::plus(today, 13);
+    let weights = Weights::new(store)?;
     let mut out = vec![];
     for day in calendar.days(today, last)?.into_iter().chain(calendar.written_after(last)?) {
         let mut shown = json!({"id": day.id, "local_date": day.date()});
@@ -309,7 +313,12 @@ fn upcoming(calendar: &Calendar, today: Date) -> Result<Vec<Value>> {
         let in_full = time::date(day.date()).is_some_and(|d| d <= last);
         day.placed(&mut shown);
         if in_full {
-            shown["blocks"] = blocks(&day.payload).into();
+            let mut payload = day.payload.clone();
+            let said = calendar.weigh(&weights, &day, &mut payload)?;
+            for e in efforts_mut(&mut payload) {
+                put_or_take(e, "weight", said.get(e["id"].as_str().unwrap_or_default()).map(|w| w["why"].clone()));
+            }
+            shown["blocks"] = blocks(&payload).into();
         }
         out.push(shown);
     }
@@ -328,7 +337,7 @@ pub(crate) fn review(store: &Store, weeks: u32, until: Option<&str>) -> Result<V
         .and_then(|w| last.checked_sub(w))
         .map_err(|_| invalid("until is too early for so many weeks"))?;
     let calendar = Calendar::new(store)?;
-    let (adherence, upcoming) = (adherence(&calendar, first, last)?, upcoming(&calendar, last)?);
+    let (adherence, upcoming) = (adherence(&calendar, first, last)?, upcoming(store, &calendar, last)?);
     let plans = plans(store, first)?;
     let (first, last) = (first.to_string(), last.to_string());
     let (exercises, weekly) = exercises(store, &first, &last)?;
