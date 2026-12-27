@@ -21,7 +21,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use byobot_core::table::{self, Applied, BATCH, Store, apply, ingest_samples, request, start_over};
-use data_encoding::BASE64URL_NOPAD;
+use data_encoding::{BASE64, BASE64URL_NOPAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::Home;
@@ -1971,6 +1971,39 @@ fn the_app_joins_from_an_invite_without_a_browser() {
     server.keys.lock().unwrap().insert("sam".into(), second["sign_in_key"].as_str().unwrap().into());
     let phone = sign_in_natively(&server, "sam", &[]).1;
     assert_eq!(server.read("/account", token(&phone)).1["email"]["address"], "sam@example.com");
+}
+
+#[test]
+fn an_invite_s_page_offers_the_app_first_where_its_link_is_set() {
+    let home = Home::new();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let server = Server::with(&home, port, &[("BYOBOT_APP_LINK", "https://testflight.apple.com/join/example")]);
+    let invite = home.ok(&["--profile", "sam", "account", "invite"])["link"].as_str().unwrap().to_string();
+    let path = invite.strip_prefix(&server.url).unwrap();
+    let mut opened = server.browse("GET", path, &[]);
+    let policy = opened.headers()["content-security-policy"].to_str().unwrap().to_string();
+    let page = opened.body_mut().read_to_string().unwrap();
+    assert!(page.contains("href=\"https://testflight.apple.com/join/example\"") && page.contains("Join the beta"));
+    assert!(page.contains(&format!("data-invite=\"{invite}\"")) && !page.contains("class=\"key\""), "{page}");
+    let script = BASE64.encode(&Sha256::digest(between(&page, "<script>", "</script>").as_bytes()));
+    assert!(policy.contains(&format!("script-src 'sha256-{script}'")), "{policy}");
+    let code = invite.rsplit_once('/').unwrap().1;
+    let opens = format!("io.github.byobot:/invite?link=http%3A%2F%2F127.0.0.1%3A{port}%2Finvite%2F{code}\"");
+    assert!(page.contains(&opens), "{page}");
+    assert!(page.contains(&format!("href=\"{path}?here\"")));
+
+    let here = server.browse("GET", &format!("{path}?here"), &[]);
+    assert!(!here.headers()["content-security-policy"].to_str().unwrap().contains("script-src"));
+    open_link(&server, "sam", &format!("{invite}?here"));
+    let phone = sign_in(&server, "sam", "sync");
+    let again = key_link(&server, &phone, false);
+    assert!(server.get(again.strip_prefix(&server.url).unwrap()).1.contains("Save your new sign-in key"));
+    drop(server);
+
+    let mut elsewhere = home.command();
+    elsewhere.args(["host", "--url", "http://127.0.0.1:1"]).env("BYOBOT_APP_LINK", "https://example.com/app");
+    let out = elsewhere.output().unwrap();
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("BYOBOT_APP_LINK"));
 }
 
 /// The app's sign-in without a browser: the server's status, and its tokens or its refusal.

@@ -378,7 +378,7 @@ mod tests {
     /// A host and an access token for an app approved for `access`.
     fn signed_in(access: Access) -> (Test, String) {
         let dir = std::env::temp_dir().join(format!("byobot-routes-{}", super::super::accounts::secret().unwrap()));
-        let host = Arc::new(Host::new(dir.clone(), "https://byobot.example.com", None, None).unwrap());
+        let host = Arc::new(Host::new(dir.clone(), "https://byobot.example.com", Default::default()).unwrap());
         let token = approved(&host, "guest", access).1;
         (Test(host, dir), token)
     }

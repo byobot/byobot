@@ -9,7 +9,7 @@ mod connections;
 mod deletion;
 pub mod email;
 mod keys;
-mod links;
+pub mod links;
 pub mod locks;
 pub mod logbooks;
 pub mod mail;
@@ -44,6 +44,7 @@ use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
 use accounts::{Access, Accounts, Caller};
 use confirm::Confirming;
+use links::AppLink;
 use mail::Asks;
 use stalls::Stalls;
 use tries::Tries;
@@ -69,6 +70,8 @@ pub struct Host {
     /// How the server asks people for an email address, once its owner set that up.
     asks: Option<Asks>,
     confirming: Confirming,
+    /// Where the byobot app comes from, which an invite's page offers first.
+    app: Option<AppLink>,
     /// The server's WHOOP app, which every account connects through, once its admin set one.
     whoop: Option<App>,
     whoop_at: Box<dyn Fn(&Place) -> Whoop + Send + Sync>,
@@ -81,6 +84,14 @@ pub struct Host {
     imported: Mutex<HashMap<String, std::time::Instant>>,
     nudge: Notify,
     _serving: File,
+}
+
+/// What a server's owner may set.
+#[derive(Default)]
+pub struct Settings {
+    pub whoop: Option<App>,
+    pub asks: Option<Asks>,
+    pub app: Option<AppLink>,
 }
 
 /// A signed-in request on a server: the server, and whom it speaks for.
@@ -137,7 +148,8 @@ struct Pending {
 }
 
 impl Host {
-    pub fn new(root: PathBuf, url: &str, whoop: Option<App>, asks: Option<Asks>) -> Result<Host, Error> {
+    pub fn new(root: PathBuf, url: &str, settings: Settings) -> Result<Host, Error> {
+        let Settings { whoop, asks, app } = settings;
         let url = public_url(url)?;
         let serving = hold(&root)?.ok_or_else(|| Error::Conflict("another byobot host is serving this home".into()))?;
         let accounts = Accounts::open(&root.join("host.db"))?;
@@ -151,6 +163,7 @@ impl Host {
             forms: Zeroizing::new(accounts::secret()?),
             asks,
             confirming: Confirming::new(),
+            app,
             whoop,
             whoop_at: Box::new(Whoop::sealed),
             sign_ins: Mutex::default(),
