@@ -259,15 +259,18 @@ struct PlanRow: View {
                 .font(.caption.weight(grouped ? .semibold : .regular).monospacedDigit())
                 .foregroundStyle(grouped ? Style.accent : Style.tertiary)
                 .frame(width: 30)
-            Text(name).font(.body.weight(.medium)).foregroundStyle(Style.text).lineLimit(1)
-            Spacer(minLength: Space.s)
+            Text(name).font(.body.weight(.medium)).foregroundStyle(Style.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: Space.s) {
                 Text(sets).foregroundStyle(Style.secondary)
                 Text(load).foregroundStyle(Style.text)
             }
             .font(.footnote.monospacedDigit())
             .lineLimit(1)
+            .layoutPriority(1)
         }
+        .padding(.vertical, Space.xs)
         .frame(minHeight: 40)
         .accessibilityElement(children: .combine)
     }
