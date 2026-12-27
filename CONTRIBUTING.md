@@ -6,7 +6,7 @@ Issues and pull requests are welcome, from forks too.
 2. Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), e.g. `fix(core): refuse a planned session that names a missing location`.
 3. Open a pull request against `main`, titled the same way; its template says what goes in the body. CI must pass, and maintainers merge.
 
-To add an exercise, see [`library/README.md`](library/README.md).
+To add an exercise or gym equipment, see [`library/README.md`](library/README.md).
 
 ## Commit with a noreply email
 
