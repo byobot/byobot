@@ -96,7 +96,7 @@ public struct Recap: Equatable, Sendable {
             ?? Comparison.during(seconds, on: setsDone > 0 ? nil : cardio, miles: miles)
     }
 
-    private static func amount(_ standard: Double, _ code: String, in unit: String) -> String {
+    static func amount(_ standard: Double, _ code: String, in unit: String) -> String {
         let own = standard / (MetricRegistry.spec(code)?.factors[unit] ?? 1)
         let digits = code == "distance" && unit != "m" ? 0...2 : 0...0
         return "\(own.formatted(.number.precision(.fractionLength(digits)))) \(UnitLabel.text(unit))"

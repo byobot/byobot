@@ -11,10 +11,10 @@ extension LocalDate {
 }
 
 extension Book {
-    /// Planned sessions on any of `days`. The book holds a few weeks around today, not just this one.
+    /// Your plan's sessions on any of `days`. The book holds a few weeks around today, not just this one.
     public func plannedSessions(on days: [String]) -> [PlannedSession] {
         let wanted = Set(days)
-        return plannedSessions.filter { wanted.contains($0.day) }
+        return plannedSessions.filter { wanted.contains($0.day) && !isUnplanned($0) }
     }
 }
 
