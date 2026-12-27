@@ -81,7 +81,6 @@ private struct GymView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let id: String
-    @State private var query = ""
     @State private var renaming = false
     @State private var name = ""
     @State private var deleting = false
@@ -94,8 +93,7 @@ private struct GymView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.m) {
                     TrainHere(gym: gym)
-                    EquipmentPicker(has: model.book.equipment(at: gym).union(added).subtracting(removed), query: $query,
-                                    change: change)
+                    EquipmentList(has: model.book.equipment(at: gym).union(added).subtracting(removed), change: change)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.page)
@@ -136,13 +134,18 @@ private struct GymView: View {
         }
     }
 
-    private func change(_ items: Set<String>, has: Bool) {
-        added = has ? added.union(items) : added.subtracting(items)
-        removed = has ? removed.subtracting(items) : removed.union(items)
-        let written = model.setEquipment(items, has: has, at: id)
+    private func change(_ item: String, has: Bool) {
+        if has {
+            added.insert(item)
+            removed.remove(item)
+        } else {
+            removed.insert(item)
+            added.remove(item)
+        }
+        let written = model.setEquipment([item], has: has, at: id)
         Task {
             await written.value
-            if has { added.subtract(items) } else { removed.subtract(items) }
+            if has { added.remove(item) } else { removed.remove(item) }
         }
     }
 }
@@ -154,7 +157,6 @@ struct AddGymSheet: View {
     @State private var name = ""
     @State private var start = GymStart.full
     @State private var has: Set<String> = []
-    @State private var query = ""
     @FocusState private var naming: Bool
 
     var body: some View {
@@ -174,8 +176,8 @@ struct AddGymSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .identifier(.gymStart)
-                    EquipmentPicker(has: has, query: $query) { items, adds in
-                        if adds { has.formUnion(items) } else { has.subtract(items) }
+                    EquipmentList(has: has) { item, there in
+                        if there { has.insert(item) } else { has.remove(item) }
                     }
                 }
                 .padding(.horizontal, Space.page)
@@ -200,7 +202,10 @@ struct AddGymSheet: View {
             .toolbar {
                 SheetButton("Cancel", .cancellationAction, id: .gymCancel) { dismiss() }
             }
-            .onChange(of: start, initial: true) { has = start.equipment(of: model.book.equipment) }
+            .onChange(of: start, initial: true) {
+                let typed = has.subtracting(model.book.everyEquipment)
+                has = start.equipment(of: model.book.equipment).union(typed)
+            }
             .onAppear { naming = true }
         }
         .byobotStyle()
@@ -219,120 +224,102 @@ extension GymStart {
     }
 }
 
-/// Everything a gym can have, in groups, with a search over all. A tap says it's there or crosses it out.
-private struct EquipmentPicker: View {
+/// Everything a gym can have, checked where it's there, with a search over all and a way to add your own.
+private struct EquipmentList: View {
     @EnvironmentObject var model: AppModel
     let has: Set<String>
-    @Binding var query: String
-    let change: (Set<String>, Bool) -> Void
+    let change: (String, Bool) -> Void
+    @State private var query = ""
+    @State private var naming = false
+    @State private var name = ""
+    /// Changed here. Your own equipment stays listed after you uncheck it.
+    @State private var changed: Set<String> = []
 
     var body: some View {
-        VStack(spacing: Space.m) {
-            HStack(spacing: Space.s) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Style.tertiary)
-                TextField("Find equipment", text: $query)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .identifier(.gymFind)
-                if !query.isEmpty {
-                    Button("Clear", systemImage: "xmark") { query = "" }
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(Style.secondary)
-                        .buttonStyle(.plain)
-                        .identifier(.gymFindClear)
+        let found = model.book.equipment(with: has.union(changed)).compactMap { $0.matching(query) }
+        VStack(alignment: .leading, spacing: Space.xl) {
+            search
+            ForEach(found) { group in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(group.name).font(.title3.bold()).foregroundStyle(Style.text).padding(.bottom, Space.xs)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.items) { row($0) }
+                    if group.name == EquipmentGroup.yours, query.isEmpty {
+                        adding("Add equipment") {
+                            name = ""
+                            naming = true
+                        }
+                        .identifier(.gymAddOwn)
+                    }
                 }
             }
-            .padding(.horizontal, Space.m)
-            .frame(height: 44)
-            .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            ForEach(model.book.equipment.compactMap { $0.matching(query) }) { group in
-                Card(padding: 14) {
-                    HStack {
-                        Text(group.name).font(.headline).foregroundStyle(Style.text).accessibilityAddTraits(.isHeader)
-                        Spacer(minLength: Space.s)
-                        if query.isEmpty { all(group) }
-                    }
-                    .frame(minHeight: 32)
-                    .padding(.bottom, Space.s)
-                    Flow(spacing: Space.s) {
-                        ForEach(group.items) { item in
-                            let there = has.contains(item.id)
-                            Button { change([item.id], !there) } label: { chip(item.short, there: there) }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(item.name)
-                                .accessibilityAddTraits(there ? .isSelected : [])
-                                .identifier(AccessibilityId.child(.gymEquipment, item.id))
-                        }
-                    }
-                }
+            if found.isEmpty, model.book.equipmentId(query) != nil {
+                adding("Add “\(query.trimmingCharacters(in: .whitespaces))”") { add(query) }.identifier(.gymAddFound)
             }
         }
         .sensoryFeedback(.selection, trigger: has)
+        .alert("Add equipment", isPresented: $naming) {
+            TextField("Name", text: $name).identifier(.gymOwnName)
+            Button("Add") { add(name) }.identifier(.gymOwnConfirm)
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
-    private func all(_ group: EquipmentGroup) -> some View {
-        let items = Set(group.items.map(\.id))
-        let none = has.isDisjoint(with: items)
-        return Button(none ? "Check all" : "Uncheck all") { change(items, none) }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Style.secondary)
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(none ? "Check" : "Uncheck") all \(group.name)")
-            .identifier(AccessibilityId.child(.gymGroup, group.name))
-    }
-
-    private func chip(_ name: String, there: Bool) -> some View {
-        Text(name)
-            .font(.subheadline.weight(.medium))
-            .strikethrough(!there)
-            .foregroundStyle(there ? Style.text : Style.tertiary)
-            .padding(.horizontal, 13)
-            .frame(minHeight: 38)
-            .background(there ? Style.raised : .clear, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
-            .overlay {
-                if !there {
-                    RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).strokeBorder(Style.raised, lineWidth: 1)
-                }
+    private var search: some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Style.tertiary)
+            TextField("Find equipment", text: $query)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .identifier(.gymFind)
+            if !query.isEmpty {
+                Button("Clear", systemImage: "xmark") { query = "" }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(Style.secondary)
+                    .buttonStyle(.plain)
+                    .identifier(.gymFindClear)
             }
+        }
+        .padding(.horizontal, Space.m)
+        .frame(height: 44)
+        .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+
+    private func row(_ item: Equipment) -> some View {
+        let there = has.contains(item.id)
+        return Button { set(item.id, !there) } label: {
+            HStack(spacing: Space.s) {
+                Text(item.short).foregroundStyle(there ? Style.text : Style.tertiary)
+                Spacer(minLength: Space.s)
+                if there { RowCheck() }
+            }
+            .frame(minHeight: 44)
+            .overlay(alignment: .bottom) { RowDivider() }
             .contentShape(Rectangle())
-    }
-}
-
-private extension Equipment {
-    /// Its name without the word its group already says.
-    var short: String {
-        let word = " machine"
-        return name.hasSuffix(word) && !["cable", "smith_machine"].contains(id) ? String(name.dropLast(word.count)) : name
-    }
-}
-
-/// Views side by side, on as many lines as they take.
-private struct Flow: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        let placed = place(subviews, in: width)
-        return CGSize(width: proposal.width ?? placed.map(\.maxX).max() ?? 0, height: placed.map(\.maxY).max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (view, frame) in zip(subviews, place(subviews, in: bounds.width)) {
-            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                       proposal: ProposedViewSize(frame.size))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.name)
+        .accessibilityAddTraits(there ? .isSelected : [])
+        .identifier(AccessibilityId.child(.gymEquipment, item.id))
     }
 
-    private func place(_ subviews: Subviews, in width: CGFloat) -> [CGRect] {
-        var (x, y, line): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
-        return subviews.map { view in
-            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if x > 0 && x + size.width > width { (x, y, line) = (0, y + line + spacing, 0) }
-            defer {
-                x += size.width + spacing
-                line = max(line, size.height)
-            }
-            return CGRect(origin: CGPoint(x: x, y: y), size: size)
+    private func adding(_ title: String, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Label(title, systemImage: "plus")
+                .fontWeight(.semibold)
+                .foregroundStyle(Style.accent)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+    }
+
+    private func add(_ typed: String) {
+        if let id = model.book.equipmentId(typed) { set(id, true) }
+    }
+
+    private func set(_ id: String, _ there: Bool) {
+        changed.insert(id)
+        change(id, there)
     }
 }
