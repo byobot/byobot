@@ -355,7 +355,9 @@ private struct WeekBars: View {
                 CardioFormat.duration($0).replacingOccurrences(of: " 0 min", with: "")
             }
             .frame(height: 100)
-            .accessibilityHidden(true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(CardioFormat.duration(last.duration)) this week")
+            .identifier(.progressWeeks)
         }
     }
 

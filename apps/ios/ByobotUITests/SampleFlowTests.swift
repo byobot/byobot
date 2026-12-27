@@ -452,8 +452,8 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("progress.lookback").waitForExistence(timeout: 10))
     }
 
-    func testCardioProgressOverEachLookback() {
-        driver.launch("sample")
+    func testCardioProgressOverEachLookback() throws {
+        driver.launch("sample", dark: true)
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("progress")
         driver.app.buttons["Cardio"].tap()
@@ -465,7 +465,12 @@ final class SampleFlowTests: XCTestCase {
         intervals.tap()
         XCTAssertTrue(driver.waitFor("progress.latest", label: "6 intervals"), driver.find("progress.latest").label)
         XCTAssertTrue(intervals.label.contains("800 m"), intervals.label)
+        XCTAssertTrue(try Pixels(driver.find("progress.chart").frame).hasPink, "the latest time, drawn")
         driver.shot("07 cardio, intervals")
+        let weeks = driver.scroll(to: "progress.weeks").frame
+        let strip = { (y: CGFloat) in try Pixels(CGRect(x: weeks.minX, y: weeks.minY + y, width: weeks.width * 0.8, height: 2)).brightness }
+        XCTAssertGreaterThan(try strip(40) - strip(1), 20, "a bar for each week, under the space above them")
+        driver.shot("07 cardio, weeks")
         driver.tap("progress.lookback")
         XCTAssertTrue(driver.app.buttons["1 year"].waitForExistence(timeout: 10))
         driver.shot("07 lookbacks")
