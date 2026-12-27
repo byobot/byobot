@@ -91,8 +91,8 @@ struct TodayView: View {
 }
 
 extension WeekProgress {
-    /// `2 of 4 sessions done this week`, or nil with nothing planned.
+    /// `2 of 4 workouts done this week`, or nil with nothing planned.
     var line: String? {
-        sessionsPlanned == 0 ? nil : "\(sessionsDone) of \(sessionsPlanned) sessions done this week"
+        sessionsPlanned == 0 ? nil : "\(sessionsDone) of \(sessionsPlanned) workouts done this week"
     }
 }

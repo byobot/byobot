@@ -322,6 +322,8 @@ struct PlanRow: View {
     let name: String
     var sets: String = ""
     var load: String = ""
+    /// The load goes up from last time.
+    var raised = false
     var grouped = false
 
     var body: some View {
@@ -335,7 +337,7 @@ struct PlanRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: Space.s) {
                 Text(sets).foregroundStyle(Style.secondary)
-                Text(load).foregroundStyle(Style.text)
+                Text(raised ? "↑\(load)" : load).foregroundStyle(raised ? Style.accent : Style.text)
             }
             .font(.footnote.monospacedDigit())
             .lineLimit(1)

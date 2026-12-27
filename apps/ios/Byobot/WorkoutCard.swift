@@ -59,7 +59,7 @@ struct WorkoutCard: View {
 
     private func row(_ line: Numbered, grouped: Bool) -> some View {
         PlanRow(number: line.number, name: workout.name(line.slots[0].activityId), sets: line.slots.amount,
-                load: line.slots.load ?? "", grouped: grouped)
+                load: line.slots.load ?? "", raised: line.slots.raised(workout.weights), grouped: grouped)
             .identifier(AccessibilityId.child(.todayPlanLine, line.slots[0].activityId))
     }
 

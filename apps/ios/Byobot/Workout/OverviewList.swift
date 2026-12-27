@@ -38,6 +38,9 @@ struct OverviewRow: View {
     let number: Int
     let name: String
     var meta = ""
+    var load: String?
+    /// The load goes up from last time.
+    var raised = false
     /// It has a note.
     var noted = false
     var done = false
@@ -68,7 +71,7 @@ struct OverviewRow: View {
                     .lineLimit(2)
                 if !meta.isEmpty {
                     HStack(spacing: 6) {
-                        Text(meta).foregroundStyle(Style.secondary).lineLimit(1)
+                        (Text(meta).foregroundStyle(Style.secondary) + weight).lineLimit(1).minimumScaleFactor(0.8)
                         if noted {
                             Image(systemName: "note.text").foregroundStyle(Style.accent).accessibilityLabel("Has a note")
                         }
@@ -95,6 +98,14 @@ struct OverviewRow: View {
         .padding(.vertical, 9)
         .frame(minHeight: 58)
         .opacity(done ? 0.5 : 1)
+    }
+}
+
+extension OverviewRow {
+    private var weight: Text {
+        guard let load else { return Text("") }
+        let shown = Text(raised ? "↑\(load)" : load).fontWeight(.semibold).foregroundStyle(raised ? Style.accent : Style.text)
+        return Text(" · ").foregroundStyle(Style.secondary) + shown
     }
 }
 
