@@ -53,7 +53,7 @@ struct WorkoutView: View {
                 .animation(running ? Motion.change : nil, value: onPages)
                 .sheet(item: $adding) { item in
                     AddSheet(title: item.title(workout), parts: item.parts(model.book, workout)) { picked in
-                        item.pick(picked, workout, model)
+                        for one in picked { item.pick(one, workout, model) }
                     }
                 }
             } else {

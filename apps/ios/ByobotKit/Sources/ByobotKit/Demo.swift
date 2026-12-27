@@ -7,8 +7,8 @@ import Foundation
 public enum Demo {
     /// What a demo store starts with, as one `log batch`: a plan with a session `today` (`YYYY-MM-DD`) and another
     /// later the same Monday-to-Sunday week (earlier on a Sunday), a track session of 800s and a treadmill run with lifts
-    /// after it on other days that week, and a session three days ago at `example_gym`.
-    public static func records(today: String, calendar: Calendar = .contract) -> JSONValue {
+    /// after it on other days that week, and a session three days ago at `example_gym`. Without `planned`, only the session.
+    public static func records(today: String, planned: Bool = true, calendar: Calendar = .contract) -> JSONValue {
         let noon = LocalDate.date(today, calendar: calendar) ?? Date()
         func day(_ offset: Int) -> String { LocalDate.adding(days: offset, to: noon, calendar: calendar) }
         func at(_ offset: Int, minutes: Int) -> JSONValue {
@@ -131,6 +131,9 @@ public enum Demo {
                 "links": link("session", done), "time": .object(["start": at(-3, minutes: -230 + n * 5)]),
                 "metrics": .object(["reps": measure(lift.1), "load": measure(lift.2, "kg")]),
             ]))
+        }
+        guard planned else {
+            return .array(records.filter { !["plan", "planned_session"].contains($0["kind"]?.string) })
         }
         return .array(records)
     }

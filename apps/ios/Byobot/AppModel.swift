@@ -113,7 +113,7 @@ final class AppModel: ObservableObject {
             demo = demoStore != nil
             #if DEBUG
             if Launch.requested().contains(.sample), !Launch.requested().contains(.conflict) {
-                await openDemo()
+                await openDemo(planned: !Launch.requested().contains(.unplanned))
             }
             #endif
             await refresh()
@@ -134,6 +134,7 @@ final class AppModel: ObservableObject {
         serverAccount = nil
         hasLogbook = false
         UserDefaults.standard.removeObject(forKey: "serverAddress")
+        UserDefaults.standard.removeObject(forKey: StrengthOrCardio.key)
         for name in [Self.directory, Self.demoDirectory] {
             if let dir = Self.url(name) { try? FileManager.default.removeItem(at: dir) }
         }
@@ -203,10 +204,10 @@ final class AppModel: ObservableObject {
         Task { await openDemo() }
     }
 
-    private func openDemo() async {
+    private func openDemo(planned: Bool = true) async {
         do {
             let sample = try await Self.open(Self.demoDirectory, origin: origin)
-            try await sample.run("log", ["kind": "batch", "payload": Demo.records(today: LocalDate.today())])
+            try await sample.run("log", ["kind": "batch", "payload": Demo.records(today: LocalDate.today(), planned: planned)])
             demoStore = sample
             demo = true
             book = Book()
@@ -529,11 +530,39 @@ final class AppModel: ObservableObject {
     // MARK: Logging
 
     @discardableResult
-    func start(_ planned: PlannedSession?, name: String? = nil) -> Task<Void, Never> {
+    func start(_ planned: PlannedSession) -> Task<Void, Never> {
         write { core, book in
             guard book.activeSession == nil else { return }
-            try await core.start(planned, name: name, in: book)
+            try await core.start(planned, in: book)
         }
+    }
+
+    /// Everything you can start.
+    func workouts() async -> Workouts? {
+        try? await core?.workouts(in: book)
+    }
+
+    /// What starting `workout` asks for.
+    func session(for workout: KnownWorkout) async -> PlannedSession? {
+        try? await core?.session(for: workout, in: book)
+    }
+
+    /// `activities` as a workout of your own.
+    func workout(of activities: [String]) async -> PlannedSession? {
+        try? await core?.workout(of: activities, in: book)
+    }
+
+    /// Save a workout in no plan, to change it before you start it.
+    func saveDraft(_ workout: PlannedSession) async -> PlannedSession? {
+        guard let draft = try? await core?.saveDraft(workout, in: book) else { return nil }
+        await refresh()
+        return draft
+    }
+
+    /// Take back the workouts you changed but didn't start.
+    func dropDrafts() {
+        guard !book.drafts.isEmpty else { return }
+        write { core, _ in try await core.dropDrafts() }
     }
 
     func log(activityId: String, metrics: Metrics, planned: PlannedEffort? = nil, round: Int? = nil, side: Side? = nil,

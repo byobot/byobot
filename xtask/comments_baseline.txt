@@ -8,15 +8,12 @@ apps/ios/Byobot/ConnectionsView.swift 2
 apps/ios/Byobot/DeleteAccountView.swift 2
 apps/ios/Byobot/Format.swift 2
 apps/ios/Byobot/Generated/Mascot.swift 3
-apps/ios/Byobot/GymMenu.swift 2
 apps/ios/Byobot/HealthKitReader.swift 2
 apps/ios/Byobot/Keychain.swift 3
 apps/ios/Byobot/LogEffortView.swift 3
 apps/ios/Byobot/RootView.swift 2
-apps/ios/Byobot/SessionView.swift 2
 apps/ios/Byobot/SettingsView.swift 2
 apps/ios/Byobot/Style.swift 3
-apps/ios/Byobot/TodayView.swift 2
 apps/ios/Byobot/Turtle.swift 2
 apps/ios/Byobot/TurtleMoves.swift 2
 apps/ios/Byobot/WelcomeView.swift 2

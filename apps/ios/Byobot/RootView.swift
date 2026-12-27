@@ -17,9 +17,9 @@ struct RootView: View {
                 WelcomeView()
             } else {
                 TabView {
-                    TodayView()
+                    WorkoutStack { TodayView() }
                         .tabItem { AppTab.today.label }
-                    NavigationStack { WeekView() }
+                    WorkoutStack { WeekView() }
                         .tabItem { AppTab.week.label }
                     NavigationStack { ProgressScreen() }
                         .tabItem { AppTab.progress.label }

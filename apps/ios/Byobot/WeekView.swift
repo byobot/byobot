@@ -17,15 +17,9 @@ struct WeekView: View {
                 StatTile(label: "Sessions", value: "\(progress.sessionsDone)", of: "\(progress.sessionsPlanned)")
                 StatTile(label: "Sets", value: "\(progress.setsDone)", of: "\(progress.setsPlanned)")
             }
-            if let active = model.book.activeSession {
-                NavigationLink {
-                    if let id = active.plannedSessionId {
-                        WorkoutView(plannedId: id)
-                    } else {
-                        SessionView(plannedId: nil)
-                    }
-                } label: {
-                    Label("Continue \(active.name ?? "session")", systemImage: "play.fill")
+            if let active = model.book.activeSession, let id = active.plannedSessionId {
+                NavigationLink(value: Route.workout(id)) {
+                    Label("Continue \(active.name ?? "workout")", systemImage: "play.fill")
                 }
                 .buttonStyle(.primary)
                 .identifier(.weekContinue)
@@ -41,13 +35,11 @@ struct WeekView: View {
                 }
             }
             if model.book.activeSession == nil {
-                NavigationLink {
-                    SessionView(plannedId: nil)
-                } label: {
-                    Label("Log something unplanned", systemImage: "plus")
+                NavigationLink(value: Route.choose) {
+                    Label("Start something else", systemImage: "plus")
                 }
                 .buttonStyle(.secondary)
-                .identifier(.weekUnplanned)
+                .identifier(.weekElse)
             }
         }
     }
@@ -76,9 +68,7 @@ private struct DayRow: View {
             }
         } else {
             ForEach(sessions) { session in
-                NavigationLink {
-                    WorkoutView(plannedId: session.id)
-                } label: {
+                NavigationLink(value: Route.workout(session.id)) {
                     row(today: today) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.name).font(.body.weight(.semibold)).foregroundStyle(Style.text)

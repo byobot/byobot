@@ -20,9 +20,9 @@ final class CoreTests: XCTestCase {
     }
 
     /// A store with the demo in it.
-    func demo(today: String) async throws -> Core {
+    func demo(today: String, planned: Bool = true) async throws -> Core {
         let core = try open()
-        try await core.run("log", ["kind": "batch", "payload": Demo.records(today: today)])
+        try await core.run("log", ["kind": "batch", "payload": Demo.records(today: today, planned: planned)])
         return core
     }
 
@@ -63,6 +63,16 @@ final class CoreTests: XCTestCase {
         let all = try await core.lifted()
         XCTAssertEqual(all, 1235)
         XCTAssertEqual(book.place(of: session), 0)
+    }
+
+    func testTheDemoWithoutAPlanStillHasWorkoutsToStart() async throws {
+        let today = LocalDate.today()
+        let core = try await demo(today: today, planned: false)
+        let book = try await core.book(today: today)
+        XCTAssertNil(book.upNext(today: today))
+        let known = try await core.workouts(in: book, today: today).find("", cardio: false, in: book)
+        XCTAssertEqual(known.map(\.name), ["Lower body"])
+        XCTAssertFalse(known[0].isPlanned)
     }
 
     func testAWorkoutWithNoPlanAndDoingItAgain() async throws {

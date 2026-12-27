@@ -20,9 +20,12 @@ struct AddSheet: View {
 
     let title: String
     let parts: [Part]
-    let onPick: (Item) -> Void
+    /// Pick any number, then add them together.
+    var several = false
+    let onPick: ([Item]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var picked: [Item] = []
 
     var body: some View {
         NavigationStack {
@@ -31,19 +34,27 @@ struct AddSheet: View {
                     Section {
                         ForEach(part.items) { item in
                             Button {
-                                onPick(item)
-                                dismiss()
+                                if several { toggle(item) } else { add([item]) }
                             } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name).font(.body.weight(.semibold))
-                                        .foregroundStyle(item.available ? Style.text : Style.tertiary)
-                                    if !item.detail.isEmpty {
-                                        Text(item.detail).font(.footnote).foregroundStyle(Style.secondary)
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.name).font(.body.weight(.semibold))
+                                            .foregroundStyle(item.available ? Style.text : Style.tertiary)
+                                        if !item.detail.isEmpty {
+                                            Text(item.detail).font(.footnote).foregroundStyle(Style.secondary)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    if several && item.available {
+                                        Image(systemName: picked.contains(item) ? "checkmark.circle.fill" : "plus")
+                                            .font(.title3.weight(.semibold))
+                                            .foregroundStyle(Style.accent)
+                                            .frame(width: 28)
                                     }
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
+                            .accessibilityAddTraits(picked.contains(item) ? .isSelected : [])
                             .buttonStyle(.plain)
                             .disabled(!item.available)
                             .listRowBackground(Style.surface)
@@ -63,8 +74,29 @@ struct AddSheet: View {
             .toolbar {
                 SheetButton("Cancel", .cancellationAction, id: .addCancel) { dismiss() }
             }
+            .safeAreaInset(edge: .bottom) {
+                if !picked.isEmpty {
+                    BottomAction {
+                        Button(picked.count == 1 ? "Add \(picked[0].name)" : "Add \(picked.count) exercises") { add(picked) }
+                            .buttonStyle(.primary)
+                            .identifier(.addPicked)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
         }
         .byobotStyle()
+    }
+
+    private func toggle(_ item: Item) {
+        withAnimation(Motion.change) {
+            if let index = picked.firstIndex(of: item) { picked.remove(at: index) } else { picked.append(item) }
+        }
+    }
+
+    private func add(_ items: [Item]) {
+        onPick(items)
+        dismiss()
     }
 
     /// The parts with only the items whose names hold the search, and none left empty.
