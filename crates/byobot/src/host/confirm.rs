@@ -206,9 +206,10 @@ impl Host {
         }
     }
 
-    /// Whether the invite with this code has the confirmed address it needs.
-    pub(super) fn may_join(&self, link: &str) -> Result<bool, Error> {
-        Ok(self.asks.is_none() || matches!(self.confirming.stands(link)?, Stands::Confirmed(_)))
+    /// The code typed back confirms the address that waits for it.
+    pub(super) fn confirm(&self, about: &str, typed: &str) -> Result<(), Error> {
+        self.asks()?;
+        self.confirming.answer(about, typed).map(drop)
     }
 
     /// The caller's address, if the server asks for one. It's sealed again if the server's lock was changed since.
