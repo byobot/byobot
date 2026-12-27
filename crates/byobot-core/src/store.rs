@@ -879,7 +879,7 @@ impl Store {
                    r.heads, r.tips FROM records r JOIN events e ON e.id = r.current \
                    WHERE r.live = 1 AND (?1 = '' OR r.kind = ?1) ORDER BY r.kind, r.id";
         let mut stmt = self.conn.prepare(sql)?;
-        stmt.query_and_then([kind], |r| Ok((record_at(r, 3)?, self.envelope(r)?)))?.collect()
+        stmt.query_and_then([kind], |r| Ok((record_at(r, 3)?, crate::older::as_now(self.envelope(r)?))))?.collect()
     }
 
     /// Records with more than one current version, each version as held; an empty `kind` or `rid` matches any.

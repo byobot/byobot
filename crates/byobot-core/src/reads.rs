@@ -333,14 +333,16 @@ fn strings(v: &Value) -> Option<BTreeSet<String>> {
     v.as_array().map(|a| a.iter().filter_map(|e| e.as_str().map(String::from)).collect())
 }
 
-/// All the equipment there is: what the vocabulary names and what your own activities need.
+/// All the equipment there is: what the vocabulary names, what your own activities need and what your locations list.
 pub(crate) fn every_equipment(store: &Store) -> Result<BTreeSet<String>> {
     let rows = objects(store, "SELECT load_type, equipment FROM activities", &[])?;
     let needed = rows.into_iter().flat_map(|mut a| {
         a["equipment"] = parsed(&a["equipment"]);
         needs(&Value::Object(a))
     });
-    Ok(needed.chain(crate::library::equipment().iter().cloned()).collect())
+    let places = store.records("location")?;
+    let listed = places.iter().filter_map(|(_, place)| strings(&place["payload"]["equipment"])).flatten();
+    Ok(needed.chain(listed).chain(crate::library::equipment().iter().cloned()).collect())
 }
 
 /// The equipment at `location`, or with none named the `equipment` setting's; None means everything.

@@ -442,6 +442,27 @@ fn equipment_change_adds_to_and_takes_from_what_a_location_has() {
 }
 
 #[test]
+fn equipment_byobot_does_not_know_works_like_the_rest() {
+    let mut s = bench();
+    s.log("location", Some("example_gym"), json!({"name": "Example gym", "equipment": ["bench"]}));
+    s.log("location", Some("home"), json!({"name": "Home", "equipment": ["bench"]}));
+    s.log("location", Some("park"), json!({"name": "Park"}));
+    s.run("equipment change", json!({"location": "example_gym", "has": ["belt_squat"]}));
+    assert!(has(&s.run("equipment list", json!({"location": "home"}))["missing"], "belt_squat"));
+    assert!(has(&s.run("equipment list", json!({"location": "park"}))["equipment"], "belt_squat"));
+
+    let squat = json!({"name": "Belt Squat", "equipment": ["belt_squat"], "targets": {"main": ["quads"]}});
+    s.log("activity", Some("x.belt_squat"), squat);
+    let mut missing = |at: &str| {
+        let swaps = s.run("swap list", json!({"activity": "machine_leg_press", "location": at, "limit": 1000}));
+        let found = swaps["items"].as_array().unwrap().iter().find(|i| i["id"] == "x.belt_squat").unwrap().clone();
+        found["missing_equipment"].clone()
+    };
+    assert_eq!(missing("example_gym"), json!([]));
+    assert_eq!(missing("home"), json!(["belt_squat"]));
+}
+
+#[test]
 fn a_location_from_before_version_3_has_everything_but_what_it_lacks() {
     let mut s = bench();
     let me = json!({"kind": "human", "id": "me"});
@@ -465,7 +486,7 @@ fn a_location_from_before_version_3_has_everything_but_what_it_lacks() {
     older("no_stacks", 2, json!({"name": "No stacks", "lacks": ["machine"]}));
     let listed = |s: &mut Bench, at: &str| s.run("equipment list", json!({"location": at}));
     assert_eq!(listed(&mut s, "home")["missing"], json!([]));
-    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell"]));
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell", "belt_squat"]));
     let has =
         |s: &mut Bench, at: &str, item: &str| listed(s, at)["equipment"].as_array().unwrap().iter().any(|e| e == item);
     assert_eq!(listed(&mut s, "garage")["missing"], json!([]));
@@ -487,9 +508,9 @@ fn a_location_from_before_version_3_has_everything_but_what_it_lacks() {
     let renamed = s.run("edit", json!({"kind": "location", "id": "example_gym", "patch": {"name": "The gym"}}));
     let written = s.store.event(renamed["events"][0]["id"].as_str().unwrap()).unwrap().unwrap();
     assert_eq!(written["kind_version"], 3, "a change to it is written as today's");
-    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell"]));
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell", "belt_squat"]));
     s.run("undo", json!({"event_id": renamed["events"][0]["id"]}));
-    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell"]));
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell", "belt_squat"]));
 }
 
 fn squat(s: &mut Bench, start: &str, location: Option<&str>, session: Option<&str>, load: Option<i64>) {
