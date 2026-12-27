@@ -36,7 +36,7 @@ extension Workout {
             let bits = [intervals > 0 ? "\(intervals) intervals" : nil, about].compactMap { $0 }
             return bits.isEmpty ? cardio.map(\.name).joined(separator: " + ") : bits.joined(separator: " · ")
         }
-        let lifts = stations.filter { $0.kind != .cardio }.flatMap(\.blocks).flatMap(\.efforts).count
+        let lifts = Set(stations.filter { $0.kind != .cardio }.flatMap(\.blocks).flatMap(\.efforts).map(\.id)).count
         let lifting = ["\(lifts) exercise\(lifts == 1 ? "" : "s")", "\(sets) set\(sets == 1 ? "" : "s")"]
         return ((cardio.isEmpty ? [] : [time.map { "\($0) cardio" } ?? "Cardio"]) + lifting).joined(separator: " · ")
     }

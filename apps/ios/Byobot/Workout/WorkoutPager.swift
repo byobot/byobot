@@ -11,6 +11,8 @@ final class PagerSelection: ObservableObject {
     var movingTo: String?
     /// The page filling the pager, or nil between two.
     var resting: String?
+    /// The pages as they were laid out when it last landed on one.
+    var pages: [String] = []
 
     /// Ask the pager to show `id`, as a tap on the next name or the rail does.
     func show(_ id: String?) {
@@ -58,9 +60,8 @@ struct WorkoutPager: View {
         .finishCheck(on: model.finishes)
         .background(Style.background)
         .onAppear { model.arrive() }
-        .onChange(of: stations.map(\.done)) { before, after in
-            guard let page = selection.id, let i = stations.firstIndex(where: { $0.id == page }),
-                  stations[i].kind != .cardio, i < before.count, i < after.count, !before[i], after[i] else { return }
+        .onChange(of: stations.filter { $0.done && $0.kind != .cardio }.map(\.id)) { before, after in
+            guard let page = selection.id, !before.contains(page), after.contains(page) else { return }
             Task {
                 try? await Task.sleep(for: .milliseconds(650))
                 if selection.id == page { go(after: page) }
@@ -217,24 +218,33 @@ private struct WorkoutPageStack: View {
             .scrollIndicators(.hidden)
             .onAppear { land(proxy, ids: ids) }
             .onChange(of: height) { land(proxy, ids: ids) }
+            .onPreferenceChange(PageTops.self) { tops in
+                selection.resting = tops.first { abs($0.value) < 1.5 }?.key
+                let pages = tops.sorted { $0.value < $1.value }.map(\.key)
+                guard pages == selection.pages || pages.isEmpty else {
+                    selection.pages = pages
+                    selection.movingTo = selection.id
+                    scrollID = nil
+                    Task { @MainActor in land(proxy, ids: pages) }
+                    return
+                }
+                guard let id = selection.resting else { return }
+                if let movingTo = selection.movingTo {
+                    if id == movingTo { selection.movingTo = nil }
+                    return
+                }
+                if selection.id != id { selection.id = id }
+            }
         }
         .onChange(of: selection.id) {
             guard let id = selection.id, scrollID != id else { return }
             withAnimation(Motion.change) { scrollID = id }
         }
-        .onPreferenceChange(PageTops.self) { tops in
-            selection.resting = tops.first { abs($0.value) < 1.5 }?.key
-            guard let id = selection.resting else { return }
-            if let movingTo = selection.movingTo {
-                if id == movingTo { selection.movingTo = nil }
-                return
-            }
-            if selection.id != id { selection.id = id }
-        }
     }
 
     /// Put the chosen page, else the first, at the top of the pager at once.
     private func land(_ proxy: ScrollViewProxy, ids: [String]) {
+        selection.pages = ids
         selection.show(selection.id.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first)
         scrollID = selection.id
         if let id = selection.id { proxy.scrollTo(id, anchor: .top) }

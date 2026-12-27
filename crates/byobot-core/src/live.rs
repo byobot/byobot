@@ -58,7 +58,7 @@ fn plan_of(store: &Store, planned_session: Option<&str>) -> Result<Plan> {
     };
     let (id, done, called) = match live {
         Some(live) => {
-            let done = logged(store, "session_id", text(&live.session["id"]))?;
+            let done = sets_done(&logged(store, "session_id", text(&live.session["id"]))?);
             let id = live.plan_id.ok_or_else(|| invalid("the workout in progress has no plan to change"))?;
             (id, done, "the workout in progress".to_string())
         }
@@ -68,7 +68,8 @@ fn plan_of(store: &Store, planned_session: Option<&str>) -> Result<Plan> {
             if !objects(store, sql, &[SqlValue::Text(id.clone())])?.is_empty() {
                 return Err(invalid(format!("the workout of planned_session {id} is done")));
             }
-            (id.clone(), logged(store, "planned_session_id", id.clone())?, format!("planned_session {id}"))
+            let done = sets_done(&logged(store, "planned_session_id", id.clone())?);
+            (id.clone(), done, format!("planned_session {id}"))
         }
     };
     if combine::versions(store, &id)?.is_none() {
@@ -240,14 +241,23 @@ fn without_order(payload: &Value) -> Value {
     out
 }
 
-/// How many sets of each planned effort are logged where `column` is `id`.
-fn logged(store: &Store, column: &'static str, id: String) -> Result<BTreeMap<String, i64>> {
+/// How many sets of each planned effort are logged where `column` is `id`, by the activity they were done with.
+fn logged(store: &Store, column: &'static str, id: String) -> Result<BTreeMap<String, BTreeMap<String, i64>>> {
     let sql = format!(
-        "SELECT planned_effort_id, count(*) AS sets FROM efforts \
-         WHERE {column} = ? AND planned_effort_id IS NOT NULL GROUP BY planned_effort_id"
+        "SELECT planned_effort_id, activity_id, count(*) AS sets FROM efforts \
+         WHERE {column} = ? AND planned_effort_id IS NOT NULL GROUP BY planned_effort_id, activity_id"
     );
-    let rows = objects(store, &sql, &[SqlValue::Text(id)])?;
-    Ok(rows.into_iter().map(|r| (text(&r["planned_effort_id"]), r["sets"].as_i64().unwrap_or_default())).collect())
+    let mut out: BTreeMap<String, BTreeMap<String, i64>> = BTreeMap::new();
+    for r in objects(store, &sql, &[SqlValue::Text(id)])? {
+        let sets = r["sets"].as_i64().unwrap_or_default();
+        out.entry(text(&r["planned_effort_id"])).or_default().insert(text(&r["activity_id"]), sets);
+    }
+    Ok(out)
+}
+
+/// How many sets of each planned effort are logged, whatever they were done with.
+fn sets_done(logged: &BTreeMap<String, BTreeMap<String, i64>>) -> BTreeMap<String, i64> {
+    logged.iter().map(|(id, by_activity)| (id.clone(), by_activity.values().sum())).collect()
 }
 
 /// The workout in progress, its plan in order with what's done, and every change made since it started.
@@ -259,7 +269,7 @@ pub fn now(store: &Store) -> Result<Value> {
     let Some(current) = store.current("planned_session", &rid)? else { return Ok(out) };
     let (base, after) = changes(store, &live, &rid)?;
     let planned = base.as_ref().map(|b| activities(&b["payload"])).unwrap_or_default();
-    let logged = logged(store, "session_id", session_id)?;
+    let mut logged = logged(store, "session_id", session_id)?;
     let names: BTreeMap<String, Value> = objects(store, "SELECT id, name FROM activities", &[])?
         .into_iter()
         .map(|r| (text(&r["id"]), r["name"].clone()))
@@ -269,7 +279,12 @@ pub fn now(store: &Store) -> Result<Value> {
     for e in efforts_mut(&mut plan) {
         let (id, activity) = (text(&e["id"]), text(&e["activity_id"]));
         e["name"] = names.get(&activity).cloned().unwrap_or(Value::Null);
-        e["sets_logged"] = logged.get(&id).copied().unwrap_or_default().into();
+        let mut sets = logged.remove(&id).unwrap_or_default();
+        e["sets_logged"] = sets.values().sum::<i64>().into();
+        sets.remove(&activity);
+        if !sets.is_empty() {
+            e["sets_logged_as"] = json!(sets);
+        }
         if let Some(own) = planned.get(&id).filter(|own| **own != activity) {
             e["planned_activity_id"] = own.clone().into();
         }

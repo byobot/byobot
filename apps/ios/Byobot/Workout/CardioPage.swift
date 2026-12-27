@@ -55,7 +55,7 @@ struct CardioPage: View {
                 DoneCard(name: after.isEmpty ? "Plan" : plan.name, elapsed: elapsed)
             }
             UpcomingList(steps: resting ? plan.remaining : plan.remaining.filter { $0.id != step?.id },
-                         lifts: after.map { (WorkoutNames.title($0, in: workout), WorkoutNames.meta($0.working, swapped: false)) })
+                         lifts: after.map { (WorkoutNames.title($0, in: workout), WorkoutNames.meta($0.slots, swapped: false)) })
             if !resting { bar(clock).padding(.bottom, Space.s) }
         }
         .padding(.horizontal, Space.page)

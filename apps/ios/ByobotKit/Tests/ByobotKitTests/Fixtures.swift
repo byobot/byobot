@@ -23,6 +23,18 @@ enum Fixtures {
         try XCTUnwrap(json(path)[key]).array.compactMap { if case .object(let o) = $0 { return o } else { return nil } }
     }
 
+    /// Sets logged by planned effort and round, each done as the activity `blocks` plan, or as `activity`.
+    static func logged(_ done: [String: [Int]], in blocks: [Block], as activity: String? = nil)
+        -> [String: [Int: PerformedEffort]] {
+        let planned = Dictionary(uniqueKeysWithValues: blocks.flatMap(\.efforts).map { ($0.id, $0.activityId) })
+        return Dictionary(uniqueKeysWithValues: done.map { effort, rounds in
+            (effort, Dictionary(uniqueKeysWithValues: rounds.map { round in
+                (round, PerformedEffort(id: "\(effort)\(round)", activityId: activity ?? planned[effort] ?? "",
+                                        performedAt: "2026-12-22T12:00:00Z", planned: "s", part: effort, round: round))
+            }))
+        })
+    }
+
     static func data(_ value: JSONValue) throws -> Data {
         try JSONEncoder().encode(value)
     }

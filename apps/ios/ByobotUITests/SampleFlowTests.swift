@@ -306,6 +306,51 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("16 swapped page")
     }
 
+    func testASwapPartwayKeepsTheSetsDone() {
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        driver.tapShowing("workout.timer")
+        let title = "workout.page_title"
+        let top = driver.restingTop(title, label: "Barbell Back Squat")
+        logSet()
+        driver.shot("70 one set done")
+        driver.tapShowing("workout.swap")
+        driver.tap("swap.alternative.barbell_front_squat")
+        XCTAssertEqual(driver.restingTop(title, label: "Barbell Front Squat"), top, accuracy: 1,
+                       "the page you're on is the new exercise's, not \(driver.showing(title)?.label ?? "any") "
+                           + "with \(driver.showing("workout.next")?.label ?? "nothing") next")
+        XCTAssertEqual(driver.showing("workout.page_meta")?.label, "2 sets · 5 reps (for Barbell Back Squat)")
+        XCTAssertNil(driver.showing("workout.set_row.demo_lower_squat_1", timeout: 1), "the back squat isn't a front squat")
+        XCTAssertTrue(driver.find("workout.rest").exists, "the rest goes on")
+        driver.shot("71 swapped after a set")
+        skipRest()
+        XCTAssertEqual(driver.showing("workout.set_label")?.label.lowercased(), "set 1 of 2")
+        logSet()
+        skipRest()
+        driver.app.swipeDown()
+        XCTAssertNotNil(driver.showing(title, label: "Barbell Back Squat"), "the page before has the set done before the swap")
+        XCTAssertNotNil(driver.showing("workout.set_row.demo_lower_squat_1"))
+        XCTAssertNil(driver.showing("workout.swap", timeout: 1), "nothing left to swap")
+        XCTAssertNil(driver.showing("workout.add_set", timeout: 1))
+        driver.shot("72 the set done before the swap")
+        driver.tap("workout.overview")
+        let before = driver.find("workout.exercise.demo_lower_main_barbell_back_squat")
+        XCTAssertTrue(before.waitForExistence(timeout: 10))
+        XCTAssertTrue(before.label.contains("1 set · 5 reps"), before.label)
+        let after = driver.find("workout.exercise.demo_lower_main")
+        XCTAssertTrue(after.label.contains("Barbell Front Squat") && after.label.contains("2 sets · 5 reps"), after.label)
+        driver.shot("73 overview after the swap")
+        driver.tap("workout.continue")
+        driver.page(to: "workout.finish")
+        driver.tapShowing("workout.finish")
+        driver.finishAnywayIfAsked()
+        driver.tap("save_changes.once")
+        XCTAssertTrue(driver.find("summary.exercise.barbell_back_squat").waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.find("summary.exercise.barbell_front_squat").exists)
+        driver.shot("74 summary after the swap")
+    }
+
     func testTheWeekAndProgressShowTheSample() {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))

@@ -12,12 +12,13 @@ struct Swapping: Identifiable {
     var plannedActivityId: String?
     var id: String { targets.joined(separator: ",") }
 
-    /// An exercise whole: its blocks with sets still to do, else all of them.
-    static func exercise(_ station: Station) -> Swapping {
-        let left = station.blocks.filter { block in station.slots.contains { $0.block.id == block.id && $0.logged == nil } }
-        return Swapping(targets: (left.isEmpty ? station.blocks : left).map(\.id),
-                        activityId: station.activities.first?.id ?? "",
-                        plannedActivityId: station.slots.first?.plannedActivityId)
+    /// The sets still to do of an exercise, of one in a superset, or of a drill; nil once they're all done.
+    static func left(_ slots: [Slot], in station: Station) -> Swapping? {
+        let left = slots.filter { $0.logged == nil }
+        guard let first = left.first else { return nil }
+        let ids = left.map { station.kind == .exercise ? $0.block.id : $0.effort.id }
+        return Swapping(targets: ids.reduce(into: []) { if !$0.contains($1) { $0.append($1) } },
+                        activityId: first.activityId, plannedActivityId: first.plannedActivityId)
     }
 
     /// Every part of the cardio still to come, so a treadmill run becomes a row whole, except the one with the step

@@ -598,7 +598,7 @@ final class AppModel: ObservableObject {
             metrics["heart_rate"] = .exact(Double(average), unit: "/min")
         }
         logSlot(slot, metrics: metrics, notes: notes, startedAt: began, endedAt: ended, in: planned)
-        drafts[slot.id] = nil
+        drafts[slot.draftId] = nil
         finishes += 1
         setBegan = ended
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }
@@ -684,12 +684,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Take blocks, exercises or sets not done yet out of `planned`, with Undo.
+    /// Take blocks, exercises or sets not done yet out of `planned`, with Undo. A block keeps the rounds done before a
+    /// swap.
     func remove(_ ids: [String], in planned: String, saying message: String) {
         change(planned) { [weak self] core, workout in
             var events: [String] = []
             for id in ids {
-                let event = try await core.remove(id, in: workout)
+                let done = workout.roundsDone(in: id)
+                let event = done > 0 ? try await core.change(TargetChange(id: id, rounds: done), in: workout)
+                    : try await core.remove(id, in: workout)
                 if let event { events.append(event) }
             }
             await self?.offerUndo(message, events)

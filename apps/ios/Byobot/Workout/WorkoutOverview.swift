@@ -101,7 +101,8 @@ struct WorkoutOverview: View {
     private func warmupCard(_ station: Station) -> some View {
         OverviewHeader(title: "Warmup", trailing: drillCount(station)).identifier(.workoutWarmup)
         ForEach(Array(station.slots.enumerated()), id: \.element.id) { index, slot in
-            DrillRow(workout: workout, slot: slot, first: index == 0, swap: editable ? swap : nil) {
+            DrillRow(workout: workout, slot: slot, first: index == 0,
+                     onSwap: editable ? action(Swapping.left([slot], in: station)) : nil) {
                 if running {
                     open(station.id)
                 } else if editable {
@@ -131,6 +132,10 @@ struct WorkoutOverview: View {
                 .cardRow(top: false, bottom: true)
                 .identifier(.workoutAddDrill)
         }
+    }
+
+    private func action(_ swapping: Swapping?) -> (() -> Void)? {
+        swapping.map { swapping in { swap(swapping) } }
     }
 
     private func drillCount(_ station: Station) -> String {
@@ -240,11 +245,7 @@ private struct RowView: View {
                                     done: !slots.isEmpty && slots.allSatisfy { $0.logged != nil }, grouped: true,
                                     nameId: AccessibilityId.child(.workoutExercise, row.id + "_" + item.id),
                                     swapId: AccessibilityId.child(.workoutSwap, item.id),
-                                    onSwap: swappable ? {
-                                        guard let slot = first else { return }
-                                        swap(Swapping(targets: [slot.effort.id], activityId: slot.activityId,
-                                                      plannedActivityId: slot.plannedActivityId))
-                                    } : nil)
+                                    onSwap: onSwap(slots))
                             .contentShape(Rectangle())
                             .onTapGesture { tap(key(item.id)) }
                     }
@@ -256,12 +257,12 @@ private struct RowView: View {
         } else if let item = row.station.activities.first {
             VStack(spacing: 0) {
                 OverviewRow(number: item.number, name: workout.name(item.id),
-                            meta: WorkoutNames.meta(row.station.working,
+                            meta: WorkoutNames.meta(row.station.slots,
                                                     swapped: row.station.slots.first?.plannedActivityId != nil),
                             noted: row.station.slots.noted?.notes != nil, done: row.station.done,
                             nameId: AccessibilityId.child(.workoutExercise, row.id),
                             swapId: AccessibilityId.child(.workoutSwap, item.id),
-                            onSwap: swappable ? { swap(.exercise(row.station)) } : nil)
+                            onSwap: onSwap(row.station.slots))
                     .contentShape(Rectangle())
                     .onTapGesture { tap(row.id) }
                 numbers(row.id, note: row.station.slots.noted)
@@ -270,6 +271,11 @@ private struct RowView: View {
     }
 
     private func key(_ activityId: String) -> String { "\(row.id)/\(activityId)" }
+
+    private func onSwap(_ slots: [Slot]) -> (() -> Void)? {
+        guard swappable, let swapping = Swapping.left(slots, in: row.station) else { return nil }
+        return { swap(swapping) }
+    }
 
     @ViewBuilder
     private func numbers(_ key: String, of activityId: String? = nil, note: PlannedEffort?) -> some View {
@@ -290,7 +296,7 @@ private struct DrillRow: View {
     let workout: Workout
     let slot: Slot
     let first: Bool
-    let swap: ((Swapping) -> Void)?
+    let onSwap: (() -> Void)?
     let tap: () -> Void
 
     var body: some View {
@@ -319,11 +325,8 @@ private struct DrillRow: View {
             .onTapGesture(perform: tap)
             .accessibilityElement(children: .combine)
             .identifier(AccessibilityId.child(.workoutDrill, slot.effort.id))
-            if let swap {
-                Button {
-                    swap(Swapping(targets: [slot.effort.id], activityId: slot.activityId,
-                                  plannedActivityId: slot.plannedActivityId))
-                } label: {
+            if let onSwap {
+                Button(action: onSwap) {
                     Image(systemName: "arrow.left.arrow.right")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(Style.secondary)
@@ -350,12 +353,16 @@ enum WorkoutNames {
         }
     }
 
-    /// `4 sets · 5–8 reps` or `2 sets · 30 s each side`, with `swapped` beside it once it was.
-    static func meta(_ slots: [Slot], swapped: Bool) -> String {
+    /// `4 sets · 5–8 reps` or `2 sets · 30 s each side`, with `swapped` beside it once it was. Warmup sets only count
+    /// when there are no others.
+    static func meta(_ all: [Slot], swapped: Bool) -> String {
+        let working = all.filter { !$0.isWarmup }
+        let slots = working.isEmpty ? all : working
+        let noun = working.isEmpty ? "warmup set" : "set"
         let reps = slots.compactMap { $0.effort.metrics?["reps"]?.startingNumber }
         let sided = slots.contains { $0.side != nil || $0.perSide }
         let sets = slots.sets.count
-        var parts = [sets == 1 ? "1 set" : "\(sets) sets"]
+        var parts = [sets == 1 ? "1 \(noun)" : "\(sets) \(noun)s"]
         if let low = reps.min(), let high = reps.max() {
             let each = low == high ? "\(Int(capped: low)) reps" : "\(Int(capped: low))–\(Int(capped: high)) reps"
             parts.append(each + (sided ? " each side" : ""))
