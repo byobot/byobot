@@ -11,7 +11,7 @@
 //!   conflict; reads show the head with the highest clock meanwhile.
 //! * Undo writes the previous content back, only while the undone writes are the record's heads. Remove is a
 //!   retract. Resolving is a write that has seen every head. Logging an id already taken is refused.
-//! * A planned session names activities, a location and a plan that exist; a new version of one, combined in a
+//! * A plan or planned session names activities, locations and a plan that exist; a new version of one, combined in a
 //!   resolve too, may keep those its current version already names, and its parts keep their ids.
 //! * Erase wins over everything: the record and every write to it, earlier or later, are gone.
 //! * Source revisions are writes keyed by their content; the latest is current, and a deletion hides the one it
@@ -32,6 +32,8 @@ pub use json::{canonical, instant_key, merge_patch, num};
 /// The kinds a person writes that reads show.
 pub const AUTHORED: [&str; 8] =
     ["activity", "location", "setting", "plan", "planned_session", "session", "effort", "observation"];
+/// The kinds with parts: workouts, blocks and planned efforts.
+const PLANNED: [&str; 2] = ["plan", "planned_session"];
 const TIMED: [&str; 3] = ["session", "effort", "observation"];
 /// The zones the model knows: ones that keep one UTC offset, in minutes, all year.
 pub const ZONES: [(&str, i32); 4] = [("UTC", 0), ("Asia/Tokyo", 540), ("Asia/Kolkata", 330), ("America/Phoenix", -420)];
@@ -415,7 +417,7 @@ impl Replica {
         }
     }
 
-    /// A planned session names only activities, a location and a plan that exist here or in `pending`, or that
+    /// A plan or planned session names only activities, locations and a plan that exist here or in `pending`, or that
     /// `before` already named.
     fn references(&self, payload: &Value, pending: &BTreeSet<String>, before: Option<&Value>) -> Result<()> {
         let kept = before.map(named).unwrap_or_default();
@@ -472,12 +474,12 @@ impl Replica {
             }
             self.writable(&record)?;
             let mut payload = self.timed(kind, payload.clone(), None, at);
-            if kind == "planned_session" {
-                payload = parts(rid, payload, &[]);
+            if PLANNED.contains(&kind.as_str()) {
+                payload = with_parts(kind, rid, payload, None);
             }
             drafts.push(Draft::new(kind, rid, Op::Put, payload, Prior::Read));
         }
-        for d in drafts.iter().filter(|d| d.kind == "planned_session") {
+        for d in drafts.iter().filter(|d| PLANNED.contains(&d.kind.as_str())) {
             self.references(&d.content, &seen, None)?;
         }
         self.commit_all(at, actor, drafts)
@@ -485,18 +487,17 @@ impl Replica {
 
     /// A planned session's new version; blocks and planned efforts without ids keep the old ones (see `parts`).
     pub fn replan(&mut self, at: &str, actor: &str, rid: &str, payload: &Value) -> Result<Write> {
-        let payload = self.planned(rid, payload, at)?;
+        let payload = self.planned("planned_session", rid, payload, at)?;
         self.writable(&key("planned_session", rid))?;
         self.commit(at, actor, Draft::new("planned_session", rid, Op::Put, payload, Prior::Read))
     }
 
-    /// A planned session's version made from its current one: parts keep their ids, and only what it names that
-    /// the current one didn't must exist.
-    fn planned(&self, rid: &str, payload: &Value, at: &str) -> Result<Value> {
-        let current = self.fields(&key("planned_session", rid));
+    /// A plan's or planned session's version made from its current one: parts keep their ids, and only what it names
+    /// that the current one didn't must exist.
+    fn planned(&self, kind: &str, rid: &str, payload: &Value, at: &str) -> Result<Value> {
+        let current = self.fields(&key(kind, rid));
         self.references(payload, &BTreeSet::new(), current)?;
-        let old = current.and_then(|f| f["blocks"].as_array()).cloned().unwrap_or_default();
-        Ok(parts(rid, self.timed("planned_session", payload.clone(), current, at), &old))
+        Ok(with_parts(kind, rid, self.timed(kind, payload.clone(), current, at), current))
     }
 
     /// Change a live record by a merge patch over its current version.
@@ -507,7 +508,8 @@ impl Replica {
         if kind == "planned_session" {
             return self.replan(at, actor, rid, &merged);
         }
-        let merged = self.timed(kind, merged, None, at);
+        let merged =
+            if kind == "plan" { self.planned(kind, rid, &merged, at)? } else { self.timed(kind, merged, None, at) };
         self.writable(&record)?;
         self.commit(at, actor, Draft::new(kind, rid, Op::Put, merged, Prior::Read))
     }
@@ -579,7 +581,7 @@ impl Replica {
                 (Some(picked.clone()), same)
             }
             Choice::Payload(_) if kind == "overlay" => return refused("an overlay is kept or removed, not combined"),
-            Choice::Payload(p) if kind == "planned_session" => (Some(self.planned(rid, p, at)?), None),
+            Choice::Payload(p) if PLANNED.contains(&kind) => (Some(self.planned(kind, rid, p, at)?), None),
             Choice::Payload(p) => (Some(self.timed(kind, p.clone(), None, at)), None),
         };
         self.writable(&record)?;
@@ -671,6 +673,43 @@ impl Replica {
     }
 }
 
+/// The payload with an id on each part given without one, `before`'s where it's the same part.
+fn with_parts(kind: &str, rid: &str, payload: Value, before: Option<&Value>) -> Value {
+    let old = |field: &str| before.and_then(|b| b[field].as_array()).cloned().unwrap_or_default();
+    if kind == "plan" { workouts(rid, payload, &old("workouts")) } else { parts(rid, payload, &old("blocks")) }
+}
+
+/// Ids for a plan's workouts given without them. A workout takes the first old one of its name that nothing has, else
+/// the old one at its position if nothing has it and its name is gone, else `{rid}.{n}`, counting on from its position
+/// until unused. Its parts are named after it.
+fn workouts(rid: &str, mut payload: Value, old: &[Value]) -> Value {
+    let Some(mut given) = payload["workouts"].as_array().cloned() else { return payload };
+    let names: Vec<Value> = given.iter().map(|w| w["name"].clone()).collect();
+    let mut taken: Vec<String> = given.iter().filter_map(part_id).collect();
+    for (n, workout) in given.iter_mut().enumerate() {
+        if workout.get("id").is_none() {
+            let left = |o: &&Value| part_id(o).is_some_and(|id| !taken.contains(&id));
+            let named = old.iter().filter(left).find(|o| o["name"] == workout["name"]);
+            let placed = old.get(n).filter(left).filter(|o| !names.contains(&o["name"]));
+            let mut id = named.or(placed).and_then(part_id);
+            let mut next = n;
+            while id.is_none() {
+                let new = format!("{rid}.{next}");
+                let used = taken.contains(&new) || old.iter().any(|o| part_id(o).as_ref() == Some(&new));
+                id = (!used).then_some(new);
+                next += 1;
+            }
+            taken.extend(id.clone());
+            workout["id"] = json!(id);
+        }
+        let id = part_id(workout).unwrap_or_default();
+        let before = old.iter().find(|o| part_id(o).as_ref() == Some(&id));
+        *workout = parts(&id, workout.clone(), before.and_then(|b| b["blocks"].as_array()).map_or(&[], Vec::as_slice));
+    }
+    payload["workouts"] = given.into();
+    payload
+}
+
 /// Ids for blocks and planned efforts given without them. Given ids stay. A block takes the old one at its position.
 /// A planned effort takes the old one at its position if it is the same activity, else the first old one of its
 /// activity that nothing has taken, else `{rid}.{block}.{effort}`, numbered on from 2 until unused.
@@ -726,14 +765,16 @@ fn parts(rid: &str, payload: Value, old: &[Value]) -> Value {
     Value::Object(p)
 }
 
-/// What a planned session names: (kind, id) of its activities, location and plan.
+/// What a plan or planned session names: (kind, id) of its activities, locations and plan.
 fn named(payload: &Value) -> Vec<(&'static str, &str)> {
+    let workouts = payload["workouts"].as_array().into_iter().flatten().flat_map(named);
     let efforts =
         payload["blocks"].as_array().into_iter().flatten().flat_map(|b| b["efforts"].as_array().into_iter().flatten());
     efforts
         .filter_map(|e| Some(("activity", e["activity_id"].as_str()?)))
         .chain(payload["location_id"].as_str().map(|l| ("location", l)))
         .chain(payload["links"]["part_of"]["id"].as_str().map(|p| ("plan", p)))
+        .chain(workouts)
         .collect()
 }
 
