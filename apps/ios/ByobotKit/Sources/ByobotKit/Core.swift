@@ -510,8 +510,6 @@ public actor Core {
         try run("workout keep")
     }
 
-    // MARK: Plans
-
     /// A new plan, followed from `today` when no other is; its id.
     public func addPlan(name: String, today: String = LocalDate.today()) throws -> String {
         let id = UUID().uuidString.lowercased()
@@ -540,11 +538,14 @@ public actor Core {
         return id
     }
 
-    /// Follow no plan from where `plan` is or was to be followed, then take it out. The events that did it, to undo.
+    /// Take `plan` out. What was to come after it comes in its place, else nothing. The events that did it, to undo.
     public func remove(_ plan: Plan, in book: Book, today: String = LocalDate.today()) throws -> [String] {
         var events: [String?] = []
         if let last = book.lastFollowed(plan.id), (last.until ?? today) >= today {
-            events.append(try eventId(run("plan stop", ["from": .string(max(last.from, today))])))
+            let from = JSONValue.string(max(last.from, today))
+            let next = last.until.flatMap { until in book.followed.first { $0.from > until }?.planId }
+            events.append(try eventId(next.map { try run("plan follow", ["plan": .string($0), "from": from]) }
+                                          ?? run("plan stop", ["from": from])))
         }
         events.append(try eventId(run("remove", ["kind": "plan", "id": .string(plan.id)])))
         return events.compactMap { $0 }

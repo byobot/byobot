@@ -782,8 +782,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Plans
-
     /// Make a plan, followed from today when you follow no other; its id.
     func addPlan(_ name: String) async -> String? {
         let id = Box()

@@ -115,6 +115,13 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(book.following(on: monday[2])?.until, monday[6])
         XCTAssertEqual(book.following(on: LocalDate.adding(days: 21))?.plan.id, first, "then back to yours")
 
+        let gone = try await core.remove(try XCTUnwrap(book.plan(copied)), in: book, today: today)
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.followed, [FollowedPlan(from: today, planId: first)], "yours goes on through that week")
+        for event in gone.reversed() { try await core.undo(event: event) }
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.following(on: monday[2])?.plan.id, copied)
+
         let removed = try await core.remove(try XCTUnwrap(book.plan(first)), in: book, today: today)
         book = try await core.book(today: today)
         XCTAssertNil(book.plan(first))

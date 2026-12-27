@@ -1,5 +1,3 @@
-// Plans: the workouts of a week, the days they're laid out on and what the week comes to.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import Foundation
@@ -124,7 +122,7 @@ public struct NextWeight: Decodable, Equatable, Sendable {
         var rir: Double?
 
         var metrics: Metrics {
-            ["reps": reps.map { .exact($0) }, "load": load, "assistance": assistance, "rir": rir.map { .exact($0) }]
+            ["reps": reps.map { Measure.exact($0) }, "load": load, "assistance": assistance, "rir": rir.map { Measure.exact($0) }]
                 .compactMapValues { $0 }
         }
     }
