@@ -29,10 +29,13 @@ The [docs](https://docs.byobot.app) cover running your own server, the iPhone ap
 
 `cargo test` runs the tests. To build the app, see [`apps/ios`](apps/ios).
 
+## Add to the library
+
+byobot ships a [library](library) of exercises and gym equipment. The app uses it to list what your gym has, suggest swaps and count sets for each muscle. If something you train with is missing, you can add it for everyone. You don't need to write any code. [`library/README.md`](library/README.md) has the steps.
+
 ## More
 
 - [`schema/`](schema): the data contract
-- [`library/`](library): the exercises byobot ships
 - [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md), [`PRIVACY.md`](PRIVACY.md), [`SECURITY.md`](SECURITY.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
 
 ## License
