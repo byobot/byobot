@@ -6,6 +6,7 @@
 pub mod accounts;
 mod connections;
 mod deletion;
+pub mod email;
 mod links;
 pub mod locks;
 pub mod logbooks;
