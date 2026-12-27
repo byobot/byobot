@@ -1,0 +1,148 @@
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import Foundation
+import XCTest
+@testable import ByobotKit
+
+/// A plan, the weeks it's laid out on and what you change in either.
+final class PlansTests: XCTestCase {
+    private var directory: URL!
+    private let today = LocalDate.today()
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: directory) }
+
+    private func open() throws -> Core { try Core(directory: directory, origin: Origin(app: "byobot_ios")) }
+
+    private func demo() async throws -> Core {
+        let core = try open()
+        try await core.run("log", ["kind": "batch", "payload": Demo.records(today: today)])
+        return core
+    }
+
+    func testThePlanReadsAsItsWeek() async throws {
+        let book = try await demo().book(today: today)
+        let following = try XCTUnwrap(book.following(on: today))
+        XCTAssertEqual(following.plan.payload.name, "Example strength")
+        XCTAssertLessThan(following.from, LocalDate.adding(days: -77))
+        XCTAssertNil(following.until)
+        let week = book.week(of: following.plan)
+        XCTAssertEqual(week.map(\.day.number), week.map(\.day.number).sorted())
+        XCTAssertEqual(week.size, "4 days · 27 sets · 1 cardio day")
+        let on = Dictionary(week.map { ($0.workout.session.name, $0) }, uniquingKeysWith: { a, _ in a })
+        let lower = try XCTUnwrap(on["Lower body"]), track = try XCTUnwrap(on["Track 800s"])
+        XCTAssertEqual(lower.day, LocalDate.weekday())
+        XCTAssertEqual([lower.workout.amount, lower.workout.contents],
+                       ["10 sets", "Barbell Back Squat, Barbell Romanian Deadlift, Walking Lunge"])
+        XCTAssertEqual(track.workout.contents, "Warmup, 6 × 800 m, Cool-down")
+        XCTAssertTrue(track.workout.setsPerMuscle.isEmpty)
+        XCTAssertGreaterThanOrEqual(lower.workout.setsPerMuscle["quads"] ?? 0, 6)
+        XCTAssertNil(lower.workout.weights["demo_lower_squat"], "a plan has no weights")
+        let squat = try XCTUnwrap(lower.workout.rows.first)
+        XCTAssertEqual(lower.workout.targets(of: squat)[0].fields.map(\.kind), [.sets, .reps, .effort, .rest])
+    }
+
+    func testAChangeToThePlanIsInEveryWeekAndToADayOnlyInThatOne() async throws {
+        let core = try await demo()
+        var book = try await core.book(today: today)
+        let plan = try XCTUnwrap(book.plans.first)
+        let place = PlanPlace(plan: plan.id, workout: "demo_lower")
+        func days() -> [Workout] { book.plannedSessions.filter { $0.name == "Lower body" && $0.day >= today }.map { book.workout($0) } }
+        func rounds() -> [Int?] { days().map { $0.session.blocks.first { $0.id == "demo_lower_main" }?.rounds } }
+
+        try await core.change(TargetChange(id: "demo_lower_main", rounds: 5), in: XCTUnwrap(book.workout(place.id)))
+        book = try await core.book(today: today)
+        XCTAssertEqual(rounds(), [5, 5, 5])
+        try await core.change(TargetChange(id: "demo_lower_main", rounds: 2), in: days()[0])
+        book = try await core.book(today: today)
+        XCTAssertEqual(rounds(), [2, 5, 5])
+        XCTAssertEqual(book.workout(at: place)?.session.blocks[1].rounds, 5)
+
+        let first = days()[0].session.id
+        XCTAssertEqual(book.planDays[first]?.changed, true)
+        let restored = try await core.restore(day: first)
+        book = try await core.book(today: today)
+        XCTAssertEqual(rounds(), [5, 5, 5])
+        try await core.undo(event: XCTUnwrap(restored))
+        book = try await core.book(today: today)
+        XCTAssertEqual(rounds(), [2, 5, 5])
+    }
+
+    func testADayMovesAndSkipsForOneWeek() async throws {
+        let core = try await demo()
+        var book = try await core.book(today: today)
+        let lower = try XCTUnwrap(book.upNext(today: today))
+        let next = LocalDate.adding(days: 7)
+        let coming = try XCTUnwrap(book.plannedSessions(on: [next]).first)
+
+        _ = try await core.skip(day: lower.id)
+        let there = LocalDate.adding(days: 8)
+        _ = try await core.move(day: coming.id, to: there)
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.plannedSession(lower.id)?.isOn, false)
+        XCTAssertNotEqual(book.upNext(today: today)?.id, lower.id)
+        XCTAssertEqual(WeekProgress(book, days: LocalDate.week()).sessionsPlanned, 3)
+        XCTAssertEqual(book.plannedSession(coming.id)?.day, there)
+        XCTAssertEqual(book.planDays[coming.id]?.movedFrom, next)
+        XCTAssertEqual(book.workout(try XCTUnwrap(book.plannedSession(coming.id))).weights["demo_lower_squat"]?.raised, true)
+    }
+
+    func testAPlanIsMadeCopiedFollowedForAWeekAndTakenOut() async throws {
+        let core = try open()
+        let first = try await core.addPlan(name: "Example A", today: today)
+        var book = try await core.book(today: today)
+        XCTAssertEqual(book.following(on: today), Following(plan: try XCTUnwrap(book.plan(first)), from: today))
+        XCTAssertEqual(book.week(of: try XCTUnwrap(book.plan(first))).size, "")
+
+        try await core.change(try XCTUnwrap(book.plan(first))) {
+            $0.workouts = [PlanWorkout(id: "a", name: "Legs", days: [.monday, .thursday], blocks: [
+                Block(id: "b", rounds: 3, efforts: [PlannedEffort(id: "e", activityId: "barbell_back_squat")]),
+            ])]
+        }
+        book = try await core.book(today: today)
+        let copied = try await core.duplicate(try XCTUnwrap(book.plan(first)), name: "Example B")
+        let monday = LocalDate.week(containing: try XCTUnwrap(LocalDate.date(LocalDate.adding(days: 7))))
+        try await core.follow(copied, from: monday[0], until: monday[6])
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.plan(copied)?.workouts.map(\.name), ["Legs"])
+        XCTAssertNotEqual(book.plan(copied)?.workouts.first?.id, "a")
+        XCTAssertEqual(book.week(of: try XCTUnwrap(book.plan(copied))).size, "2 days · 6 sets")
+        XCTAssertEqual(book.following(on: monday[2])?.plan.id, copied)
+        XCTAssertEqual(book.following(on: monday[2])?.until, monday[6])
+        XCTAssertEqual(book.following(on: LocalDate.adding(days: 21))?.plan.id, first, "then back to yours")
+
+        let removed = try await core.remove(try XCTUnwrap(book.plan(first)), in: book, today: today)
+        book = try await core.book(today: today)
+        XCTAssertNil(book.plan(first))
+        for event in removed.reversed() { try await core.undo(event: event) }
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.following(on: today)?.plan.id, first)
+    }
+
+    func testWhatChangedReadsAsNamesAndNumbers() {
+        let names = ["back_squat": "Barbell Back Squat", "barbell_rdl": "Barbell Romanian Deadlift",
+                     "dumbbell_rdl": "Dumbbell Romanian Deadlift", "leg_press": "Leg Press", "curl": "Curl"]
+        func block(_ id: String, _ activity: String, rounds: Int, _ metrics: Metrics = ["reps": Measure(min: 5, max: 8)]) -> Block {
+            Block(id: "b" + id, rounds: rounds, efforts: [PlannedEffort(id: id, activityId: activity, metrics: metrics)])
+        }
+        func changes(_ after: [Block]) -> [[String]] {
+            PlanChange.between([block("1", "back_squat", rounds: 4), block("2", "barbell_rdl", rounds: 3)], after) { names[$0] ?? $0 }
+                .map { [$0.name, $0.detail] }
+        }
+        let squat = block("1", "back_squat", rounds: 4), hinge = block("2", "barbell_rdl", rounds: 3)
+        XCTAssertEqual(changes([squat, hinge]), [])
+        XCTAssertEqual(changes([block("1", "back_squat", rounds: 5), block("2", "dumbbell_rdl", rounds: 3)]),
+                       [["Barbell Back Squat", "4 → 5 sets"], ["Romanian Deadlift", "barbell → dumbbell"]])
+        XCTAssertEqual(changes([block("1", "leg_press", rounds: 4), hinge, block("3", "curl", rounds: 2)]),
+                       [["Barbell Back Squat", "→ Leg Press"], ["Curl", "added"]])
+        XCTAssertEqual(changes([hinge]), [["Barbell Back Squat", "removed"]])
+        XCTAssertEqual(changes([hinge, squat]), [["Order", "changed"]])
+        let heavy: Metrics = ["reps": Measure(min: 3, max: 5), "load": .exact(100, unit: "kg")]
+        XCTAssertEqual(changes([block("1", "back_squat", rounds: 4, heavy), hinge]), [["Barbell Back Squat", "5–8 → 3–5 reps"]],
+                       "a weight isn't a change to the plan")
+    }
+}

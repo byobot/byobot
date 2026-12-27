@@ -24,15 +24,16 @@ final class ProgressTests: XCTestCase {
     func testTheDemosLiftsReadAsTheirBestSetsAndWhatChanged() async throws {
         let progress = try await demo().strength(over: .quarter)
         let read = progress.exercises.map { "\($0.id): \($0.text.line), \($0.trend?.text ?? "")" }
-        XCTAssertEqual(read.prefix(7), [
+        XCTAssertEqual(read.prefix(9), [
             "barbell_back_squat: 77.5 kg × 5, 15 kg up", "barbell_romanian_deadlift: 57.5 kg × 8, 15 kg up",
-            "dumbbell_bench_press: 22 kg × 8, 4 kg up", "pull_up_overhand_grip: 8 reps, 2 reps up",
+            "dumbbell_bench_press: 22 kg × 8, 4 kg up", "dumbbell_curl: 14 kg × 6, Same",
+            "pull_up_overhand_grip: 8 reps, 2 reps up", "walking_lunge: 12 kg × 10, Same",
             "barbell_bent_over_row: 60 kg × 8, 10 kg up", "barbell_curl: 30 kg × 10, Same",
             "dumbbell_lateral_raise: 8 kg × 12, Same",
         ])
         let left = try XCTUnwrap(read.last)
         XCTAssertTrue(left.hasPrefix("barbell_standing_overhead_press: 40 kg × 6, Last done"), left)
-        XCTAssertEqual(progress.exercises.map(\.current), [true, true, true, true, true, true, true, false])
+        XCTAssertEqual(progress.exercises.map(\.current), Array(repeating: true, count: 9) + [false])
         XCTAssertEqual(progress.workouts.count, 24)
         XCTAssertEqual(progress.workouts.first?.duration, 50 * 60)
     }

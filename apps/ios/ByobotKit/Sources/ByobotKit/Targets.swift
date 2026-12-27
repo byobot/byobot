@@ -18,7 +18,7 @@ public struct TargetChange: Equatable, Sendable {
 /// A number of the plan to type over: an exercise's sets, a step's time, the rest between intervals.
 public struct TargetField: Identifiable, Equatable, Sendable {
     public enum Kind: String, Sendable {
-        case sets, intervals, reps, load, time, distance, target, pace, speed, incline, power, rest
+        case sets, intervals, reps, load, effort, time, distance, target, pace, speed, incline, power, rest
         case heartRate = "heart_rate"
     }
 
@@ -42,7 +42,7 @@ public struct TargetField: Identifiable, Equatable, Sendable {
 
     public var entry: Entry {
         switch kind {
-        case .sets, .intervals, .reps, .power, .heartRate: .whole
+        case .sets, .intervals, .reps, .effort, .power, .heartRate: .whole
         case .load, .distance, .speed, .incline: .decimal
         case .time, .target, .pace, .rest: .time
         }
@@ -77,7 +77,7 @@ public struct TargetField: Identifiable, Equatable, Sendable {
         let new: Measure
         switch kind {
         case .sets, .intervals: return nil
-        case .reps: new = .exact(typed.rounded())
+        case .reps, .effort: new = .exact(typed.rounded())
         case .load: new = .exact(typed, unit: measure?.unit ?? loadUnit)
         case .time, .rest: new = .exact(typed, unit: "s")
         case .distance: new = .exact(typed, unit: measure?.unit ?? "m")
@@ -91,7 +91,7 @@ public struct TargetField: Identifiable, Equatable, Sendable {
             let perHour = measure?.unit == "s/[mi_i]" || measure?.unit == "s/km" ? measure : .exact(0, unit: "s/km")
             new = (perHour ?? .exact(0, unit: "s/km")).centered(on: (3600 / typed).rounded())
         }
-        guard let code = kind.code, let spec = MetricRegistry.spec(code), typed > 0 || kind == .load || kind == .incline,
+        guard let code = kind.code, let spec = MetricRegistry.spec(code), typed > 0 || [.load, .effort, .incline].contains(kind),
               new.range.map({ spec.inBounds($0.lowerBound, unit: new.unit) && spec.inBounds($0.upperBound, unit: new.unit) })
                 == true else { return nil }
         return new
@@ -103,6 +103,7 @@ extension TargetField.Kind {
     var code: String? {
         switch self {
         case .sets, .intervals: nil
+        case .effort: "rir"
         case .time, .target: "duration"
         case .speed: "pace"
         default: rawValue
@@ -150,18 +151,23 @@ extension Workout {
             let label = effort.warmup == true ? "W" : side ?? (count > 1 ? "\(set)–\(set + count - 1)" : "\(set)")
             if effort.warmup != true { set += count }
             let alone = block.efforts.count == 1 || row.station.kind == .superset
+            let own = effort.metrics?["rest"]
+            let rest = effort.warmup == true ? [] : [TargetField(kind: .rest, part: own == nil ? block.id : effort.id,
+                                                                 measure: own ?? block.metrics?["rest"])]
             return TargetRow(id: effort.id, label: efforts.count > 1 ? label : nil,
-                             fields: (alone ? [roundsField(.sets, of: block)] : []) + targets(of: effort))
+                             fields: (alone ? [roundsField(.sets, of: block)] : []) + targets(of: effort) + rest)
         }
     }
 
-    /// A lift's or a drill's own numbers: its time, or its reps and its weight if it's loaded.
+    /// A lift's or a drill's own numbers: its time, or its reps and its weight if it's loaded. A plan holds no weights,
+    /// so there it's how hard the sets should feel.
     public func targets(of effort: PlannedEffort) -> [TargetField] {
         let planned = effort.metrics ?? [:]
         let field = { (kind: TargetField.Kind, code: String) in
             TargetField(kind: kind, part: effort.id, measure: planned[code])
         }
         if planned["duration"] != nil, planned["reps"] == nil { return [field(.time, "duration")] }
+        if place != nil { return [field(.reps, "reps")] + (effort.warmup == true ? [] : [field(.effort, "rir")]) }
         let loaded = planned["load"] != nil || activity(effort.activityId)?.defaultMetrics?.contains("load") == true
         return [field(.reps, "reps")] + (loaded ? [field(.load, "load")] : [])
     }
@@ -234,6 +240,6 @@ extension Workout {
 
     /// The unit its other weights are in.
     private var loadUnit: String {
-        session.blocks.flatMap(\.efforts).compactMap { $0.metrics?["load"]?.unit }.first ?? "kg"
+        session.blocks.flatMap(\.efforts).compactMap { $0.metrics?["load"]?.unit }.first ?? usualLoadUnit
     }
 }

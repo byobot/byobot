@@ -242,12 +242,12 @@ extension Metrics {
 
 extension Recap.Item {
     fileprivate init(_ sets: [Metrics], left: Int, id: String, name: String, last: LastTime?) {
-        self.init(id: id, name: name, done: Self.line(sets), left: left > 0 ? "\(left) set\(left == 1 ? "" : "s") left" : nil)
+        self.init(id: id, name: name, done: LastTime.line(sets), left: left > 0 ? "\(left) set\(left == 1 ? "" : "s") left" : nil)
         guard let last, !last.elsewhere else { return }
         if last.sets.isEmpty {
             change = sets.isEmpty ? nil : .new
         } else {
-            self.last = Self.dated(last, Self.line(last.sets))
+            self.last = last.line
             change = left > 0 || sets.isEmpty ? nil : Self.change(sets, last.sets)
         }
     }
@@ -280,7 +280,7 @@ extension Recap.Item {
         guard let metrics else { return }
         done = Self.steady(metrics)
         guard let before = last?.sets.first else { return }
-        self.last = last.flatMap { Self.dated($0, Self.steady(before)) }
+        self.last = last.flatMap { $0.dated(Self.steady(before)) }
         if let far = metrics.meters, let then = before.meters, abs(far - then) <= then / 100 {
             change = Self.faster(metrics.seconds, before.seconds)
         }
@@ -295,7 +295,7 @@ extension Recap.Item {
         let text = { (seconds: Double) in "\(CardioFormat.clock(seconds)) average" }
         done = average(sets).map(text)
         guard let last, let then = average(before) else { return }
-        self.last = Self.dated(last, text(then))
+        self.last = last.dated(text(then))
         if left == nil { change = Self.faster(average(sets), then) }
     }
 
@@ -311,9 +311,31 @@ extension Recap.Item {
         return now < then ? .up("\(seconds) faster") : .down("\(seconds) slower")
     }
 
+    /// A heavier top set, else more reps or time over the sets done both times, else more sets.
+    private static func change(_ now: [Metrics], _ then: [Metrics]) -> Recap.Change? {
+        let said = { (more: Bool, text: String) -> Recap.Change in more ? .up(text) : .down(text) }
+        let top = { (sets: [Metrics]) in sets.max { ($0.kilograms ?? 0) < ($1.kilograms ?? 0) }?["load"] }
+        if let load = top(now), let before = top(then), let a = load.bounds("load")?.lowerBound,
+           let b = before.bounds("load")?.lowerBound, abs(a - b) > 0.05 {
+            let own = abs(a - b) / (load.unit.flatMap { MetricRegistry.spec("load")?.factors[$0] } ?? 1)
+            return said(a > b, Measure.exact((own * 10).rounded() / 10, unit: load.unit).display)
+        }
+        let more = zip(now, then).reduce(0) { $0 + $1.0.amount - $1.1.amount }
+        if more != 0 {
+            let amount = Int(capped: abs(more))
+            return said(more > 0, now[0]["reps"] == nil ? "\(amount) s" : "\(amount) rep\(amount == 1 ? "" : "s")")
+        }
+        let sets = now.count - then.count
+        return sets == 0 ? nil : said(sets > 0, "\(abs(sets)) set\(abs(sets) == 1 ? "" : "s")")
+    }
+}
+
+extension LastTime {
     /// `Dec 17 · 135 kg × 5, 5, 5`.
-    private static func dated(_ last: LastTime, _ text: String?) -> String? {
-        let day = last.date.flatMap { LocalDate.date($0) }?.formatted(.dateTime.month(.abbreviated).day())
+    var line: String? { dated(Self.line(sets)) }
+
+    func dated(_ text: String?) -> String? {
+        let day = date.flatMap { LocalDate.date($0) }?.formatted(.dateTime.month(.abbreviated).day())
         return [day, text].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -338,23 +360,5 @@ extension Recap.Item {
             if let load = run.load { return "\(load) × \(list)" }
             return run.sets[0]["reps"] == nil ? list : "\(list) reps"
         }.joined(separator: " · ")
-    }
-
-    /// A heavier top set, else more reps or time over the sets done both times, else more sets.
-    private static func change(_ now: [Metrics], _ then: [Metrics]) -> Recap.Change? {
-        let said = { (more: Bool, text: String) -> Recap.Change in more ? .up(text) : .down(text) }
-        let top = { (sets: [Metrics]) in sets.max { ($0.kilograms ?? 0) < ($1.kilograms ?? 0) }?["load"] }
-        if let load = top(now), let before = top(then), let a = load.bounds("load")?.lowerBound,
-           let b = before.bounds("load")?.lowerBound, abs(a - b) > 0.05 {
-            let own = abs(a - b) / (load.unit.flatMap { MetricRegistry.spec("load")?.factors[$0] } ?? 1)
-            return said(a > b, Measure.exact((own * 10).rounded() / 10, unit: load.unit).display)
-        }
-        let more = zip(now, then).reduce(0) { $0 + $1.0.amount - $1.1.amount }
-        if more != 0 {
-            let amount = Int(capped: abs(more))
-            return said(more > 0, now[0]["reps"] == nil ? "\(amount) s" : "\(amount) rep\(amount == 1 ? "" : "s")")
-        }
-        let sets = now.count - then.count
-        return sets == 0 ? nil : said(sets > 0, "\(abs(sets)) set\(abs(sets) == 1 ? "" : "s")")
     }
 }

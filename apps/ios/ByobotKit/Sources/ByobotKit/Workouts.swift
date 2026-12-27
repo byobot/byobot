@@ -74,8 +74,8 @@ public struct DoneActivity: Decodable, Equatable, Sendable {
 
 /// Each workout you can start, once.
 public struct Workouts: Equatable, Sendable {
-    /// Your plan's coming ones by day, then those you did, newest first, then the kinds of cardio you haven't done. With
-    /// no strength among them yet, a few lifts to begin with end the list.
+    /// Your plan's in the week ahead by day, then those you did, newest first, then the kinds of cardio you haven't done.
+    /// With no strength among them yet, a few lifts to begin with end the list.
     public private(set) var all: [KnownWorkout] = []
 
     static let firstLifts = ["barbell_back_squat", "barbell_bench_press", "cable_wide_grip_lat_pulldown",
@@ -95,8 +95,9 @@ public struct Workouts: Equatable, Sendable {
             all.append(KnownWorkout(kind: kind, name: name, detail: detail ?? ids.map(book.name(of:)).joined(separator: ", "),
                                     activityIds: ids, isCardio: book.isCardio(ids), day: day))
         }
+        let week = LocalDate.adding(days: 6, to: LocalDate.date(today) ?? Date())
         for session in book.plannedSessions
-        where session.planId != nil && session.day > today && session.status != .cancelled && session.status != .skipped {
+        where session.planId != nil && session.day > today && session.day <= week && session.isOn {
             let ids = session.blocks.flatMap(\.efforts).filter { $0.warmup != true }.map(\.activityId).uniqued
             let main = book.isCardio(ids) ? book.workout(session).cardio.flatMap(\.parts).first { !$0.steps[0].slot.isWarmup } : nil
             add(.planned(session.id), session.name, plan: session.planId, ids, day: session.day,
