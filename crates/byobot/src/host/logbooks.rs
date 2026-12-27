@@ -12,7 +12,7 @@ use byobot_core::table::{Key, Place};
 use serde_json::{Value, json};
 
 use super::accounts::{Caller, Gives, Link, Opens, private, secret};
-use super::email::Sealed;
+use super::email::{Address, Sealed};
 use super::{ACCOUNT_BYTES, Host, READS};
 use crate::home::{Home, LOCKED};
 use crate::owner::Opened;
@@ -125,7 +125,7 @@ fn delete(path: &Path) {
 }
 
 impl Host {
-    fn folder(&self, account: &str) -> PathBuf {
+    pub(super) fn folder(&self, account: &str) -> PathBuf {
         Home::named(&self.root, account).dir
     }
 
@@ -135,25 +135,32 @@ impl Host {
     }
 
     /// Spend a link for the sign-in key its page showed. A new account's logbook is made here, or the one its profile
-    /// already holds is locked, but not before its person confirmed an email address on a server that asks for one. A
-    /// fresh start copies the logbook to a new file under a new key and signs out every app.
-    pub(super) fn join(&self, code: &str, link: &Link, sign_in_key: &str) -> Result<(), Error> {
-        let dir = self.folder(&link.account);
+    /// already holds is locked, and the `email` it came with is kept. A fresh start copies the logbook to a new file under
+    /// a new key and signs out every app.
+    pub(super) fn join(
+        &self,
+        code: &str,
+        link: &Link,
+        sign_in_key: &str,
+        email: Option<&Address>,
+    ) -> Result<(), Error> {
+        let account = link.account()?;
+        let dir = self.folder(account);
         let accept =
             |opens: &Opens, email: Option<&Sealed>| self.accounts(|a| a.accept(code, link, sign_in_key, opens, email));
         if let (Gives::Again, Some(opens)) = (link.gives, &link.opens) {
             return accept(opens, None);
         }
         let new = Opens { file: new_file()?, key: Key::random()? };
-        let email = match link.gives {
-            Gives::First => self.confirmed_email(code, &link.account, &new.key)?,
-            Gives::Again | Gives::Fresh => None,
-        };
-        let to = self.place(&link.account, &new);
+        let email = email
+            .zip(self.asks.as_ref())
+            .map(|(address, asks)| Sealed::new(address, false, account, &asks.lock, &new.key))
+            .transpose()?;
+        let to = self.place(account, &new);
         let _alone = alone(&dir, WAIT)?;
         let plain = dir.join("byobot.db");
         let made = match &link.opens {
-            Some(old) => there(&self.place(&link.account, old)).and_then(|s| s.copy(&to)),
+            Some(old) => there(&self.place(account, old)).and_then(|s| s.copy(&to)),
             None if plain.is_file() => table::open(&plain).and_then(|s| s.copy(&to)),
             None => table::open(to.as_ref()).map(drop),
         };
@@ -162,9 +169,8 @@ impl Host {
             delete(&to.path);
             return Err(e);
         }
-        self.confirming.forget(code);
         match &link.opens {
-            Some(old) => self.end(&link.account, old),
+            Some(old) => self.end(account, old),
             None if plain.is_file() => {
                 Whoop::new(&dir).seal(&dir, &new.key)?;
                 delete(&plain);
@@ -288,9 +294,9 @@ mod tests {
         let caller = person(&t.0, "guest");
         let code = t.0.accounts(|a| a.key_link(&caller, Gives::Fresh)).unwrap().0;
         let link = t.0.accounts(|a| a.linked(&code)).unwrap().unwrap();
-        t.0.join(&code, &link, "new-1").unwrap();
+        t.0.join(&code, &link, "new-1", None).unwrap();
         let after = kept(&t.0, "guest");
-        assert!(t.0.join(&code, &link, "new-2").is_err());
+        assert!(t.0.join(&code, &link, "new-2", None).is_err());
         assert_eq!(kept(&t.0, "guest"), after);
         assert!(t.0.accounts(|a| a.sign_in("guest", "new-1")).unwrap().is_some());
     }
@@ -303,7 +309,7 @@ mod tests {
         log(&mut open(&before).unwrap().store, "example_gym").unwrap();
         let code = t.0.accounts(|a| a.key_link(&caller, Gives::Fresh)).unwrap().0;
         let link = t.0.accounts(|a| a.linked(&code)).unwrap().unwrap();
-        t.0.join(&code, &link, "new-1").unwrap();
+        t.0.join(&code, &link, "new-1", None).unwrap();
         let (opens, _) = t.0.accounts(|a| a.sign_in("guest", "new-1")).unwrap().unwrap();
         let now = t.0.place("guest", &opens);
         assert_eq!(open(&now).unwrap().store.records("location").unwrap().len(), 1);

@@ -70,6 +70,8 @@ pub struct Host {
     /// How the server asks people for an email address, once its owner set that up.
     asks: Option<Asks>,
     confirming: Confirming,
+    /// Usernames tried on each invite, so one can't be used to list who's here.
+    picks: Tries,
     /// Where the byobot app comes from, which an invite's page offers first.
     app: Option<AppLink>,
     /// The server's WHOOP app, which every account connects through, once its admin set one.
@@ -163,6 +165,7 @@ impl Host {
             forms: Zeroizing::new(accounts::secret()?),
             asks,
             confirming: Confirming::new(),
+            picks: Tries::new("usernames tried on an invite", 100, 15),
             app,
             whoop,
             whoop_at: Box::new(Whoop::sealed),
@@ -212,13 +215,21 @@ impl Host {
         self.accounts(|a| set_name(a, name))
     }
 
-    /// The admin invites a person from the byobot app to a new account: the link that gives its sign-in key.
-    pub fn invite(&self, caller: &Caller, account: &str) -> Result<Value, Error> {
+    /// The admin invites someone from the byobot app: the link that lets them join.
+    pub fn invite(&self, caller: &Caller) -> Result<Value, Error> {
         self.admin_only(caller)?;
-        if !crate::home::valid_profile(account) {
-            return Err(Error::Invalid("a username is 1 to 40 lowercase letters, digits and underscores".into()));
-        }
-        Ok(link(&self.url, account, self.accounts(|a| a.invite(account))?))
+        Ok(invitation(&self.url, self.accounts(|a| a.invite(None))?))
+    }
+
+    /// The invites that wait to be used, and who joined from one, for the admin.
+    pub fn invites(&self, caller: &Caller) -> Result<Value, Error> {
+        self.admin_only(caller)?;
+        self.accounts(|a| a.invites())
+    }
+
+    pub fn cancel_invite(&self, caller: &Caller, id: &str) -> Result<Value, Error> {
+        self.admin_only(caller)?;
+        self.accounts(|a| cancel(a, id))
     }
 
     fn accounts<T>(&self, f: impl FnOnce(&mut Accounts) -> Result<T, Error>) -> Result<T, Error> {
@@ -315,19 +326,43 @@ fn host_db(home: &Home) -> Result<Accounts, Error> {
     Accounts::open(&home.root.join("host.db"))
 }
 
-/// A link that gives a new account its sign-in key, for `byobot account invite`. A logbook already in its profile is
-/// locked once it's used.
+/// A link that lets someone new join, for `byobot account invite`. With a named profile, it's for whoever keeps the
+/// logbook there: they join with its name, and it's locked once they do.
 pub fn invite(home: &Home) -> Result<Value, Error> {
-    let account = account(home)?;
     let mut db = host_db(home)?;
+    if let Some(name) = &home.profile {
+        if db.joined(name)? {
+            return Err(Error::Conflict(format!(
+                "{name} already has a sign-in key, and only {name} can make a new one, from the byobot app"
+            )));
+        }
+        if !home.dir.is_dir() {
+            return Err(Error::NotFound(format!(
+                "no profile {name}; leave out --profile, and whoever you invite picks a username"
+            )));
+        }
+    }
     let url = db.setting("url")?.ok_or_else(|| {
         Error::Invalid("start the server once with `byobot host --url ...`, so invites know its address".into())
     })?;
-    Ok(link(&url, account, db.invite(account)?))
+    Ok(invitation(&url, db.invite(home.profile.as_deref())?))
 }
 
-fn link(url: &str, account: &str, (code, expires_at): (String, i64)) -> Value {
-    json!({"account": account, "link": format!("{url}/invite/{code}"), "expires_at": accounts::when(expires_at)})
+fn invitation(url: &str, (code, expires_at): (String, i64)) -> Value {
+    json!({"id": accounts::invite_id(&code), "link": format!("{url}/invite/{code}"),
+        "expires_at": accounts::when(expires_at)})
+}
+
+/// End an invite nobody used, for `byobot account cancel_invite`.
+pub fn cancel_invite(home: &Home, id: &str) -> Result<Value, Error> {
+    cancel(&host_db(home)?, id)
+}
+
+fn cancel(db: &Accounts, id: &str) -> Result<Value, Error> {
+    if !db.cancel_invite(id)? {
+        return Err(Error::NotFound("no such invite waits; it may have been used, canceled or expired".into()));
+    }
+    Ok(json!({"canceled": id}))
 }
 
 /// Make the account the server's admin, the one who invites people from the byobot app. There is one admin.
@@ -335,7 +370,7 @@ pub fn make_admin(home: &Home) -> Result<Value, Error> {
     let account = account(home)?;
     let db = host_db(home)?;
     if !db.joined(account)? {
-        return Err(Error::Invalid(format!("{account} hasn't used its invite yet; make it the admin after that")));
+        return Err(Error::Invalid(format!("{account} hasn't joined yet; make them the admin after that")));
     }
     db.set_setting("admin", account)?;
     Ok(json!({"admin": account}))
@@ -356,12 +391,11 @@ fn set_name(db: &Accounts, name: &str) -> Result<Value, Error> {
     Ok(json!({"server_name": db.server_name()?}))
 }
 
-/// Every account on this home's server: each named profile, and anyone invited who hasn't joined yet.
+/// Every account on this home's server, each named profile among them, and the invites that wait to be used.
 pub fn list(home: &Home) -> Result<Value, Error> {
     let db = host_db(home)?;
     let admin = db.admin()?;
     let mut names = db.names()?;
-    names.extend(db.invited()?);
     names.extend(crate::home::profiles(&home.root));
     names.sort();
     names.dedup();
@@ -372,7 +406,7 @@ pub fn list(home: &Home) -> Result<Value, Error> {
                 "admin": admin.as_deref() == Some(n)}))
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    Ok(json!({"accounts": accounts}))
+    Ok(json!({"accounts": accounts, "invites": db.invites()?["open"]}))
 }
 
 /// Remove an account for good, once `confirm` says so: its approvals and sign-in key, and its profile with the logbook.
@@ -380,7 +414,7 @@ pub fn list(home: &Home) -> Result<Value, Error> {
 pub fn remove(home: &Home, confirm: impl FnOnce(&str) -> Result<bool, Error>) -> Result<Value, Error> {
     let account = account(home)?;
     let mut db = host_db(home)?;
-    if !home.dir.is_dir() && !db.joined(account)? && !db.invited()?.iter().any(|n| n == account) {
+    if !home.dir.is_dir() && !db.joined(account)? {
         return Err(Error::NotFound(format!("no account {account}; `byobot account list` shows them")));
     }
     let _held = hold(&home.root)?
@@ -452,7 +486,7 @@ pub mod tests {
         }
     }
 
-    use accounts::tests::{KEY, join};
+    use accounts::tests::{KEY, invited, join};
 
     /// `account` on `host`, joined with the sign-in key `KEY`, and its phone.
     pub fn person(host: &Host, account: &str) -> Caller {
@@ -462,9 +496,8 @@ pub mod tests {
     /// An app of `account`'s, which joins if it hasn't, and its access token.
     pub fn approved(host: &Host, account: &str, access: Access) -> (Caller, String) {
         if !host.accounts(|a| a.joined(account)).unwrap() {
-            let code = host.accounts(|a| a.invite(account)).unwrap().0;
-            let link = host.accounts(|a| a.linked(&code)).unwrap().unwrap();
-            host.join(&code, &link, KEY).unwrap();
+            let (code, link) = host.accounts(|a| Ok(invited(a, account))).unwrap();
+            host.join(&code, &link, KEY, None).unwrap();
         }
         let verifier = "a-verifier-of-at-least-forty-three-characters-long";
         let challenge = data_encoding::BASE64URL_NOPAD.encode(&<sha2::Sha256 as sha2::Digest>::digest(verifier));
@@ -491,16 +524,21 @@ pub mod tests {
         let root = Root::new();
         let home = guest(&root);
         Home::named(&root.0, "other").open(true).unwrap();
-        host_db(&home).unwrap().invite("unopened").unwrap();
+        host_db(&home).unwrap().set_setting("url", "https://byobot.example.com").unwrap();
+        let waiting = invite(&Home { root: root.0.clone(), dir: root.0.clone(), profile: None }).unwrap();
         assert!(make_admin(&Home::named(&root.0, "other")).is_err(), "hasn't joined yet");
         make_admin(&home).unwrap();
         let listed = list(&home).unwrap();
         assert_eq!(
             listed,
             json!({"accounts": [{"account": "guest", "joined": true, "apps": 0, "admin": true},
-                {"account": "other", "joined": false, "apps": 0, "admin": false},
-                {"account": "unopened", "joined": false, "apps": 0, "admin": false}]})
+                {"account": "other", "joined": false, "apps": 0, "admin": false}],
+                "invites": [{"id": waiting["id"], "made_at": listed["invites"][0]["made_at"],
+                    "expires_at": waiting["expires_at"], "username": null}]})
         );
+        cancel_invite(&home, waiting["id"].as_str().unwrap()).unwrap();
+        assert_eq!(list(&home).unwrap()["invites"], json!([]));
+        assert!(matches!(cancel_invite(&home, waiting["id"].as_str().unwrap()), Err(Error::NotFound(_))));
     }
 
     #[test]
@@ -528,15 +566,25 @@ pub mod tests {
     }
 
     #[test]
-    fn an_account_with_only_a_profile_or_only_an_invite_is_removed() {
+    fn an_account_with_only_a_profile_is_removed() {
         let root = Root::new();
         let profile = Home::named(&root.0, "profile_only");
         profile.open(true).unwrap();
-        let unopened = Home::named(&root.0, "unopened");
-        host_db(&unopened).unwrap().invite("unopened").unwrap();
         assert_eq!(remove(&profile, |_| Ok(true)).unwrap()["removed"], "profile_only");
-        assert_eq!(remove(&unopened, |_| Ok(true)).unwrap()["removed"], "unopened");
-        assert_eq!(list(&profile).unwrap(), json!({"accounts": []}));
+        assert_eq!(list(&profile).unwrap(), json!({"accounts": [], "invites": []}));
+    }
+
+    #[test]
+    fn an_invite_names_only_a_profile_that_is_there_and_hasnt_joined() {
+        let root = Root::new();
+        let home = guest(&root);
+        host_db(&home).unwrap().set_setting("url", "https://byobot.example.com").unwrap();
+        assert!(matches!(invite(&home), Err(Error::Conflict(_))), "nobody else replaces a key");
+        assert!(matches!(invite(&Home::named(&root.0, "nobody")), Err(Error::NotFound(_))));
+        let other = Home::named(&root.0, "other");
+        other.open(true).unwrap();
+        invite(&other).unwrap();
+        assert_eq!(list(&other).unwrap()["invites"][0]["username"], "other");
     }
 
     #[test]

@@ -48,12 +48,29 @@ pub struct Sealed {
     pub lock: NoticeLock,
     pub notice: Vec<u8>,
     pub own: Vec<u8>,
+    /// Whether its person typed back a code sent there.
+    pub confirmed: bool,
 }
 
 impl Sealed {
-    pub fn new(address: &Address, account: &str, lock: &NoticeLock, key: &Key) -> Result<Sealed, Error> {
-        Ok(Sealed { lock: lock.clone(), notice: lock.seal(address, account)?, own: own(address, account, key)? })
+    pub fn new(
+        address: &Address,
+        confirmed: bool,
+        account: &str,
+        lock: &NoticeLock,
+        key: &Key,
+    ) -> Result<Sealed, Error> {
+        let (notice, own) = (lock.seal(address, account)?, own(address, account, key)?);
+        Ok(Sealed { lock: lock.clone(), notice, own, confirmed })
     }
+}
+
+/// An account's address as its own logbook key opens it, and the notice lock it was sealed to.
+#[derive(Debug)]
+pub struct Own {
+    pub address: Address,
+    pub confirmed: bool,
+    pub lock: Option<NoticeLock>,
 }
 
 /// `address` as only the account's logbook key opens it.
@@ -196,7 +213,7 @@ mod tests {
         let lock = NoticeKey::read("example").unwrap().lock();
         let key = Key::random().unwrap();
         let (short, long) = (address("a@example.com"), address("a.much.longer.name@mail.example.com"));
-        let sealed = |a: &Address| Sealed::new(a, "sam", &lock, &key).unwrap();
+        let sealed = |a: &Address| Sealed::new(a, false, "sam", &lock, &key).unwrap();
         let (one, two, other) = (sealed(&short), sealed(&short), sealed(&long));
         assert!(one.notice != two.notice && one.own != two.own);
         assert_eq!((one.notice.len(), one.own.len()), (other.notice.len(), other.own.len()));

@@ -57,22 +57,36 @@ pub fn send(
     let key = NoticeKey::read(&ask()?)?;
     let mut everyone = host_db(home)?.emails(&key)?;
     if let Some(only) = &home.profile {
-        everyone.retain(|(name, _)| name == only);
+        everyone.retain(|(name, ..)| name == only);
     }
-    let (reached, unreached): (Vec<_>, Vec<_>) = everyone.into_iter().partition(|(_, address)| address.is_some());
-    let unreached: Vec<String> = unreached.into_iter().map(|(name, _)| name).collect();
-    let to: Vec<(String, Address)> = reached.into_iter().filter_map(|(name, a)| Some((name, a?))).collect();
+    let (mut to, mut unreached): (Vec<(String, Address)>, Vec<String>) = (vec![], vec![]);
+    let mut unconfirmed = vec![];
+    for (name, address, confirmed) in everyone {
+        let Some(address) = address else {
+            unreached.push(name);
+            continue;
+        };
+        if !confirmed {
+            unconfirmed.push(name.clone());
+        }
+        to.push((name, address));
+    }
     if to.is_empty() {
         return Err(Error::NotFound("this key opens no address here, so there's nobody to write to".into()));
     }
     let names: Vec<&str> = to.iter().map(|(name, _)| name.as_str()).collect();
-    let missing = if unreached.is_empty() { String::new() } else { format!("No address: {}\n", unreached.join(", ")) };
+    let line = |what: &str, names: &[String]| match names {
+        [] => String::new(),
+        names => format!("{what}: {}\n", names.join(", ")),
+    };
     let shown = format!(
-        "Subject: {}\n\n{}\nTo {}: {}\n{missing}",
+        "Subject: {}\n\n{}\nTo {}: {}\n{}{}",
         notice.subject,
         notice.text,
         people(to.len()),
-        names.join(", ")
+        names.join(", "),
+        line("Of those, not confirmed", &unconfirmed),
+        line("No address", &unreached),
     );
     if !confirm(&shown)? {
         return Err(Error::Invalid("nothing was sent".into()));
@@ -118,7 +132,8 @@ mod tests {
                 let opens = join(&mut db, name, name);
                 if let Some(address) = address {
                     let address = Address::parse(address).unwrap();
-                    db.set_email(name, &Sealed::new(&address, name, &lock, &opens.key).unwrap()).unwrap();
+                    db.set_email(name, &Sealed::new(&address, name == "sam", name, &lock, &opens.key).unwrap())
+                        .unwrap();
                 }
             }
             let file = home.root.join("notice.txt");
@@ -136,6 +151,8 @@ mod tests {
                 |shown| {
                     assert!(shown.starts_with("Subject: Someone got into the byobot server\n\nHere is"), "{shown}");
                     assert!(!shown.contains('@'), "{shown}");
+                    let who = "To 2 people: alex, sam\nOf those, not confirmed: alex\nNo address: robin\n";
+                    assert!(self.home.profile.is_some() || shown.ends_with(who), "{shown}");
                     Ok(yes)
                 },
             )

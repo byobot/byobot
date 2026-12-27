@@ -6,7 +6,8 @@
 // sync a whole copy (2). Refresh tokens rotate: a spent one presented again revokes the grant, since only a copy of it
 // could be presented again. The one exception is an app whose answer was lost: within a day of spending a token, and
 // while the pair it got for it is untouched, the token gets a new pair once more, and the untouched pair ends.
-// The server's owner, and its admin from their phone, invite people only to new accounts, so neither can replace a
+// The server's owner, and its admin from their phone, invite people, and whoever opens the invite picks a username nobody
+// has. It's held for that invite, so only new accounts come from one and neither the owner nor the admin can replace a
 // sign-in key. A person's own phone makes a link to a new sign-in key: the old one still works for a week and can cancel
 // it. Or it makes a link to start fresh, which ends every app and locks the store with a new key. It can also delete the
 // account: the store, its keys and links go, every app is signed out, and the name can be invited again. And it can change
@@ -47,6 +48,7 @@ module access {
     old: str -> int,
     lock: str -> int,
     // `by` is the grant an app made the link with, or 0 for the server's owner.
+    // `account` is "" on an invite until its person picks one.
     invites: int -> { account: str, used: bool, by: int, gives: int },
     accepted: int -> int,
     // Accounts whose sign-in key a link replaced that no signed-in phone of theirs made.
@@ -114,14 +116,25 @@ module access {
 
   def liveOf(a: str): Set[int] = s.grants.keys().filter(g => s.grants.get(g).account == a and s.grants.get(g).live)
 
-  // The server's owner makes a link to a new account.
-  action invite(a: str): bool = all {
+  // The server's owner makes a link for someone new.
+  action invite: bool = all {
     s.next <= IDS,
-    s.key.get(a) == 0 or BUG == "takeover",
-    s' = { ...s, invites: s.invites.put(s.next, { account: a, used: false, by: 0, gives: FIRST }), next: s.next + 1 },
+    s' = { ...s, invites: s.invites.put(s.next, { account: "", used: false, by: 0, gives: FIRST }), next: s.next + 1 },
   }
 
-  // An app makes a link with access token `t`: the admin's phone to a new account, and a person's own phone to a new
+  // Someone opens an invite and picks a username, in place of any they picked before.
+  action pick(i: int, a: str): bool = all {
+    val link = s.invites.get(i)
+    all {
+      link.gives == FIRST,
+      not(link.used),
+      s.key.get(a) == 0 or BUG == "takeover",
+      s.invites.keys().forall(j => j == i or s.invites.get(j).used or s.invites.get(j).account != a) or BUG == "hold",
+      s' = { ...s, invites: s.invites.set(i, { ...link, account: a }) },
+    },
+  }
+
+  // An app makes a link with access token `t`: the admin's phone for someone new, and a person's own phone to a new
   // sign-in key or a fresh start for its own account.
   action appInvite(t: int, a: str, gives: int): bool = all {
     s.next <= IDS,
@@ -132,7 +145,7 @@ module access {
       not(tok.spent),
       g.live,
       g.reach == 2 or BUG == "assistant",
-      if (gives == FIRST) and { g.account == ADMIN or BUG == "admin", s.key.get(a) == 0 or BUG == "takeover" }
+      if (gives == FIRST) and { a == "", g.account == ADMIN or BUG == "admin" }
       else and { g.account == a or BUG == "another", tok.opens == s.lock.get(a) },
       s' = { ...s, invites: s.invites.put(s.next, { account: a, used: false, by: tok.grant, gives: gives }), next: s.next + 1 },
     },
@@ -142,6 +155,7 @@ module access {
   // fresh start asks for sign-in key `k` first: the account's own, or the one that can still cancel a new one.
   action accept(i: int, k: int): bool = all {
     s.next <= IDS,
+    s.invites.get(i).account != "",
     val link = s.invites.get(i)
     val a = link.account
     val had = s.key.get(a)
@@ -331,9 +345,10 @@ module access {
     },
   }
 
-  action inviteAny = {
+  action pickAny = {
+    nondet i = s.invites.keys().oneOf()
     nondet a = ACCOUNTS.oneOf()
-    invite(a)
+    all { s.invites.keys().size() > 0, pick(i, a) }
   }
   action appInviteAny = {
     val held = s.tokens.keys().filter(t => not(s.tokens.get(t).refresh))
@@ -342,12 +357,13 @@ module access {
     nondet gives = Set(FIRST, AGAIN, FRESH).oneOf()
     nondet mine = Set(false, true).oneOf()
     all { held.size() > 0,
-      appInvite(t, if (mine and gives != FIRST) s.grants.get(s.tokens.get(t).grant).account else a, gives) }
+      appInvite(t, if (gives == FIRST) "" else if (mine) s.grants.get(s.tokens.get(t).grant).account else a, gives) }
   }
   action acceptAny = {
     nondet unused = Set(false, true).oneOf()
     nondet i = s.invites.keys().filter(i => not(unused and s.invites.get(i).used)).oneOf()
-    val a = if (s.invites.keys().contains(i)) s.invites.get(i).account else ADMIN
+    val picked = if (s.invites.keys().contains(i)) s.invites.get(i).account else ""
+    val a = if (picked == "") ADMIN else picked
     nondet k = Set(0, s.key.get(a), s.old.get(a)).oneOf()
     all { s.invites.keys().size() > 0, accept(i, k) }
   }
@@ -418,13 +434,19 @@ module access {
     all { held.size() > 0, setEmail(t, a) }
   }
 
-  action step = any { inviteAny, appInviteAny, acceptAny, weekAny, cancelAny, forgeAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny, deleteAny, setEmailAny,
+  action step = any { invite, pickAny, appInviteAny, acceptAny, weekAny, cancelAny, forgeAny, approveAny, exchangeAny, refreshAny, waitAny, useAny, signOutAny, revokeAny, deleteAny, setEmailAny,
     s' = s }
 
   // ---- rules
 
   // A link gives a sign-in key once.
   val invitesOnce = s.accepted.keys().forall(i => s.accepted.get(i) <= 1)
+
+  // A username is held for one invite at a time, so what shows as free stays free until its person joins.
+  val heldOnce = s.invites.keys().forall(i => s.invites.keys().forall(j =>
+    val a = s.invites.get(i).account
+    i == j or a == "" or a != s.invites.get(j).account or s.invites.get(i).gives != FIRST
+      or s.invites.get(j).gives != FIRST or s.invites.get(i).used or s.invites.get(j).used))
 
   // An app makes a link only from a phone: the admin's to a new account, anyone's to their own.
   val phonesInvite = s.invites.keys().forall(i =>
@@ -479,7 +501,7 @@ module access {
   // A store opens only for a token that holds its key, never for one the server's owner made up.
   val storesLocked = s.uses.forall(u => u.opened)
 
-  val rules = invitesOnce and phonesInvite and keysStay and weekKept and personApproves and canceledStays and phonesDelete and phonesSetEmail and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
+  val rules = invitesOnce and heldOnce and phonesInvite and keysStay and weekKept and personApproves and canceledStays and phonesDelete and phonesSetEmail and codesOnce and tokensStay and endsStick and oneRefresh and syncNative and storesApart
     and reachGranted and removedStaysOut and storesLocked
 }
 

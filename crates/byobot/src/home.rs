@@ -84,8 +84,11 @@ pub fn profiles(root: &Path) -> Vec<String> {
     names
 }
 
+pub const LONGEST_PROFILE: usize = 40;
+
 pub fn valid_profile(name: &str) -> bool {
-    (1..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    (1..=LONGEST_PROFILE).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 fn env(name: &str) -> Option<String> {

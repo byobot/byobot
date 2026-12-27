@@ -37,6 +37,7 @@ module cancel { import access(BUG = "cancel", IDS = 16).* from "./access" }
 module open { import access(BUG = "open", IDS = 16).* from "./access" }
 module admin { import access(BUG = "admin", IDS = 16).* from "./access" }
 module assistant { import access(BUG = "assistant", IDS = 16).* from "./access" }
+module hold { import access(BUG = "hold", IDS = 16).* from "./access" }
 module takeover { import access(BUG = "takeover", IDS = 16).* from "./access" }
 module stale { import access(BUG = "stale", IDS = 16).* from "./access" }
 module ghost { import access(BUG = "ghost", IDS = 16).* from "./access" }
