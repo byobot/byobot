@@ -12,11 +12,12 @@
 mod support;
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use byobot_core::table::{self, Applied, BATCH, Store, apply, ingest_samples, request, start_over};
@@ -45,6 +46,24 @@ impl Server {
     }
 
     fn at(home: &Home, port: u16) -> Server {
+        Server::with(home, port, &[])
+    }
+
+    /// A server that asks for email and sends it to `postbox`.
+    fn asking(home: &Home, postbox: &Postbox) -> Server {
+        let lock = home.ok(&["server", "notice_key"])["notice_lock"].as_str().unwrap().to_string();
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let settings = [
+            ("BYOBOT_MAIL_SERVER", postbox.at.as_str()),
+            ("BYOBOT_MAIL_USERNAME", "example"),
+            ("BYOBOT_MAIL_PASSWORD", "example-password"),
+            ("BYOBOT_MAIL_FROM", "byobot <hello@byobot.example.com>"),
+            ("BYOBOT_NOTICE_LOCK", &lock),
+        ];
+        Server::with(home, port, &settings)
+    }
+
+    fn with(home: &Home, port: u16, settings: &[(&str, &str)]) -> Server {
         let url = format!("http://127.0.0.1:{port}");
         std::fs::create_dir_all(&home.0).unwrap();
         let log = std::fs::File::create(home.0.join("host.log")).unwrap();
@@ -54,6 +73,7 @@ impl Server {
             .env("BYOBOT_WHOOP_CLIENT_ID", "example-client")
             .env("BYOBOT_WHOOP_CLIENT_SECRET", "example-secret")
             .env("ALL_PROXY", "http://127.0.0.1:9")
+            .envs(settings.iter().copied())
             .stdout(Stdio::null())
             .stderr(log)
             .spawn()
@@ -161,6 +181,59 @@ impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// A mail service on this machine that takes every message and hands each one over.
+struct Postbox {
+    at: String,
+    messages: Receiver<String>,
+}
+
+impl Postbox {
+    fn new() -> Postbox {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap().to_string();
+        let (took, messages) = channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                let mut say = stream.try_clone().unwrap();
+                let (mut message, mut inside) = (String::new(), false);
+                say.write_all(b"220 ready\r\n").unwrap();
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    if inside && line != "." {
+                        message += &format!("{line}\n");
+                        continue;
+                    }
+                    if inside {
+                        let _ = took.send(std::mem::take(&mut message));
+                    }
+                    inside = line == "DATA";
+                    let answer = match line.split(' ').next().unwrap() {
+                        "DATA" => "354 go on",
+                        "EHLO" => "250 AUTH PLAIN",
+                        "AUTH" => "235 in",
+                        "QUIT" => "221 bye",
+                        _ => "250 ok",
+                    };
+                    if say.write_all(format!("{answer}\r\n").as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        Postbox { at, messages }
+    }
+
+    /// The next message, and the code in its subject if it has one.
+    fn next(&self) -> (String, String) {
+        let message = self.messages.recv_timeout(Duration::from_secs(10)).unwrap();
+        let code = between(&message, "Subject: ", " ").to_string();
+        (message, code)
+    }
+
+    fn empty(&self) -> bool {
+        self.messages.try_recv().is_err()
     }
 }
 
@@ -1505,8 +1578,8 @@ fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
         server.read("/account", token(&phone)),
         (
             200,
-            json!({"account": "guest", "admin": true, "server_name": null, "whoop": "not_connected",
-                "sign_in_key_replaced_at": null})
+            json!({"account": "guest", "admin": true, "server_name": null,
+                "email": {"asked": false, "address": null}, "whoop": "not_connected", "sign_in_key_replaced_at": null})
         )
     );
     assert_eq!(server.read("/account", token(&other_phone)).1["admin"], false);
@@ -1823,4 +1896,95 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     assert_eq!(open, 1, "an account has one link at a time");
     assert_eq!(server.get(theirs).0, 200, "and never pushes out another's");
     assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "the server is well");
+}
+
+#[test]
+fn a_server_that_asks_for_email_gives_a_key_only_once_the_address_is_confirmed() {
+    let (home, postbox) = (Home::new(), Postbox::new());
+    let server = Server::asking(&home, &postbox);
+    let invite = home.ok(&["--profile", "sam", "account", "invite"]);
+    let path = invite["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string();
+    let send = |fields: &[(&str, &str)]| server.form(&path, fields).body_mut().read_to_string().unwrap();
+    for step in ["saved", "finish"] {
+        let early = send(&[("step", step), ("password", "mine"), ("made", "anything")]);
+        assert!(early.contains("name=\"email\"") && !early.contains("class=\"key\""), "{early}");
+    }
+    let bad = send(&[("step", "email"), ("email", "nobody")]);
+    assert!(bad.contains("isn&#39;t an email address") && postbox.empty(), "{bad}");
+
+    let sent = send(&[("step", "email"), ("email", "sma@example.com")]);
+    assert!(sent.contains("sma@example.com"));
+    let (message, old) = postbox.next();
+    assert!(message.contains("To: sma@example.com\n") && old.len() == 6, "{message}");
+    let opened = server.get(&path).1;
+    assert!(opened.contains("name=\"code\"") && !opened.contains("example.com"), "{opened}");
+    assert!(send(&[("step", "other")]).contains("name=\"email\""));
+    send(&[("step", "email"), ("email", "sam@example.com")]);
+    let code = postbox.next().1;
+    if old != code {
+        assert!(send(&[("step", "code"), ("code", &old)]).contains("class=\"wrong\""));
+    }
+    send(&[("step", "again")]);
+    let code = postbox.next().1;
+    let key = send(&[("step", "code"), ("code", &code)]);
+    assert!(key.contains("class=\"key\"") && !key.contains("example.com"), "{key}");
+    open_link(&server, "sam", invite["link"].as_str().unwrap());
+
+    let phone = sign_in(&server, "sam", "sync");
+    let asked = |who: &Value| server.read("/account", token(who)).1["email"].clone();
+    assert_eq!(asked(&phone), json!({"asked": true, "address": "sam@example.com"}));
+    for file in files(&home.0) {
+        let bytes = std::fs::read(&file).unwrap();
+        assert!(!bytes.windows(12).any(|w| w == b"@example.com"), "{}", file.display());
+    }
+}
+
+#[test]
+fn a_phone_changes_only_its_own_address_and_the_one_before_is_told() {
+    let (home, postbox) = (Home::new(), Postbox::new());
+    let plain = Server::start(&home);
+    account(&home, &plain, "sam");
+    account(&home, &plain, "robin");
+    let [sam, robin] = ["sam", "robin"].map(|name| sign_in(&plain, name, "sync"));
+    let coach = sign_in(&plain, "sam", "read write");
+    assert_eq!(plain.read("/account", token(&sam)).1["email"], json!({"asked": false, "address": null}));
+    assert_eq!(plain.post("/account/email", Some(token(&sam)), &json!({"address": "sam@example.com"})).0, 404);
+    drop(plain);
+
+    let server = Server::asking(&home, &postbox);
+    let ask =
+        |who: &Value, address: &str| server.post("/account/email", Some(token(who)), &json!({"address": address})).0;
+    let confirm =
+        |who: &Value, code: &str| server.post("/account/email/confirm", Some(token(who)), &json!({"code": code}));
+    let kept = |who: &Value| server.read("/account", token(who)).1["email"]["address"].clone();
+    assert_eq!((ask(&coach, "sam@example.com"), ask(&sam, "nobody"), kept(&sam)), (403, 400, Value::Null));
+    assert_eq!(server.post("/account/email", None, &json!({"address": "sam@example.com"})).0, 401);
+    assert!(postbox.empty());
+
+    assert_eq!(ask(&sam, "sam@example.com"), 200);
+    let code = postbox.next().1;
+    assert_eq!((confirm(&robin, &code).0, confirm(&coach, &code).0), (400, 403));
+    assert_eq!(confirm(&sam, &code), (200, json!({"address": "sam@example.com"})));
+    assert!(postbox.empty(), "there was no address before");
+    assert_eq!((kept(&sam), kept(&robin)), (json!("sam@example.com"), Value::Null));
+
+    assert_eq!(ask(&sam, "new@example.com"), 200);
+    let code = postbox.next().1;
+    assert_eq!(kept(&sam), "sam@example.com", "not before it's confirmed");
+    assert_eq!(confirm(&sam, &code).0, 200);
+    let told = postbox.next().0;
+    assert!(told.contains("To: sam@example.com\n") && !told.contains("new@example.com"), "{told}");
+    assert_eq!(kept(&sam), "new@example.com");
+}
+
+#[test]
+fn a_server_with_half_its_mail_settings_doesnt_start() {
+    let home = Home::new();
+    let out = home
+        .command()
+        .args(["host", "--url", "http://localhost:1"])
+        .env("BYOBOT_MAIL_FROM", "hello@example.com")
+        .output();
+    let refused = support::refusal(&out.unwrap());
+    assert!(refused["message"].as_str().unwrap().contains("isn't set"), "{refused}");
 }

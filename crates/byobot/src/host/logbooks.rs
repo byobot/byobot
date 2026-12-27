@@ -12,6 +12,7 @@ use byobot_core::table::{Key, Place};
 use serde_json::{Value, json};
 
 use super::accounts::{Caller, Gives, Link, Opens, private, secret};
+use super::email::Sealed;
 use super::{ACCOUNT_BYTES, Host, READS};
 use crate::home::{Home, LOCKED};
 use crate::owner::Opened;
@@ -134,14 +135,20 @@ impl Host {
     }
 
     /// Spend a link for the sign-in key its page showed. A new account's logbook is made here, or the one its profile
-    /// already holds is locked. A fresh start copies the logbook to a new file under a new key and signs out every app.
+    /// already holds is locked, but not before its person confirmed an email address on a server that asks for one. A
+    /// fresh start copies the logbook to a new file under a new key and signs out every app.
     pub(super) fn join(&self, code: &str, link: &Link, sign_in_key: &str) -> Result<(), Error> {
         let dir = self.folder(&link.account);
-        let accept = |opens: &Opens| self.accounts(|a| a.accept(code, link, sign_in_key, opens, None));
+        let accept =
+            |opens: &Opens, email: Option<&Sealed>| self.accounts(|a| a.accept(code, link, sign_in_key, opens, email));
         if let (Gives::Again, Some(opens)) = (link.gives, &link.opens) {
-            return accept(opens);
+            return accept(opens, None);
         }
         let new = Opens { file: new_file()?, key: Key::random()? };
+        let email = match link.gives {
+            Gives::First => self.confirmed_email(code, &link.account, &new.key)?,
+            Gives::Again | Gives::Fresh => None,
+        };
         let to = self.place(&link.account, &new);
         let _alone = alone(&dir, WAIT)?;
         let plain = dir.join("byobot.db");
@@ -150,11 +157,12 @@ impl Host {
             None if plain.is_file() => table::open(&plain).and_then(|s| s.copy(&to)),
             None => table::open(to.as_ref()).map(drop),
         };
-        let kept = made.and_then(|()| flushed(&dir)).and_then(|()| accept(&new));
+        let kept = made.and_then(|()| flushed(&dir)).and_then(|()| accept(&new, email.as_ref()));
         if let Err(e) = kept {
             delete(&to.path);
             return Err(e);
         }
+        self.confirming.forget(code);
         match &link.opens {
             Some(old) => self.end(&link.account, old),
             None if plain.is_file() => {
@@ -230,7 +238,7 @@ mod tests {
 
     fn host() -> Test {
         let root = std::env::temp_dir().join(format!("byobot-logbooks-{}", secret().unwrap()));
-        Test(Host::new(root, "https://byobot.example.com", None).unwrap())
+        Test(Host::new(root, "https://byobot.example.com", None, None).unwrap())
     }
 
     fn log(store: &mut Store, name: &str) -> Result<Value, Error> {

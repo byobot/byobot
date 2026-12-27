@@ -35,7 +35,7 @@ const STYLE: &str = ":root{color-scheme:light dark;--bg:#FFFFFF;--fg:#18191E;--a
      button{font:inherit;font-weight:bold;display:inline-block;padding:.6rem 1.25rem;\
      margin:.25rem 1rem .5rem 0;border:2px solid var(--fg);border-radius:0;background:#E11273;color:#FFFFFF;\
      box-shadow:4px 4px 0 var(--fg);cursor:pointer}\
-     button+button{background:var(--bg);color:var(--fg)}\
+     button+button,form+form button{background:var(--bg);color:var(--fg)}\
      :focus-visible{outline:3px solid var(--accent);outline-offset:3px}\
      .wrong{color:var(--wrong);font-weight:bold}";
 

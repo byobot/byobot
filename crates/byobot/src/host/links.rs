@@ -1,6 +1,8 @@
 //! The pages a link opens to give someone their sign-in key: one shows the key to save, the next takes it back, which
-//! proves it was saved. The server makes the key and keeps nothing that shows it.
+//! proves it was saved. The server makes the key and keeps nothing that shows it. An invite asks for an email address
+//! first on a server that wants one.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -12,10 +14,12 @@ use data_encoding::BASE64URL_NOPAD;
 
 use super::Host;
 use super::accounts::{Gives, Link};
+use super::confirm::Stands;
+use super::email::Address;
 use super::locks::{seal, sign_in_key, typed, unseal};
 use super::oauth::unique;
 use super::pages::{escape, message, page};
-use super::routes::refusal;
+use super::routes::{blocking, refusal};
 
 /// `text` for a hidden field that only this running server reads back, for the one use `about` names.
 pub fn carried(host: &Host, text: &str, about: &str) -> Result<String, Error> {
@@ -32,6 +36,7 @@ pub fn brought(host: &Host, field: &str, about: &str) -> Option<String> {
 pub async fn show(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Response {
     match host.accounts(|a| a.linked(&code)) {
         Ok(Some(link)) if link.gives == Gives::Fresh => whose_page(&link, ""),
+        Ok(Some(link)) if link.gives == Gives::First => first(&host, &link, &code, ""),
         Ok(Some(link)) => new_key(&host, &link, &code),
         Ok(None) => gone(),
         Err(e) => refusal(&e),
@@ -42,6 +47,50 @@ fn new_key(host: &Host, link: &Link, code: &str) -> Response {
     sign_in_key()
         .and_then(|key| Ok((carried(host, &key, code)?, key)))
         .map_or_else(|e| refusal(&e), |(field, key)| key_page(link, &key, &field))
+}
+
+/// Where an invite stands: a server that asks for an email address gives the key only once one is confirmed.
+fn first(host: &Host, link: &Link, code: &str, wrong: &str) -> Response {
+    if host.asks.is_none() {
+        return new_key(host, link, code);
+    }
+    match host.confirming.stands(code) {
+        Ok(Stands::Unasked) => email_page(link, wrong),
+        Ok(Stands::Sent) => code_page(None, wrong),
+        Ok(Stands::Confirmed(_)) => new_key(host, link, code),
+        Err(e) => refusal(&e),
+    }
+}
+
+/// An answer from the pages that ask for an email address and its code.
+async fn confirm(host: Arc<Host>, link: Link, code: String, step: &str, given: &HashMap<String, String>) -> Response {
+    let text = |name: &str| given.get(name).cloned().unwrap_or_default();
+    let (sending, about, account) = (host.clone(), code.clone(), link.account.clone());
+    let (done, address) = match step {
+        "email" => match Address::parse(&text("email")) {
+            Ok(address) => {
+                let to = address.clone();
+                (blocking(move || sending.send_code(&about, &account, to)).await, Some(address))
+            }
+            Err(e) => (Err(e), None),
+        },
+        "again" => (blocking(move || sending.send_again(&about, &account)).await, None),
+        "code" => (host.confirming.answer(&code, &text("code")).map(drop), None),
+        _ => return email_page(&link, ""),
+    };
+    match done {
+        Ok(()) if step == "code" => first(&host, &link, &code, ""),
+        Ok(()) => code_page(address.as_ref(), ""),
+        Err(e @ (Error::Store(_) | Error::Sqlite(_))) => refusal(&e),
+        Err(e) if step == "email" => email_page(&link, &sentence(&e)),
+        Err(e) => first(&host, &link, &code, &sentence(&e)),
+    }
+}
+
+fn sentence(e: &Error) -> String {
+    let text = e.to_string();
+    let mut rest = text.chars();
+    rest.next().map_or_else(String::new, |c| format!("{}{}.", c.to_uppercase(), rest.as_str()))
 }
 
 /// The key came back. Saved from the first page it's asked for once more, and from the second it's the account's.
@@ -60,6 +109,15 @@ pub async fn take(State(host): State<Arc<Host>>, Path(code): Path<String>, body:
             Err(e) => refusal(&e),
         };
     }
+    if link.gives == Gives::First
+        && host.asks.is_some()
+        && let Some(step) = given.get("step").filter(|s| ["email", "code", "again", "other"].contains(&s.as_str()))
+    {
+        return confirm(host, link, code, step, &given).await;
+    }
+    if link.gives == Gives::First && !matches!(host.may_join(&code), Ok(true)) {
+        return first(&host, &link, &code, "");
+    }
     let field = given.get("made").cloned().unwrap_or_default();
     let Some(made) = brought(&host, &field, &code) else { return show(State(host), Path(code)).await };
     if given.get("step").map(String::as_str) != Some("finish") {
@@ -69,21 +127,47 @@ pub async fn take(State(host): State<Arc<Host>>, Path(code): Path<String>, body:
         return proof_page(&link, &field, &code, "That isn't the key byobot showed you. Fill in the one you saved.");
     }
     let (joining, spent) = (host.clone(), link.clone());
-    match tokio::task::spawn_blocking(move || joining.join(&code, &spent, &made)).await {
-        Ok(Ok(())) => {
+    match blocking(move || joining.join(&code, &spent, &made)).await {
+        Ok(()) => {
             host.forget_whoop_links(&link.account);
             tracing::warn!(account = link.account, gives = ?link.gives, "a sign-in key was made");
             done(&host, &link)
         }
-        Ok(Err(Error::NotFound(_))) => gone(),
-        Ok(Err(e)) => refusal(&e),
-        Err(_) => refusal(&Error::Store("the link stopped".into())),
+        Err(Error::NotFound(_)) => gone(),
+        Err(e) => refusal(&e),
     }
 }
 
 fn username(account: &str) -> String {
     let account = escape(account);
     format!("<label>Username<input name=\"account\" autocomplete=\"username\" value=\"{account}\" readonly></label>")
+}
+
+fn email_page(link: &Link, wrong: &str) -> Response {
+    let body = format!(
+        "<p>You're invited to byobot with the username <strong>{account}</strong>.</p>{wrong}<form method=\"post\">\
+         <label>Email<input type=\"email\" name=\"email\" autocomplete=\"email\" maxlength=\"254\" required></label>\
+         <p><button name=\"step\" value=\"email\">Continue</button></p></form>",
+        account = escape(&link.account),
+        wrong = wrong_line(wrong),
+    );
+    page(StatusCode::OK, "Join byobot", &body)
+}
+
+/// The page that takes the code. It shows the address only to whoever just typed it, not to anyone who opens the link.
+fn code_page(sent_to: Option<&Address>, wrong: &str) -> Response {
+    let sent = sent_to.map_or_else(
+        || "It's in the email byobot sent.".to_string(),
+        |a| format!("Sent to <strong>{}</strong>.", escape(a.as_str())),
+    );
+    let body = format!(
+        "<p>{sent}</p>{wrong}<form method=\"post\"><label>Code<input name=\"code\" inputmode=\"numeric\" \
+         autocomplete=\"one-time-code\" maxlength=\"20\" required></label><p><button name=\"step\" value=\"code\">\
+         Continue</button></p></form><form method=\"post\"><p><button name=\"step\" value=\"again\">Send it again\
+         </button><button name=\"step\" value=\"other\">Change email</button></p></form>",
+        wrong = wrong_line(wrong),
+    );
+    page(StatusCode::OK, "Enter the code", &body)
 }
 
 const NOT_YOURS: &str =

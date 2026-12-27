@@ -28,12 +28,12 @@ impl Home {
 
     pub fn command(&self) -> Command {
         let mut c = Command::new(BIN);
-        c.env("BYOBOT_HOME", &self.0).env("BYOBOT_CREDENTIALS", "file");
-        for var in
-            ["BYOBOT_PROFILE", "BYOBOT_ACTOR", "BYOBOT_LOG", "BYOBOT_WHOOP_CLIENT_ID", "BYOBOT_WHOOP_CLIENT_SECRET"]
-        {
-            c.env_remove(var);
+        for (var, _) in std::env::vars_os() {
+            if var.to_string_lossy().starts_with("BYOBOT_") {
+                c.env_remove(var);
+            }
         }
+        c.env("BYOBOT_HOME", &self.0).env("BYOBOT_CREDENTIALS", "file");
         c
     }
 
