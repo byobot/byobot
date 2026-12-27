@@ -8,6 +8,7 @@ mod confirm;
 mod connections;
 mod deletion;
 pub mod email;
+mod keys;
 mod links;
 pub mod locks;
 pub mod logbooks;

@@ -1940,6 +1940,40 @@ fn a_server_that_asks_for_email_gives_a_key_only_once_the_address_is_confirmed()
 }
 
 #[test]
+fn the_app_joins_from_an_invite_without_a_browser() {
+    let (home, postbox) = (Home::new(), Postbox::new());
+    let server = Server::asking(&home, &postbox);
+    let link = home.ok(&["--profile", "sam", "account", "invite"])["link"].as_str().unwrap().to_string();
+    let path = format!("/key/{}", link.rsplit_once('/').unwrap().1);
+    let stands = |next: &str| json!({"username": "sam", "gives": "first", "next": next});
+    let shown = || serde_json::from_str::<Value>(&server.get(&path).1).unwrap();
+    let send = |step: &str, body: Value| server.post(&format!("{path}/{step}"), None, &body);
+    assert_eq!(shown(), stands("email"));
+    assert_eq!((send("new", json!({})).0, send("again", json!({})).0), (400, 400), "no key before an address");
+    assert_eq!((send("email", json!({"address": "sam"})).0, send("start", json!({})).0), (400, 404));
+    assert!(postbox.empty());
+
+    assert_eq!(send("email", json!({"address": "sam@example.com"})), (200, stands("code")));
+    let code = postbox.next().1;
+    assert!(!server.get(&path).1.contains("example.com"));
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    assert_eq!((send("code", json!({"code": wrong})).0, send("new", json!({})).0), (400, 400));
+    assert_eq!(send("code", json!({"code": code})), (200, stands("key")));
+    let new = || send("new", json!({})).1;
+    let (first, second) = (new(), new());
+    assert_ne!(first["sign_in_key"], second["sign_in_key"]);
+    let finish = |key: &Value, made: &Value| send("finish", json!({"sign_in_key": key, "made": made})).0;
+    assert_eq!(finish(&first["sign_in_key"], &second["made"]), 400, "another key's proof");
+    assert_eq!(finish(&json!("chosen"), &json!("chosen")), 409);
+    assert_eq!(home.ok(&["account", "list"])["accounts"][0]["joined"], false);
+    assert_eq!(finish(&second["sign_in_key"], &second["made"]), 200);
+    assert_eq!((finish(&second["sign_in_key"], &second["made"]), server.get(&path).0), (404, 404), "used once");
+    server.keys.lock().unwrap().insert("sam".into(), second["sign_in_key"].as_str().unwrap().into());
+    let phone = sign_in(&server, "sam", "sync");
+    assert_eq!(server.read("/account", token(&phone)).1["email"]["address"], "sam@example.com");
+}
+
+#[test]
 fn a_phone_changes_only_its_own_address_and_the_one_before_is_told() {
     let (home, postbox) = (Home::new(), Postbox::new());
     let plain = Server::start(&home);

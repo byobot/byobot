@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use tracing::Instrument;
 
 use super::accounts::Access;
-use super::{Host, Served, TOOLS, confirm, connections, deletion, links, oauth, whoop};
+use super::{Host, Served, TOOLS, confirm, connections, deletion, keys, links, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
 use crate::owner::{Owner, WAITING};
@@ -50,6 +50,8 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/oauth/token", post(oauth::token))
         .route("/oauth/revoke", post(oauth::revoke))
         .route("/invite/{code}", get(links::show).post(links::take))
+        .route("/key/{code}", get(keys::show))
+        .route("/key/{code}/{step}", post(keys::take))
         .route("/whoop/connect/{code}", get(whoop::ask).post(whoop::go))
         .route("/whoop/callback", get(whoop::callback))
         .route("/api/openapi.json", get(openapi))

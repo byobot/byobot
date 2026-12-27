@@ -128,7 +128,7 @@ pub enum Gives {
 }
 
 impl Gives {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Gives::First => "first",
             Gives::Again => "again",
