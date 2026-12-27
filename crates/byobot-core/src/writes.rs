@@ -315,13 +315,17 @@ pub(crate) fn prepared(store: &mut Store, records: &[New]) -> Result<Vec<Change>
 /// asked for.
 fn started(store: &Store, changes: &[Change]) -> Result<Vec<Change>> {
     let answered = |c: &Change| {
-        let answers = c.payload.as_ref()?["links"]["answers"].as_object().filter(|a| a["kind"] == SCHEDULED)?;
-        Some(answers.get("id")?.as_str()?.to_string())
+        let payload = c.payload.as_ref()?;
+        let answers = payload["links"]["answers"].as_object().filter(|a| a["kind"] == SCHEDULED)?;
+        let at = instant(&payload["time"]["start"]).ok().map(|micros| micros.div_euclid(1000));
+        Some((answers.get("id")?.as_str()?.to_string(), at))
     };
-    let days: BTreeSet<String> = changes.iter().filter_map(answered).collect();
+    let mut days: Vec<(String, Option<i64>)> = changes.iter().filter_map(answered).collect();
+    days.sort();
+    days.dedup_by(|b, a| a.0 == b.0);
     let mut out = vec![];
-    for id in days {
-        if let Some((current, payload)) = plans::to_start(store, &id)? {
+    for (id, at) in days {
+        if let Some((current, payload)) = plans::to_start(store, &id, at)? {
             out.push(put(SCHEDULED, &id, payload, current.as_ref()));
         }
     }
