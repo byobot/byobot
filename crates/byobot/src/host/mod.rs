@@ -10,6 +10,7 @@ pub mod email;
 mod links;
 pub mod locks;
 pub mod logbooks;
+pub mod mail;
 mod oauth;
 mod pages;
 mod routes;
