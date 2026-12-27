@@ -705,15 +705,16 @@ final class AppModel: ObservableObject {
         stopClock()
     }
 
-    private func change(_ planned: String, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
+    /// Change the workout `id` names, one of a plan's or one day's.
+    private func change(_ id: String, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
         write { core, book in
-            guard let planned = book.plannedSession(planned) else { return }
-            try await work(core, book.workout(planned))
+            guard let workout = book.workout(id) else { return }
+            try await work(core, workout)
         }
     }
 
     /// Add `activityId` to `planned`: a set in `block`, else an exercise of `rounds` sets. With no targets it takes the
-    /// reps and weight of the last time you did it here.
+    /// reps of the last time you did it here.
     func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
              warmup: Bool = false, rounds: Int? = nil, in planned: String) {
         let location = book.currentLocationId
@@ -721,7 +722,7 @@ final class AppModel: ObservableObject {
             var targets = targets
             if targets == nil {
                 let last = try await core.lastTime(activityId, at: location, before: Timestamp.now())
-                targets = last.sets.last?.filter { $0.key == "reps" || ($0.key == "load" && !last.elsewhere) }
+                targets = last.sets.last?.filter { $0.key == "reps" }
             }
             try await core.add(activityId, to: block, at: position, targets: targets, warmup: warmup, rounds: rounds,
                                in: workout)
@@ -778,6 +779,69 @@ final class AppModel: ObservableObject {
         change(planned) { core, workout in
             let already = workout.session.blocks.flatMap(\.efforts).filter { $0.activityId == activityId }.map(\.id)
             for id in effortIds where !already.contains(id) { try await core.swap(id, to: activityId, in: workout) }
+        }
+    }
+
+    // MARK: Plans
+
+    /// Make a plan, followed from today when you follow no other; its id.
+    func addPlan(_ name: String) async -> String? {
+        let id = Box()
+        await write { core, _ in id.value = try await core.addPlan(name: name) }.value
+        return id.value
+    }
+
+    /// Edit a plan, with Undo when there's a `message`.
+    @discardableResult
+    func change(_ plan: Plan, saying message: String? = nil,
+                _ edit: @escaping @Sendable (inout PlanPayload) -> Void) -> Task<Void, Never> {
+        write { [weak self] core, book in
+            guard let now = book.plan(plan.id) else { return }
+            let event = try await core.change(now, edit)
+            if let message { await self?.offerUndo(message, [event].compactMap { $0 }) }
+        }
+    }
+
+    func duplicate(_ plan: Plan, name: String) async -> String? {
+        let id = Box()
+        await write { core, _ in id.value = try await core.duplicate(plan, name: name) }.value
+        return id.value
+    }
+
+    /// Stop following a plan and take it out, with Undo.
+    func remove(_ plan: Plan) {
+        write { [weak self] core, book in
+            let events = try await core.remove(plan, in: book)
+            await self?.offerUndo("\(plan.payload.name) deleted", events)
+        }
+    }
+
+    func follow(_ plan: Plan, from: String, until: String? = nil) {
+        write { core, _ in try await core.follow(plan.id, from: from, until: until) }
+    }
+
+    /// Do a planned day on another date, with Undo.
+    func move(_ day: PlannedSession, to date: String) {
+        write { [weak self] core, _ in
+            let event = try await core.move(day: day.id, to: date)
+            let weekday = LocalDate.date(date)?.formatted(.dateTime.weekday(.wide)) ?? date
+            await self?.offerUndo("\(day.name) moved to \(weekday)", [event].compactMap { $0 })
+        }
+    }
+
+    /// Leave a planned day out this week, with Undo.
+    func skip(_ day: PlannedSession) {
+        write { [weak self] core, _ in
+            let event = try await core.skip(day: day.id)
+            await self?.offerUndo("\(day.name) skipped", [event].compactMap { $0 })
+        }
+    }
+
+    /// Put a planned day back as its plan has it, with Undo.
+    func restore(_ day: PlannedSession) {
+        write { [weak self] core, _ in
+            let event = try await core.restore(day: day.id)
+            await self?.offerUndo("\(day.name) back to your plan", [event].compactMap { $0 })
         }
     }
 

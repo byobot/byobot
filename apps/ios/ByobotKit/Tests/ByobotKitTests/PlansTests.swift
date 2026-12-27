@@ -123,6 +123,32 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(book.following(on: today)?.plan.id, first)
     }
 
+    func testWhenAPlanIsFollowedReadsShort() {
+        let plan = Plan(id: "p", payload: PlanPayload(name: "Example"))
+        let period = { (from: String, until: String?) in
+            Following(plan: plan, from: from, until: until).period(today: "2026-12-27")
+        }
+        XCTAssertEqual(period("2026-11-02", nil), "since Nov 2")
+        XCTAssertEqual(period("2027-01-04", nil), "from Jan 4")
+        XCTAssertEqual(period("2027-01-04", "2027-01-10"), "Jan 4 – 10")
+        XCTAssertEqual(period("2026-12-28", "2027-01-03"), "Dec 28 – Jan 3")
+    }
+
+    func testAPlansWorkoutsAreEditedByTheirIds() {
+        var plan = PlanPayload(name: "Example", workouts: [PlanWorkout(name: "Legs", days: [.friday, .monday])])
+        let legs = plan.workouts![0]
+        XCTAssertEqual(legs.days, [.monday, .friday])
+        plan.change(legs.id) { $0.name = "Lower" }
+        plan.change("gone") { $0.name = "Nothing" }
+        XCTAssertEqual(plan.workouts?.map(\.name), ["Lower"])
+        let full = PlanWorkout(id: "a", name: "Legs", days: [.monday], blocks: [
+            Block(id: "b", efforts: [PlannedEffort(id: "e", activityId: "barbell_back_squat")]),
+        ])
+        let copy = full.copy(name: "Legs 2")
+        XCTAssertEqual([copy.name, copy.blocks[0].efforts[0].activityId], ["Legs 2", "barbell_back_squat"])
+        XCTAssertTrue(Set([copy.id, copy.blocks[0].id, copy.blocks[0].efforts[0].id]).isDisjoint(with: ["a", "b", "e"]))
+    }
+
     func testWhatChangedReadsAsNamesAndNumbers() {
         let names = ["back_squat": "Barbell Back Squat", "barbell_rdl": "Barbell Romanian Deadlift",
                      "dumbbell_rdl": "Dumbbell Romanian Deadlift", "leg_press": "Leg Press", "curl": "Curl"]

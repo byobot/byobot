@@ -62,7 +62,7 @@ public enum PastDay {
     }
 
     /// `Nov 20`, with the year once that's more than eleven months ago.
-    static func short(_ day: String, today: String = LocalDate.today()) -> String {
+    public static func short(_ day: String, today: String = LocalDate.today()) -> String {
         guard let date = LocalDate.date(day), let now = LocalDate.date(today) else { return day }
         let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
         return date.formatted(day < LocalDate.adding(days: -335, to: now) ? style.year() : style)
