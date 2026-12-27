@@ -12,7 +12,7 @@ To try the app before you sign in, choose **Look around with sample data**. It o
 
 ## Tabs
 
-**Today** shows the session you're in or the next one planned. Each exercise is numbered. Exercises done as a superset share a pink band behind their numbers. **Start** at the bottom begins it.
+**Today** shows the session you're in or the next one planned. Each exercise is numbered. Exercises done as a superset share a pink band behind their numbers. **Start** at the bottom begins it. **Change** opens it to edit first. With nothing planned Today lists everything you can start.
 
 **This Week** runs from Monday to Sunday. It counts the sessions and sets you've done against the plan and lists each day with what's planned. Your plan [repeats](how-it-works.md#plans-that-repeat) until it ends or a new one starts.
 
@@ -27,6 +27,14 @@ Tap a session to open its overview. The warmup drills come first, then each exer
 **Start** begins the workout. The clock at the top starts with the warmup. A session of only cardio goes straight to its first step. A cardio-only session started from Today opens on that step, and the overview stays a tap away. The workout clock sits at the right of the top bar.
 
 One session can hold a run and lifts. The run is a page among the exercises. Drag it to do it first or last. After **Start**, a mixed session stays on the overview with the warmup clock until you start the first exercise.
+
+## Start something else
+
+**Start something else** on Today or This Week lists the workouts you can start. Your plan's coming ones are first, by day. Then come the ones you've done, newest first. A switch at the top goes between strength and cardio. **Search** finds a workout by its name or by an exercise in it.
+
+Tap one to see what's in it. Swipe up for the next one in the list. **Start** opens it just like a planned session, with your last weights at that gym. Starting one of your plan's early counts for its day.
+
+**Build your own** lists the exercises that fit your gym. Pick the ones you want and byobot names the workout by the muscles it works. The clock waits until you tap **Start**.
 
 ## Lifting
 

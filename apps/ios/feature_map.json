@@ -2,6 +2,7 @@
   "launch": {
     "fresh": "-byobot-fresh",
     "sample": "-byobot-sample",
+    "unplanned": "-byobot-sample-unplanned",
     "conflict": "-byobot-sample-conflict",
     "strap": "-byobot-sample-strap"
   },
@@ -23,13 +24,13 @@
     },
     {
       "id": "today",
-      "entry": "The Today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan.",
+      "entry": "The Today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan. With nothing planned, as with sample and unplanned, it holds everything you can start, as on the start screen.",
       "tab": "today",
-      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "today.see_first", "today.continue", "today.continue_unplanned", "today.unplanned", "today.sample", "today.empty"]
+      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "workout.change", "today.continue", "today.finish", "today.else", "today.sample"]
     },
     {
       "id": "workout",
-      "entry": "Today's Start, or See it first, or a session on the This Week tab. It opens on the overview: the warmup drills, then each exercise, superset or part of the cardio, which you drag to reorder or swipe to delete. Before Start, tap one for its numbers, workout.planned, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page is the finish page. If sets or cardio are still unfinished, finish.question asks first.",
+      "entry": "Today's Start, or Change, or a session on the This Week tab, or a start screen's Start or Change. It opens on the overview: the warmup drills, then each exercise, superset or part of the cardio, which you drag to reorder or swipe to delete. Before Start, tap one for its numbers, workout.planned, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page is the finish page. If sets or cardio are still unfinished, finish.question asks first.",
       "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warmup", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.page_meta", "workout.swap", "workout.set_card", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warmup_set", "workout.warmup_sets", "workout.skip_warmup", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.sheet", "save_changes.question", "save_changes.once", "save_changes.save", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "add.cancel"]
     },
     {
@@ -49,7 +50,7 @@
     },
     {
       "id": "log",
-      "entry": "Edit on the set card, or Log something else.",
+      "entry": "progress.edit on a past workout, then a set.",
       "identifiers": ["log.cancel", "log.save", "log.activity_field", "log.notes", "log.add_measure"]
     },
     {
@@ -58,15 +59,15 @@
       "identifiers": ["recap.headline", "recap.totals", "recap.next", "recap.all_time", "recap.share", "workout.finish", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway"]
     },
     {
-      "id": "session",
-      "entry": "Log something unplanned, from Today or This Week.",
-      "identifiers": ["session.start", "session.log_else", "session.finish", "session.finish_confirm"]
+      "id": "start",
+      "entry": "today.else or week.else, Start something else, or the Today tab with nothing planned. It lists your plan's coming workouts by day, then those you've done, newest first, with a switch between strength and cardio. start.search finds one by its name or an exercise in it. start.build picks exercises for one of your own. Tapping one opens it on a page like Today's card with start.start and workout.change. Swipe up, or tap start.next, for the next in the list. Start opens the workout as for a planned one.",
+      "identifiers": ["start.mode", "start.none", "start.search", "start.search_end", "start.build", "start.name", "start.next", "start.start", "workout.change", "add.picked"]
     },
     {
       "id": "week",
       "entry": "The This Week tab: this week from Monday.",
       "tab": "week",
-      "identifiers": ["week.session", "week.continue", "week.unplanned", "week.empty"]
+      "identifiers": ["week.session", "week.continue", "week.else", "week.empty"]
     },
     {
       "id": "progress",
@@ -91,7 +92,7 @@
     },
     {
       "id": "new_gym",
-      "entry": "gyms.add in Gyms, or Add a gym in a session's gym.menu. It starts with everything checked; gym.start picks Hotel or Home for a shorter list. The list works as on a gym's page.",
+      "entry": "gyms.add in Gyms. It starts with everything checked; gym.start picks Hotel or Home for a shorter list. The list works as on a gym's page.",
       "identifiers": ["gym.name", "gym.start", "gym.find", "gym.find_clear", "gym.add_found", "gym.add_own", "gym.own_name", "gym.own_confirm", "gym.save", "gym.cancel"]
     },
     {
@@ -142,6 +143,7 @@
   ],
   "patterns": [
     {"prefix": "today.plan_line", "suffix": "the activity id, or the block id of a part of the cardio"},
+    {"prefix": "start.workout", "suffix": "the workout's name, lowercase, other characters as underscores"},
     {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.effort", "suffix": "the effort id"},

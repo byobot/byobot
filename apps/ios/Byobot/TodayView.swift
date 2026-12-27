@@ -1,54 +1,46 @@
-// Where the app opens: the session you're in, or the next one up, with Start pinned at the bottom.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import ByobotKit
 import SwiftUI
 
+/// The session you're in, or the next one up with Start pinned at the bottom, or everything you can start when nothing is
+/// planned.
 struct TodayView: View {
     @EnvironmentObject var model: AppModel
-    @State private var path: [String] = []
+    @Environment(\.navigate) private var navigate
+    @AppStorage(StrengthOrCardio.key) private var cardio = false
 
     var body: some View {
         let next = model.book.activeSession == nil ? model.book.upNext(today: LocalDate.today()) : nil
-        NavigationStack(path: $path) {
+        if next == nil && model.book.activeSession == nil {
+            Chooser(aboveTabBar: true) {
+                header
+                StrengthOrCardio(cardio: $cardio)
+            }
+            .toolbar(.hidden, for: .navigationBar)
+        } else {
             Screen {
-                ScreenHeader(eyebrow: Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-                             title: "Today", subtitle: WeekProgress(model.book, days: LocalDate.week()).line, turtle: true)
+                header
             } content: {
                 if let active = model.book.activeSession {
                     current(active)
                 } else if let next {
-                    SessionCard(planned: next, seeFirst: { path.append(next.id) })
-                } else {
-                    Card {
-                        DozeNote(text: "Nothing planned this week.", identifier: .todayEmpty)
-                        if !model.demo && model.book.sessions.isEmpty {
-                            Button("Look around with sample data") { model.startDemo() }
-                                .buttonStyle(.secondary)
-                                .identifier(.todaySample)
-                        }
+                    WorkoutCard(workout: model.book.workout(next), title: (Format.day(next.day), next.name)) {
+                        navigate.to(.workout(next.id))
                     }
-                }
-                if model.book.activeSession == nil {
-                    NavigationLink {
-                        SessionView(plannedId: nil)
-                    } label: {
-                        Label("Log something unplanned", systemImage: "plus")
-                    }
-                    .buttonStyle(.secondary)
-                    .identifier(.todayUnplanned)
+                    Button { navigate.to(.choose) } label: { Label("Start something else", systemImage: "plus") }
+                        .buttonStyle(.secondary)
+                        .identifier(.todayElse)
                 }
             }
             .safeAreaInset(edge: .bottom) {
                 if let next {
                     BottomAction(aboveTabBar: true) {
                         Button {
-                            let planned = next
-                            let started = model.start(planned)
+                            let started = model.start(next)
                             Task {
                                 await started.value
-                                path.append(planned.id)
+                                navigate.into(next.id)
                             }
                         } label: {
                             Label("Start \(next.name)", systemImage: "play.fill")
@@ -58,8 +50,12 @@ struct TodayView: View {
                     }
                 }
             }
-            .navigationDestination(for: String.self) { WorkoutView(plannedId: $0) }
         }
+    }
+
+    private var header: some View {
+        ScreenHeader(eyebrow: Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+                     title: "Today", subtitle: WeekProgress(model.book, days: LocalDate.week()).line, turtle: true)
     }
 
     @ViewBuilder
@@ -85,87 +81,22 @@ struct TodayView: View {
                     Loop(frames: Mascot.squat)
                 }
                 .padding(.top, 6)
-                Button("Continue") { path.append(planned.id) }
+                Button("Continue") { navigate.to(.workout(planned.id)) }
                     .buttonStyle(.primary)
                     .padding(.top, Space.l)
                     .identifier(.todayContinue)
             }
         } else {
-            NavigationLink {
-                SessionView(plannedId: active.plannedSessionId)
-            } label: {
-                Label("Continue \(active.name ?? "session")", systemImage: "play.fill")
-            }
-            .buttonStyle(.primary)
-            .identifier(.todayContinueUnplanned)
-        }
-    }
-}
-
-/// The next planned session: when, its name, how big it is, and each exercise with supersets grouped, or part of the
-/// cardio.
-private struct SessionCard: View {
-    @EnvironmentObject var model: AppModel
-    let planned: PlannedSession
-    let seeFirst: () -> Void
-
-    var body: some View {
-        let workout = model.book.workout(planned)
-        Card(padding: 18) {
-            HStack {
-                Text(Format.day(planned.day)).label().foregroundStyle(Style.tertiary)
-                Spacer()
-                Button("See it first", action: seeFirst)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Style.accent)
-                    .identifier(.todaySeeFirst)
-            }
-            Text(planned.name).font(.cardTitle).foregroundStyle(Style.text)
-                .padding(.top, 6)
-                .identifier(.todaySessionName)
-            Text(workout.size).font(.subheadline.monospacedDigit())
-                .foregroundStyle(Style.secondary)
-                .padding(.top, 2)
-            RowDivider().padding(.top, Space.m)
-            ForEach(Array(numbered(workout.groups, workout.cardio.flatMap(\.parts)).enumerated()), id: \.offset) { _, run in
-                if let only = run.first, let part = only.part {
-                    PlanRow(number: only.number, name: part.title, sets: part.amount,
-                            load: part.steps[0].targets.first?.value ?? "", grouped: false)
-                        .identifier(AccessibilityId.child(.todayPlanLine, part.id))
-                } else if run.count > 1 {
-                    SupersetGroup {
-                        ForEach(run) { row(workout, $0, grouped: true) }
-                    }
-                } else if let only = run.first {
-                    row(workout, only, grouped: false)
-                }
+            Card {
+                CardLabel(text: "In progress")
+                Text(active.name ?? "Workout").font(.cardTitle).foregroundStyle(Style.text).padding(.top, 6)
+                Button("Finish") { Task { await model.finish() } }
+                    .buttonStyle(.primary)
+                    .padding(.top, Space.l)
+                    .identifier(.todayFinish)
             }
         }
     }
-
-    private func row(_ workout: Workout, _ line: Numbered, grouped: Bool) -> some View {
-        PlanRow(number: line.number, name: workout.name(line.slots[0].activityId), sets: line.slots.amount,
-                load: line.slots.load ?? "", grouped: grouped)
-            .identifier(AccessibilityId.child(.todayPlanLine, line.slots[0].activityId))
-    }
-
-    /// The groups with each exercise, and each of the cardio's `parts`, numbered from 1 in order.
-    private func numbered(_ groups: [[[Slot]]], _ parts: [CardioPart]) -> [[Numbered]] {
-        var next = 0
-        return groups.map { group in
-            group.map { slots in
-                next += 1
-                return Numbered(slots: slots, number: next, part: parts.first { $0.id == slots[0].block.id })
-            }
-        }
-    }
-}
-
-private struct Numbered: Identifiable {
-    let slots: [Slot]
-    let number: Int
-    let part: CardioPart?
-    var id: Int { number }
 }
 
 extension WeekProgress {

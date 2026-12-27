@@ -65,6 +65,9 @@ extension Record where Payload == PlannedSessionPayload {
     public var planId: String? { payload.links?.parent(of: "plan") }
     /// The date it is planned for, in the offset it was written in.
     public var day: String { String(payload.time.start.prefix(10)) }
+
+    /// A workout with nothing in it yet.
+    public static var empty: Self { Self(id: "", payload: PlannedSessionPayload(time: RecordTime(start: ""), name: "", blocks: [])) }
 }
 
 extension Record where Payload == ActivityPayload {

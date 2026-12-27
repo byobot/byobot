@@ -8,6 +8,8 @@ enum Launch: String {
     case fresh = "-byobot-fresh"
     /// The sample plan and history, in a store of their own.
     case sample = "-byobot-sample"
+    /// The sample history with no plan.
+    case unplanned = "-byobot-sample-unplanned"
     /// One record two writers changed, so Settings can settle it.
     case conflict = "-byobot-sample-conflict"
 
