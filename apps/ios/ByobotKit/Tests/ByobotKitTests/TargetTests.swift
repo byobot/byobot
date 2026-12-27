@@ -68,7 +68,8 @@ final class TargetTests: XCTestCase {
                             bench("last", 8, 175)])
         let rows = lift.targets(of: lift.rows[0])
         XCTAssertEqual(rows.map(\.label), ["W", "1", "2–4", "5"])
-        XCTAssertEqual(rows.map { $0.fields.map(\.kind) }, Array(repeating: [.sets, .reps, .load], count: 4))
+        let warmup: [TargetField.Kind] = [.sets, .reps, .load]
+        XCTAssertEqual(rows.map { $0.fields.map(\.kind) }, [warmup] + Array(repeating: warmup + [.rest], count: 3))
         let load = Measure.exact(180, unit: "[lb_av]")
         XCTAssertEqual(lift.changes(rows[2].fields[2], to: 180), [TargetChange(id: "back", targets: ["load": load]),
                                                                 TargetChange(id: "last", targets: ["load": load])])
@@ -84,7 +85,7 @@ final class TargetTests: XCTestCase {
             "reps": .exact(5), "load": .exact(25, unit: "[lb_av]"),
         ])])
         let lift = workout([press, other])
-        XCTAssertEqual(fields(lift).map(\.value), ["3", "8–10", "–"])
+        XCTAssertEqual(fields(lift).map(\.value), ["3", "8–10", "–", "0:00"])
         XCTAssertEqual(lift.changes(try field(lift, .load), to: 135),
                        [TargetChange(id: "e", targets: ["load": .exact(135, unit: "[lb_av]")])])
         XCTAssertEqual(lift.changes(try field(lift, .reps), to: 9), [TargetChange(id: "e", targets: ["reps": .exact(9)])])

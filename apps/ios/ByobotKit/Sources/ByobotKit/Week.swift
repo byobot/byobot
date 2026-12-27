@@ -8,6 +8,10 @@ extension LocalDate {
         let sinceMonday = (calendar.component(.weekday, from: date) + 5) % 7
         return (0..<7).map { adding(days: $0 - sinceMonday, to: date, calendar: calendar) }
     }
+
+    public static func weekday(of date: Date = Date(), calendar: Calendar = .contract) -> Weekday {
+        Weekday.allCases[(calendar.component(.weekday, from: date) + 5) % 7]
+    }
 }
 
 extension Book {
@@ -26,7 +30,7 @@ public struct WeekProgress: Equatable, Sendable {
     public var setsDone: Int
 
     public init(_ book: Book, days: [String]) {
-        let planned = book.plannedSessions(on: days)
+        let planned = book.plannedSessions(on: days).filter(\.isOn)
         let finished = Set(book.finishedSessions.compactMap(\.plannedSessionId))
         sessionsPlanned = planned.count
         sessionsDone = planned.filter { finished.contains($0.id) }.count
@@ -84,6 +88,16 @@ extension Sequence where Element == Slot {
             return loads.first?.display
         }
         return Measure(min: low, max: high, unit: loads[0].unit).display
+    }
+
+    /// The load goes up from last time.
+    public func raised(_ weights: [String: NextWeight]) -> Bool {
+        contains { weights[$0.effort.id]?.raised == true }
+    }
+
+    /// `Dec 28 · 185 lb × 8, 8, 7`: the last time, as its weight was worked out from. Nil before a first time.
+    public func lastTime(_ weights: [String: NextWeight]) -> String? {
+        lazy.compactMap { weights[$0.effort.id]?.last }.first { !$0.sets.isEmpty }?.line
     }
 
     /// `target` of each set in order.

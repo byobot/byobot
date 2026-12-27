@@ -12,8 +12,13 @@ public struct Book: Sendable {
     public var activities: [Activity]
     public var locations: [Location]
     public var settings: [String: JSONValue]
-    /// Planned sessions from a week back to two weeks ahead, by day.
+    public var plans: [Plan] = []
+    /// The plan followed from each date on, in order. One without a plan is a break.
+    public var followed: [FollowedPlan] = []
+    /// Planned sessions from last week to two weeks ahead, by day.
     public var plannedSessions: [PlannedSession]
+    /// Each one's place in its plan, by its id.
+    public var planDays: [String: PlanDay] = [:]
     /// Every session, newest first.
     public var sessions: [PerformedSession]
     /// Sets from the last month, in the order done.
@@ -21,12 +26,10 @@ public struct Book: Sendable {
     public var conflicts: [Conflict]
     /// Each planned effort of the workout in progress swapped since it started, to the activity it started with.
     public var swappedFrom: [String: String]
-    /// The workout in progress changed since it started: a swap, a move, an exercise added or taken out.
-    public var changedSinceStart = false
+    /// What the plan had for the workout in progress when it started; nil for one outside a plan.
+    public var inPlan: [Block]?
     /// The notes to pick between that two writers gave an exercise at once, by planned session and planned effort.
     public var differingNotes: [String: [String: [NoteChoice]]] = [:]
-    /// The blocks of each session you changed before starting it, as they were planned.
-    public var asPlanned: [String: [Block]] = [:]
     /// The planned sessions saved to change before you start them, in no plan.
     public var drafts: Set<String> = []
     /// The highest heart rate of your workouts in the last year, during a workout; nil with none read.
@@ -86,9 +89,11 @@ public struct Book: Sendable {
 
     public func workout(_ planned: PlannedSession) -> Workout {
         let live = activeSession?.plannedSessionId == planned.id
-        let swapped = asPlanned[planned.id].map { Self.swapped($0, to: planned.blocks) } ?? (live ? swappedFrom : [:])
-        return Workout(session: planned, running: live, swappedFrom: swapped, logged: logged(for: planned),
-                       library: activities)
+        let day = planDays[planned.id]
+        let before: [Block]? = live ? inPlan : isDone(planned) ? nil : day?.place.flatMap(workout(at:))?.session.blocks
+        let swapped = before.map { Self.swapped($0, to: planned.blocks) } ?? (live ? swappedFrom : [:])
+        return Workout(session: planned, running: live, swappedFrom: swapped, weights: day?.weights ?? [:],
+                       logged: logged(for: planned), library: activities, usualLoadUnit: loadUnit)
     }
 
     private static func swapped(_ before: [Block], to now: [Block]) -> [String: String] {
@@ -103,13 +108,6 @@ public struct Book: Sendable {
     /// The notes to pick between for a planned effort of a planned session; nil when it has one or none.
     public func differingNotes(for effortId: String, in planned: String) -> [NoteChoice]? {
         differingNotes[planned]?[effortId]
-    }
-
-    /// The session isn't what was planned any more, by a change before or after its start. A note is no such change.
-    public func changed(_ planned: PlannedSession) -> Bool {
-        if isUnplanned(planned) { return false }
-        if let before = asPlanned[planned.id] { return before.withoutNotes != planned.blocks.withoutNotes }
-        return activeSession?.plannedSessionId == planned.id && changedSinceStart
     }
 
     /// You finished its workout, so it's no longer a plan to change.
@@ -133,15 +131,22 @@ public struct Book: Sendable {
     public func upNext(today: String) -> PlannedSession? {
         let finished = Set(finishedSessions.compactMap(\.plannedSessionId))
         return plannedSessions.first {
-            $0.day >= today && !finished.contains($0.id) && !isUnplanned($0) && workout($0).next != nil
+            $0.day >= today && $0.isOn && !finished.contains($0.id) && !isUnplanned($0) && workout($0).next != nil
         }
     }
 
-    /// "Done as planned" for a slot, starting from the round before and the last time you did it here.
+    /// "Done as planned" for a slot, with the weight it asks for.
     public func asPlanned(_ slot: Slot, in workout: Workout) -> Metrics {
         let last = lastTime(slot.activityId)
-        return Prefill.asPlanned(slot, previous: workout.previous(slot), lastTime: last.elsewhere ? nil : last.sets.last,
+        return Prefill.asPlanned(slot, next: workout.weights[slot.effort.id], previous: workout.previous(slot),
+                                 lastTime: last.elsewhere ? nil : last.sets.last,
                                  atAnotherGym: plannedElsewhere(workout.session))
+    }
+
+    /// The unit you last lifted in, else the one your region uses.
+    public var loadUnit: String {
+        efforts.last { $0.payload.metrics?["load"]?.unit != nil }?.payload.metrics?["load"]?.unit
+            ?? (Locale.current.measurementSystem == .us ? "[lb_av]" : "kg")
     }
 
     public func lastTime(_ activityId: String) -> LastTime { lastTimes[activityId] ?? LastTime() }

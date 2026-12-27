@@ -5,11 +5,9 @@
 import ByobotCore
 import Foundation
 
-/// What the app keeps beside the store: how far Apple Health was read, and what your changes before a workout changed.
+/// What the app keeps beside the store: how far Apple Health was read, and the server it syncs with.
 public struct Prefs: Codable, Equatable, Sendable {
     public var health = HealthState()
-    /// The blocks of each session you changed before starting it, as they were planned, until you finish it.
-    public var asPlanned: [String: [Block]]?
     /// The planned sessions saved to change before you start them, in no plan.
     public var drafts: Set<String>?
     /// The server this logbook syncs with, from its first sync on. It never goes to another.
@@ -114,7 +112,10 @@ public actor Core {
         let day = { (offset: Int) in JSONValue.string(LocalDate.adding(days: offset, to: LocalDate.date(today) ?? Date())) }
         let settings: [Setting] = try list("setting")
         var sessions: [PerformedSession] = try list("session")
-        var planned: [PlannedSession] = try list("planned_session", ["since": day(-7), "until": day(14)])
+        let now = try JSONDecoder().decode(PlanNow.self, from: run("plan now", ["from": day(-7), "weeks": .number(4)]))
+        let days = now.days.compactMap(\.value)
+        unreadable += now.days.count - days.count
+        var planned = days.map(\.session)
         let answered = sessions.first { $0.status == .inProgress }?.plannedSessionId
         if let answered, !planned.contains(where: { $0.id == answered }) {
             planned += try list("planned_session", ["id": .string(answered)])
@@ -138,14 +139,16 @@ public actor Core {
             equipment: try equipment(), health: prefs.health)
         book.differingNotes = Dictionary(conflicts.compactMap { c in c.differingNotes.map { (c.recordId, $0) } },
                                          uniquingKeysWith: { a, _ in a })
-        book.asPlanned = prefs.asPlanned ?? [:]
+        book.plans = try list("plan")
+        book.followed = now.followed
+        book.planDays = Dictionary(days.map { ($0.session.id, $0.plan) }, uniquingKeysWith: { a, _ in a })
         book.drafts = prefs.drafts ?? []
         book.unreadable = unreadable
         if let active = book.activeSession { book.lifted = try lifted(in: active) }
         if let active = book.activeSession, let planned = book.plannedSession(active.plannedSessionId) {
             let now = try JSONDecoder().decode(WorkoutNow.self, from: run("workout now"))
             book.swappedFrom = now.swappedFrom
-            book.changedSinceStart = (now.changes ?? []).contains { !$0.onlyNotes }
+            book.inPlan = now.inPlan?.blocks
             book.highestHeartRate = try highestHeartRate(since: LocalDate.adding(days: -365))
             for id in Set(book.workout(planned).slots.map(\.activityId)) {
                 book.lastTimes[id] = try lastTime(id, at: book.currentLocationId, before: active.startedAt)
@@ -314,7 +317,6 @@ public actor Core {
         for id in drafts {
             let saved: [PlannedSession] = try list("planned_session", ["id": .string(id)])
             if !saved.isEmpty { try run("remove", ["kind": "planned_session", "id": .string(id)]) }
-            prefs.asPlanned?[id] = nil
         }
         prefs.drafts = nil
         try savePrefs()
@@ -339,9 +341,10 @@ public actor Core {
         }
         var blocks = planned.blocks
         for b in blocks.indices {
-            for e in blocks[b].efforts.indices where blocks[b].efforts[e].metrics?["load"] != nil {
-                let last = try setsHere(blocks[b].efforts[e].activityId, in: book)
-                blocks[b].efforts[e].metrics?["load"] = last.last?["load"]
+            for e in blocks[b].efforts.indices where blocks[b].efforts[e].warmup != true {
+                var metrics = blocks[b].efforts[e].metrics ?? [:]
+                metrics["load"] = try setsHere(blocks[b].efforts[e].activityId, in: book).last?["load"]
+                blocks[b].efforts[e].metrics = metrics
             }
         }
         return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: workout.name, metrics: planned.metrics,
@@ -413,7 +416,6 @@ public actor Core {
         done.status = .completed
         if let notes, !notes.isEmpty { done.notes = notes }
         try update("session", session.id, from: session.payload, to: done)
-        if let planned = session.plannedSessionId, prefs.asPlanned?.removeValue(forKey: planned) != nil { try savePrefs() }
         return session.id
     }
 
@@ -440,17 +442,13 @@ public actor Core {
                             "choice": .string(version.id), "seen": .array(conflict.versions.map { .string($0.id) })])
     }
 
-    /// Run a `workout` command on `workout`, keeping its blocks as they were planned if it hasn't started. The event
-    /// that did it, to undo.
+    /// Run a `workout` command on `workout`, for its day or in its plan. The event that did it, to undo.
     @discardableResult
     private func change(_ workout: Workout, _ command: String, _ args: [String: JSONValue]) throws -> String? {
-        let id = workout.session.id
         if workout.running { try saveLoose() }
-        if !workout.running, prefs.asPlanned?[id] == nil {
-            prefs.asPlanned = (prefs.asPlanned ?? [:]).merging([id: workout.session.blocks]) { a, _ in a }
-            try savePrefs()
-        }
-        return try eventId(run("workout " + command, args.merging(["planned_session": .string(id)]) { a, _ in a }))
+        let which: [String: JSONValue] = workout.place.map { ["plan": .string($0.plan), "workout": .string($0.workout)] }
+            ?? ["planned_session": .string(workout.session.id)]
+        return try eventId(run("workout " + command, args.merging(which) { a, _ in a }))
     }
 
     /// Do `activityId` in place of a planned effort; an activity it had before takes back its targets.
@@ -500,15 +498,79 @@ public actor Core {
         return try change(workout, "change", args)
     }
 
-    /// Write the note of a planned effort's exercise, here and in the coming sessions; an empty one takes it out. The
-    /// event that did it, to undo.
+    /// Write the note of a planned effort's exercise, here and in its plan; an empty one takes it out. The event that did
+    /// it, to undo.
     public func note(_ notes: String, on effortId: String, in workout: Workout) throws -> String? {
         try change(workout, "change", ["id": .string(effortId), "notes": .string(notes)])
     }
 
-    /// Keep the workout in progress, as it now stands, for the coming sessions of its name in its plan.
+    /// Change the plan to do the workout in progress as it now stands, less its weights.
     public func keep() throws {
         try run("workout keep")
+    }
+
+    // MARK: Plans
+
+    /// A new plan, followed from `today` when no other is; its id.
+    public func addPlan(name: String, today: String = LocalDate.today()) throws -> String {
+        let id = UUID().uuidString.lowercased()
+        try run("log", ["kind": "plan", "id": .string(id), "payload": .object(["name": .string(name)])])
+        let now = try JSONDecoder().decode(PlanNow.self, from: run("plan now", ["weeks": .number(1)]))
+        if now.plan == nil, !now.followed.contains(where: { $0.from > today && $0.planId != nil }) {
+            try follow(id, from: today)
+        }
+        return id
+    }
+
+    public func change(_ plan: Plan, _ edit: @Sendable (inout PlanPayload) -> Void) throws {
+        var new = plan.payload
+        edit(&new)
+        try update("plan", plan.id, from: plan.payload, to: new)
+    }
+
+    /// A copy of `plan` under a name of its own; its id.
+    public func duplicate(_ plan: Plan, name: String) throws -> String {
+        var copy = plan.payload
+        copy.name = name
+        let id = UUID().uuidString.lowercased()
+        try run("log", ["kind": "plan", "id": .string(id), "payload": try JSONValue.of(copy).withoutIds])
+        return id
+    }
+
+    /// Follow no plan from where `plan` is or was to be followed, then take it out. The events that did it, to undo.
+    public func remove(_ plan: Plan, in book: Book, today: String = LocalDate.today()) throws -> [String] {
+        var events: [String?] = []
+        if let last = book.lastFollowed(plan.id), (last.until ?? today) >= today {
+            events.append(try eventId(run("plan stop", ["from": .string(max(last.from, today))])))
+        }
+        events.append(try eventId(run("remove", ["kind": "plan", "id": .string(plan.id)])))
+        return events.compactMap { $0 }
+    }
+
+    /// Follow `plan` from a day on, through `until` when it's only for a while.
+    public func follow(_ plan: String, from: String, until: String? = nil) throws {
+        var args: [String: JSONValue] = ["plan": .string(plan), "from": .string(from)]
+        if let until { args["until"] = .string(until) }
+        try run("plan follow", args)
+    }
+
+    /// Do a planned day on `date` instead, or not at all this week. The event that did it, to undo.
+    public func move(day id: String, to date: String) throws -> String? {
+        let next = LocalDate.adding(days: 1, to: LocalDate.date(date) ?? Date())
+        return try edit(day: id, ["time": .object(["start": .string("\(date)T00:00:00"), "end": .string("\(next)T00:00:00")])])
+    }
+
+    public func skip(day id: String) throws -> String? {
+        try edit(day: id, ["status": "skipped"])
+    }
+
+    /// Put a planned day back as its plan has it. The event that did it, to undo.
+    public func restore(day id: String) throws -> String? {
+        try eventId(run("remove", ["kind": "planned_session", "id": .string(id)]))
+    }
+
+    private func edit(day id: String, _ patch: [String: JSONValue]) throws -> String? {
+        try eventId(run("edit", ["kind": "planned_session", "id": .string(id), "patch": .object(patch)]))
     }
 
     // MARK: Where you train
@@ -681,7 +743,7 @@ private struct Items<T: Decodable>: Decodable {
 }
 
 /// An item, or nil where this app can't read it.
-private struct Readable<T: Decodable>: Decodable {
+struct Readable<T: Decodable>: Decodable {
     var value: T?
 
     init(from decoder: Decoder) throws {
@@ -700,20 +762,13 @@ private struct WorkoutNow: Decodable {
             case plannedActivityId = "planned_activity_id"
         }
     }
-    struct Change: Decodable {
-        var swapped, targeted, added, removed: [JSONValue]
-        var moved, edited: Bool
-
-        /// It changed what the exercises say and nothing you do.
-        var onlyNotes: Bool {
-            [swapped, targeted, added, removed].allSatisfy(\.isEmpty) && !moved && !edited
-        }
-    }
+    struct Workout: Decodable { var blocks: [Block] }
     var plannedSession: Plan?
-    var changes: [Change]?
+    /// The workout as its plan had it when it started.
+    var inPlan: Workout?
     enum CodingKeys: String, CodingKey {
         case plannedSession = "planned_session"
-        case changes
+        case inPlan = "in_plan"
     }
 
     /// Each planned effort swapped since the workout started, to the activity it started with.

@@ -8,15 +8,19 @@ public enum Prefill {
     /// Targets you read off a sensor rather than do, so "done as planned" doesn't make them up.
     static let measured: Set<String> = ["rest", "heart_rate"]
 
-    /// What "done as planned" logs: an exact target as is, a range's bottom unless the last round already
-    /// fell inside it. A swap with no load target, and a load planned for another gym, take the last round's or
-    /// last time's load here instead.
-    public static func asPlanned(_ slot: Slot, previous: PerformedEffort?, lastTime: Metrics?,
+    /// What "done as planned" logs: what `next` asks of the set, else an exact target as is and a range's bottom unless
+    /// the last round already fell inside it. A load planned for another gym gives way to the last round's or last
+    /// time's here, and an exercise without one takes the last round's.
+    public static func asPlanned(_ slot: Slot, next: NextWeight? = nil, previous: PerformedEffort?, lastTime: Metrics?,
                                  atAnotherGym: Bool = false) -> Metrics {
         let previous = previous?.activityId == slot.activityId ? previous : nil
+        let sets = next?.sets ?? []
+        let asked = (sets.indices.contains(slot.round - 1) ? sets[slot.round - 1] : sets.last) ?? [:]
         var out: Metrics = [:]
         for (name, target) in slot.effort.metrics ?? [:] where !measured.contains(name) {
-            if let last = previous?.metrics?[name], fits(last, target) {
+            if name != "rir", let value = asked[name] {
+                out[name] = value
+            } else if let last = previous?.metrics?[name], fits(last, target) {
                 out[name] = last
             } else if let value = target.value {
                 out[name] = Measure(value: value, unit: target.unit)
@@ -24,9 +28,10 @@ public enum Prefill {
                 out[name] = Measure(value: .number(n), unit: target.unit)
             }
         }
-        let swappedWithoutLoad = slot.plannedActivityId != nil && out["load"] == nil
-        if swappedWithoutLoad || atAnotherGym, let load = previous?.metrics?["load"] ?? lastTime?["load"] {
-            out["load"] = load
+        if atAnotherGym {
+            out["load"] = previous?.metrics?["load"] ?? lastTime?["load"] ?? out["load"]
+        } else if out["load"] == nil {
+            out["load"] = previous?.metrics?["load"]
         }
         return out
     }
