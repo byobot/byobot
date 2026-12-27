@@ -12,22 +12,25 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::email::{self, Address, NoticeKey, NoticeLock, Sealed};
+use super::email::{self, Address, NoticeKey, NoticeLock, Own, Sealed};
 use super::locks::{lock, typed, unlock};
 
 const VERSION: i64 = 2;
 /// `locked` holds the account's logbook key: under the sign-in key in `accounts`, under the row's own secret elsewhere.
+/// An invite's `username` is held for it until it expires, and `fixed` if it came with the invite.
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY, file TEXT NOT NULL, key BLOB NOT NULL, locked BLOB NOT NULL,
   key_made_at INTEGER NOT NULL, old_key BLOB, old_locked BLOB) STRICT;
 CREATE TABLE IF NOT EXISTS emails (account TEXT PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
-  notice_lock BLOB NOT NULL, notice BLOB NOT NULL, own BLOB NOT NULL) STRICT;
+  notice_lock BLOB NOT NULL, notice BLOB NOT NULL, own BLOB NOT NULL, confirmed INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, secret BLOB,
   created_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
   app TEXT NOT NULL REFERENCES apps ON DELETE CASCADE, access TEXT NOT NULL, created_at INTEGER NOT NULL,
   used_at INTEGER) STRICT;
+CREATE TABLE IF NOT EXISTS invites (hash BLOB PRIMARY KEY, username TEXT UNIQUE, fixed INTEGER NOT NULL,
+  made_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, joined_at INTEGER) STRICT;
 CREATE TABLE IF NOT EXISTS links (hash BLOB PRIMARY KEY, account TEXT NOT NULL, gives TEXT NOT NULL,
   made_by TEXT REFERENCES grants ON DELETE CASCADE, locked BLOB, expires_at INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS codes (hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants ON DELETE CASCADE,
@@ -40,6 +43,8 @@ CREATE INDEX IF NOT EXISTS grants_by_account ON grants (account);
 ";
 
 const INVITE_SECONDS: i64 = 7 * 24 * 3600;
+/// The most invites that may wait to be used at once.
+const OPEN_INVITES: i64 = 100;
 /// How long a phone's link to a new sign-in key works.
 const KEY_LINK_SECONDS: i64 = 3600;
 /// How long a sign-in key that was replaced still opens its account, and can cancel the new one.
@@ -59,7 +64,10 @@ const UNAPPROVED: i64 = 500;
 /// a token they caught. Answers each account and its file.
 pub fn for_backup(path: &Path) -> Result<Vec<(String, String)>, Error> {
     let conn = Connection::open(path)?;
-    conn.execute_batch("DELETE FROM tokens; DELETE FROM codes; DELETE FROM links; DELETE FROM grants; VACUUM;")?;
+    conn.execute_batch(
+        "DELETE FROM tokens; DELETE FROM codes; DELETE FROM links; DELETE FROM grants; \
+         DELETE FROM invites WHERE joined_at IS NULL; VACUUM;",
+    )?;
     Accounts { conn }.files()
 }
 
@@ -137,7 +145,7 @@ impl Gives {
     }
 
     fn named(name: &str) -> rusqlite::Result<Gives> {
-        [Gives::First, Gives::Again, Gives::Fresh]
+        [Gives::Again, Gives::Fresh]
             .into_iter()
             .find(|g| g.name() == name)
             .ok_or_else(|| rusqlite::Error::InvalidColumnType(0, name.into(), rusqlite::types::Type::Text))
@@ -147,9 +155,18 @@ impl Gives {
 /// An open link: whose sign-in key it gives, and the logbook it opens if there is one yet.
 #[derive(Clone, Debug)]
 pub struct Link {
-    pub account: String,
+    /// None on an invite until its person picks a username.
+    pub username: Option<String>,
+    /// Whether the username came with the link, so nobody picks another.
+    pub fixed: bool,
     pub gives: Gives,
     pub opens: Option<Opens>,
+}
+
+impl Link {
+    pub fn account(&self) -> Result<&str, Error> {
+        self.username.as_deref().ok_or_else(|| Error::Invalid("pick a username first".into()))
+    }
 }
 
 /// What opens an account's logbook: its file in the account's folder, and that file's key.
@@ -224,11 +241,23 @@ impl Accounts {
         Ok(stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?)
     }
 
-    /// Every account with an open invite.
-    pub fn invited(&self) -> Result<Vec<String>, Error> {
-        let sql = "SELECT account FROM links WHERE gives = 'first' AND expires_at > ? ORDER BY account";
+    /// The invites that wait to be used, newest first, and who joined from one.
+    pub fn invites(&self) -> Result<Value, Error> {
+        let sql = "SELECT hash, username, fixed, made_at, expires_at, joined_at FROM invites \
+                   WHERE joined_at IS NOT NULL OR expires_at > ? ORDER BY made_at DESC, rowid DESC";
         let mut stmt = self.conn.prepare(sql)?;
-        Ok(stmt.query_map([now()], |r| r.get(0))?.collect::<Result<_, _>>()?)
+        let (mut open, mut joined) = (vec![], vec![]);
+        let mut rows = stmt.query([now()])?;
+        while let Some(r) = rows.next()? {
+            let username: Option<String> = r.get(1)?;
+            if let Some(at) = r.get::<_, Option<i64>>(5)? {
+                joined.push(json!({"username": username, "joined_at": when(at)}));
+                continue;
+            }
+            open.push(json!({"id": HEXLOWER.encode(&r.get::<_, Vec<u8>>(0)?), "made_at": when(r.get(3)?),
+                "expires_at": when(r.get(4)?), "username": username.filter(|_| r.get(2).unwrap_or(false))}));
+        }
+        Ok(json!({"open": open, "joined": joined}))
     }
 
     /// The account that may invite people from its phone.
@@ -245,21 +274,54 @@ impl Accounts {
     pub fn remove(&mut self, account: &str) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM links WHERE account = ?", [account])?;
+        tx.execute("DELETE FROM invites WHERE username = ?", [account])?;
         tx.execute("DELETE FROM accounts WHERE name = ?", [account])?;
         tx.execute("DELETE FROM settings WHERE name = 'admin' AND value = ?", [account])?;
         tx.commit()?;
         Ok(())
     }
 
-    /// A link's code that gives a new account its sign-in key, once, within a week. It replaces the account's open links.
-    /// Refused once the account has a key, so nobody but its person ever replaces one.
-    pub fn invite(&mut self, account: &str) -> Result<(String, i64), Error> {
-        if self.joined(account)? {
-            return Err(Error::Conflict(format!(
-                "{account} already has a sign-in key, and only {account} can make a new one, from the byobot app"
-            )));
+    /// A link's code that lets someone new join, once, within a week. They pick a username, unless it comes with one.
+    pub fn invite(&mut self, username: Option<&str>) -> Result<(String, i64), Error> {
+        let (code, made_at) = (secret()?, now());
+        let tx = self.conn.transaction()?;
+        let old = "DELETE FROM invites WHERE joined_at IS NULL AND (expires_at <= ? OR fixed AND username = ?)";
+        tx.execute(old, params![made_at, username])?;
+        let open: i64 = tx.query_row("SELECT count(*) FROM invites WHERE joined_at IS NULL", [], |r| r.get(0))?;
+        if open >= OPEN_INVITES {
+            return Err(Error::Conflict(format!("{OPEN_INVITES} invites wait to be used; cancel one first")));
         }
-        self.link(account, Gives::First, None, None, INVITE_SECONDS)
+        let sql = "INSERT OR IGNORE INTO invites VALUES (?, ?, ?, ?, ?, NULL)";
+        let new = params![hash(&code), username, username.is_some(), made_at, made_at + INVITE_SECONDS];
+        if tx.execute(sql, new)? == 0 {
+            return Err(Error::Conflict("someone who was just invited picked that username".into()));
+        }
+        tx.commit()?;
+        Ok((code, made_at + INVITE_SECONDS))
+    }
+
+    /// Hold `username` for the invite `code` in place of any before it; false if someone has it.
+    pub fn hold(&mut self, code: &str, username: &str) -> Result<bool, Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM invites WHERE joined_at IS NULL AND expires_at <= ?", [now()])?;
+        let sql = "UPDATE OR IGNORE invites SET username = ?1 WHERE hash = ?2 AND joined_at IS NULL AND NOT fixed \
+                   AND NOT EXISTS (SELECT 1 FROM accounts WHERE name = ?1)";
+        let held = tx.execute(sql, params![username, hash(code)])? == 1;
+        tx.commit()?;
+        Ok(held)
+    }
+
+    /// Whether someone has `username`, or picked it on an invite they still can use.
+    pub fn taken(&self, username: &str) -> Result<bool, Error> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?1) OR EXISTS (SELECT 1 FROM invites \
+                   WHERE username = ?1 AND (joined_at IS NOT NULL OR expires_at > ?2))";
+        Ok(self.conn.query_row(sql, params![username, now()], |r| r.get(0))?)
+    }
+
+    /// End an invite nobody used, by the `id` that `invites` shows; false if there's none.
+    pub fn cancel_invite(&self, id: &str) -> Result<bool, Error> {
+        let Ok(hash) = HEXLOWER.decode(id.as_bytes()) else { return Ok(false) };
+        Ok(self.conn.execute("DELETE FROM invites WHERE hash = ? AND joined_at IS NULL", [hash])? == 1)
     }
 
     /// A link's code that gives the caller's own account a new sign-in key, once, within the hour, unless the phone
@@ -271,24 +333,14 @@ impl Accounts {
                 when(at)
             )));
         }
-        self.link(&caller.account, gives, Some(&caller.grant), Some(&caller.opens.key), KEY_LINK_SECONDS)
-    }
-
-    fn link(
-        &mut self,
-        account: &str,
-        gives: Gives,
-        made_by: Option<&str>,
-        key: Option<&Key>,
-        lasts: i64,
-    ) -> Result<(String, i64), Error> {
-        let (code, expires_at) = (secret()?, now() + lasts);
-        let locked = key.map(|k| lock(k, &code, &link_about(account, gives))).transpose()?;
+        let account = &caller.account;
+        let (code, expires_at) = (secret()?, now() + KEY_LINK_SECONDS);
+        let locked = lock(&caller.opens.key, &code, &link_about(account, gives))?;
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM links WHERE account = ?", [account])?;
         tx.execute(
             "INSERT INTO links VALUES (?, ?, ?, ?, ?, ?)",
-            params![hash(&code), account, gives.name(), made_by, locked, expires_at],
+            params![hash(&code), account, gives.name(), caller.grant, locked, expires_at],
         )?;
         tx.commit()?;
         Ok((code, expires_at))
@@ -296,8 +348,13 @@ impl Accounts {
 
     /// The unexpired link `code` belongs to.
     pub fn linked(&self, code: &str) -> Result<Option<Link>, Error> {
-        let sql = "SELECT account, gives, locked FROM links WHERE hash = ? AND expires_at > ?";
-        let row: Option<(String, String, Option<Vec<u8>>)> = self
+        let sql = "SELECT username, fixed FROM invites WHERE hash = ? AND joined_at IS NULL AND expires_at > ?";
+        let invite = self.conn.query_row(sql, params![hash(code), now()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        if let Some((username, fixed)) = invite {
+            return Ok(Some(Link { username, fixed, gives: Gives::First, opens: None }));
+        }
+        let sql = "SELECT account, gives, locked FROM links WHERE hash = ? AND expires_at > ? AND locked IS NOT NULL";
+        let row: Option<(String, String, Vec<u8>)> = self
             .conn
             .query_row(sql, params![hash(code), now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
@@ -305,12 +362,9 @@ impl Accounts {
         let sql = "SELECT file FROM accounts WHERE name = ?";
         let file: Option<String> = self.conn.query_row(sql, [&account], |r| r.get(0)).optional()?;
         let gives = Gives::named(&gives)?;
-        let opens = locked
-            .and_then(|l| unlock(&l, code, &link_about(&account, gives)))
-            .zip(file)
-            .map(|(key, file)| Opens { file, key });
-        let whole = (gives == Gives::First) == opens.is_none();
-        Ok(whole.then_some(Link { account, gives, opens }))
+        let opens =
+            unlock(&locked, code, &link_about(&account, gives)).zip(file).map(|(key, file)| Opens { file, key });
+        Ok(opens.map(|opens| Link { username: Some(account), fixed: true, gives, opens: Some(opens) }))
     }
 
     /// Spend a link: from now on `sign_in_key` opens its account, whose logbook is what `opens` says. A new key leaves
@@ -324,17 +378,21 @@ impl Accounts {
         opens: &Opens,
         email: Option<&Sealed>,
     ) -> Result<(), Error> {
-        let typed = typed(sign_in_key);
-        let locked = lock(&opens.key, &typed, &account_about(&link.account))?;
+        let (typed, account) = (typed(sign_in_key), link.account()?);
+        let locked = lock(&opens.key, &typed, &account_about(account))?;
         let tx = self.conn.transaction()?;
-        let spent = tx.execute(
-            "DELETE FROM links WHERE hash = ? AND account = ? AND expires_at > ?",
-            params![hash(code), link.account, now()],
-        )?;
+        let sql = match link.gives {
+            Gives::First => {
+                "UPDATE invites SET joined_at = ?3 WHERE hash = ?1 AND username = ?2 AND joined_at IS NULL \
+                 AND expires_at > ?3"
+            }
+            _ => "DELETE FROM links WHERE hash = ?1 AND account = ?2 AND expires_at > ?3",
+        };
+        let spent = tx.execute(sql, params![hash(code), account, now()])?;
         if spent == 0 {
             return Err(Error::NotFound("this link was used or has expired".into()));
         }
-        let new = params![link.account, opens.file, hash(&typed), locked, now()];
+        let new = params![account, opens.file, hash(&typed), locked, now()];
         let changed = match link.gives {
             Gives::First => {
                 tx.execute("INSERT INTO accounts VALUES (?, ?, ?, ?, ?, NULL, NULL) ON CONFLICT DO NOTHING", new)?
@@ -342,10 +400,10 @@ impl Accounts {
             Gives::Again => tx.execute(
                 "UPDATE accounts SET old_key = key, old_locked = locked, key = ?3, locked = ?4, key_made_at = ?5 \
                  WHERE name = ?1 AND file = ?2 AND (old_key IS NULL OR key_made_at <= ?5 - ?6)",
-                params![link.account, opens.file, hash(&typed), locked, now(), OLD_KEY_SECONDS],
+                params![account, opens.file, hash(&typed), locked, now(), OLD_KEY_SECONDS],
             )?,
             Gives::Fresh => {
-                tx.execute("DELETE FROM grants WHERE account = ?", [&link.account])?;
+                tx.execute("DELETE FROM grants WHERE account = ?", [account])?;
                 tx.execute(
                     "UPDATE accounts SET file = ?2, key = ?3, locked = ?4, key_made_at = ?5, old_key = NULL, \
                      old_locked = NULL WHERE name = ?1",
@@ -357,13 +415,13 @@ impl Accounts {
             return Err(Error::NotFound("this link was used or has expired".into()));
         }
         match &link.opens {
-            Some(old) if old.key != opens.key => relock_email(&tx, &link.account, &old.key, &opens.key)?,
+            Some(old) if old.key != opens.key => relock_email(&tx, account, &old.key, &opens.key)?,
             _ => {}
         }
         if let Some(email) = email {
-            keep_email(&tx, &link.account, email)?;
+            keep_email(&tx, account, email)?;
         }
-        tx.execute("DELETE FROM links WHERE account = ?", [&link.account])?;
+        tx.execute("DELETE FROM links WHERE account = ?", [account])?;
         tx.commit()?;
         Ok(())
     }
@@ -373,23 +431,27 @@ impl Accounts {
         keep_email(&self.conn, account, email)
     }
 
-    /// The address `account` gave, which its logbook's `key` opens, and the notice lock it was sealed to.
-    pub fn own_email(&self, account: &str, key: &Key) -> Result<Option<(Address, Option<NoticeLock>)>, Error> {
-        let sql = "SELECT own, notice_lock FROM emails WHERE account = ?";
-        let row: Option<(Vec<u8>, Vec<u8>)> =
-            self.conn.query_row(sql, [account], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-        Ok(row.and_then(|(own, lock)| Some((email::open_own(&own, account, key)?, NoticeLock::from_bytes(&lock)))))
+    /// The address `account` gave, which its logbook's `key` opens.
+    pub fn own_email(&self, account: &str, key: &Key) -> Result<Option<Own>, Error> {
+        let sql = "SELECT own, notice_lock, confirmed FROM emails WHERE account = ?";
+        let row: Option<(Vec<u8>, Vec<u8>, bool)> =
+            self.conn.query_row(sql, [account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+        Ok(row.and_then(|(own, lock, confirmed)| {
+            Some(Own { address: email::open_own(&own, account, key)?, confirmed, lock: NoticeLock::from_bytes(&lock) })
+        }))
     }
 
-    /// Every account and the address `key` opens for it, if it gave one that `key` opens.
-    pub fn emails(&self, key: &NoticeKey) -> Result<Vec<(String, Option<Address>)>, Error> {
-        let sql = "SELECT name, notice FROM accounts LEFT JOIN emails ON account = name ORDER BY name";
+    /// Every account, and if it gave an address that `key` opens, that and whether it's confirmed.
+    pub fn emails(&self, key: &NoticeKey) -> Result<Vec<(String, Option<Address>, bool)>, Error> {
+        let sql = "SELECT name, notice, confirmed FROM accounts LEFT JOIN emails ON account = name ORDER BY name";
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)))?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?, r.get::<_, Option<bool>>(2)?))
+        })?;
         rows.map(|row| {
-            let (name, sealed) = row?;
+            let (name, sealed, confirmed) = row?;
             let address = sealed.and_then(|s| key.open(&s, &name));
-            Ok((name, address))
+            Ok((name, address, confirmed.unwrap_or(false)))
         })
         .collect()
     }
@@ -676,6 +738,7 @@ impl Accounts {
         self.conn.execute("DELETE FROM codes WHERE expires_at <= ?", [t])?;
         self.conn.execute("DELETE FROM tokens WHERE expires_at <= ?", [t])?;
         self.conn.execute("DELETE FROM links WHERE expires_at <= ?", [t])?;
+        self.conn.execute("DELETE FROM invites WHERE joined_at IS NULL AND expires_at <= ?", [t])?;
         self.conn.execute("UPDATE tokens SET locked = NULL WHERE refresh AND used_at <= ?", [t - LOST_SECONDS])?;
         self.conn.execute(
             "UPDATE accounts SET old_key = NULL, old_locked = NULL WHERE key_made_at <= ?",
@@ -723,9 +786,9 @@ fn settle(conn: &Connection, token: &[u8]) -> Result<(), Error> {
 }
 
 fn keep_email(conn: &Connection, account: &str, email: &Sealed) -> Result<(), Error> {
-    let sql = "INSERT INTO emails VALUES (?1, ?2, ?3, ?4) \
-               ON CONFLICT DO UPDATE SET notice_lock = ?2, notice = ?3, own = ?4";
-    conn.execute(sql, params![account, email.lock.bytes(), email.notice, email.own])?;
+    let sql = "INSERT INTO emails VALUES (?1, ?2, ?3, ?4, ?5) \
+               ON CONFLICT DO UPDATE SET notice_lock = ?2, notice = ?3, own = ?4, confirmed = ?5";
+    conn.execute(sql, params![account, email.lock.bytes(), email.notice, email.own, email.confirmed])?;
     Ok(())
 }
 
@@ -738,6 +801,11 @@ fn relock_email(tx: &Transaction, account: &str, old: &Key, new: &Key) -> Result
         tx.execute(sql, params![email::own(&address, account, new)?, account])?;
     }
     Ok(())
+}
+
+/// What names an invite without its code.
+pub fn invite_id(code: &str) -> String {
+    HEXLOWER.encode(&hash(code))
 }
 
 /// What each lock is for, so one moved to another row opens nothing.
@@ -818,10 +886,17 @@ pub mod tests {
 
     pub const KEY: &str = "guest-key-01";
 
+    /// An invite whose person picked `username`, opened.
+    pub fn invited(db: &mut Accounts, username: &str) -> (String, Link) {
+        let code = db.invite(None).unwrap().0;
+        assert!(db.hold(&code, username).unwrap());
+        let link = db.linked(&code).unwrap().unwrap();
+        (code, link)
+    }
+
     /// `account` with the sign-in key `key`, to a logbook of its own.
     pub fn join(db: &mut Accounts, account: &str, key: &str) -> Opens {
-        let code = db.invite(account).unwrap().0;
-        let link = db.linked(&code).unwrap().unwrap();
+        let (code, link) = invited(db, account);
         let opens = Opens { file: format!("locked-{account}.db"), key: Key::random().unwrap() };
         db.accept(&code, &link, key, &opens, None).unwrap();
         opens
@@ -1138,29 +1213,89 @@ pub mod tests {
     }
 
     #[test]
-    fn an_invite_gives_a_sign_in_key_once_within_its_week_to_an_account_without_one() {
+    fn an_invite_gives_a_sign_in_key_once_within_its_week_to_the_username_it_holds() {
         let mut kept = db();
         let db = &mut kept.0;
-        assert!(matches!(db.invite("guest"), Err(Error::Conflict(_))), "only guest replaces guest's");
-        let first = db.invite("guest_2").unwrap().0;
-        let (code, expires) = db.invite("guest_2").unwrap();
+        let (code, expires) = db.invite(None).unwrap();
         assert!((now() + 7 * 86400 - 60..=now() + 7 * 86400).contains(&expires), "a week");
-        assert!(db.linked(&first).unwrap().is_none(), "a new link replaces the last");
-        assert_eq!((db.invited().unwrap(), db.joined("guest_2").unwrap()), (vec!["guest_2".into()], false));
         let link = db.linked(&code).unwrap().unwrap();
-        assert!(link.account == "guest_2" && link.gives == Gives::First && link.opens.is_none());
+        assert!(link.username.is_none() && !link.fixed && link.gives == Gives::First && link.opens.is_none());
         let opens = other();
+        assert!(matches!(db.accept(&code, &link, "a-key", &opens, None), Err(Error::Invalid(_))), "no username yet");
+        assert!(!db.hold(&code, "guest").unwrap(), "only guest replaces guest's");
+        assert!(db.hold(&code, "guest_2").unwrap() && db.taken("guest_2").unwrap());
+        let link = db.linked(&code).unwrap().unwrap();
         db.accept(&code, &link, "a-key", &opens, None).unwrap();
         let (opened, replaced) = db.sign_in("guest_2", "A KEY").unwrap().unwrap();
         assert!(opened.key == opens.key && opened.file == opens.file && replaced.is_none());
         assert!(matches!(db.accept(&code, &link, "again", &opens, None), Err(Error::NotFound(_))));
+        assert!(db.linked(&code).unwrap().is_none() && !db.hold(&code, "guest_9").unwrap(), "it's used");
         assert!(db.sign_in("guest", "a-key").unwrap().is_none() && db.sign_in("guest_2", KEY).unwrap().is_none());
 
-        let late = db.invite("guest_3").unwrap().0;
-        let link = db.linked(&late).unwrap().unwrap();
-        db.conn.execute("UPDATE links SET expires_at = ?", [now()]).unwrap();
+        let (late, link) = invited(db, "guest_3");
+        db.conn.execute("UPDATE invites SET expires_at = ? WHERE joined_at IS NULL", [now()]).unwrap();
         assert!(db.linked(&late).unwrap().is_none() && db.accept(&late, &link, "late", &opens, None).is_err());
-        assert!(!db.joined("guest_3").unwrap());
+        assert!(!db.joined("guest_3").unwrap() && !db.taken("guest_3").unwrap(), "its username is free again");
+        let new = db.invite(None).unwrap().0;
+        assert!(db.hold(&new, "guest_3").unwrap());
+    }
+
+    #[test]
+    fn a_username_is_held_for_one_invite_until_it_picks_another_or_is_canceled() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let (first, second) = (db.invite(None).unwrap().0, db.invite(None).unwrap().0);
+        assert!(db.hold(&first, "sam").unwrap() && db.hold(&first, "sam").unwrap());
+        assert!(!db.hold(&second, "sam").unwrap() && db.linked(&second).unwrap().unwrap().username.is_none());
+        assert!(db.hold(&first, "robin").unwrap() && db.hold(&second, "sam").unwrap(), "robin let sam go");
+        assert!(db.cancel_invite(&invite_id(&first)).unwrap() && !db.cancel_invite(&invite_id(&first)).unwrap());
+        assert!(db.linked(&first).unwrap().is_none() && !db.taken("robin").unwrap());
+        assert!(!db.cancel_invite("not an id").unwrap());
+
+        let fixed = db.invite(Some("alex")).unwrap().0;
+        assert!(!db.hold(&fixed, "robin").unwrap() && !db.hold(&second, "alex").unwrap());
+        let again = db.invite(Some("alex")).unwrap().0;
+        assert!(db.linked(&fixed).unwrap().is_none(), "a newer one for the same logbook replaces it");
+        assert_eq!(db.linked(&again).unwrap().unwrap().username.as_deref(), Some("alex"));
+        assert!(matches!(db.invite(Some("sam")), Err(Error::Conflict(_))), "someone just picked it");
+    }
+
+    #[test]
+    fn invites_are_shown_until_theyre_used_and_then_by_who_joined() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let code = invited(db, "sam").0;
+        let shown = db.invites().unwrap();
+        assert_eq!(
+            (shown["open"].as_array().unwrap().len(), shown["open"][0]["id"].clone()),
+            (1, invite_id(&code).into())
+        );
+        assert!(shown["open"][0]["username"].is_null() && !shown.to_string().contains(&code), "nor its link");
+        assert_eq!(shown["joined"].as_array().unwrap().iter().map(|j| &j["username"]).collect::<Vec<_>>(), ["guest"]);
+        let link = db.linked(&code).unwrap().unwrap();
+        db.accept(&code, &link, "a-key", &other(), None).unwrap();
+        assert!(!db.cancel_invite(&invite_id(&code)).unwrap(), "who joined stays");
+        let shown = db.invites().unwrap();
+        assert_eq!((shown["open"].clone(), shown["joined"].as_array().unwrap().len()), (json!([]), 2));
+        db.remove("sam").unwrap();
+        assert_eq!(db.invites().unwrap()["joined"].as_array().unwrap().len(), 1);
+        for _ in 0..OPEN_INVITES {
+            db.invite(None).unwrap();
+        }
+        assert!(matches!(db.invite(None), Err(Error::Conflict(_))));
+    }
+
+    #[test]
+    fn a_host_db_from_before_invites_had_their_own_table_opens_and_its_old_ones_open_nothing() {
+        let kept = db();
+        let path = kept.1.join("host.db");
+        kept.0.conn.execute_batch("DROP TABLE invites").unwrap();
+        let old = "INSERT INTO links VALUES (?, 'sam', 'first', NULL, NULL, ?)";
+        kept.0.conn.execute(old, params![hash("an-old-code"), now() + 60]).unwrap();
+        let mut now = Accounts::open(&path).unwrap();
+        assert!(now.linked("an-old-code").unwrap().is_none() && !now.taken("sam").unwrap());
+        assert!(now.sign_in("guest", KEY).unwrap().is_some());
+        join(&mut now, "sam", "a-key");
     }
 
     #[test]
@@ -1300,11 +1435,13 @@ pub mod tests {
         let mut kept = db();
         let (_, tokens) = signed_in(&mut kept.0, Access::Sync);
         let copy = kept.1.join("copy.db");
+        let waiting = kept.0.invite(None).unwrap().0;
         kept.0.conn.execute("VACUUM INTO ?", [copy.to_string_lossy()]).unwrap();
         assert_eq!(for_backup(&copy).unwrap(), [("guest".to_string(), "locked-guest.db".to_string())]);
         let restored = Accounts::open(&copy).unwrap();
         assert!(restored.caller(tokens["access_token"].as_str().unwrap()).unwrap().is_none());
         assert!(restored.sign_in("guest", KEY).unwrap().is_some(), "its person still signs in");
+        assert!(restored.linked(&waiting).unwrap().is_none(), "an invite isn't in it");
     }
 
     #[test]
@@ -1376,22 +1513,23 @@ pub mod tests {
 
     fn sealed(address: &str, account: &str, key: &Key, notice: &str) -> Sealed {
         let lock = NoticeKey::read(notice).unwrap().lock();
-        Sealed::new(&Address::parse(address).unwrap(), account, &lock, key).unwrap()
+        Sealed::new(&Address::parse(address).unwrap(), false, account, &lock, key).unwrap()
     }
 
     #[test]
     fn an_address_is_read_by_its_person_and_the_notice_key_and_goes_with_its_account() {
         let mut kept = db();
         let db = &mut kept.0;
-        let (code, opens) = (db.invite("guest_2").unwrap().0, other());
-        let link = db.linked(&code).unwrap().unwrap();
+        let ((code, link), opens) = (invited(db, "guest_2"), other());
         db.accept(&code, &link, "a-key", &opens, Some(&sealed("sam@example.com", "guest_2", &opens.key, "n"))).unwrap();
-        let own = |db: &Accounts, key: &Key| db.own_email("guest_2", key).unwrap().map(|(a, _)| a.as_str().to_string());
+        let own = |db: &Accounts, key: &Key| {
+            db.own_email("guest_2", key).unwrap().map(|own| own.address.as_str().to_string())
+        };
         assert_eq!(own(db, &opens.key).as_deref(), Some("sam@example.com"));
         assert_eq!(own(db, &other().key), None);
         let read = |db: &Accounts, notice: &str| {
             let all = db.emails(&NoticeKey::read(notice).unwrap()).unwrap();
-            all.into_iter().map(|(n, a)| (n, a.map(|a| a.as_str().to_string()))).collect::<Vec<_>>()
+            all.into_iter().map(|(n, a, _)| (n, a.map(|a| a.as_str().to_string()))).collect::<Vec<_>>()
         };
         let sam = Some("sam@example.com".to_string());
         assert_eq!(read(db, "n"), [("guest".into(), None), ("guest_2".into(), sam)]);
@@ -1421,7 +1559,7 @@ pub mod tests {
         let opens = other();
         db.accept(&code, &link, "newer", &opens, None).unwrap();
         assert!(db.own_email("guest", &caller.opens.key).unwrap().is_none(), "the old key opens nothing");
-        assert_eq!(db.own_email("guest", &opens.key).unwrap().unwrap().0.as_str(), "sam@example.com");
+        assert_eq!(db.own_email("guest", &opens.key).unwrap().unwrap().address.as_str(), "sam@example.com");
         assert!(db.emails(&NoticeKey::read("n").unwrap()).unwrap()[0].1.is_some());
     }
 

@@ -77,7 +77,8 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot server name` | Name the server. The app shows the name in place of its address. | — |
 | `byobot server notice_key` | Make the key that reads people's email addresses and the lock that seals them. | — |
 | `byobot server notice` | Email everyone on the server, such as about a break-in. | — |
-| `byobot account invite` | Make a link that gives a new person their sign-in key. | — |
+| `byobot account invite` | Make a link that lets someone new join. | — |
+| `byobot account cancel_invite` | End an invite nobody used. | — |
 | `byobot account admin` | Make an account the admin, who can invite people from the app. | — |
 | `byobot account list` | List every account. | — |
 | `byobot account remove` | Delete an account and its logbook for good. The server must be stopped. | — |

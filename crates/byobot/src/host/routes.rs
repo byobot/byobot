@@ -51,6 +51,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/oauth/token", post(oauth::token))
         .route("/oauth/revoke", post(oauth::revoke))
         .route("/invite/{code}", get(links::show).post(links::take))
+        .route("/invite.png", get(links::picture))
         .route("/key/{code}", get(keys::show))
         .route("/key/{code}/{step}", post(keys::take))
         .route("/whoop/connect/{code}", get(whoop::ask).post(whoop::go))
@@ -61,6 +62,8 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/sync", post(sync_with))
         .route("/account", get(account))
         .route("/account/invite", post(invite))
+        .route("/account/invites", get(invites))
+        .route("/account/invites/cancel", post(cancel_invite))
         .route("/server/name", post(rename))
         .route("/api/{name}", post(api))
         .route_service("/mcp", mcp_service)
@@ -207,19 +210,22 @@ async fn account(request: Request) -> Response {
     answer(blocking(move || served.host.account(&served.caller)).await)
 }
 
-/// The admin invites a person from the byobot app: `{"account": name}` makes the account and answers the link
-/// that gives its sign-in key, as `byobot account invite` does.
+/// The admin invites someone from the byobot app: the link that lets them join, as `byobot account invite` makes.
 async fn invite(request: Request) -> Response {
-    let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
-        return refusal(&Error::Store("the request wasn't signed in".into()));
-    };
-    let sent = match body_json(request).await {
-        Ok(v) => v,
-        Err(e) => return refusal(&e),
-    };
-    let account = sent["account"].as_str().unwrap_or_default().to_string();
-    let Served { host, caller } = served;
-    answer(blocking(move || host.invite(&caller, &account)).await)
+    connections::from_phone(request, |host, caller, _| host.invite(caller)).await
+}
+
+/// The invites that wait to be used, and who joined from one.
+async fn invites(request: Request) -> Response {
+    connections::from_phone(request, |host, caller, _| host.invites(caller)).await
+}
+
+/// The admin ends an invite nobody used, `{"id": id}`, as `byobot account cancel_invite` does.
+async fn cancel_invite(request: Request) -> Response {
+    connections::from_phone(request, |host, caller, sent| {
+        host.cancel_invite(caller, sent["id"].as_str().unwrap_or_default())
+    })
+    .await
 }
 
 /// The admin names the server from the byobot app, `{"name": name}`, as `byobot server name` does.

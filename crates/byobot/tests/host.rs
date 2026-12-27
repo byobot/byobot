@@ -237,18 +237,39 @@ impl Postbox {
     }
 }
 
-/// An account made from an invite, as its person would.
-fn account(home: &Home, server: &Server, name: &str) {
-    let invite = home.ok(&["--profile", name, "account", "invite"]);
-    open_link(server, name, invite["link"].as_str().unwrap());
+/// The link of a new invite.
+fn invite(home: &Home) -> String {
+    home.ok(&["account", "invite"])["link"].as_str().unwrap().into()
 }
 
-/// The sign-in key a link gives, saved from its first page and filled in on its second. A fresh start asks for the one
-/// before it first.
+/// An account made from an invite, as its person would, or as whoever keeps a logbook in `name`'s profile already.
+fn account(home: &Home, server: &Server, name: &str) {
+    let link = match home.0.join("profiles").join(name).is_dir() {
+        true => home.ok(&["--profile", name, "account", "invite"])["link"].as_str().unwrap().into(),
+        false => invite(home),
+    };
+    open_link(server, name, &link);
+}
+
+/// The code a link ends with.
+fn code(link: &str) -> &str {
+    link.rsplit_once('/').unwrap().1
+}
+
+/// The sign-in key a link gives, saved from one page and filled in on the next. An invite asks for a username first, and
+/// a fresh start for the key before it.
 fn open_link(server: &Server, name: &str, link: &str) -> String {
     let path = link.strip_prefix(&server.url).unwrap();
-    let (status, mut page) = server.get(path);
+    let (status, mut page) = server.get(&format!("{path}?here"));
     assert_eq!(status, 200, "{page}");
+    if page.contains("name=\"username\"") {
+        let mut asked = server.form(path, &[("step", "username"), ("username", name)]);
+        page = asked.body_mut().read_to_string().unwrap();
+    }
+    if page.contains("name=\"email\"") {
+        let mut asked = server.form(path, &[("step", "email"), ("email", &format!("{name}@example.com"))]);
+        page = asked.body_mut().read_to_string().unwrap();
+    }
     if page.contains("Lock everyone out") {
         let mut asked = server.form(path, &[("step", "start"), ("password", &server.key(name))]);
         page = asked.body_mut().read_to_string().unwrap();
@@ -905,39 +926,51 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
 }
 
 #[test]
-fn an_invite_gives_the_key_its_page_showed_and_only_to_someone_without_one() {
+fn an_invite_gives_the_key_its_page_showed_to_the_username_its_person_picked() {
     let home = Home::new();
     let server = Server::start(&home);
-    let link = |name: &str| {
-        let made = home.ok(&["--profile", name, "account", "invite"]);
-        made["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
+    let path = |link: String| link.strip_prefix(&server.url).unwrap().to_string();
+    let (first, other) = (path(invite(&home)), path(invite(&home)));
+    let send = |path: &str, fields: &[(&str, &str)]| {
+        let mut r = server.form(path, fields);
+        (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
     };
-    let (old, new) = (link("guest"), link("guest"));
-    assert_eq!(server.get(&old).0, 404, "a newer one is out");
-    let shown = || {
-        let page = server.get(&new).1;
-        assert!(page.contains("username <strong>guest</strong>") && page.contains("Nobody can get it back"), "{page}");
+    let pick = |path: &str, name: &str| send(path, &[("step", "username"), ("username", name)]).1;
+    for early in ["saved", "finish", "email"] {
+        assert!(send(&first, &[("step", early), ("made", "x"), ("password", "x")]).1.contains("name=\"username\""));
+    }
+    for bad in ["", "Sam Example", "../guest", &"a".repeat(41), "<b>"] {
+        let page = pick(&first, bad);
+        assert!(page.contains("class=\"wrong\"") && !page.contains("class=\"key\"") && !page.contains("<b>"), "{page}");
+    }
+    let shown = |path: &str, name: &str| {
+        let page = pick(path, name);
+        assert!(page.contains("<strong>guest</strong>") && page.contains("Nobody can get it back"), "{page}");
         let key = between(&page, "<p class=\"key\">", "</p>").to_string();
         (key, between(&page, "name=\"made\" value=\"", "\"").to_string())
     };
-    let ((first, _), (key, made)) = (shown(), shown());
-    assert_ne!(first, key, "each opening shows its own");
-    let finish = |key: &str, made: &str| {
-        let mut r = server.form(&new, &[("step", "finish"), ("made", made), ("password", key)]);
-        (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
-    };
-    for (key, made) in [("", made.as_str()), (&first, &made), ("chosen", "chosen"), ("chosen", "")] {
-        let page = finish(key, made).1;
-        assert!(!page.contains("all set") && !page.contains(&format!("value=\"{key}\"")), "{key} {made}: {page}");
+    let ((old, _), (key, made)) = (shown(&first, "Guest "), shown(&first, "guest"));
+    assert_ne!(old, key, "each time shows its own");
+    let taken = pick(&other, "guest");
+    assert!(taken.contains("Someone has this one. guest_2 is free.") && !taken.contains("class=\"key\""), "{taken}");
+    for (key, made) in [("", made.as_str()), (&old, &made), ("chosen", "chosen"), ("chosen", "")] {
+        let page = send(&first, &[("step", "finish"), ("made", made), ("password", key)]).1;
+        assert!(!page.contains("all set") && !page.contains(&format!("value=\"{key}\" req")), "{key} {made}: {page}");
     }
-    let other = link("guest_2");
-    let theirs = server.form(&other, &[("step", "finish"), ("made", &made), ("password", &key)]);
-    assert!(theirs.into_body().read_to_string().unwrap().contains("Save your sign-in key"), "another link's page");
-    assert_eq!(home.ok(&["account", "list"])["accounts"][0]["joined"], false);
+    pick(&other, "guest_2");
+    let theirs = send(&other, &[("step", "finish"), ("made", &made), ("password", &key)]).1;
+    assert!(!theirs.contains("all set") && theirs.contains("name=\"username\""), "another link's: {theirs}");
+    pick(&first, "robin");
+    let renamed = send(&first, &[("step", "finish"), ("made", &made), ("password", &key)]).1;
+    assert!(!renamed.contains("all set"), "a key saved for another username: {renamed}");
+    let (key, made) = shown(&first, "guest");
+    assert_eq!(home.ok(&["account", "list"])["accounts"], json!([]));
 
-    assert!(finish(&key.to_uppercase().replace('-', " "), &made).1.contains("all set"));
+    let typed = key.to_uppercase().replace('-', " ");
+    assert!(send(&first, &[("step", "finish"), ("made", &made), ("password", &typed)]).1.contains("all set"));
     server.keys.lock().unwrap().insert("guest".into(), key);
     sign_in(&server, "guest", "read");
+    assert_eq!(server.get(&first).0, 404, "used once");
     let again = home.err(&["--profile", "guest", "account", "invite"]);
     assert_eq!(again["error"], "conflict", "nobody else replaces a key: {again}");
 }
@@ -1133,7 +1166,12 @@ fn a_logbook_that_was_there_before_its_account_is_locked_when_its_person_joins()
     home.ok(&["--profile", "guest", "log", "effort", squat]);
     let before = home.ok(&["--profile", "guest", "list", "event"]);
     let folder = home.0.join("profiles/guest");
-    account(&home, &server, "guest");
+    let theirs = format!("/key/{}/username", code(&invite(&home)));
+    assert_eq!(server.post(&theirs, None, &json!({"username": "guest"})).1["free"], false, "a stranger doesn't get it");
+    let link = home.ok(&["--profile", "guest", "account", "invite"])["link"].as_str().unwrap().to_string();
+    let own = format!("/key/{}/username", code(&link));
+    assert_eq!(server.post(&own, None, &json!({"username": "robin"})).0, 409);
+    open_link(&server, "guest", &link);
     assert_eq!(logbook(&home, "guest").parent().unwrap(), folder);
     assert!(!folder.join("byobot.db").exists(), "nothing readable stays behind");
     assert!(!folder.join("credentials/whoop.json").exists());
@@ -1271,7 +1309,8 @@ fn the_server_describes_itself_to_apps() {
     assert_eq!(metadata["scopes_supported"], json!(["read", "write"]));
     let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
     assert!(api["paths"]["/api/log"]["post"]["requestBody"].is_object());
-    assert!(home.err(&["account", "invite"])["message"].as_str().unwrap().contains("--profile"));
+    let e = home.err(&["--profile", "nobody", "account", "invite"]);
+    assert!(e["message"].as_str().unwrap().contains("leave out --profile"), "{e}");
 }
 
 #[cfg(target_os = "linux")]
@@ -1562,7 +1601,7 @@ fn big_events_sync_in_exchanges_the_server_takes() {
 }
 
 #[test]
-fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
+fn only_the_admin_s_phone_invites_people_and_sees_and_cancels_their_invites() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
@@ -1570,31 +1609,45 @@ fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
     let phone = sign_in(&server, "guest", "read write sync");
     let assistant = sign_in(&server, "guest", "read write");
     let other_phone = sign_in(&server, "guest_2", "read write sync");
-    let invite = |app: &Value, name: &str| server.post("/account/invite", Some(token(app)), &json!({"account": name}));
+    let invite = |app: &Value| server.post("/account/invite", Some(token(app)), &json!({}));
+    let shown = |app: &Value| server.read("/account/invites", token(app));
+    let cancel =
+        |app: &Value, id: &Value| server.post("/account/invites/cancel", Some(token(app)), &json!({"id": id})).0;
 
-    assert_eq!(invite(&phone, "guest_3").0, 403, "no admin yet");
+    assert_eq!(invite(&phone).0, 403, "no admin yet");
     assert_eq!(home.ok(&["--profile", "guest", "account", "admin"]), json!({"admin": "guest"}));
     assert_eq!(
         server.read("/account", token(&phone)),
         (
             200,
             json!({"account": "guest", "admin": true, "server_name": null,
-                "email": {"asked": false, "address": null}, "whoop": "not_connected", "sign_in_key_replaced_at": null})
+                "email": {"asked": false, "address": null, "confirmed": false}, "whoop": "not_connected",
+                "sign_in_key_replaced_at": null})
         )
     );
     assert_eq!(server.read("/account", token(&other_phone)).1["admin"], false);
-    assert_eq!(invite(&assistant, "guest_3").0, 403, "an assistant doesn't invite");
-    assert_eq!(invite(&other_phone, "guest_3").0, 403, "nor does anyone else's phone");
-    assert_eq!(invite(&phone, "guest_2").0, 409, "an account with a key stays its person's");
-    assert_eq!(invite(&phone, "Guest 3").0, 400);
 
-    let (status, invited) = invite(&phone, "guest_3");
+    let (status, invited) = invite(&phone);
     assert_eq!(status, 200, "{invited}");
-    assert_eq!(invited["account"], "guest_3");
+    for app in [&assistant, &other_phone] {
+        assert_eq!(
+            (invite(app).0, shown(app).0, cancel(app, &invited["id"])),
+            (403, 403, 403),
+            "only the admin's phone"
+        );
+    }
+    let from_before = server.post("/account/invite", Some(token(&phone)), &json!({"account": "robin"})).1;
+    assert!(from_before["link"].is_string(), "an app from before usernames were picked still gets its link");
+    let open = shown(&phone).1["open"].clone();
+    assert_eq!((open[0]["id"].clone(), open[1]["id"].clone()), (from_before["id"].clone(), invited["id"].clone()));
+    assert!(!open.to_string().contains(code(invited["link"].as_str().unwrap())), "the link is shown once");
+    assert_eq!((cancel(&phone, &from_before["id"]), cancel(&phone, &from_before["id"])), (200, 404));
+    assert_eq!(server.get(from_before["link"].as_str().unwrap().strip_prefix(&server.url).unwrap()).0, 404);
+    assert_eq!((cancel(&phone, &json!(7)), cancel(&phone, &json!("zz"))), (404, 404));
+
     open_link(&server, "guest_3", invited["link"].as_str().unwrap());
-    let listed = home.ok(&["account", "list"]);
-    let new = listed["accounts"].as_array().unwrap().iter().find(|a| a["account"] == "guest_3").unwrap();
-    assert_eq!((new["joined"].clone(), new["admin"].clone()), (json!(true), json!(false)));
+    let now = shown(&phone).1;
+    assert_eq!((now["open"].clone(), now["joined"][0]["username"].clone()), (json!([]), json!("guest_3")));
     let signed_in = sign_in(&server, "guest_3", "read");
     assert_eq!(server.post("/api/status", Some(token(&signed_in)), &json!({})).0, 200);
 }
@@ -1865,10 +1918,23 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     account(&home, &server, "guest_2");
     home.ok(&["--profile", "guest", "account", "admin"]);
     let phone = sign_in(&server, "guest", "read write sync");
-    for body in [json!({"account": "a".repeat(41)}), json!({"account": 7}), json!([]), json!({"account": "../guest"})] {
-        let (status, answer) = server.post("/account/invite", Some(token(&phone)), &body);
-        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid")), "{body}");
+    let link = invite(&home);
+    let step = |step: &str, body: &Value| server.post(&format!("/key/{}/{step}", code(&link)), None, body);
+    for name in [json!("a".repeat(41)), json!(7), json!(null), json!("../guest"), json!("gu est"), json!("")] {
+        let (status, answer) = step("username", &json!({"username": name}));
+        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid")), "{name}");
     }
+    let tried = (0..110).map(|n| step("username", &json!({"username": format!("sam_{n}")})).0).collect::<Vec<_>>();
+    assert_eq!((tried[0], tried[109]), (200, 503), "an invite can't be used to list who's here");
+    let links: Vec<String> = (0..20).map(|_| invite(&home)).collect();
+    let got: usize = std::thread::scope(|s| {
+        let pick = |link: &str| {
+            server.post(&format!("/key/{}/username", code(link)), None, &json!({"username": "alex"})).1["free"] == true
+        };
+        let asks: Vec<_> = links.iter().map(|link| s.spawn(move || pick(link))).collect();
+        asks.into_iter().filter(|_| true).map(|ask| usize::from(ask.join().unwrap())).sum()
+    });
+    assert_eq!(got, 1, "one of many at once gets a username");
     let long = "z".repeat(8_000);
     assert_eq!(server.get(&format!("/whoop/connect/{long}")).0, 404);
     assert_eq!(server.get(&format!("/whoop/callback?code={long}&state={long}")).0, 404);
@@ -1899,40 +1965,27 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
 }
 
 #[test]
-fn a_server_that_asks_for_email_gives_a_key_only_once_the_address_is_confirmed() {
+fn a_new_account_s_address_is_kept_unconfirmed_and_joining_doesn_t_wait_for_the_mail() {
     let (home, postbox) = (Home::new(), Postbox::new());
     let server = Server::asking(&home, &postbox);
-    let invite = home.ok(&["--profile", "sam", "account", "invite"]);
-    let path = invite["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string();
-    let send = |fields: &[(&str, &str)]| server.form(&path, fields).body_mut().read_to_string().unwrap();
-    for step in ["saved", "finish"] {
-        let early = send(&[("step", step), ("password", "mine"), ("made", "anything")]);
-        assert!(early.contains("name=\"email\"") && !early.contains("class=\"key\""), "{early}");
-    }
+    let link = invite(&home);
+    let path = link.strip_prefix(&server.url).unwrap();
+    let send = |fields: &[(&str, &str)]| server.form(path, fields).body_mut().read_to_string().unwrap();
+    assert!(send(&[("step", "username"), ("username", "sam")]).contains("name=\"email\""));
     let bad = send(&[("step", "email"), ("email", "nobody")]);
-    assert!(bad.contains("isn&#39;t an email address") && postbox.empty(), "{bad}");
-
-    let sent = send(&[("step", "email"), ("email", "sma@example.com")]);
-    assert!(sent.contains("sma@example.com"));
-    let (message, old) = postbox.next();
-    assert!(message.contains("To: sma@example.com\n") && old.len() == 6, "{message}");
-    let opened = server.get(&path).1;
-    assert!(opened.contains("name=\"code\"") && !opened.contains("example.com"), "{opened}");
-    assert!(send(&[("step", "other")]).contains("name=\"email\""));
-    send(&[("step", "email"), ("email", "sam@example.com")]);
-    let code = postbox.next().1;
-    if old != code {
-        assert!(send(&[("step", "code"), ("code", &old)]).contains("class=\"wrong\""));
-    }
-    send(&[("step", "again")]);
-    let code = postbox.next().1;
-    let key = send(&[("step", "code"), ("code", &code)]);
-    assert!(key.contains("class=\"key\"") && !key.contains("example.com"), "{key}");
-    open_link(&server, "sam", invite["link"].as_str().unwrap());
+    assert!(bad.contains("isn&#39;t an email address") && !bad.contains("class=\"key\""), "{bad}");
+    open_link(&server, "sam", &link);
+    let (message, code) = postbox.next();
+    assert!(message.contains("To: sam@example.com\n") && code.len() == 6, "{message}");
+    assert!(postbox.empty());
 
     let phone = sign_in(&server, "sam", "sync");
-    let asked = |who: &Value| server.read("/account", token(who)).1["email"].clone();
-    assert_eq!(asked(&phone), json!({"asked": true, "address": "sam@example.com"}));
+    let asked = || server.read("/account", token(&phone)).1["email"].clone();
+    let stands = |confirmed: bool| json!({"asked": true, "address": "sam@example.com", "confirmed": confirmed});
+    assert_eq!(asked(), stands(false));
+    let confirm = |code: &str| server.post("/account/email/confirm", Some(token(&phone)), &json!({"code": code})).0;
+    assert_eq!(confirm(if code == "000000" { "000001" } else { "000000" }), 400);
+    assert_eq!((confirm(&code), asked(), confirm(&code)), (200, stands(true), 400));
     for file in files(&home.0) {
         let bytes = std::fs::read(&file).unwrap();
         assert!(!bytes.windows(12).any(|w| w == b"@example.com"), "{}", file.display());
@@ -1940,32 +1993,47 @@ fn a_server_that_asks_for_email_gives_a_key_only_once_the_address_is_confirmed()
 }
 
 #[test]
+fn someone_joins_while_the_mail_service_is_down() {
+    let (home, mut postbox) = (Home::new(), Postbox::new());
+    postbox.at = "127.0.0.1:9".into();
+    let server = Server::asking(&home, &postbox);
+    account(&home, &server, "sam");
+    let phone = sign_in(&server, "sam", "sync");
+    let change = |to: &str| server.post("/account/email", Some(token(&phone)), &json!({"address": to})).0;
+    assert_eq!(change("robin@example.com"), 502);
+    let email = server.read("/account", token(&phone)).1["email"].clone();
+    assert_eq!(email, json!({"asked": true, "address": "robin@example.com", "confirmed": false}), "but it's kept");
+}
+
+#[test]
 fn the_app_joins_from_an_invite_without_a_browser() {
     let (home, postbox) = (Home::new(), Postbox::new());
     let server = Server::asking(&home, &postbox);
-    let link = home.ok(&["--profile", "sam", "account", "invite"])["link"].as_str().unwrap().to_string();
-    let path = format!("/key/{}", link.rsplit_once('/').unwrap().1);
-    let stands = |next: &str| json!({"username": "sam", "gives": "first", "next": next});
+    account(&home, &server, "robin");
+    home.ok(&["server", "name", "Example home"]);
+    let path = format!("/key/{}", code(&invite(&home)));
+    let stands = |username: Value| {
+        json!({"gives": "first", "username": username, "fixed": false, "server_name": "Example home",
+            "asks_email": true})
+    };
     let shown = || serde_json::from_str::<Value>(&server.get(&path).1).unwrap();
     let send = |step: &str, body: Value| server.post(&format!("{path}/{step}"), None, &body);
-    assert_eq!(shown(), stands("email"));
-    assert_eq!((send("new", json!({})).0, send("again", json!({})).0), (400, 400), "no key before an address");
-    assert_eq!((send("email", json!({"address": "sam"})).0, send("start", json!({})).0), (400, 404));
-    assert!(postbox.empty());
+    assert_eq!(shown(), stands(Value::Null));
+    assert_eq!(send("new", json!({"email": "sam@example.com"})).0, 400, "no key before a username");
+    let pick = |name: &str| send("username", json!({"username": name})).1;
+    assert_eq!(pick("robin"), json!({"username": "robin", "free": false, "like": "robin_2"}));
+    assert_eq!(pick("Sam"), json!({"username": "sam", "free": true, "like": null}));
+    assert_eq!(shown(), stands("sam".into()));
+    assert_eq!((send("new", json!({})).0, send("new", json!({"email": "sam"})).0), (400, 400), "nor an address");
+    assert_eq!(send("start", json!({})).0, 404);
 
-    assert_eq!(send("email", json!({"address": "sam@example.com"})), (200, stands("code")));
-    let code = postbox.next().1;
-    assert!(!server.get(&path).1.contains("example.com"));
-    let wrong = if code == "000000" { "000001" } else { "000000" };
-    assert_eq!((send("code", json!({"code": wrong})).0, send("new", json!({})).0), (400, 400));
-    assert_eq!(send("code", json!({"code": code})), (200, stands("key")));
-    let new = || send("new", json!({})).1;
+    let new = || send("new", json!({"email": "sam@example.com"})).1;
     let (first, second) = (new(), new());
     assert_ne!(first["sign_in_key"], second["sign_in_key"]);
     let finish = |key: &Value, made: &Value| send("finish", json!({"sign_in_key": key, "made": made})).0;
     assert_eq!(finish(&first["sign_in_key"], &second["made"]), 400, "another key's proof");
     assert_eq!(finish(&json!("chosen"), &json!("chosen")), 409);
-    assert_eq!(home.ok(&["account", "list"])["accounts"][0]["joined"], false);
+    assert_eq!(home.ok(&["account", "list"])["accounts"].as_array().unwrap().len(), 1);
     assert_eq!(finish(&second["sign_in_key"], &second["made"]), 200);
     assert_eq!((finish(&second["sign_in_key"], &second["made"]), server.get(&path).0), (404, 404), "used once");
     server.keys.lock().unwrap().insert("sam".into(), second["sign_in_key"].as_str().unwrap().into());
@@ -1974,32 +2042,51 @@ fn the_app_joins_from_an_invite_without_a_browser() {
 }
 
 #[test]
-fn an_invite_s_page_offers_the_app_first_where_its_link_is_set() {
+fn an_invite_s_page_offers_the_app_and_a_preview_of_it_uses_nothing_up() {
     let home = Home::new();
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let server = Server::with(&home, port, &[("BYOBOT_APP_LINK", "https://testflight.apple.com/join/example")]);
-    let invite = home.ok(&["--profile", "sam", "account", "invite"])["link"].as_str().unwrap().to_string();
-    let path = invite.strip_prefix(&server.url).unwrap();
+    let link = invite(&home);
+    let path = link.strip_prefix(&server.url).unwrap();
     let mut opened = server.browse("GET", path, &[]);
     let policy = opened.headers()["content-security-policy"].to_str().unwrap().to_string();
     let page = opened.body_mut().read_to_string().unwrap();
     assert!(page.contains("href=\"https://testflight.apple.com/join/example\"") && page.contains("Join the beta"));
-    assert!(page.contains(&format!("data-invite=\"{invite}\"")) && !page.contains("class=\"key\""), "{page}");
+    assert!(page.contains(&format!("data-invite=\"{link}\"")) && !page.contains("class=\"key\""), "{page}");
     let script = BASE64.encode(&Sha256::digest(between(&page, "<script>", "</script>").as_bytes()));
     assert!(policy.contains(&format!("script-src 'sha256-{script}'")), "{policy}");
-    let code = invite.rsplit_once('/').unwrap().1;
-    let opens = format!("io.github.byobot:/invite?link=http%3A%2F%2F127.0.0.1%3A{port}%2Finvite%2F{code}\"");
+    let opens = format!("io.github.byobot:/invite?link=http%3A%2F%2F127.0.0.1%3A{port}%2Finvite%2F{}\"", code(&link));
     assert!(page.contains(&opens), "{page}");
     assert!(page.contains(&format!("href=\"{path}?here\"")));
 
+    let head = between(&page, "<head>", "</head>");
+    assert!(
+        head.contains("og:title\" content=\"You&#39;re invited to byobot\"") && !head.contains(code(&link)),
+        "{head}"
+    );
+    let picture = between(head, "og:image\" content=\"", "\"").strip_prefix(&server.url).unwrap().to_string();
+    let picture = server.browse("GET", &picture, &[]);
+    assert_eq!((picture.status().as_u16(), &picture.headers()["content-type"]), (200, &"image/png".parse().unwrap()));
+    assert!(!head.contains("og:site_name"));
+    home.ok(&["server", "name", "Example <b>home</b>"]);
+    let named = server.get(path).1;
+    assert!(named.contains("og:site_name\" content=\"Example &lt;b&gt;home&lt;/b&gt;\""), "{named}");
+    let gone = server.get(&format!("{path}x")).1;
+    assert!(!gone.contains("og:") && !gone.contains("Example"), "only who holds an invite sees whose server it is");
+
     let here = server.browse("GET", &format!("{path}?here"), &[]);
     assert!(!here.headers()["content-security-policy"].to_str().unwrap().contains("script-src"));
-    open_link(&server, "sam", &format!("{invite}?here"));
+    open_link(&server, "sam", &link);
     let phone = sign_in(&server, "sam", "sync");
     let again = key_link(&server, &phone, false);
     assert!(server.get(again.strip_prefix(&server.url).unwrap()).1.contains("Save your new sign-in key"));
     drop(server);
 
+    let plain = Server::at(&home, port);
+    let link = invite(&home);
+    let page = plain.get(link.strip_prefix(&plain.url).unwrap()).1;
+    assert!(page.contains("class=\"get\" href=\"io.github.byobot:/invite?") && page.contains("Open byobot"), "{page}");
+    drop(plain);
     let mut elsewhere = home.command();
     elsewhere.args(["host", "--url", "http://127.0.0.1:1"]).env("BYOBOT_APP_LINK", "https://example.com/app");
     let out = elsewhere.output().unwrap();
@@ -2066,7 +2153,7 @@ fn only_the_byobot_app_signs_in_without_a_browser_and_a_replaced_key_is_asked_ab
         (status, new["sign_in_key"].as_str().unwrap_or_default().to_string())
     };
     let again = path(false);
-    assert_eq!(server.post(&format!("{again}/email"), None, &json!({"address": "sam@example.com"})).0, 404);
+    assert_eq!(server.post(&format!("{again}/username"), None, &json!({"username": "robin"})).0, 404);
     let (status, new) = give(&again, "");
     assert_eq!(status, 200);
     assert_eq!(give(&path(true), &new).0, 403, "a phone's new key can't lock its person out");
@@ -2089,7 +2176,10 @@ fn a_phone_changes_only_its_own_address_and_the_one_before_is_told() {
     account(&home, &plain, "robin");
     let [sam, robin] = ["sam", "robin"].map(|name| sign_in(&plain, name, "sync"));
     let coach = sign_in(&plain, "sam", "read write");
-    assert_eq!(plain.read("/account", token(&sam)).1["email"], json!({"asked": false, "address": null}));
+    assert_eq!(
+        plain.read("/account", token(&sam)).1["email"],
+        json!({"asked": false, "address": null, "confirmed": false})
+    );
     assert_eq!(plain.post("/account/email", Some(token(&sam)), &json!({"address": "sam@example.com"})).0, 404);
     drop(plain);
 
@@ -2098,25 +2188,35 @@ fn a_phone_changes_only_its_own_address_and_the_one_before_is_told() {
         |who: &Value, address: &str| server.post("/account/email", Some(token(who)), &json!({"address": address})).0;
     let confirm =
         |who: &Value, code: &str| server.post("/account/email/confirm", Some(token(who)), &json!({"code": code}));
-    let kept = |who: &Value| server.read("/account", token(who)).1["email"]["address"].clone();
-    assert_eq!((ask(&coach, "sam@example.com"), ask(&sam, "nobody"), kept(&sam)), (403, 400, Value::Null));
+    let kept = |who: &Value| {
+        let email = server.read("/account", token(who)).1["email"].clone();
+        (email["address"].as_str().map(String::from), email["confirmed"] == true)
+    };
+    let address = |to: &str, confirmed: bool| (Some(to.to_string()), confirmed);
+    assert_eq!((ask(&coach, "sam@example.com"), ask(&sam, "nobody"), kept(&sam)), (403, 400, (None, false)));
     assert_eq!(server.post("/account/email", None, &json!({"address": "sam@example.com"})).0, 401);
     assert!(postbox.empty());
 
+    assert_eq!(ask(&sam, "sma@example.com"), 200);
+    let old = postbox.next().1;
+    assert_eq!(kept(&sam), address("sma@example.com", false), "kept before it's confirmed");
     assert_eq!(ask(&sam, "sam@example.com"), 200);
     let code = postbox.next().1;
+    if old != code {
+        assert_eq!(confirm(&sam, &old).0, 400, "only the newest address's");
+    }
     assert_eq!((confirm(&robin, &code).0, confirm(&coach, &code).0), (400, 403));
-    assert_eq!(confirm(&sam, &code), (200, json!({"address": "sam@example.com"})));
-    assert!(postbox.empty(), "there was no address before");
-    assert_eq!((kept(&sam), kept(&robin)), (json!("sam@example.com"), Value::Null));
+    assert_eq!(confirm(&sam, &code), (200, json!({"asked": true, "address": "sam@example.com", "confirmed": true})));
+    assert!(postbox.empty(), "nobody confirmed the one before");
+    assert_eq!((kept(&sam), kept(&robin)), (address("sam@example.com", true), (None, false)));
 
     assert_eq!(ask(&sam, "new@example.com"), 200);
     let code = postbox.next().1;
-    assert_eq!(kept(&sam), "sam@example.com", "not before it's confirmed");
+    assert_eq!(kept(&sam), address("sam@example.com", true), "a confirmed one stays until the next is");
     assert_eq!(confirm(&sam, &code).0, 200);
     let told = postbox.next().0;
     assert!(told.contains("To: sam@example.com\n") && !told.contains("new@example.com"), "{told}");
-    assert_eq!(kept(&sam), "new@example.com");
+    assert_eq!(kept(&sam), address("new@example.com", true));
 }
 
 #[test]

@@ -168,13 +168,26 @@ fn own() -> Vec<clap::Command> {
             .about(group_about("account"))
             .subcommand(
                 clap::Command::new("invite")
-                    .about("A link that gives the person whose --profile this is their sign-in key. Used once."),
+                    .about("A link that lets someone new join, once, within a week. They pick a username.")
+                    .long_about(
+                        "A link that lets someone new join, once, within a week. They pick a username and get their \
+                         sign-in key. With --profile, it's for whoever keeps that profile's logbook: they join with its \
+                         name, and the logbook is locked with their key.",
+                    ),
+            )
+            .subcommand(
+                clap::Command::new("cancel_invite")
+                    .about("End an invite nobody used.")
+                    .arg(Arg::new("id").value_name("ID").required(true).help("As `byobot account list` shows it.")),
             )
             .subcommand(
                 clap::Command::new("admin")
                     .about("Make --profile the server's admin, who can invite people from the byobot app."),
             )
-            .subcommand(clap::Command::new("list").about("Every account on this machine's server."))
+            .subcommand(
+                clap::Command::new("list")
+                    .about("Every account on this machine's server, and the invites that wait to be used."),
+            )
             .subcommand(clap::Command::new("remove").about(
                 "Remove --profile's account and its logbook for good, with the server stopped. Asks you to type its \
                  username.",
@@ -466,6 +479,7 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             notice::send(&home, Path::new(&file), &Mail::from_settings(var)?, notice_key, send_notice)?
         }
         "account invite" => host::invite(&home)?,
+        "account cancel_invite" => host::cancel_invite(&home, &text("id").unwrap_or_default())?,
         "account admin" => host::make_admin(&home)?,
         "account list" => host::list(&home)?,
         "account remove" => host::remove(&home, typed_name)?,
