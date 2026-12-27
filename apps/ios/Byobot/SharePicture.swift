@@ -40,7 +40,7 @@ private struct Poster: View {
             VStack(alignment: .leading, spacing: 0) {
                 words
                 Spacer(minLength: Space.m)
-                wordmark
+                Wordmark(cell: 3)
             }
             .padding(28)
         }
@@ -54,18 +54,6 @@ private struct Poster: View {
                 .minimumScaleFactor(0.7)
             Text(picture.caption).font(.body).foregroundStyle(Style.secondary)
         }
-    }
-
-    private var wordmark: some View {
-        Canvas { context, _ in
-            for (y, row) in Mascot.wordmark.enumerated() {
-                for (x, cell) in row.enumerated() where cell != "." {
-                    context.fill(Path(CGRect(x: x * 3, y: y * 3, width: 3, height: 3)), with: .color(Style.text),
-                                 style: FillStyle(antialiased: false))
-                }
-            }
-        }
-        .frame(width: CGFloat(Mascot.wordmark[0].count) * 3, height: CGFloat(Mascot.wordmark.count) * 3)
     }
 }
 

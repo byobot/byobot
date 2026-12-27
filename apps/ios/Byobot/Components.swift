@@ -170,12 +170,14 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// A quieter action: pink text on a card's color.
+/// A quieter action: pink text on a card's color, or plain text under a pink button.
 struct SecondaryButtonStyle: ButtonStyle {
+    var color = Style.accent
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(Style.accent)
+            .foregroundStyle(color)
             .buttonLabel()
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
@@ -190,6 +192,7 @@ extension ButtonStyle where Self == PrimaryButtonStyle {
 
 extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+    static var quiet: SecondaryButtonStyle { SecondaryButtonStyle(color: Style.text) }
 }
 
 /// A button in a sheet's bar, in the text color: pink is hard to read on the bar's glass.
