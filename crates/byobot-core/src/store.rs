@@ -1,7 +1,7 @@
 //! The byobot logbook in SQLite: an append-only log of events, a record index over it, and the tables derived
 //! from it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::panic::{self, AssertUnwindSafe};
@@ -176,7 +176,7 @@ pub struct Store {
     place: Place,
     pub contract: Arc<Contract>,
     pub library: Arc<Library>,
-    wall: Box<dyn FnMut() -> Moment + Send>,
+    wall: RefCell<Box<dyn FnMut() -> Moment + Send>>,
     new_id: Box<dyn FnMut() -> String + Send>,
     most_bytes: Option<i64>,
     /// How much of the logbook may be in memory at once, and how much of that is left, if it's limited.
@@ -227,7 +227,7 @@ impl Store {
             place: at,
             contract,
             library,
-            wall,
+            wall: RefCell::new(wall),
             new_id,
             most_bytes: None,
             most_read: None,
@@ -652,7 +652,7 @@ impl Store {
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
         let seen = reading(hlc);
-        let wall = (self.wall)();
+        let wall = self.now();
         if seen > reading(&self.hlc()) {
             self.set("hlc", hlc)?;
         }
@@ -947,7 +947,7 @@ impl Store {
     pub fn export(&mut self) -> Result<Vec<String>> {
         // in one read transaction, so a write meanwhile can't make the count disagree
         let (events, key) = self.snapshot(|s| Ok((s.events(0)?, s.meta("store_key"))))?;
-        let at = (self.wall)().stamp().map_err(|_| invalid("the clock is out of range"))?;
+        let at = self.now().stamp().map_err(|_| invalid("the clock is out of range"))?;
         let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": SCHEMA_VERSION,
             "store_id": self.store_id(), "store_key": key, "exported_at": at, "events": events.len()});
         let lines = std::iter::once(head).chain(events).map(|v| jcs(&v).map(|t| t + "\n"));
@@ -1085,7 +1085,7 @@ impl Store {
                 "{kind} {rid} has more than {MAX_PREV} current versions; resolve some first"
             )));
         }
-        let wall = (self.wall)();
+        let wall = self.now();
         let reading = self.clock(wall)?.tick(u64::try_from(wall.millis()).unwrap_or(0));
         let hlc = reading.format().map_err(|e| invalid(e.to_string()))?;
         let actor: Map<String, Value> = actor
@@ -1127,8 +1127,8 @@ impl Store {
     }
 
     /// The wall clock's reading, for a time a command fills in.
-    pub(crate) fn now(&mut self) -> Moment {
-        (self.wall)()
+    pub(crate) fn now(&self) -> Moment {
+        (self.wall.borrow_mut())()
     }
 
     pub(crate) fn conn(&self) -> &Connection {
@@ -1141,6 +1141,12 @@ impl Store {
         }
         Ok((self.new_id)())
     }
+}
+
+/// Where an event falls in clock order: its hlc, ties broken on its id.
+pub(crate) fn order_key(event: &Value) -> (Reading, String) {
+    let hlc = Reading::parse(event["hlc"].as_str().unwrap_or_default()).unwrap_or(Reading::new(0, 0));
+    (hlc, event["id"].as_str().unwrap_or_default().into())
 }
 
 /// Everything derived tables are computed from besides the logbook: their DDL and rules, the contract and the
