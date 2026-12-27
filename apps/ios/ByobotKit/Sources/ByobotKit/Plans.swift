@@ -12,6 +12,40 @@ extension Record where Payload == PlanPayload {
     public var raisesWeights: Bool { payload.weights != .repeat }
 }
 
+extension PlanPayload {
+    /// Change the workout `id`, if it's still there.
+    public mutating func change(_ id: String, _ edit: (inout PlanWorkout) -> Void) {
+        guard let i = workouts?.firstIndex(where: { $0.id == id }) else { return }
+        edit(&workouts![i])
+    }
+}
+
+extension PlanWorkout {
+    /// A new workout with nothing in it yet.
+    public init(name: String, days: Set<Weekday>) {
+        self.init(id: UUID().uuidString.lowercased(), name: name, days: days.inOrder, blocks: [])
+    }
+
+    /// The same workout under a name of its own, with ids of its own.
+    public func copy(name: String) -> PlanWorkout {
+        let part = { UUID().uuidString.lowercased() }
+        var copy = self
+        (copy.id, copy.name) = (part(), name)
+        copy.blocks = blocks.map { block in
+            var block = block
+            block.id = part()
+            for i in block.efforts.indices { block.efforts[i].id = part() }
+            return block
+        }
+        return copy
+    }
+}
+
+extension Set<Weekday> {
+    /// Monday first.
+    public var inOrder: [Weekday] { sorted { $0.number < $1.number } }
+}
+
 extension Weekday {
     /// 0 for Monday to 6 for Sunday.
     public var number: Int { Self.allCases.firstIndex(of: self) ?? Self.allCases.count }
@@ -155,6 +189,12 @@ public struct Following: Equatable, Sendable {
     public var plan: Plan
     public var from: String
     public var until: String?
+
+    /// `since Nov 2`, `Jan 4 – 10`, or `from Jan 4` while it's still to come.
+    public func period(today: String = LocalDate.today()) -> String {
+        if let until { return LocalDate.range(from, until) }
+        return "\(from > today ? "from" : "since") \(PastDay.short(from, today: today))"
+    }
 }
 
 extension Book {
@@ -249,8 +289,7 @@ extension Workout {
     public var amount: String {
         let sets = self.sets.total
         if sets > 0 { return "\(sets) set\(sets == 1 ? "" : "s")" }
-        let time = cardio.reduce(TimeInterval?(0)) { sum, plan in sum.flatMap { sum in plan.estimate.map { sum + $0 } } }
-        return time.flatMap { $0 > 0 ? CardioFormat.duration($0) : nil } ?? ""
+        return cardioTime.flatMap { $0 > 0 ? CardioFormat.duration($0) : nil } ?? ""
     }
 
     /// Its exercises and the parts of its cardio by name, without the warmup's drills.

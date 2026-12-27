@@ -96,11 +96,12 @@ public actor Core {
         return read
     }
 
-    /// Write `kind` `id` as `new`, changing only what differs from `old`.
-    private func update<P: Encodable>(_ kind: String, _ id: String, from old: P, to new: P) throws {
+    /// Write `kind` `id` as `new`, changing only what differs from `old`. The event that did it, to undo.
+    @discardableResult
+    private func update<P: Encodable>(_ kind: String, _ id: String, from old: P, to new: P) throws -> String? {
         let patch = try JSONValue.of(old).patch(to: JSONValue.of(new))
-        guard case .object(let fields) = patch, !fields.isEmpty else { return }
-        try run("edit", ["kind": .string(kind), "id": .string(id), "patch": patch])
+        guard case .object(let fields) = patch, !fields.isEmpty else { return nil }
+        return try eventId(run("edit", ["kind": .string(kind), "id": .string(id), "patch": patch]))
     }
 
     // MARK: Reading
@@ -522,10 +523,12 @@ public actor Core {
         return id
     }
 
-    public func change(_ plan: Plan, _ edit: @Sendable (inout PlanPayload) -> Void) throws {
+    /// Edit a plan. The event that did it, to undo.
+    @discardableResult
+    public func change(_ plan: Plan, _ edit: @Sendable (inout PlanPayload) -> Void) throws -> String? {
         var new = plan.payload
         edit(&new)
-        try update("plan", plan.id, from: plan.payload, to: new)
+        return try update("plan", plan.id, from: plan.payload, to: new)
     }
 
     /// A copy of `plan` under a name of its own; its id.

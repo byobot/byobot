@@ -2,6 +2,13 @@
 
 import SwiftUI
 
+extension View {
+    /// Shows what was just taken out over the bottom of a page.
+    func undoToast() -> some View {
+        overlay(alignment: .bottom) { UndoToast().padding(.bottom, Space.m) }
+    }
+}
+
 /// The bar that says what was just taken out, with Undo, for a few seconds.
 struct UndoToast: View {
     @EnvironmentObject var model: AppModel

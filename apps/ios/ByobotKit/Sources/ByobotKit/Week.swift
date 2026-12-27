@@ -9,6 +9,14 @@ extension LocalDate {
         return (0..<7).map { adding(days: $0 - sinceMonday, to: date, calendar: calendar) }
     }
 
+    /// `Dec 14 – 20`, or `Dec 28 – Jan 3`.
+    public static func range(_ first: String, _ last: String) -> String {
+        guard let a = date(first), let b = date(last) else { return "" }
+        let start = a.formatted(.dateTime.month(.abbreviated).day())
+        let sameMonth = first.prefix(7) == last.prefix(7)
+        return "\(start) – \(sameMonth ? b.formatted(.dateTime.day()) : b.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
     public static func weekday(of date: Date = Date(), calendar: Calendar = .contract) -> Weekday {
         Weekday.allCases[(calendar.component(.weekday, from: date) + 5) % 7]
     }

@@ -24,12 +24,16 @@ extension Workout {
     /// A working set or a cardio step is still to do. Unfinished warmups alone don't count.
     public var unfinished: Bool { remainingWorkingSets > 0 || !unfinishedCardio.isEmpty }
 
+    /// About how long all of its cardio takes; nil when a step has no time.
+    var cardioTime: TimeInterval? {
+        cardio.reduce(TimeInterval?(0)) { sum, plan in sum.flatMap { sum in plan.estimate.map { sum + $0 } } }
+    }
+
     /// `5 exercises · 16 sets`, `6 intervals · about 52 min`, or `15 min cardio · 2 exercises · 6 sets`.
     public var size: String {
         let sets = self.sets.total
         let cardio = self.cardio
-        let time = cardio.reduce(TimeInterval?(0)) { sum, plan in sum.flatMap { sum in plan.estimate.map { sum + $0 } } }
-            .map(CardioFormat.duration)
+        let time = cardioTime.map(CardioFormat.duration)
         guard sets > 0 else {
             let intervals = cardio.flatMap(\.steps).filter(\.isInterval).count
             let about = time.map { intervals > 0 ? "about \($0)" : "About \($0)" }
