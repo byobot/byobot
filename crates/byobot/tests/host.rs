@@ -580,7 +580,7 @@ fn a_request_that_doesnt_say_its_size_is_taken_up_to_512_kib() {
 }
 
 /// Every command the server offers. A new one is added here and to `hostile`.
-const SERVED: [&str; 31] = [
+const SERVED: [&str; 32] = [
     "conflicts",
     "connect_whoop",
     "correct",
@@ -594,6 +594,7 @@ const SERVED: [&str; 31] = [
     "list",
     "log",
     "planning",
+    "progress",
     "query",
     "remove",
     "resolve",
@@ -660,6 +661,7 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         "query" => json!({"sql": format!("SELECT * FROM pragma_table_info('events', '{store}')")}),
         "remove" => json!({"kind": "effort", "id": record}),
         "resolve" => json!({"kind": "location", "id": "example_gym", "choice": "keep", "seen": [event["id"]]}),
+        "progress" => json!({"of": "strength", "days": 3660, "activity": "barbell_back_squat"}),
         "review" => json!({"weeks": 520}),
         "same_as" => json!({"id": record, "other_id": record}),
         "schema" => json!({"name": "sql"}),

@@ -15,6 +15,7 @@ pub mod library;
 mod live;
 mod mappers;
 mod older;
+mod progress;
 pub mod query;
 pub mod reads;
 mod reducers;

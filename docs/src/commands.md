@@ -24,6 +24,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot log` | Add something: a plan, a session, a set, a measurement and more. | `log` |
 | `byobot list` | List one kind of thing, newest first. | `list` |
 | `byobot review` | Sum up your recent weeks of training, recovery and sleep. | `review` |
+| `byobot progress` | Show how your lifts or your cardio moved over the last weeks or months. The app's Progress page shows the same. | `progress` |
 | `byobot describe` | Show what tables there are and what each one holds. | `describe` |
 | `byobot query` | Run one read-only SQL query. | `query` |
 | `byobot effort history` | Show the sets you did of an exercise the last few times and where. | `effort_history` |
