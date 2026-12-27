@@ -826,7 +826,10 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![writes::equipment_change(store, actor, args.need("location"), &has, &lacks)?]))
             },
         )
-        .about("Names are in `schema vocabulary`. See the result with `equipment list`.")
+        .about(
+            "Names are in `schema vocabulary`. For equipment it doesn't name, make up a lowercase name with underscores, \
+             and use it in the activities that need it. See the result with `equipment list`.",
+        )
         .writes()
         .on_server(),
         command(
