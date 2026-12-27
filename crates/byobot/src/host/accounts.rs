@@ -236,6 +236,11 @@ impl Accounts {
         self.setting("admin")
     }
 
+    /// What the server is called, if it was given a name.
+    pub fn server_name(&self) -> Result<Option<String>, Error> {
+        Ok(self.setting("name")?.filter(|name| !name.is_empty()))
+    }
+
     /// Forget `account`: its sign-in key, links and approvals, and that it was the admin.
     pub fn remove(&mut self, account: &str) -> Result<(), Error> {
         let tx = self.conn.transaction()?;

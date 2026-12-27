@@ -39,8 +39,21 @@ fn help_lists_every_command_once() {
     let mut wanted: Vec<String> =
         table::commands().iter().map(|c| c.name.split(' ').next().unwrap().to_string()).collect();
     wanted.extend(
-        ["init", "mcp", "export", "restore", "backup", "rebuild", "connect", "disconnect", "host", "account", "app"]
-            .map(String::from),
+        [
+            "init",
+            "mcp",
+            "export",
+            "restore",
+            "backup",
+            "rebuild",
+            "connect",
+            "disconnect",
+            "host",
+            "server",
+            "account",
+            "app",
+        ]
+        .map(String::from),
     );
     wanted.sort();
     wanted.dedup();

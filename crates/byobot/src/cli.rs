@@ -42,10 +42,10 @@ const SECTIONS: [(&str, &[&str]); 5] = [
         &["edit", "remove", "undo", "conflicts", "resolve", "correct", "exclude", "same_as", "versions", "erase"],
     ),
     ("setup", &["export", "restore", "backup", "rebuild", "schema", "validate", "disconnect"]),
-    ("server", &["host", "account", "app", "sync"]),
+    ("server", &["host", "server", "account", "app", "sync"]),
 ];
 
-const GROUPS: [(&str, &str); 10] = [
+const GROUPS: [(&str, &str); 11] = [
     ("account", "A profile as an account on this machine's server"),
     ("app", "Apps an account approved on this machine's server"),
     ("connect", "Sign in to a service to import from, such as WHOOP"),
@@ -53,6 +53,7 @@ const GROUPS: [(&str, &str); 10] = [
     ("effort", "What you did of one activity"),
     ("equipment", "The equipment at a gym"),
     ("import", "Bring in data from elsewhere"),
+    ("server", "This machine's server"),
     ("swap", "Activities that can stand in for one another"),
     ("sync", "What this phone's server refused"),
     ("workout", "The workout you're doing now"),
@@ -130,6 +131,11 @@ fn own() -> Vec<clap::Command> {
                     .default_value(host::LISTEN)
                     .help("The address to listen on, behind HTTPS."),
             ),
+        clap::Command::new("server").about(group_about("server")).subcommand(
+            clap::Command::new("name")
+                .about("Name the server. The byobot app shows the name in place of its address.")
+                .arg(Arg::new("name").value_name("NAME").required(true).help("Such as Home. \"\" removes the name.")),
+        ),
         clap::Command::new("account")
             .about(group_about("account"))
             .subcommand(
@@ -417,6 +423,7 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             host::run(host, &text("listen").unwrap_or_default())?;
             return Ok(None);
         }
+        "server name" => host::name_server(&home, &text("name").unwrap_or_default())?,
         "account invite" => host::invite(&home)?,
         "account admin" => host::make_admin(&home)?,
         "account list" => host::list(&home)?,
