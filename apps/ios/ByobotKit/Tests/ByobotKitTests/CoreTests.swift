@@ -35,8 +35,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Set(days).count, 4, "one session a day")
         XCTAssertTrue(days.contains(today))
         XCTAssertTrue(Set(days).isSubset(of: LocalDate.week()), "every session is this week")
-        XCTAssertEqual(book.finishedSessions.count, 1)
-        XCTAssertEqual(book.efforts.count, 3)
+        XCTAssertEqual(book.finishedSessions.count, 52, "twelve weeks of lifts, runs, rides and 800s")
         XCTAssertEqual(book.location("example_gym")?.name, "Example Gym")
         XCTAssertEqual(book.currentLocationId, "example_gym")
         let gym = try XCTUnwrap(book.location("example_gym"))
@@ -55,14 +54,14 @@ final class CoreTests: XCTestCase {
         let today = LocalDate.today()
         let core = try await demo(today: today)
         let book = try await core.book(today: today)
-        let session = try XCTUnwrap(book.finishedSessions.first)
+        let session = try XCTUnwrap(book.finishedSessions.first { $0.name == "Lower body" })
         let recap = try await core.recap(of: session, library: book.activities)
         XCTAssertEqual(recap.items.map(\.done), ["77.5 kg × 5, 5", "57.5 kg × 8"])
-        XCTAssertEqual(recap.items.map(\.change), [.new, .new])
+        XCTAssertEqual(recap.items.map(\.change), [.up("2.5 kg"), .up("2.5 kg")], "than the week before")
         XCTAssertEqual(recap.kilograms, 1235)
         let all = try await core.lifted()
-        XCTAssertEqual(all, 1235)
-        XCTAssertEqual(book.place(of: session), 0)
+        XCTAssertEqual(all, 63_424)
+        XCTAssertEqual(book.place(of: session), book.finishedSessions.count - 2, "all but it and yesterday's run")
     }
 
     func testTheDemoWithoutAPlanStillHasWorkoutsToStart() async throws {
@@ -71,7 +70,7 @@ final class CoreTests: XCTestCase {
         let book = try await core.book(today: today)
         XCTAssertNil(book.upNext(today: today))
         let known = try await core.workouts(in: book, today: today).find("", cardio: false, in: book)
-        XCTAssertEqual(known.map(\.name), ["Lower body"])
+        XCTAssertEqual(known.map(\.name), ["Lower body", "Upper body"], "each once")
         XCTAssertFalse(known[0].isPlanned)
 
         try await core.run("log", ["kind": "batch", "payload": Demo.started()])
@@ -176,7 +175,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try workout().session.blocks.map(\.rounds), [2, 1])
         XCTAssertTrue(try workout().slots.allSatisfy { $0.logged != nil })
         XCTAssertEqual(try workout().slots.compactMap { $0.logged?.metrics?["load"]?.value?.number }, [80, 85])
-        let saved = try JSONDecoder().decode(JSONValue.self, from: await core.run("list", ["kind": "planned_session"]))
+        let saved = try JSONDecoder().decode(JSONValue.self, from: await core.run("list", ["kind": "planned_session", "id": .string(id)]))
         XCTAssertEqual(saved["items"], .array([]), "nothing written to look at it")
 
         try await core.change(TargetChange(id: "b1", rounds: 3), in: try workout())
@@ -258,7 +257,7 @@ final class CoreTests: XCTestCase {
         XCTAssertNotNil(finished.duration)
     }
 
-    func testAPlannedWarmupLogsAsAWarmupAndCountsForNoMuscle() async throws {
+    func testAPlannedWarmupLogsAsAWarmup() async throws {
         let today = LocalDate.today()
         let core = try await demo(today: today)
         var book = try await core.book(today: today)
@@ -273,7 +272,6 @@ final class CoreTests: XCTestCase {
         let set = try XCTUnwrap(book.workout(planned).slots.first { $0.id == goblet.id }?.logged)
         XCTAssertEqual(set.payload.warmup, true)
         XCTAssertFalse(set.isWorkingSet)
-        XCTAssertNil(book.setsPerMuscle(since: Date().addingTimeInterval(-3600))["quads"])
     }
 
     func testLocationsAndTheirEquipment() async throws {

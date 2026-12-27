@@ -7,7 +7,8 @@ import Foundation
 public enum Demo {
     /// What a demo store starts with, as one `log batch`: a plan with a session `today` (`YYYY-MM-DD`) and another
     /// later the same Monday-to-Sunday week (earlier on a Sunday), a track session of 800s and a treadmill run with lifts
-    /// after it on other days that week, and a session three days ago at `example_gym`. Without `planned`, only the session.
+    /// after it on other days that week, and three months of lifts, runs and 800s at `example_gym`, the last three days ago.
+    /// Without `planned`, only the three months.
     public static func records(today: String, planned: Bool = true, calendar: Calendar = .contract) -> JSONValue {
         let noon = LocalDate.date(today, calendar: calendar) ?? Date()
         func day(_ offset: Int) -> String { LocalDate.adding(days: offset, to: noon, calendar: calendar) }
@@ -119,7 +120,7 @@ public enum Demo {
             record("planned_session", mixedId, ["time": wholeDay(mixedDay), "name": "Run and legs",
                                                      "links": link("plan", plan), "blocks": .array(mixed)]),
             record("session", done, ["name": "Lower body", "location_id": "example_gym",
-                                                  "status": "completed",
+                                                  "status": "completed", "links": link("plan", plan),
                                                   "time": .object(["start": at(-3, minutes: -240),
                                                                    "end": at(-3, minutes: -190)])]),
         ]
@@ -132,8 +133,75 @@ public enum Demo {
                 "metrics": .object(["reps": measure(lift.1), "load": measure(lift.2, "kg")]),
             ]))
         }
+        /// A session `ago` days back, each effort so many minutes in.
+        func past(_ name: String, _ ago: Int, minutes: Int, answers planned: String? = nil,
+                  _ efforts: [(activity: String, minute: Int, metrics: [String: JSONValue])]) {
+            let id = uuid()
+            var links: [String: JSONValue] = ["part_of": .object(["kind": "plan", "id": .string(plan)])]
+            if let planned { links["answers"] = .object(["kind": "planned_session", "id": .string(planned)]) }
+            let session: [String: JSONValue] = [
+                "name": .string(name), "location_id": "example_gym", "status": "completed", "links": .object(links),
+                "time": .object(["start": at(-ago, minutes: -240), "end": at(-ago, minutes: minutes - 240)]),
+            ]
+            records.append(record("session", id, session))
+            for effort in efforts {
+                var links: [String: JSONValue] = ["part_of": .object(["kind": "session", "id": .string(id)])]
+                if let planned {
+                    links["answers"] = .object(["kind": "planned_session", "id": .string(planned), "part": "demo_800"])
+                }
+                records.append(record("effort", nil, [
+                    "activity_id": .string(effort.activity), "status": "completed", "links": .object(links),
+                    "time": .object(["start": at(-ago, minutes: effort.minute - 240)]), "metrics": .object(effort.metrics),
+                ]))
+            }
+        }
+        func sets(_ activity: String, from minute: Int, _ count: Int, reps: Int, load: Double? = nil)
+            -> [(activity: String, minute: Int, metrics: [String: JSONValue])] {
+            (0..<count).map { n in
+                var metrics = ["reps": measure(Double(n == count - 1 ? reps - 1 : reps))]
+                if let load { metrics["load"] = measure(load, "kg") }
+                return (activity, minute + n * 4, metrics)
+            }
+        }
+        for week in 0..<12 {
+            let back = Double(week), steps = Double((week + 1) / 2) * 2.5
+            if week > 0 {
+                past("Lower body", 7 * week + 3, minutes: 52,
+                     sets("barbell_back_squat", from: 8, 4, reps: 5, load: 77.5 - steps)
+                         + sets("barbell_romanian_deadlift", from: 26, 3, reps: 8, load: 57.5 - steps))
+            }
+            let press = sets("dumbbell_bench_press", from: 4, 4, reps: 8, load: 22 - Double(week / 4) * 2)
+                + sets("pull_up_overhand_grip", from: 20, 3, reps: 8 - week / 4)
+            let more = week < 8 ? sets("barbell_bent_over_row", from: 32, 3, reps: 8, load: 60 - steps)
+                + sets("barbell_curl", from: 44, 2, reps: 10, load: 30) + sets("dumbbell_lateral_raise", from: 52, 2, reps: 12, load: 8)
+                : sets("barbell_standing_overhead_press", from: 32, 3, reps: 6, load: 40)
+            past("Upper body", 7 * week + 5, minutes: 72, press + more
+                     + [("rower", 60, ["distance": measure(2000, "m"), "duration": measure(516 + back * 1.5, "s"),
+                                       "heart_rate": measure(152, "/min")])])
+            past("Easy run", 7 * week + 1, minutes: 45,
+                 [("outdoor_run", 0, ["distance": measure(8, "km"), "duration": measure(2620 + back * 14, "s"),
+                                      "heart_rate": measure(145 + (back / 2).rounded(), "/min")])])
+            if week >= 8 {
+                past("Bike ride", 7 * week + 6, minutes: 60,
+                     [("outdoor_ride", 0, ["distance": measure(24, "km"), "duration": measure(3300 + back * 20, "s")])])
+            }
+            let plannedId = uuid(), slow = week < 4 ? 0.0 : 6
+            records.append(record("planned_session", plannedId, [
+                "time": wholeDay(-7 * week - 9), "name": "Track 800s",
+                "blocks": .array([.object(["id": "demo_800s", "rounds": .number(6), "efforts": .array([
+                    run("demo_800", ["distance": measure(800, "m"),
+                                     "duration": .object(["min": .number(224 + slow), "max": .number(232 + slow), "unit": "s"])]),
+                ])])]),
+            ]))
+            past("Track 800s", 7 * week + 9, minutes: 50, answers: plannedId, (0..<6).map { n in
+                let seconds = 227 + back * 0.9 + Double([3, 1, 0, 2, 4, 1][n] + (week * 5 + n) % 3)
+                return ("outdoor_run", 10 + n * 6, ["distance": measure(800, "m"), "duration": measure(seconds, "s"),
+                                                     "heart_rate": measure(166, "/min")])
+            })
+        }
         guard planned else {
-            return .array(records.filter { !["plan", "planned_session"].contains($0["kind"]?.string) })
+            let ahead: [JSONValue] = [plan, lowerId, upperId, trackId, mixedId].map(JSONValue.string)
+            return .array(records.filter { !ahead.contains($0["id"] ?? .null) })
         }
         return .array(records)
     }
