@@ -92,7 +92,7 @@ Make the account the server's admin:
 byobot-server --profile alex account admin
 ```
 
-Sign in from the iPhone app with `https://byobot.example.com`. Then use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They get their sign-in key there and sign in from the app the same way. They add `https://byobot.example.com/mcp` to their agent as a connector. You can't open their logbook and you can't make them a new key. Someone who loses their key makes a new one with **New sign-in key** in the app's Settings on a phone that's still signed in. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
+Sign in from the iPhone app with `https://byobot.example.com`. Then use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They get their sign-in key there and sign in from the app the same way. They add `https://byobot.example.com/mcp` to their agent as a connector. **Rename server** on the app's Account page or `byobot-server server name "Example home"` gives the server a name. The app then shows everyone the name in place of the address. You can't open their logbook and you can't make them a new key. Someone who loses their key makes a new one with **New sign-in key** in the app's Settings on a phone that's still signed in. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
 
 A logbook on a server can grow to 1 GiB. A year of data is about 30 MB. A full one can still be read. Phones keep new entries to themselves after that.
 

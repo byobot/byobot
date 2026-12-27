@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use axum::Router;
 use byobot_core::error::Error;
-use byobot_core::table::Place;
+use byobot_core::table::{Place, plain_text};
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
@@ -47,6 +47,8 @@ pub const LISTEN: &str = "127.0.0.1:8765";
 const ACCOUNT_BYTES: i64 = 1 << 30;
 /// How much of its logbook one request may read into memory.
 const READS: usize = 256 << 20;
+/// The longest name a server may have, in characters.
+const NAME: usize = 40;
 
 pub struct Host {
     /// Where people and apps reach the server, such as https://byobot.example.com: no path and no slash at the end, so
@@ -164,8 +166,9 @@ impl Host {
     /// What the byobot app shows about its account.
     pub fn account(&self, caller: &Caller) -> Result<Value, Error> {
         let account = caller.account.as_str();
-        let (admin, replaced) = self.accounts(|a| Ok((a.admin()?, a.key_replaced(account)?)))?;
-        Ok(json!({"account": account, "admin": admin.as_deref() == Some(account),
+        let (admin, name, replaced) =
+            self.accounts(|a| Ok((a.admin()?, a.server_name()?, a.key_replaced(account)?)))?;
+        Ok(json!({"account": account, "admin": admin.as_deref() == Some(account), "server_name": name,
             "whoop": self.whoop_status(caller)?, "sign_in_key_replaced_at": replaced.map(accounts::when)}))
     }
 
@@ -175,6 +178,12 @@ impl Host {
             return Err(Error::Forbidden("only the server's admin does this, from the byobot app".into()));
         }
         Ok(())
+    }
+
+    /// The admin names the server from the byobot app.
+    pub fn rename(&self, caller: &Caller, name: &str) -> Result<Value, Error> {
+        self.admin_only(caller)?;
+        self.accounts(|a| set_name(a, name))
     }
 
     /// The admin invites a person from the byobot app to a new account: the link that gives its sign-in key.
@@ -304,6 +313,21 @@ pub fn make_admin(home: &Home) -> Result<Value, Error> {
     }
     db.set_setting("admin", account)?;
     Ok(json!({"admin": account}))
+}
+
+/// Name this home's server, for `byobot server name`. The byobot app shows the name to everyone signed in.
+pub fn name_server(home: &Home, name: &str) -> Result<Value, Error> {
+    set_name(&host_db(home)?, name)
+}
+
+/// An empty name leaves the server known by its address.
+fn set_name(db: &Accounts, name: &str) -> Result<Value, Error> {
+    let name = plain_text(name, NAME + 1);
+    if name.chars().count() > NAME {
+        return Err(Error::Invalid(format!("a server's name is at most {NAME} characters")));
+    }
+    db.set_setting("name", &name)?;
+    Ok(json!({"server_name": db.server_name()?}))
 }
 
 /// Every account on this home's server: each named profile, and anyone invited who hasn't joined yet.

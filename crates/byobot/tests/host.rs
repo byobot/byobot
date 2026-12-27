@@ -1525,7 +1525,11 @@ fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
     assert_eq!(home.ok(&["--profile", "guest", "account", "admin"]), json!({"admin": "guest"}));
     assert_eq!(
         server.read("/account", token(&phone)),
-        (200, json!({"account": "guest", "admin": true, "whoop": "not_connected", "sign_in_key_replaced_at": null}))
+        (
+            200,
+            json!({"account": "guest", "admin": true, "server_name": null, "whoop": "not_connected",
+                "sign_in_key_replaced_at": null})
+        )
     );
     assert_eq!(server.read("/account", token(&other_phone)).1["admin"], false);
     assert_eq!(invite(&assistant, "guest_3").0, 403, "an assistant doesn't invite");
@@ -1542,6 +1546,49 @@ fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
     assert_eq!((new["joined"].clone(), new["admin"].clone()), (json!(true), json!(false)));
     let signed_in = sign_in(&server, "guest_3", "read");
     assert_eq!(server.post("/api/status", Some(token(&signed_in)), &json!({})).0, 200);
+}
+
+#[test]
+fn only_the_admin_s_phone_names_the_server_and_everyone_signed_in_sees_it() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    account(&home, &server, "guest_2");
+    home.ok(&["--profile", "guest", "account", "admin"]);
+    let [reader, writer, phone] = ["read", "read write", "sync"].map(|scope| sign_in(&server, "guest", scope));
+    let other_phone = sign_in(&server, "guest_2", "sync");
+    let rename = |app: Option<&str>, body: Value| server.post("/server/name", app, &body);
+    let shown = |app: &Value| server.read("/account", token(app)).1["server_name"].clone();
+
+    assert_eq!(rename(None, json!({"name": "Taken"})).0, 401);
+    for app in [&reader, &writer, &other_phone] {
+        assert_eq!(rename(Some(token(app)), json!({"name": "Taken"})).0, 403, "only the admin, from the byobot app");
+    }
+    assert_eq!(home.ok(&["server", "name", "Example home"]), json!({"server_name": "Example home"}));
+    assert_eq!((shown(&phone), shown(&other_phone)), (json!("Example home"), json!("Example home")));
+
+    for body in [json!({}), json!([]), json!({"name": 7}), json!({"name": null}), json!({"name": "é".repeat(41)})] {
+        let (status, answer) = rename(Some(token(&phone)), body.clone());
+        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid")), "{body}");
+    }
+    assert_eq!(shown(&phone), "Example home", "a refused name changes nothing");
+    assert_eq!(home.err(&["server", "name", &"a".repeat(41)])["error"], "invalid");
+    assert_eq!(rename(Some(token(&phone)), json!({"name": "é".repeat(40)})).0, 200);
+    let plain = rename(Some(token(&phone)), json!({"name": "  Example\u{202e}\n<b>gym</b> "}));
+    assert_eq!(plain, (200, json!({"server_name": "Example <b>gym</b>"})));
+
+    let answers: Vec<u16> = std::thread::scope(|s| {
+        let name = |i: usize| rename(Some(token(&phone)), json!({"name": format!("Example {i}")})).0;
+        let asks: Vec<_> = (0..30).map(|i| s.spawn(move || name(i))).collect();
+        asks.into_iter().map(|a| a.join().unwrap()).collect()
+    });
+    assert!(answers.iter().all(|s| *s == 200), "{answers:?}");
+    assert!(shown(&other_phone).as_str().unwrap().starts_with("Example "));
+
+    let strangers = ["/", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"];
+    assert!(strangers.iter().all(|path| !server.get(path).1.contains("Example ")), "strangers don't see the name");
+    assert_eq!(home.ok(&["server", "name", ""]), json!({"server_name": null}));
+    assert_eq!(shown(&other_phone), Value::Null);
 }
 
 #[test]
