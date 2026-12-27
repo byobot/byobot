@@ -11,6 +11,7 @@ mod links;
 pub mod locks;
 pub mod logbooks;
 pub mod mail;
+pub mod notice;
 mod oauth;
 mod pages;
 mod routes;
