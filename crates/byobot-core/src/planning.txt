@@ -27,19 +27,6 @@ They train with the byobot app on their phone. A plan reaches it the next time t
 - After each set they pick Easy, Solid or Failure. The app saves these as `rir` (reps in reserve) 3, 1 and 0. Easy means three or more left and Solid means one or two. In Settings they can choose to type a number.
 - A block repeats all its efforts for `rounds`. Blocks in a row of the same exercise show as one exercise. A block of two or more exercises shows as a superset.
 
-## How a plan repeats
-
-The newest plan repeats each week until it ends. On a session's day byobot adds the same session a week later, with the same weights. One they miss comes back too.
-
-- Before they next do an exercise or a workout, update its weights from what they did. The next one is there to change as soon as they've trained. `review` marks it `repeated` while it still has the numbers of the week before. How much to change them is up to you and the person.
-- What you change in a coming session carries into the weeks after it. What you change on its day is for that day only, unless `workout_keep` copies it onto the next. A note is the exception: from `workout_change` it goes on the coming ones too.
-- Before its day, `remove` takes a session out of the weeks after it too. To skip only one week, move it a week later with `edit`. On its day, `remove` takes out that one alone.
-- When you write out several weeks, byobot leaves those days as you wrote them. After the last session its last seven days repeat.
-- `ends_on` is the plan's last day. Leave it out for a plan that goes on, and set it to stop one.
-- A new plan takes over on its `starts_on` and the one before stops repeating. Keep everything they train in one plan.
-- A session without `part_of` happens once, such as a race.
-- Repeating waits until an hour after you last added a session, or until they start one, so there is time to write the whole plan.
-
 ## Good practice
 
 - Read `status` and `review` before you ask anything, so they don't have to repeat what byobot already holds.

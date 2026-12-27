@@ -8,7 +8,6 @@ use serde_json::{Map, Value, json};
 
 use crate::error::{Result, invalid};
 use crate::reads::{metrics, objects, workout_items, workout_metrics};
-use crate::repeat;
 use crate::store::{Store, text};
 use crate::time;
 use crate::writes::here;
@@ -307,8 +306,7 @@ fn blocks(planned: &Value) -> Vec<Value> {
     blocks.collect()
 }
 
-/// The planned sessions from `today` on, with what's in those of its two weeks. One that byobot repeated from the week
-/// before, and nobody has changed since but for a note, is marked `repeated`.
+/// The planned sessions from `today` on, with what's in those of its two weeks.
 fn upcoming(store: &Store, planned: Vec<Map<String, Value>>, today: Date) -> Result<Vec<Value>> {
     let detailed = today.checked_add(Span::new().weeks(2)).unwrap_or(today).to_string();
     let today = today.to_string();
@@ -316,9 +314,6 @@ fn upcoming(store: &Store, planned: Vec<Map<String, Value>>, today: Date) -> Res
     for mut p in planned.into_iter().filter(|p| p["local_date"].as_str() >= Some(today.as_str())) {
         let id = p["id"].as_str().unwrap_or_default();
         let planned = store.current("planned_session", id)?.unwrap_or_default();
-        if repeat::untouched(store, id, &planned)? {
-            p.insert("repeated".into(), true.into());
-        }
         if p["local_date"].as_str() < Some(detailed.as_str()) {
             p.insert("blocks".into(), blocks(&planned).into());
         }

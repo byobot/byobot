@@ -24,7 +24,6 @@ mod live;
 mod machine;
 mod model;
 mod progress;
-mod repeat;
 mod sources;
 mod sync;
 mod synth;
