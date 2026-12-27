@@ -1,5 +1,3 @@
-// The Plan tab: the plan you follow, each day of its week and the sets it comes to.
-//
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import ByobotKit
@@ -12,6 +10,7 @@ enum PlanPage: Hashable {
     case workout(PlanPlace)
 }
 
+/// The plan you follow, each day of its week and the sets it comes to.
 struct PlanTab: View {
     @EnvironmentObject var model: AppModel
     @State private var path: [PlanPage] = []
