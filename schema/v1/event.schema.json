@@ -1024,6 +1024,47 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "put"
+          },
+          "kind_version": {
+            "const": 1
+          },
+          "record": {
+            "properties": {
+              "kind": {
+                "const": "setting"
+              },
+              "id": {
+                "const": "display_name"
+              }
+            }
+          }
+        },
+        "required": [
+          "kind_version"
+        ],
+        "not": {
+          "required": [
+            "erased_by"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "properties": {
+              "value": {
+                "$ref": "records.schema.json#/$defs/display_name"
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "$defs": {
