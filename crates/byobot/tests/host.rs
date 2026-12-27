@@ -1969,8 +1969,83 @@ fn the_app_joins_from_an_invite_without_a_browser() {
     assert_eq!(finish(&second["sign_in_key"], &second["made"]), 200);
     assert_eq!((finish(&second["sign_in_key"], &second["made"]), server.get(&path).0), (404, 404), "used once");
     server.keys.lock().unwrap().insert("sam".into(), second["sign_in_key"].as_str().unwrap().into());
-    let phone = sign_in(&server, "sam", "sync");
+    let phone = sign_in_natively(&server, "sam", &[]).1;
     assert_eq!(server.read("/account", token(&phone)).1["email"]["address"], "sam@example.com");
+}
+
+/// The app's sign-in without a browser: the server's status, and its tokens or its refusal.
+fn sign_in_natively(server: &Server, account: &str, more: &[(&str, &str)]) -> (u16, Value) {
+    let (id, challenge, key) = (register(server, PHONE), challenge(), server.key(account));
+    let mut fields = vec![
+        ("client_id", id.as_str()),
+        ("response_type", "code"),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+        ("scope", "sync"),
+        ("account", account),
+        ("password", key.as_str()),
+    ];
+    for (name, value) in more {
+        fields.retain(|(f, _)| f != name);
+        fields.push((name, value));
+    }
+    let ask = |path: &str, fields: &[(&str, &str)]| {
+        let mut r = server.form(path, fields);
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        (r.status().as_u16(), serde_json::from_str::<Value>(&r.body_mut().read_to_string().unwrap()).unwrap())
+    };
+    let (status, answer) = ask("/oauth/challenge", &fields);
+    let Some(code) = answer["authorization_code"].as_str() else { return (status, answer) };
+    ask(
+        "/oauth/token",
+        &[("grant_type", "authorization_code"), ("code", code), ("code_verifier", VERIFIER), ("client_id", &id)],
+    )
+}
+
+#[test]
+fn only_the_byobot_app_signs_in_without_a_browser_and_a_replaced_key_is_asked_about() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let metadata: Value = serde_json::from_str(&server.get("/.well-known/oauth-authorization-server").1).unwrap();
+    assert_eq!(metadata["authorization_challenge_endpoint"], format!("{}/oauth/challenge", server.url));
+    let refused = |more: &[(&str, &str)]| {
+        let (status, answer) = sign_in_natively(&server, "guest", more);
+        assert_eq!(status, 400, "{answer}");
+        answer["error"].as_str().unwrap().to_string()
+    };
+    assert_eq!(refused(&[("scope", "read write")]), "redirect_to_web");
+    let coach = register(&server, RETURN);
+    assert_eq!(refused(&[("client_id", &coach)]), "invalid_scope");
+    assert_eq!(refused(&[("client_id", "nobody")]), "invalid_client");
+    assert_eq!(refused(&[("password", "guess")]), "access_denied");
+    assert_eq!(refused(&[("account", "nobody")]), "access_denied");
+    let (status, phone) = sign_in_natively(&server, "guest", &[]);
+    assert_eq!((status, server.read("/account", token(&phone)).0), (200, 200));
+
+    let old = server.key("guest");
+    let path = |fresh| format!("/key/{}", key_link(&server, &phone, fresh).rsplit_once('/').unwrap().1);
+    let give = |path: &str, current: &str| {
+        let (status, new) = server.post(&format!("{path}/new"), None, &json!({"sign_in_key": current}));
+        if status == 200 {
+            assert_eq!(server.post(&format!("{path}/finish"), None, &new).0, 200);
+        }
+        (status, new["sign_in_key"].as_str().unwrap_or_default().to_string())
+    };
+    let again = path(false);
+    assert_eq!(server.post(&format!("{again}/email"), None, &json!({"address": "sam@example.com"})).0, 404);
+    let (status, new) = give(&again, "");
+    assert_eq!(status, 200);
+    assert_eq!(give(&path(true), &new).0, 403, "a phone's new key can't lock its person out");
+    assert_eq!(refused(&[("replaced", "perhaps")]), "insufficient_authorization");
+    assert_eq!(sign_in_natively(&server, "guest", &[("replaced", "me")]).0, 200);
+    let phone = sign_in_natively(&server, "guest", &[("replaced", "not_me")]).1;
+    assert_eq!(refused(&[("password", &new)]), "access_denied");
+
+    let fresh = format!("/key/{}", key_link(&server, &phone, true).rsplit_once('/').unwrap().1);
+    assert_eq!((give(&fresh, "").0, give(&fresh, &old).0), (403, 200));
+    assert_eq!(server.read("/account", token(&phone)).0, 401, "everyone is signed out");
+    assert_eq!(refused(&[]), "access_denied", "the old key too");
 }
 
 #[test]
