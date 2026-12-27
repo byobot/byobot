@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use byobot_core::error::Error;
@@ -16,16 +16,65 @@ use super::accounts::{Gives, Link};
 use super::email::Address;
 use super::keys::Next;
 use super::oauth::unique;
-use super::pages::{escape, message, page};
+use super::pages::{escape, message, page, page_with};
 use super::routes::{blocking, refusal};
+use crate::urlencoded::form;
+
+/// Where people get the byobot app: its page on TestFlight, or on the App Store once it's there.
+pub struct AppLink(String);
+
+const TESTFLIGHT: &str = "https://testflight.apple.com/";
+
+impl AppLink {
+    /// From the environment that `get` reads.
+    pub fn from_settings(get: impl Fn(&str) -> Option<String>) -> Result<Option<AppLink>, Error> {
+        let Some(link) = get("BYOBOT_APP_LINK") else { return Ok(None) };
+        if ![TESTFLIGHT, "https://apps.apple.com/"].iter().any(|site| link.starts_with(site)) {
+            return Err(Error::Invalid(format!(
+                "BYOBOT_APP_LINK is the app's page on TestFlight or the App Store, such as {TESTFLIGHT}join/example"
+            )));
+        }
+        Ok(Some(AppLink(link)))
+    }
+}
 
 /// The page a link opens. Each opening makes another key and only the one that's finished counts, so a preview of the
-/// link changes nothing.
-pub async fn show(State(host): State<Arc<Host>>, Path(code): Path<String>) -> Response {
-    match host.link(&code) {
-        Ok(link) => standing(&host, &link, &code, ""),
-        Err(e) => refused(&e),
+/// link changes nothing. An invite offers the app first, and `?here` goes on without it.
+pub async fn show(State(host): State<Arc<Host>>, Path(code): Path<String>, RawQuery(query): RawQuery) -> Response {
+    match (host.link(&code), &host.app) {
+        (Ok(link), Some(app)) if link.gives == Gives::First && query.as_deref() != Some(HERE) => {
+            app_page(&host, app, &code)
+        }
+        (Ok(link), _) => standing(&host, &link, &code, ""),
+        (Err(e), _) => refused(&e),
     }
+}
+
+const HERE: &str = "here";
+
+/// Copies the invite as the person leaves for the app, all in the one tap a browser allows it in.
+const COPY: &str = "document.querySelector('.get').addEventListener('click',e=>{\
+    const s=document.createElement('span'),r=document.createRange(),w=getSelection();\
+    s.textContent=e.currentTarget.dataset.invite;document.body.append(s);r.selectNodeContents(s);\
+    w.removeAllRanges();w.addRange(r);document.execCommand('copy');w.removeAllRanges();s.remove()})";
+
+/// An invite's first page: the app, with the invite copied on the way to it.
+fn app_page(host: &Host, app: &AppLink, code: &str) -> Response {
+    let invite = format!("{}/invite/{code}", host.url);
+    let (about, button) = match app.0.starts_with(TESTFLIGHT) {
+        true => ("<p>Get the app from TestFlight. Apple asks you to install TestFlight first.</p>", "Join the beta"),
+        false => ("", "Get the app"),
+    };
+    let body = format!(
+        "{about}<p><a class=\"get\" href=\"{app}\" data-invite=\"{shown}\">{button}</a></p><p>This copies your \
+         invite too. Paste it in the app.</p><p>Already have the app? <a href=\"io.github.byobot:/invite?{query}\">Open \
+         my invite</a><br>No iPhone? <a href=\"/invite/{code}?{HERE}\">Join on this page</a></p>",
+        app = escape(&app.0),
+        shown = escape(&invite),
+        query = form(&[("link", &invite)]),
+        code = escape(code),
+    );
+    page_with(COPY, "You're invited to byobot", &body)
 }
 
 /// The page for where a link stands.
@@ -199,7 +248,7 @@ fn proof_page(link: &Link, field: &str, code: &str, wrong: &str) -> Response {
         "<p>Fill in the key you just saved, to make sure you have it.</p>{wrong}<form method=\"post\">{username}\
          <label>Sign-in key<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required>\
          </label><input type=\"hidden\" name=\"made\" value=\"{field}\"><p><button name=\"step\" value=\"finish\">Finish\
-         </button></p></form><p>Didn't save it? <a href=\"/invite/{code}\">Start again with a new key</a>.</p>",
+         </button></p></form><p>Didn't save it? <a href=\"/invite/{code}?{HERE}\">Start again with a new key</a>.</p>",
         username = username(&link.account),
         wrong = wrong_line(wrong),
         field = escape(field),

@@ -238,7 +238,7 @@ mod tests {
 
     fn host() -> Test {
         let root = std::env::temp_dir().join(format!("byobot-logbooks-{}", secret().unwrap()));
-        Test(Host::new(root, "https://byobot.example.com", None, None).unwrap())
+        Test(Host::new(root, "https://byobot.example.com", Default::default()).unwrap())
     }
 
     fn log(store: &mut Store, name: &str) -> Result<Value, Error> {

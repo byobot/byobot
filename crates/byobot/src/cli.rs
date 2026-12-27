@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
 use crate::home::{Home, tilde};
+use crate::host::links::AppLink;
 use crate::host::mail::{Asks, Mail};
 use crate::host::{self, Host, notice};
 use crate::whoop::{self, Whoop};
@@ -121,7 +122,8 @@ fn own() -> Vec<clap::Command> {
                  /whoop/callback, people connect their own WHOOP from a link, and the server imports it when \
                  they or an app of theirs connects, at most hourly. With BYOBOT_MAIL_SERVER, BYOBOT_MAIL_USERNAME, \
                  BYOBOT_MAIL_PASSWORD, BYOBOT_MAIL_FROM and BYOBOT_NOTICE_LOCK set, people give an email address \
-                 when they join.",
+                 when they join. With BYOBOT_APP_LINK set to the app's page on TestFlight or the App Store, an invite's \
+                 page offers the app first.",
             )
             .arg(
                 Arg::new("url")
@@ -448,8 +450,11 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             let host = Host::new(
                 home.root.clone(),
                 &text("url").unwrap_or_default(),
-                whoop_app()?,
-                Asks::from_settings(var)?,
+                host::Settings {
+                    whoop: whoop_app()?,
+                    asks: Asks::from_settings(var)?,
+                    app: AppLink::from_settings(var)?,
+                },
             )?;
             host::run(host, &text("listen").unwrap_or_default())?;
             return Ok(None);

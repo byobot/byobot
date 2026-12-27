@@ -107,6 +107,16 @@ sudo systemctl restart byobot
 
 Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server can open a logbook only while its person or one of their apps is connected. It imports from WHOOP then and at most once an hour. An account keeps one WHOOP. To change it disconnect the first in the app's Settings.
 
+## The app's page
+
+An invite's page can offer the iPhone app before anything else. Put the app's address on TestFlight or the App Store in `/etc/byobot/host.env` and restart the server:
+
+```
+BYOBOT_APP_LINK=https://testflight.apple.com/join/example
+```
+
+The button there copies the invite and opens that address. The person then pastes the invite in the app. Someone without an iPhone can still join on the page.
+
 ## Email
 
 Your server can ask people for an email address when they join. Then you can write to all of them. You need this most after a break-in. An address can't sign anyone in or get back a lost key.
