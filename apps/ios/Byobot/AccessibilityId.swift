@@ -36,7 +36,6 @@ enum AccessibilityId: String {
     case weekEmpty = "week.empty"
     case weekSession = "week.session"
     case weekElse = "week.else"
-
     case weekStartNow = "week.start_now"
     case weekMove = "week.move"
     case weekSkip = "week.skip"
