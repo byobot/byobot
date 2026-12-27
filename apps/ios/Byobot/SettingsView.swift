@@ -69,8 +69,8 @@ struct SettingsView: View {
             NavigationLink {
                 AccountView()
             } label: {
-                if let server = model.server {
-                    LabeledContent(server.serverName) {
+                if model.server != nil {
+                    LabeledContent(model.serverName) {
                         if model.syncProblem != nil {
                             Text("Can't sync").foregroundStyle(Style.danger)
                         } else {

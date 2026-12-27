@@ -57,7 +57,7 @@ private struct HealthView: View {
                     }
                 }
             } footer: {
-                Text("Body measurements, heart, activity, mobility, vitals, sleep and workouts go to \(model.server?.serverName ?? "your server"), locked with your sign-in key. byobot never reads nutrition or cycle tracking.")
+                Text("Body measurements, heart, activity, mobility, vitals, sleep and workouts go to \(model.serverName), locked with your sign-in key. byobot never reads nutrition or cycle tracking.")
                     .identifier(.healthGoes)
             }
         }

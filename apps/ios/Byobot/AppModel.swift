@@ -44,6 +44,10 @@ final class AppModel: ObservableObject {
     var healthEnabled: Bool { book.health.enabled }
     /// The server you're signed in to.
     @Published private(set) var server: URL?
+    /// The name your server was given.
+    @Published private(set) var givenServerName: String?
+    /// What your server is called: the name it was given, or else its host.
+    var serverName: String { givenServerName ?? server?.host() ?? "your server" }
     /// This phone holds your server's logbook, so you can log: true from the first sync after signing in.
     @Published private(set) var hasLogbook = false
     @Published private(set) var syncedAt: String?
@@ -109,6 +113,7 @@ final class AppModel: ObservableObject {
             }
             #endif
             hasLogbook = try await store?.synced() ?? false
+            givenServerName = await store?.prefs.serverName
             if Self.demoExists { demoStore = try await Self.open(Self.demoDirectory, origin: origin) }
             demo = demoStore != nil
             #if DEBUG
@@ -132,6 +137,7 @@ final class AppModel: ObservableObject {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        givenServerName = nil
         hasLogbook = false
         for key in ["serverAddress", StrengthOrCardio.key, Lookback.key] { UserDefaults.standard.removeObject(forKey: key) }
         for name in [Self.directory, Self.demoDirectory] {
@@ -321,6 +327,7 @@ final class AppModel: ObservableObject {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        givenServerName = nil
         forgetErases()
         do {
             if let dir = Self.url(Self.directory) { try FileManager.default.removeItem(at: dir) }
@@ -357,7 +364,7 @@ final class AppModel: ObservableObject {
     private func syncOnce() async {
         guard let store, let account = await signedIn.account else { return }
         if let home = await store.prefs.server, home != account.server {
-            syncProblem = "This phone's logbook belongs to \(home.serverName). Sign in there, or sign out first."
+            syncProblem = "This phone's logbook belongs to \(home.address). Sign in there, or sign out first."
             await signedIn.signOut()
             server = nil
             return
@@ -414,6 +421,23 @@ final class AppModel: ObservableObject {
     /// Read your account as your server sees it again, such as after connecting WHOOP.
     func readAccount() async {
         serverAccount = try? await withServer { try await $0.account() }
+        guard let serverAccount else { return }
+        givenServerName = serverAccount.serverName
+        do {
+            try await store?.nameServer(givenServerName)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// As your server's admin, name it. An empty name leaves it known by its address.
+    func renameServer(_ name: String) async {
+        do {
+            try await withServer { try await $0.rename(name) }
+            await readAccount()
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     /// As your server's admin, make an account `name` for a person: the link that gives them their sign-in key.

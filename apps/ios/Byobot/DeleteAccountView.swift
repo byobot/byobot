@@ -34,7 +34,7 @@ struct DeleteAccountView: View {
     }
 
     private var footer: String {
-        "Your logbook is deleted from \(model.server?.serverName ?? "your server") and this phone for good, and every phone and app is signed out. Export your logbook first if you want to keep it. The server's backups keep copies for a while."
+        "Your logbook is deleted from \(model.serverName) and this phone for good, and every phone and app is signed out. Export your logbook first if you want to keep it. The server's backups keep copies for a while."
             + (account.admin ? " Nobody can invite people until the server has a new admin." : "")
     }
 

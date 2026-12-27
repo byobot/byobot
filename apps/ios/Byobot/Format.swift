@@ -6,8 +6,8 @@ import ByobotKit
 import Foundation
 
 extension URL {
-    /// A server as people know it: its host.
-    var serverName: String { host() ?? absoluteString }
+    /// A server's address as you type it to sign in.
+    var address: String { String(absoluteString.trimmingPrefix("https://")) }
 }
 
 enum Format {

@@ -96,6 +96,17 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("13 invited")
         driver.tap("invite.done")
 
+        driver.tap("account.rename_server", timeout: 30)
+        let name = driver.app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 15))
+        name.tap()
+        name.typeText("Example home")
+        driver.shot("13 rename the server")
+        driver.tap("account.rename_server_confirm")
+        XCTAssertTrue(driver.find("account.address").waitForExistence(timeout: 30), "the address, once the server has a name")
+        assertNamed("account.server")
+        driver.shot("13 server renamed")
+
         driver.showAnotherFace(after: startOver)
         RunLoop.current.run(until: Date().addingTimeInterval(3))
         driver.showFace(after: startOver)
@@ -104,6 +115,8 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("15 sent again")
 
         driver.back(from: "Account")
+        assertNamed("settings.account")
+        driver.shot("16 settings with the server's name")
         driver.tap("settings.apps")
         XCTAssertTrue(driver.find("apps.this").waitForExistence(timeout: 30), "this iPhone, among the account's apps")
         driver.shot("16 phones and apps")
@@ -119,6 +132,11 @@ final class FirstWorkoutTests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
         driver.shot("18 new sign-in key")
+    }
+
+    private func assertNamed(_ row: String) {
+        let named = NSPredicate(format: "identifier == %@ AND label CONTAINS 'Example home'", row)
+        XCTAssertTrue(driver.app.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 15), row)
     }
 
     private func startOver() {

@@ -52,6 +52,11 @@ public struct Server: Sendable {
         try link(try await send("account/invite", try JSONEncoder().encode(["account": name])))
     }
 
+    /// The server's admin names it. An empty name leaves it known by its address.
+    public func rename(_ name: String) async throws {
+        _ = try await send("server/name", try JSONEncoder().encode(["name": name]))
+    }
+
     /// A link that connects your WHOOP to your account, once, within the hour.
     public func connectWhoop() async throws -> URL {
         try link(try await send("api/connect_whoop", Data("{}".utf8)))
@@ -101,16 +106,18 @@ public struct Server: Sendable {
     }
 }
 
-/// Your account on the server: its name, whether you're the server's admin, whether WHOOP is connected, and
-/// when your sign-in key was replaced if the one before it still works.
+/// Your account on the server: its name, whether you're the server's admin, what the server is called if it was given
+/// a name, whether WHOOP is connected, and when your sign-in key was replaced if the one before it still works.
 public struct AccountStatus: Decodable, Equatable, Sendable {
     public let account: String
     public let admin: Bool
     public let whoop: Whoop
+    public var serverName: String?
     public var keyReplacedAt: String?
 
     enum CodingKeys: String, CodingKey {
         case account, admin, whoop
+        case serverName = "server_name"
         case keyReplacedAt = "sign_in_key_replaced_at"
     }
 
