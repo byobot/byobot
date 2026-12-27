@@ -394,11 +394,19 @@ pub(crate) fn laid_out_first(store: &Store, kind: &str, id: &str, history: &mut 
     calendar.laid_out(&slot.plan, &slot.workout, slot.date).map(Some)
 }
 
-/// The day `id` as it stands now, its weights filled in, to be written as it starts; none if it isn't a plan's or was
-/// started before.
-pub(crate) fn to_start(store: &Store, id: &str, before: Option<i64>) -> Result<Option<(Option<Value>, Value)>> {
+/// The day `id` as it stands now, to be written as it starts at `location` with the weights for there; none if it isn't
+/// a plan's or was started before.
+pub(crate) fn to_start(
+    store: &Store,
+    id: &str,
+    before: Option<i64>,
+    location: Option<String>,
+) -> Result<Option<(Option<Value>, Value)>> {
     let calendar = Calendar::new(store)?;
     let Some(mut day) = calendar.day(id)?.filter(|d| is_day(id) && d.started.is_none()) else { return Ok(None) };
+    if let Some(location) = location {
+        day.payload["location_id"] = location.into();
+    }
     let mut payload = day.payload.clone();
     day.started = before.map(|at| (None, at));
     calendar.weigh(&Weights::new(store)?, &day, &mut payload)?;
