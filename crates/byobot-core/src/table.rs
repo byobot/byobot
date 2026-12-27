@@ -930,11 +930,12 @@ fn table() -> Vec<Command> {
             "The workout in progress: its plan in order, with each exercise's sets logged so far, every change made to \
              the plan since it started, with who made it and when, and the goal and notes of the plan it's part of.",
             vec![],
-            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "plan", "planned_session", "changes"])),
+            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "plan", "in_plan", "planned_session", "changes"])),
         )
         .about(
             "An exercise swapped since the start has planned_activity_id, the activity it started as. sets_logged \
-             counts every set done for it, and sets_logged_as those done as another activity before a swap. One that two \
+             counts every set done for it, and sets_logged_as those done as another activity before a swap. in_plan is the \
+             workout as the plan had it when it started, which `workout keep` compares. One that two \
              writers gave different notes at once has differing_notes until `workout change` sets its note. A change's \
              targeted lists the targets and rounds it changed, each from and to, and noted the efforts whose note it \
              changed. Change the workout with `workout \

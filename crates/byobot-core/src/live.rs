@@ -340,8 +340,8 @@ fn sets_done(logged: &BTreeMap<String, BTreeMap<String, i64>>) -> BTreeMap<Strin
     logged.iter().map(|(id, by_activity)| (id.clone(), by_activity.values().sum())).collect()
 }
 
-/// The workout in progress, its plan in order with what's done and what to do next, and every change made since it
-/// started.
+/// The workout in progress, its plan in order with what's done and what to do next, what the plan had for it, and
+/// every change made since it started.
 pub fn now(store: &Store) -> Result<Value> {
     let live = live(store)?;
     let session_id = text(&live.session["id"]);
@@ -377,6 +377,9 @@ pub fn now(store: &Store) -> Result<Value> {
         plan["links"]["part_of"]["id"].as_str().map(|id| review::plan(store, id)).transpose()?.flatten()
     {
         out["plan"] = whole;
+    }
+    if let Some(then) = base.map(|b| as_planned(store, &b)).transpose()?.flatten() {
+        out["in_plan"] = then;
     }
     out["planned_session"] = json!({"id": rid, "name": plan["name"], "blocks": plan["blocks"]});
     out["changes"] = changes.into();
@@ -760,7 +763,8 @@ pub fn keep(
     let mut body = plan.body();
     let mut own = json!({"blocks": day.current["payload"]["blocks"]});
     without_weights(store, &mut own);
-    let then = if day.started { as_it_started(store, &day)? } else { None };
+    let base = if day.started { changes(store, &live(store)?, &day.id)?.0 } else { None };
+    let then = base.map(|base| as_planned(store, &base)).transpose()?.flatten();
     let blocks = match then {
         Some(then) => combine::rebased(&then, &json!({"blocks": body["blocks"]}), &own)["blocks"].take(),
         None => own["blocks"].take(),
@@ -773,12 +777,10 @@ pub fn keep(
     writes::replan_from(store, actor, vec![next], reason)
 }
 
-/// The blocks the plan had for `day` when it was started.
-fn as_it_started(store: &Store, day: &Target) -> Result<Option<Value>> {
-    let (base, _) = changes(store, &live(store)?, &day.id)?;
-    let Some(base) = base else { return Ok(None) };
-    let Some((plan, workout)) = part_of(&base["payload"]) else { return Ok(None) };
-    let then = plans::plan_before(store, &plan, &base)?.unwrap_or_default();
+/// The blocks the plan had for a day when `written`, a version of it, was.
+fn as_planned(store: &Store, written: &Value) -> Result<Option<Value>> {
+    let Some((plan, workout)) = part_of(&written["payload"]) else { return Ok(None) };
+    let then = plans::plan_before(store, &plan, written)?.unwrap_or_default();
     let found = then["workouts"].as_array().into_iter().flatten().find(|w| w["id"] == workout.as_str());
     Ok(found.map(|w| json!({"blocks": w["blocks"]})))
 }

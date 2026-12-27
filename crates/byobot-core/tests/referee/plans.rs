@@ -137,7 +137,12 @@ impl Weeks {
     }
 
     fn start_id(&mut self, id: &str) -> String {
-        let payload = json!({"status": "in_progress", "links": {"answers": {"kind": "planned_session", "id": id}}});
+        self.start_session(
+            json!({"status": "in_progress", "links": {"answers": {"kind": "planned_session", "id": id}}}),
+        )
+    }
+
+    fn start_session(&mut self, payload: Value) -> String {
         let out = self.run("log", json!({"kind": "session", "payload": payload}));
         out["events"].as_array().unwrap().last().unwrap()["record"]["id"].as_str().unwrap().into()
     }
@@ -485,4 +490,46 @@ fn after_a_month_away_the_weight_repeats() {
     };
     assert_eq!(on(&mut w, "2027-01-04").1, "raised");
     assert_eq!(on(&mut w, "2027-01-11"), (pounds(185), "same".into(), vec![json!(8); 3]));
+}
+
+#[test]
+fn a_workout_started_at_another_gym_asks_for_that_gym_s_weights() {
+    let mut w = weeks();
+    for gym in ["example_gym", "example_hotel"] {
+        w.run("log", json!({"kind": "location", "id": gym, "payload": {"name": gym}}));
+    }
+    w.in_plan(
+        "lower",
+        "add",
+        json!({"activity": "machine_leg_press", "rounds": 2, "targets": {"reps": {"value": 10}}}),
+    );
+    let start = |w: &mut Weeks, on: &str, gym: &str| {
+        let links = json!({"answers": {"kind": "planned_session", "id": w.id(on)}});
+        w.start_session(json!({"status": "in_progress", "location_id": gym, "links": links}))
+    };
+    let session = start(&mut w, "12-07", "example_gym");
+    let effort = json!({"activity_id": "machine_leg_press", "links": {"part_of": {"kind": "session", "id": session}},
+        "metrics": {"reps": {"value": 10}, "load": pounds(200)}});
+    w.run("log", json!({"kind": "effort", "payload": effort}));
+    w.finish(&session);
+    w.at("12-10T12:00");
+    start(&mut w, "12-10", "example_hotel");
+    let now = w.run("workout now", json!({}));
+    let press = &now["planned_session"]["blocks"][2]["efforts"][0];
+    assert_eq!((&press["weight"]["why"], press["metrics"].get("load")), (&json!("first"), None));
+    assert_eq!(w.day("12-10")["location_id"], "example_hotel");
+}
+
+#[test]
+fn the_workout_in_progress_says_what_the_plan_had() {
+    let mut w = weeks();
+    w.on_day("12-07", "change", json!({"id": "squat", "rounds": 5}));
+    w.start("12-07");
+    w.run("workout remove", json!({"id": "curl"}));
+    let now = w.run("workout now", json!({}));
+    let blocks = |v: &Value| {
+        v["blocks"].as_array().unwrap().iter().map(|b| (b["id"].clone(), b["rounds"].clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(blocks(&now["planned_session"]), [(json!("squat"), json!(5))]);
+    assert_eq!(blocks(&now["in_plan"]), [(json!("squat"), json!(3)), (json!("curl"), json!(3))]);
 }
