@@ -11,6 +11,8 @@ struct AccountView: View {
     @State private var export: URL?
     @State private var leaving: UInt64?
     @State private var inviting = false
+    @State private var renaming = false
+    @State private var name = ""
     @State private var lockingOut = false
     @State private var startingOver = false
     @State private var serverAhead: JSONValue?
@@ -23,8 +25,14 @@ struct AccountView: View {
             logbook
             if model.serverAccount?.admin == true {
                 Section {
-                    Button("Invite someone") { inviting = true }.tint(Style.text).identifier(.accountInvite)
+                    Button("Invite someone") { inviting = true }.identifier(.accountInvite)
+                    Button("Rename server") {
+                        name = model.givenServerName ?? ""
+                        renaming = true
+                    }
+                    .identifier(.accountRenameServer)
                 }
+                .tint(Style.text)
             }
             leave
         }
@@ -32,13 +40,21 @@ struct AccountView: View {
             if let export { ShareSheet(file: export, finished: exported) }
         }
         .sheet(isPresented: $inviting) { InviteSheet() }
+        .alert("Rename server", isPresented: $renaming) {
+            TextField(model.server?.host() ?? "Name", text: $name).identifier(.accountServerName)
+            Button("Save") { Task { await model.renameServer(name) } }.identifier(.accountRenameServerConfirm)
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private var server: some View {
         Section {
             if let server = model.server {
-                LabeledContent(server.serverName, value: Format.synced(model.syncedAt))
+                LabeledContent(model.serverName, value: Format.synced(model.syncedAt))
                     .identifier(.accountServer)
+                if model.givenServerName != nil {
+                    LabeledContent("Address", value: server.address).identifier(.accountAddress)
+                }
                 Button("Sync now") { Task { await model.sync() } }
                     .disabled(model.syncing)
                     .identifier(.accountSync)

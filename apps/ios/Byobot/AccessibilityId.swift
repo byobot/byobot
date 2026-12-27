@@ -191,6 +191,7 @@ enum AccessibilityId: String {
     case settingsKeyReplaced = "settings.key_replaced"
 
     case accountServer = "account.server"
+    case accountAddress = "account.address"
     case accountSync = "account.sync"
     case accountProblem = "account.problem"
     case accountNewKey = "account.new_key"
@@ -202,6 +203,9 @@ enum AccessibilityId: String {
     case accountStartOverConfirm = "account.start_over_confirm"
     case accountStartOverLeaving = "account.start_over_leaving"
     case accountInvite = "account.invite"
+    case accountRenameServer = "account.rename_server"
+    case accountServerName = "account.server_name"
+    case accountRenameServerConfirm = "account.rename_server_confirm"
     case accountSignOut = "account.sign_out"
     case accountSignOutConfirm = "account.sign_out_confirm"
     case accountDelete = "account.delete"

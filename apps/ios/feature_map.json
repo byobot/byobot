@@ -111,8 +111,8 @@
     },
     {
       "id": "account",
-      "entry": "The server's row in Settings: Sync now, the sign-in key, your logbook's export and the server's copy, Invite someone for the server's admin, Sign out and Delete account. New sign-in key, Lock everyone out and Restart the server's copy ask for Face ID first.",
-      "identifiers": ["account.server", "account.sync", "account.problem", "account.new_key", "account.lock_out", "account.lock_out_confirm", "account.export", "account.export_unsent", "account.start_over", "account.start_over_confirm", "account.start_over_leaving", "account.invite", "account.sign_out", "account.sign_out_confirm", "account.delete"]
+      "entry": "The server's row in Settings: Sync now, the sign-in key, your logbook's export and the server's copy, Invite someone and Rename server for the server's admin, Sign out and Delete account. New sign-in key, Lock everyone out and Restart the server's copy ask for Face ID first.",
+      "identifiers": ["account.server", "account.address", "account.sync", "account.problem", "account.new_key", "account.lock_out", "account.lock_out_confirm", "account.export", "account.export_unsent", "account.start_over", "account.start_over_confirm", "account.start_over_leaving", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
     },
     {
       "id": "erase",
@@ -377,7 +377,7 @@
     },
     {
       "id": "sign_in",
-      "summary": "Sign in to a server, do today's planned session and send it, then connect WHOOP and invite someone as the server's admin.",
+      "summary": "Sign in to a server, do today's planned session and send it, then connect WHOOP and invite someone and name the server as its admin.",
       "steps": [
         "Launch fresh, with the server's address, account and password in the environment.",
         "Type the address into sign_in.address and tap sign_in.button.",
@@ -385,9 +385,10 @@
         "Tap today.start, workout.continue, workout.log_set and workout.effort.solid, swipe up to workout.finish and tap it, tap finish.anyway, then save_changes.once.",
         "Tap settings.open, then settings.account and account.sync. Go back.",
         "Tap settings.whoop, then whoop.connect: the server's WHOOP page opens in Safari. Come back to the app and to Settings.",
-        "Tap settings.account, then account.invite. Type guest into invite.name and tap invite.send: invite.link shows the link."
+        "Tap settings.account, then account.invite. Type guest into invite.name and tap invite.send: invite.link shows the link. Tap invite.done.",
+        "Tap account.rename_server, type Example home and tap account.rename_server_confirm: account.server shows the name and account.address the address."
       ],
-      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "finish.anyway", "save_changes.once", "summary.close", "settings.open", "settings.account", "account.sync", "settings.whoop", "whoop.connect", "account.invite", "invite.name", "invite.send", "invite.link"]
+      "identifiers": ["sign_in.address", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "finish.anyway", "save_changes.once", "summary.close", "settings.open", "settings.account", "account.sync", "settings.whoop", "whoop.connect", "account.invite", "invite.name", "invite.send", "invite.link", "invite.done", "account.rename_server", "account.rename_server_confirm", "account.server", "account.address"]
     }
   ]
 }

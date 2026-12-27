@@ -12,6 +12,8 @@ public struct Prefs: Codable, Equatable, Sendable {
     public var asPlanned: [String: [Block]]?
     /// The server this logbook syncs with, from its first sync on. It never goes to another.
     public var server: URL?
+    /// What that server is called, if it was given a name.
+    public var serverName: String?
 
     public init() {}
 }
@@ -430,6 +432,13 @@ public actor Core {
     public func settle(on server: URL) throws {
         guard prefs.server != server else { return }
         prefs.server = server
+        try savePrefs()
+    }
+
+    /// Keep what the server is called, to show it before the next sync.
+    public func nameServer(_ name: String?) throws {
+        guard prefs.serverName != name else { return }
+        prefs.serverName = name
         try savePrefs()
     }
 
