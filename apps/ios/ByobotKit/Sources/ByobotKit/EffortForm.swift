@@ -1,13 +1,12 @@
-// Turning a planned effort into fields to fill in, and the filled fields back into metrics.
+// Turning a logged set into fields to correct, and the fields back into metrics.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import Foundation
 
-/// One metric to log, with the plan's target for it.
+/// One metric to correct.
 public struct MetricField: Identifiable, Equatable, Sendable {
     public var name: String
-    public var target: Measure?
     /// What the person typed.
     public var text: String
     public var unit: String?
@@ -18,21 +17,20 @@ public struct MetricField: Identifiable, Equatable, Sendable {
     public var spec: MetricSpec? { MetricRegistry.spec(name) }
     public var label: String { MetricSpec.label(for: name) }
 
-    /// Units to offer: the registry's for this metric, or whatever the plan used for a custom one.
+    /// Units to offer: the registry's for this metric, or whatever a custom one was logged in.
     public var units: [String] {
         if let spec { return spec.units }
         return unit.map { [$0] } ?? []
     }
 
-    public init(name: String, target: Measure? = nil, text: String = "", unit: String? = nil) {
+    public init(name: String, text: String = "", unit: String? = nil) {
         self.name = name
-        self.target = target
         self.text = text
         self.unit = unit
     }
 
     public static func == (a: MetricField, b: MetricField) -> Bool {
-        a.name == b.name && a.target == b.target && a.text == b.text && a.unit == b.unit
+        a.name == b.name && a.text == b.text && a.unit == b.unit
             && a.logged?.measure == b.logged?.measure && a.logged?.text == b.logged?.text && a.logged?.unit == b.logged?.unit
     }
 }
@@ -54,42 +52,21 @@ public enum EffortFormError: Error, Equatable, LocalizedError {
 }
 
 public enum EffortForm {
-    /// Fields for logging an effort: the planned effort's metrics, then the activity's usual ones.
-    /// Each starts from the exact target where the plan has one; a range target shows as a hint instead.
-    public static func fields(planned: PlannedEffort?, activity: Activity?) -> [MetricField] {
-        var names: [String] = []
-        for name in MetricRegistry.sorted((planned?.metrics ?? [:]).keys) where !names.contains(name) {
-            names.append(name)
-        }
-        for name in activity?.defaultMetrics ?? [] where !names.contains(name) {
-            names.append(name)
-        }
-        return names.map { field(name: $0, target: planned?.metrics?[$0]) }
-    }
-
-    /// Fields for correcting a logged set: the usual ones, holding what was logged, plus any other metric it has.
-    public static func fields(planned: PlannedEffort?, activity: Activity?, filledFrom metrics: Metrics?) -> [MetricField] {
-        var fields = self.fields(planned: planned, activity: activity)
-        for i in fields.indices { fields[i].text = "" }
+    /// A field for each metric of a set, holding what was logged.
+    public static func fields(filledFrom metrics: Metrics?) -> [MetricField] {
         let values = metrics ?? [:]
-        for name in MetricRegistry.sorted(values.keys) {
+        return MetricRegistry.sorted(values.keys).map { name in
             let measure = values[name]!
-            if !fields.contains(where: { $0.name == name }) { fields.append(field(name: name, target: nil)) }
-            let i = fields.firstIndex { $0.name == name }!
-            fields[i].text = measure.value?.text ?? measure.startingNumber.map(formatNumber) ?? ""
-            fields[i].unit = measure.unit ?? fields[i].unit
-            fields[i].logged = (measure, fields[i].text, fields[i].unit)
+            var field = self.field(name: name)
+            field.text = measure.value?.text ?? measure.startingNumber.map(formatNumber) ?? ""
+            field.unit = measure.unit ?? field.unit
+            field.logged = (measure, field.text, field.unit)
+            return field
         }
-        return fields
     }
 
-    public static func field(name: String, target: Measure?) -> MetricField {
-        var text = ""
-        if let value = target?.value {
-            text = value.text
-        }
-        let unit = target?.unit ?? MetricRegistry.spec(name)?.units.first
-        return MetricField(name: name, target: target, text: text, unit: unit)
+    public static func field(name: String) -> MetricField {
+        MetricField(name: name, unit: MetricRegistry.spec(name)?.units.first)
     }
 
     /// Metrics from the filled fields. Empty fields are left out.

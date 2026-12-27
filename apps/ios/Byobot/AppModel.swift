@@ -565,25 +565,12 @@ final class AppModel: ObservableObject {
         write { core, _ in try await core.dropDrafts() }
     }
 
-    func log(activityId: String, metrics: Metrics, planned: PlannedEffort? = nil, round: Int? = nil, side: Side? = nil,
-             notes: String? = nil) {
-        write { core, book in
-            let answers = planned.flatMap { p in book.activeSession?.plannedSessionId.map { ($0, p.id) } }
-            try await core.log(activityId: activityId, metrics: metrics, planned: answers, round: round,
-                               side: side ?? planned?.side, warmup: planned?.warmup, notes: notes, in: book)
-        }
-    }
-
     func edit(_ effort: PerformedEffort, metrics: Metrics, side: Side?, notes: String?, activityId: String? = nil,
               performedAt: String? = nil) {
         write { core, _ in
             try await core.edit(effort, metrics: metrics, side: side, notes: notes, activityId: activityId,
                                 performedAt: performedAt)
         }
-    }
-
-    func undo(_ effort: PerformedEffort) {
-        write { core, _ in try await core.undo(effort) }
     }
 
     /// Finish the session you're in; the session as it ended. Changes that can't be kept, as when no session of the same
