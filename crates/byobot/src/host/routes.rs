@@ -45,6 +45,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/.well-known/oauth-protected-resource", get(oauth::resource))
         .route("/.well-known/oauth-protected-resource/mcp", get(oauth::resource))
         .route("/.well-known/oauth-authorization-server", get(oauth::server))
+        .route("/.well-known/apple-app-site-association", get(links::association))
         .route("/oauth/register", post(oauth::register))
         .route("/oauth/authorize", get(oauth::ask).post(oauth::answer))
         .route("/oauth/challenge", post(oauth::challenge))

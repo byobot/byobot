@@ -5,11 +5,13 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use byobot_core::error::Error;
+use serde_json::json;
 
 use super::Host;
 use super::accounts::{Gives, Link};
@@ -33,6 +35,35 @@ impl AppLink {
             )));
         }
         Ok(Some(AppLink(link)))
+    }
+}
+
+/// The app that opens this server's invites and saves its sign-in keys, as Apple names it: a team, then an app id.
+pub struct AppId(String);
+
+impl AppId {
+    /// From the environment that `get` reads.
+    pub fn from_settings(get: impl Fn(&str) -> Option<String>) -> Result<Option<AppId>, Error> {
+        let Some(id) = get("BYOBOT_APP_ID") else { return Ok(None) };
+        let part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
+        if id.find('.') != Some(10) || !id.ends_with(|c: char| c.is_ascii_alphanumeric()) || !id.chars().all(part) {
+            return Err(Error::Invalid(
+                "BYOBOT_APP_ID is your Apple team and the app's id, such as ABCDE12345.com.example.byobot".into(),
+            ));
+        }
+        Ok(Some(AppId(id)))
+    }
+}
+
+/// What Apple reads to let that app open invites and save keys for this server.
+pub async fn association(State(host): State<Arc<Host>>) -> Response {
+    match &host.app_id {
+        Some(AppId(id)) => {
+            Json(json!({"applinks": {"details": [{"appIDs": [id], "components": [{"/": "/invite/*"}]}]},
+            "webcredentials": {"apps": [id]}}))
+            .into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
