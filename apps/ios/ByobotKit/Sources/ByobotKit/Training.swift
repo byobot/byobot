@@ -192,7 +192,8 @@ extension Workout {
         let runs = cardio.map { CardioSummary(plan: $0) }
         let lifts = Set(stations.filter { $0.kind != .cardio }.flatMap(\.blocks).map(\.id))
         let rows = exercises.filter { lifts.contains($0.block.id) }.map { exercise in
-            SummaryRow(exercise: exercise, sets: (logged[exercise.effort.id] ?? [:]).sorted { $0.key < $1.key }.map(\.value))
+            let sets = (logged[exercise.effort.id] ?? [:]).sorted { $0.key < $1.key }.map(\.value)
+            return SummaryRow(exercise: exercise, sets: sets.filter { $0.activityId == exercise.activityId })
         }
         return SessionSummary(name: session.name, rows: rows, cardio: runs, extras: extras, done: sets.done,
                               total: sets.total, duration: performed?.duration)

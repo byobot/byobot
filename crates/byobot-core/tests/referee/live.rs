@@ -138,6 +138,7 @@ fn an_agent_swaps_an_exercise_and_the_workout_shows_who_did_it_and_why() {
     assert_eq!(squat["activity_id"], "barbell_front_squat");
     assert_eq!(squat["planned_activity_id"], "barbell_back_squat");
     assert_eq!(squat["sets_logged"], 1);
+    assert_eq!(squat["sets_logged_as"], json!({"barbell_back_squat": 1}), "done before the swap");
     assert_eq!(squat["metrics"], json!({"reps": {"value": 5}}), "load belongs to the activity swapped out");
     assert_eq!(now["changes"].as_array().unwrap().len(), 1);
     let change = &now["changes"][0];
@@ -152,6 +153,14 @@ fn an_agent_swaps_an_exercise_and_the_workout_shows_who_did_it_and_why() {
 
     let sets = gym.run(&me(), "list", json!({"kind": "effort"}));
     assert_eq!(sets["items"][0]["activity_id"], "barbell_back_squat", "a logged set keeps its activity");
+
+    gym.set("barbell_front_squat", "squat_1");
+    let now = gym.now();
+    let squat = effort(&now, "squat_1");
+    assert_eq!((&squat["sets_logged"], &squat["sets_logged_as"]), (&json!(2), &json!({"barbell_back_squat": 1})));
+    gym.run(&me(), "workout swap", json!({"effort": "squat_1", "to": "barbell_back_squat"}));
+    let now = gym.now();
+    assert_eq!(effort(&now, "squat_1")["sets_logged_as"], json!({"barbell_front_squat": 1}), "swapped back");
 }
 
 #[test]

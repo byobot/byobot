@@ -21,13 +21,8 @@ final class GlanceTests: XCTestCase {
         let squat = Block(id: "b_squat", rounds: 2, efforts: [PlannedEffort(id: "e_squat", activityId: "barbell_back_squat", metrics: [
             "reps": .exact(5), "load": .exact(80, unit: "kg"),
         ])])
-        let logged = done.reduce(into: [String: [Int: PerformedEffort]]()) { out, item in
-            for round in item.value {
-                out[item.key, default: [:]][round] = PerformedEffort(id: "\(item.key)\(round)", activityId: "x",
-                                                                     performedAt: "2026-12-22T12:00:00Z")
-            }
-        }
-        return Workout(session: .planned([run, far, squat]), logged: logged, library: library)
+        let blocks = [run, far, squat]
+        return Workout(session: .planned(blocks), logged: Fixtures.logged(done, in: blocks), library: library)
     }
 
     func testATimedIntervalThenTheRestAfterIt() {

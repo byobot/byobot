@@ -117,9 +117,11 @@ private struct ExercisePage: View {
                             .id("card")
                     }
                     ForEach(rowsAfter(target)) { row($0, target: target) }
-                    AddRow(title: "Set", action: addSet)
-                        .plainRow()
-                        .identifier(.workoutAddSet)
+                    if !station.beforeSwap {
+                        AddRow(title: "Set", action: addSet)
+                            .plainRow()
+                            .identifier(.workoutAddSet)
+                    }
                 }
                 .overviewList()
                 .scrollBounceBehavior(.basedOnSize)
@@ -152,38 +154,45 @@ private struct ExercisePage: View {
         let number = station.activities.first { $0.id == open }?.number ?? 0
         let name = workout.name(open)
         let size: CGFloat = name.count > 24 ? (superset ? 22 : 24) : (superset ? 26 : 30)
-        return HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(String(format: "%02d", number))
-                    .font(.footnote.weight(superset ? .bold : .semibold).monospacedDigit())
-                    .foregroundStyle(superset ? Style.accent : Style.tertiary)
-                Text(name)
-                    .font(.system(size: size, weight: .bold))
-                    .foregroundStyle(Style.text)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .identifier(.workoutPageTitle)
-                if !superset {
-                    Text(meta).foregroundStyle(Style.secondary).lineLimit(1)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(String(format: "%02d", number))
+                        .font(.footnote.weight(superset ? .bold : .semibold).monospacedDigit())
+                        .foregroundStyle(superset ? Style.accent : Style.tertiary)
+                    Text(name)
+                        .font(.system(size: size, weight: .bold))
+                        .foregroundStyle(Style.text)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .identifier(.workoutPageTitle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let noted = mine.noted {
+                    NoteButton(effort: noted, name: name, plannedId: workout.session.id)
+                }
+                if let swapping = Swapping.left(mine, in: station) {
+                    Button {
+                        swap(swapping)
+                    } label: {
+                        Label("Swap", systemImage: "arrow.left.arrow.right")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Style.text)
+                            .padding(.horizontal, 12)
+                            .frame(height: 34)
+                            .background(Style.raised, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Swap \(name)")
+                    .identifier(.workoutSwap)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let noted = mine.noted {
-                NoteButton(effort: noted, name: name, plannedId: workout.session.id)
+            if !superset {
+                Text(meta).foregroundStyle(Style.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .identifier(.workoutPageMeta)
             }
-            Button {
-                swap(swapping)
-            } label: {
-                Label("Swap", systemImage: "arrow.left.arrow.right")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Style.text)
-                    .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .background(Style.raised, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Swap \(name)")
-            .identifier(.workoutSwap)
         }
         .padding(.horizontal, Space.page)
         .padding(.trailing, 14)
@@ -192,13 +201,8 @@ private struct ExercisePage: View {
     /// `4 sets · 5 reps`, and what it stands in for once swapped.
     private var meta: String {
         let swapped = mine.first?.plannedActivityId
-        let text = WorkoutNames.meta(mine.filter { !$0.isWarmup }, swapped: false)
+        let text = WorkoutNames.meta(mine, swapped: false)
         return swapped.map { "\(text) (for \(workout.name($0)))" } ?? text
-    }
-
-    private var swapping: Swapping {
-        guard superset, let first = mine.first else { return .exercise(station) }
-        return Swapping(targets: [first.effort.id], activityId: open, plannedActivityId: first.plannedActivityId)
     }
 
     private func rowsBefore(_ target: Slot?) -> [Row] {
@@ -232,7 +236,7 @@ private struct ExercisePage: View {
 
     /// Warmup sets can be added until the first working set is logged.
     private var canAddWarmup: Bool {
-        !superset && !mine.contains { !$0.isWarmup && $0.logged != nil }
+        !superset && !station.beforeSwap && !mine.contains { !$0.isWarmup && $0.logged != nil }
     }
 
     @ViewBuilder
@@ -252,7 +256,7 @@ private struct ExercisePage: View {
                 }
                 .identifier(AccessibilityId.child(.workoutSetRow, slot.id))
         case .round(let slots):
-            RoundRow(number: slots.first?.round ?? 0, cells: slots.map { slot in
+            RoundRow(number: (station.rounds.firstIndex(of: slots) ?? 0) + 1, cells: slots.map { slot in
                 RoundRow.Cell(id: slot.id, text: Self.text(values(slot), timed: slot.isTimed),
                               previous: previous(slot).map { Self.text($0, timed: slot.isTimed) },
                               rir: slot.logged?.payload.metrics?["rir"]?.value?.number, done: slot.logged != nil,
@@ -397,7 +401,7 @@ private struct ExercisePage: View {
     }
 
     private func values(_ slot: Slot) -> Metrics {
-        slot.logged?.payload.metrics ?? model.drafts[slot.id] ?? model.book.asPlanned(slot, in: workout)
+        slot.logged?.payload.metrics ?? model.drafts[slot.draftId] ?? model.book.asPlanned(slot, in: workout)
     }
 
     /// What you did in the same set last time here.

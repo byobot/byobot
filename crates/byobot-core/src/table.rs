@@ -874,7 +874,8 @@ fn table() -> Vec<Command> {
             |store, _, _| Ok(untrusted(live::now(store)?, &["session", "plan", "planned_session", "changes"])),
         )
         .about(
-            "An exercise swapped since the start has planned_activity_id, the activity it started as. One that two \
+            "An exercise swapped since the start has planned_activity_id, the activity it started as. sets_logged \
+             counts every set done for it, and sets_logged_as those done as another activity before a swap. One that two \
              writers gave different notes at once has differing_notes until `workout change` sets its note. A change's \
              targeted lists the targets and rounds it changed, each from and to, and noted the efforts whose note it \
              changed. Change the workout with `workout \

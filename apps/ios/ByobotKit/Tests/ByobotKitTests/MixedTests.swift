@@ -28,14 +28,7 @@ final class MixedTests: XCTestCase {
     ])
 
     func workout(_ blocks: [Block], done: [String: [Int]] = [:]) -> Workout {
-        let logged = done.reduce(into: [String: [Int: PerformedEffort]]()) { out, item in
-            for round in item.value {
-                out[item.key, default: [:]][round] = PerformedEffort(
-                    id: "\(item.key)\(round)", activityId: "x", performedAt: "2026-12-22T12:00:00Z", planned: "s",
-                    part: item.key, round: round)
-            }
-        }
-        return Workout(session: .planned(blocks), logged: logged, library: library)
+        return Workout(session: .planned(blocks), logged: Fixtures.logged(done, in: blocks), library: library)
     }
 
     func testARunIsOnePageAmongTheLifts() {
@@ -76,6 +69,15 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(try dragged(begun, 2, 0), ["b_easy", "b_run", "b_cool"])
         XCTAssertEqual(try dragged(begun, 0, 3), ["b_easy", "b_run", "b_cool"])
         XCTAssertEqual(try dragged(begun, 2, 1), ["b_easy", "b_cool", "b_run"])
+    }
+
+    func testSetsDoneBeforeASwapMoveWithTheOnesAfterIt() throws {
+        let lunges = Workout(session: .planned([squat, pair]), logged: Fixtures.logged(["e_squat": [1]], in: [squat], as: "walking_lunge"))
+        XCTAssertEqual(lunges.rows.map(\.id), ["b_squat/walking_lunge", "b_squat", "b_pair"])
+        XCTAssertEqual(try dragged(lunges, 1, 3), ["b_pair", "b_squat"])
+        XCTAssertEqual(try dragged(lunges, 0, 2), ["b_squat", "b_pair"], "dropped between the two, it stays")
+        XCTAssertEqual(try dragged(lunges, 2, 0), ["b_pair", "b_squat"])
+        XCTAssertEqual(lunges.size, "3 exercises · 7 sets")
     }
 
     func testAWorkoutIsCountedByWhatIsInIt() {

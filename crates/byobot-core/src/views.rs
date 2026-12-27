@@ -31,13 +31,14 @@ SELECT e.id AS effort_id, e.planned_session_id, e.planned_effort_id, e.activity_
   (SELECT std_value FROM metrics WHERE owner_kind = 'effort' AND owner_id = e.id AND part_id = '' AND code = 'rest')
     AS actual_rest_s
 FROM efforts e JOIN strength_sets a ON a.id = e.id
-LEFT JOIN metrics t ON t.owner_kind = 'planned_session' AND t.owner_id = e.planned_session_id
-  AND t.part_id = e.planned_effort_id AND t.code = 'reps'
-LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.planned_session_id
-  AND l.part_id = e.planned_effort_id AND l.code = 'load'
 LEFT JOIN planned_efforts pe ON pe.planned_session_id = e.planned_session_id AND pe.id = e.planned_effort_id
+  AND pe.activity_id = e.activity_id
+LEFT JOIN metrics t ON t.owner_kind = 'planned_session' AND t.owner_id = e.planned_session_id
+  AND t.part_id = pe.id AND t.code = 'reps'
+LEFT JOIN metrics l ON l.owner_kind = 'planned_session' AND l.owner_id = e.planned_session_id
+  AND l.part_id = pe.id AND l.code = 'load'
 LEFT JOIN metrics re ON re.owner_kind = 'planned_session' AND re.owner_id = e.planned_session_id
-  AND re.part_id = e.planned_effort_id AND re.code = 'rest'
+  AND re.part_id = pe.id AND re.code = 'rest'
 LEFT JOIN metrics rb ON rb.owner_kind = 'planned_session' AND rb.owner_id = e.planned_session_id
   AND rb.part_id = pe.block_id AND rb.code = 'rest'
 WHERE e.planned_effort_id IS NOT NULL;"#;

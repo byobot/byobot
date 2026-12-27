@@ -64,7 +64,7 @@
    }
   },
   "plan_vs_actual": {
-   "about": "One row per effort that carries out a planned effort, with the plan's targets beside what was done.",
+   "about": "One row per effort that carries out a planned effort, with the plan's targets beside what was done. A set done as another activity than the plan now has, as before a swap, has no targets.",
    "columns": {
     "effort_id": "efforts.id.",
     "planned_session_id": "planned_sessions.id.",
