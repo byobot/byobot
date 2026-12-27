@@ -210,6 +210,15 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(book.workout(try XCTUnwrap(book.plannedSession(id))).slots.count, 3)
     }
 
+    func testWhatToCallYouIsAskedForChangedAndTakenBack() async throws {
+        let core = try open()
+        for name in ["Sam", "Sammy", nil, "Sam"] {
+            try await core.setDisplayName(name)
+            let book = try await core.book()
+            XCTAssertEqual(book.displayName, name)
+        }
+    }
+
     func testAWorkoutFromStartToFinish() async throws {
         let today = LocalDate.today()
         let core = try await demo(today: today)

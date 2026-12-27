@@ -13,8 +13,10 @@ struct RootView: View {
         Group {
             if !model.ready {
                 LoadingView()
+            } else if let joining = model.joining {
+                JoinView(joining: joining)
             } else if !model.demo && !model.hasLogbook {
-                WelcomeView()
+                if model.server == nil { FirstScreen() } else { WaitingForLogbook() }
             } else {
                 TabView {
                     WorkoutStack { TodayView() }
@@ -35,7 +37,36 @@ struct RootView: View {
             Text(model.message ?? "")
         }
         .background(EraseAlert())
+        .background(InviteAlert())
+        .onOpenURL { model.open($0) }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let link = $0.webpageURL { model.open(link) } }
         .preferredColorScheme(appearance.scheme)
+    }
+}
+
+/// An invite opened while you're signed in: joining as someone new signs you out first.
+private struct InviteAlert: View {
+    @EnvironmentObject var model: AppModel
+    @State private var unsent: UInt64 = 0
+
+    var body: some View {
+        Color.clear
+            .task(id: model.openedSignedIn) { unsent = await model.unsent() }
+            .alert("Join from this invite?", isPresented: Binding(get: { model.openedSignedIn != nil }, set: { if !$0 { model.openedSignedIn = nil } }),
+                   presenting: model.openedSignedIn) { invite in
+                Button("Sign out and join", role: .destructive) {
+                    Task {
+                        if model.demo { model.leaveDemo() }
+                        await model.signOut()
+                        model.opened = invite
+                    }
+                }
+                .identifier(.invitedSignOut)
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("This signs \(model.serverAccount?.account ?? "you") out of this phone. You need your sign-in key to come back."
+                     + (unsent > 0 ? " \(unsent) changes haven’t reached your server and go with it." : ""))
+            }
     }
 }
 

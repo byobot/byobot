@@ -3,7 +3,6 @@
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
-import AuthenticationServices
 import BackgroundTasks
 import ByobotGlance
 import ByobotKit
@@ -52,6 +51,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var hasLogbook = false
     @Published private(set) var syncedAt: String?
     @Published private(set) var syncProblem: String?
+    /// An invite that was opened, for the first screen to take.
+    @Published var opened: Invite?
+    /// The same, while you're signed in: it waits for your yes to sign out first.
+    @Published var openedSignedIn: Invite?
+    /// Someone joining from an invite, until they go on to Today.
+    @Published var joining: Joining?
     /// Your account as your server sees it, read after each sync.
     @Published private(set) var serverAccount: AccountStatus?
     var syncing: Bool { syncRun != nil }
@@ -295,20 +300,47 @@ final class AppModel: ObservableObject {
 
     // MARK: Your server
 
-    /// Sign in at the server's page in a browser, then sync: this phone takes your server's logbook.
-    func signIn(_ address: String, through browser: (URL) async throws -> URL) async {
-        do {
-            let signIn = try await SignIn.begin(address)
-            let account = try await signIn.finish(try await browser(signIn.page))
-            try await signedIn.signIn(account)
-            server = account.server
-            syncProblem = nil
-            await sync()
-        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-            // you closed the page
-        } catch {
-            syncProblem = error.localizedDescription
+    static let spentInvite = "That invite was used or it ran out. Ask for a new one."
+
+    /// Open the invite a link holds.
+    func open(_ link: URL) {
+        guard let invite = Invite(link.absoluteString), joining == nil else { return }
+        if server != nil {
+            openedSignedIn = invite
+        } else {
+            if demo { leaveDemo() }
+            opened = invite
         }
+    }
+
+    /// What an invite is for, from its server. A link to a new sign-in key goes on in the browser.
+    func look(at invite: Invite) async -> Joining? {
+        do {
+            let standing = try await invite.standing()
+            if standing.isInvite { return Joining(invite, standing, model: self) }
+            await UIApplication.shared.open(invite.link)
+        } catch let refusal as Refusal where refusal.code == "not_found" {
+            message = Self.spentInvite
+        } catch {
+            message = error.localizedDescription
+        }
+        return nil
+    }
+
+    /// Sign in with a username and its sign-in key, then sync: this phone takes your server's logbook.
+    func signIn(_ address: String, as username: String, key: String, replaced: SignIn.Replaced? = nil) async throws {
+        let account = try await SignIn.begin(address).finish(username, key: key, replaced: replaced)
+        try await signedIn.signIn(account)
+        server = account.server
+        UserDefaults.standard.set(account.server.address == Hosted.server ? "" : account.server.address, forKey: "serverAddress")
+        syncProblem = nil
+        await sync()
+    }
+
+    /// Save what to call you. Without a name it's your username.
+    func callMe(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        write { core, _ in try await core.setDisplayName(name.isEmpty ? nil : String(name.prefix(40))) }
     }
 
     /// Sign out and remove this phone's copy of the logbook. Your server keeps its own, so anything still unsent
@@ -440,9 +472,28 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// As your server's admin, make an account `name` for a person: the link that gives them their sign-in key.
-    func invite(_ name: String) async throws -> URL {
-        try await withServer { try await $0.invite(name) }
+    /// As your server's admin, make an invite to send someone.
+    func invite() async throws -> NewInvite {
+        try await withServer { try await $0.invite() }
+    }
+
+    func invites() async throws -> Invites {
+        try await withServer { try await $0.invites() }
+    }
+
+    func cancelInvite(_ id: String) async throws {
+        try await withServer { try await $0.cancelInvite(id) }
+    }
+
+    /// Have your server send a code to `address`, the account's or a new one.
+    func sendCode(to address: String) async throws {
+        let email = try await withServer { try await $0.sendCode(to: address) }
+        serverAccount?.email = email
+    }
+
+    func confirmEmail(_ code: String) async throws {
+        let email = try await withServer { try await $0.confirmEmail(code) }
+        serverAccount?.email = email
     }
 
     /// A link that connects your WHOOP to your account on your server.

@@ -47,9 +47,31 @@ public struct Server: Sendable {
         try JSONDecoder().decode(AccountStatus.self, from: try await send("account", nil))
     }
 
-    /// The server's admin invites a person to a new account `name`: the link that gives them their sign-in key.
-    public func invite(_ name: String) async throws -> URL {
-        try link(try await send("account/invite", try JSONEncoder().encode(["account": name])))
+    /// The server's admin invites someone: a link that lets them pick a username and join.
+    public func invite() async throws -> NewInvite {
+        let data = try await send("account/invite", Data("{}".utf8))
+        return NewInvite(id: try JSONDecoder().decode(NewInvite.Named.self, from: data).id, link: try link(data))
+    }
+
+    /// The invites that wait to be used, and who joined from one.
+    public func invites() async throws -> Invites {
+        try JSONDecoder().decode(Invites.self, from: try await send("account/invites", nil))
+    }
+
+    public func cancelInvite(_ id: String) async throws {
+        _ = try await send("account/invites/cancel", try JSONEncoder().encode(["id": id]))
+    }
+
+    /// Have a code sent to `address`: the account's, again, or a new one.
+    public func sendCode(to address: String) async throws -> AccountStatus.Email {
+        try JSONDecoder().decode(AccountStatus.Email.self,
+                                 from: try await send("account/email", try JSONEncoder().encode(["address": address])))
+    }
+
+    /// The code that came by email, which confirms the address.
+    public func confirmEmail(_ code: String) async throws -> AccountStatus.Email {
+        try JSONDecoder().decode(AccountStatus.Email.self,
+                                 from: try await send("account/email/confirm", try JSONEncoder().encode(["code": code])))
     }
 
     /// The server's admin names it. An empty name leaves it known by its address.
@@ -90,9 +112,14 @@ public struct Server: Sendable {
         }
         request.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)
+        if (response as? HTTPURLResponse)?.statusCode == 401 { throw SyncError.signedOut }
+        return try Self.answered(data, response)
+    }
+
+    /// What the server answered, or why it refused.
+    static func answered(_ data: Data, _ response: URLResponse) throws -> Data {
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200: return data
-        case 401: throw SyncError.signedOut
         case let status:
             guard let said = try? JSONDecoder().decode(SignIn.Problem.self, from: data) else {
                 throw SyncError.server(status: status)
@@ -114,11 +141,21 @@ public struct AccountStatus: Decodable, Equatable, Sendable {
     public let whoop: Whoop
     public var serverName: String?
     public var keyReplacedAt: String?
+    /// Nil on a server from before it kept any.
+    public var email: Email?
 
     enum CodingKeys: String, CodingKey {
-        case account, admin, whoop
+        case account, admin, whoop, email
         case serverName = "server_name"
         case keyReplacedAt = "sign_in_key_replaced_at"
+    }
+
+    /// The address the server can write to you at. It never signs anyone in.
+    public struct Email: Decodable, Equatable, Sendable {
+        /// The server asks for one.
+        public var asked: Bool
+        public var address: String?
+        public var confirmed: Bool
     }
 
     public enum Whoop: String, Decodable, Sendable {
@@ -127,4 +164,40 @@ public struct AccountStatus: Decodable, Equatable, Sendable {
         case connected
         case notConnected = "not_connected"
     }
+}
+
+/// An invite the server just made.
+public struct NewInvite: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let link: URL
+
+    struct Named: Decodable { let id: String }
+}
+
+public struct Invites: Decodable, Equatable, Sendable {
+    public struct Open: Decodable, Equatable, Identifiable, Sendable {
+        public let id: String
+        public let madeAt: String
+        /// The username it came with, if it's for one.
+        public var username: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, username
+            case madeAt = "made_at"
+        }
+    }
+
+    public struct Joined: Decodable, Equatable, Identifiable, Sendable {
+        public let username: String
+        public let joinedAt: String
+        public var id: String { username }
+
+        enum CodingKeys: String, CodingKey {
+            case username
+            case joinedAt = "joined_at"
+        }
+    }
+
+    public var open: [Open]
+    public var joined: [Joined]
 }

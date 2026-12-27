@@ -579,6 +579,11 @@ public actor Core {
 
     // MARK: Where you train
 
+    /// What to call you. Without one it's your username.
+    public func setDisplayName(_ name: String?) throws {
+        try setSetting(.displayName, name.map(JSONValue.string))
+    }
+
     private func setSetting(_ id: SettingId, _ value: JSONValue?) throws {
         let ref: [String: JSONValue] = ["kind": "setting", "id": .string(id.rawValue)]
         guard let value else {

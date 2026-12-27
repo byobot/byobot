@@ -96,7 +96,7 @@ private struct WhoopView: View {
 }
 
 /// A page of your server's, such as its WHOOP sign-in, in a browser inside the app.
-private struct WebPage: UIViewControllerRepresentable {
+struct WebPage: UIViewControllerRepresentable {
     let url: URL
     let finished: @MainActor () -> Void
 

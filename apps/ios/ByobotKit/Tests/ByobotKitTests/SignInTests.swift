@@ -19,41 +19,38 @@ final class SignInTests: XCTestCase {
         XCTAssertThrowsError(try SignIn.serverURL("http://example.com")) { XCTAssertEqual($0 as? SyncError, .notHTTPS) }
     }
 
-    func testSigningInTradesTheCodeForTokens() async throws {
+    func testSigningInSendsTheKeyAndTradesTheCodeForTokens() async throws {
         let signIn = try await SignIn.begin("example.com", session: session)
-        let page = try XCTUnwrap(URLComponents(url: signIn.page, resolvingAgainstBaseURL: false))
-        let query = Dictionary(uniqueKeysWithValues: (page.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-        XCTAssertEqual(page.path, "/oauth/authorize")
-        XCTAssertEqual(query["client_id"], "app1")
-        XCTAssertEqual(query["redirect_uri"], "io.github.byobot:/signin")
-        XCTAssertEqual(query["scope"], "sync")
-        XCTAssertEqual(query["code_challenge_method"], "S256")
         XCTAssertEqual(Host.registered?["token_endpoint_auth_method"], .string("none"))
-
-        let back = URL(string: "io.github.byobot:/signin?code=c1&state=\(query["state"]!)&iss=https%3A%2F%2Fexample.com")!
-        let account = try await signIn.finish(back)
+        let account = try await signIn.finish(" Sam ", key: "k1")
         XCTAssertEqual(account.server, URL(string: "https://example.com"))
         XCTAssertEqual(account.accessToken, "a2")
         XCTAssertEqual(account.revocationEndpoint, URL(string: "https://example.com/oauth/revoke"))
+        let asked = try XCTUnwrap(Host.challenged.last)
+        XCTAssertEqual([asked["client_id"], asked["account"], asked["password"], asked["scope"], asked["replaced"]],
+                       ["app1", "sam", "k1", "sync", nil])
+        XCTAssertEqual(asked["redirect_uri"], "io.github.byobot:/signin")
         let traded = try XCTUnwrap(Host.forms.last)
         XCTAssertEqual(traded["code"], "c1")
         XCTAssertEqual(traded["client_id"], "app1")
-        XCTAssertEqual(SignIn.challenge(traded["code_verifier"] ?? ""), query["code_challenge"])
+        XCTAssertEqual(SignIn.challenge(traded["code_verifier"] ?? ""), asked["code_challenge"])
     }
 
-    func testACallbackFromElsewhereOrARefusalSignsNobodyIn() async throws {
+    func testAWrongKeyOrAReplacedOneSignsNobodyInUntilItsSettled() async throws {
         let signIn = try await SignIn.begin("example.com", session: session)
-        let state = signIn.state
-        await XCTAssertThrows(SignInError.lost) {
-            _ = try await signIn.finish(URL(string: "io.github.byobot:/signin?code=c1&state=other&iss=https%3A%2F%2Fexample.com")!)
-        }
-        await XCTAssertThrows(SignInError.lost) {
-            _ = try await signIn.finish(URL(string: "io.github.byobot:/signin?code=c1&state=\(state)&iss=https%3A%2F%2Fevil.example")!)
-        }
-        await XCTAssertThrows(SignInError.refused("You said no.")) {
-            _ = try await signIn.finish(URL(string: "io.github.byobot:/signin?error=access_denied&error_description=You%20said%20no.&state=\(state)&iss=https%3A%2F%2Fexample.com")!)
-        }
+        Host.refusal = .object(["error": "access_denied", "error_description": "that username or sign-in key isn't right"])
+        await XCTAssertThrows(SignInError.wrongKey) { _ = try await signIn.finish("sam", key: "k2") }
+        Host.refusal = .object(["error": "insufficient_authorization", "sign_in_key_replaced_at": "2026-01-01T00:00:00.000Z"])
+        await XCTAssertThrows(SignInError.keyReplaced("2026-01-01T00:00:00.000Z")) { _ = try await signIn.finish("sam", key: "k1") }
         XCTAssertTrue(Host.forms.isEmpty)
+        Host.refusal = nil
+        _ = try await signIn.finish("sam", key: "k1", replaced: .notMe)
+        XCTAssertEqual(Host.challenged.last?["replaced"], "not_me")
+    }
+
+    func testAServerFromBeforeTheAppSignedInByItselfSaysSo() async throws {
+        Host.challenges = false
+        await XCTAssertThrows(SignInError.tooOld) { _ = try await SignIn.begin("example.com", session: session) }
     }
 
     func testAnotherKindOfServerIsNotOne() async throws {
@@ -147,6 +144,9 @@ final class SignInTests: XCTestCase {
         static var grant = true
         static var known = true
         static var offline = false
+        static var challenges = true
+        static var refusal: JSONValue?
+        static var challenged: [[String: String]] = []
         static var registered: [String: JSONValue]?
         static var forms: [[String: String]] = []
         static var revoked: [[String: String]] = []
@@ -155,6 +155,7 @@ final class SignInTests: XCTestCase {
         static func reset() {
             (issuer, grant, known, offline, registered, forms, revoked, issued) =
                 ("https://example.com", true, true, false, nil, [], [], 1)
+            (challenges, refusal, challenged) = (true, nil, [])
         }
 
         override class func canInit(with request: URLRequest) -> Bool { true }
@@ -178,11 +179,15 @@ final class SignInTests: XCTestCase {
             switch request.url?.path {
             case "/.well-known/oauth-authorization-server":
                 return (200, .object([
-                    "issuer": .string(Self.issuer), "authorization_endpoint": "https://example.com/oauth/authorize",
-                    "token_endpoint": "https://example.com/oauth/token",
+                    "issuer": .string(Self.issuer), "token_endpoint": "https://example.com/oauth/token",
+                    "authorization_challenge_endpoint": Self.challenges ? "https://example.com/oauth/challenge" : .null,
                     "registration_endpoint": "https://example.com/oauth/register",
                     "revocation_endpoint": "https://example.com/oauth/revoke",
                 ]))
+            case "/oauth/challenge":
+                Self.challenged.append(form(sent))
+                if let refusal = Self.refusal { return (400, refusal) }
+                return (200, .object(["authorization_code": "c1"]))
             case "/oauth/register":
                 if case .object(let fields)? = try? JSONValue.parse(sent) { Self.registered = fields }
                 return (201, .object(["client_id": "app1"]))
