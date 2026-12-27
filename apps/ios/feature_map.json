@@ -10,6 +10,7 @@
   "tabs": {
     "today": "Today",
     "week": "This Week",
+    "plan": "Plan",
     "progress": "Progress"
   },
   "screens": [
@@ -31,8 +32,8 @@
     },
     {
       "id": "workout",
-      "entry": "Today's Start, or Change, or a session on the This Week tab, or a start screen's Start or Change. It opens on the overview: the warmup drills, then each exercise, superset or part of the cardio, which you drag to reorder or swipe to delete. Before Start, tap one for its numbers, workout.planned, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page is the finish page. If sets or cardio are still unfinished, finish.question asks first.",
-      "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warmup", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.page_meta", "workout.swap", "workout.set_card", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warmup_set", "workout.warmup_sets", "workout.skip_warmup", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.sheet", "save_changes.question", "save_changes.once", "save_changes.save", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "add.cancel"]
+      "entry": "Today's Start, or Change, or a session on the This Week tab, or a start screen's Start or Change. It opens on the overview: the warmup drills, then each exercise, superset or part of the cardio, which you drag to reorder or swipe to delete. Before Start, tap one for its numbers, workout.planned, and what you did last time, workout.last, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page is the finish page. If sets or cardio are still unfinished, finish.question asks first.",
+      "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warmup", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.page_meta", "workout.swap", "workout.set_card", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warmup_set", "workout.warmup_sets", "workout.skip_warmup", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.sheet", "save_changes.question", "save_changes.item", "save_changes.once", "save_changes.save", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "add.cancel"]
     },
     {
       "id": "note",
@@ -66,9 +67,25 @@
     },
     {
       "id": "week",
-      "entry": "The This Week tab: this week from Monday.",
+      "entry": "The This Week tab: this week from Monday. Hold a day not begun for its menu: week.start_now, week.move with the next seven days, week.skip, and week.restore once it differs from the plan.",
       "tab": "week",
-      "identifiers": ["week.session", "week.continue", "week.else", "week.empty"]
+      "identifiers": ["week.session", "week.continue", "week.else", "week.empty", "week.start_now", "week.move", "week.skip", "week.restore"]
+    },
+    {
+      "id": "plan",
+      "entry": "The Plan tab: the plan you follow, each day of its week, plan.workout.<name>_<weekday>, and the sets it comes to. plan.plans, its name, opens all your plans. Without any plan it shows plan.empty and plan.new.",
+      "tab": "plan",
+      "identifiers": ["plan.plans", "plan.size", "plan.workout", "plan.add_workout", "plan.body_map", "plan.empty", "plan.new"]
+    },
+    {
+      "id": "plan_workout",
+      "entry": "A day on the Plan tab: the workout as every week has it, with its exercises to change as in the workout's overview but without weights, then the body with its sets. plan.days picks its days and plan.more has Rename, Duplicate and Delete workout. plan.add_workout on the tab asks for a new one's name and days.",
+      "identifiers": ["plan.days", "plan.workout_name", "plan.more", "plan.rename", "plan.duplicate", "plan.delete", "days.done", "new_workout.name", "new_workout.add"]
+    },
+    {
+      "id": "plans",
+      "entry": "plan.plans on the Plan tab: the plan you follow, the rest, and plans.add. A plan opens its own page, where plan.follow asks from when and plan.more has Rename, Duplicate, Raise weights and Delete plan.",
+      "identifiers": ["plans.add", "plan.name", "plan.follow", "plan.raise", "follow.today", "follow.monday", "follow.week", "follow.confirm", "name.field", "name.save"]
     },
     {
       "id": "progress",
@@ -143,6 +160,12 @@
     }
   ],
   "patterns": [
+    {"prefix": "plan.workout", "suffix": "the workout's name and its weekday, lowercase, other characters as underscores"},
+    {"prefix": "plans.plan", "suffix": "the plan's name, lowercase, other characters as underscores"},
+    {"prefix": "days.day", "suffix": "the weekday"},
+    {"prefix": "week.move", "suffix": "the date"},
+    {"prefix": "save_changes.item", "suffix": "the exercise's name, lowercase, other characters as underscores"},
+    {"prefix": "workout.last", "suffix": "the exercise's first block id"},
     {"prefix": "today.plan_line", "suffix": "the activity id, or the block id of a part of the cardio"},
     {"prefix": "start.workout", "suffix": "the workout's name, lowercase, other characters as underscores"},
     {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
@@ -321,7 +344,7 @@
       "summary": "Read what the session came to and finish it.",
       "steps": [
         "Swipe up to the last page, or log every set and it comes by itself. recap.headline says what you lifted, and recap.item.<id> what each exercise came to.",
-        "Tap workout.finish. If sets or cardio are still unfinished, finish.question shows: tap finish.keep_going to stay, or finish.anyway to end. If the workout changed since it began, tap save_changes.once to keep the plan as it was, or save_changes.save to keep the changes for its coming sessions."
+        "Tap workout.finish. If sets or cardio are still unfinished, finish.question shows: tap finish.keep_going to stay, or finish.anyway to end. If you did something its plan hasn't, such as another exercise or more sets, save_changes.item lists it: tap save_changes.once to leave the plan as it was, or save_changes.save to change it for every week."
       ],
       "identifiers": ["workout.finish", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "save_changes.once", "save_changes.save", "recap.headline", "recap.totals", "recap.item", "recap.next", "recap.all_time", "recap.share"]
     },
@@ -335,6 +358,38 @@
       ],
       "tab": "week",
       "identifiers": ["week.session"]
+    },
+    {
+      "id": "plan",
+      "summary": "Change a workout of the sample's plan and see it in the week.",
+      "steps": [
+        "Launch sample and open the Plan tab.",
+        "Tap the plan.workout that starts with lower_body, then workout.exercise.demo_lower_main.",
+        "Tap workout.planned.demo_lower_main_sets, type 5 and tap keypad.done.",
+        "Go back: plan.size counts two more sets.",
+        "Open the This Week tab and tap week.session.lower_body: the squat has 5 sets, with a weight."
+      ],
+      "identifiers": ["plan.workout", "workout.exercise", "workout.planned", "keypad.key", "keypad.done", "plan.size", "week.session"]
+    },
+    {
+      "id": "follow",
+      "summary": "Make a plan and follow it for next week alone.",
+      "steps": [
+        "Launch sample, open the Plan tab and tap plan.plans, then plans.add.",
+        "Type a name and tap Create.",
+        "Tap plan.follow, follow.week and follow.confirm."
+      ],
+      "identifiers": ["plan.plans", "plans.add", "plan.follow", "follow.week", "follow.confirm"]
+    },
+    {
+      "id": "skip_a_day",
+      "summary": "Leave a day out this week, then put it back.",
+      "steps": [
+        "Launch sample, open the This Week tab and hold week.session.lower_body.",
+        "Tap week.skip: the day reads Skipped.",
+        "Hold it again and tap week.restore."
+      ],
+      "identifiers": ["week.session", "week.skip", "week.restore"]
     },
     {
       "id": "progress",

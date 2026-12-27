@@ -67,12 +67,17 @@ final class AppDriver: NSObject {
 
     /// Whether the element with `id` comes to have `text` in its label.
     func waitFor(_ id: String, label text: String, timeout: TimeInterval = 15) -> Bool {
-        let says = NSPredicate(format: "label CONTAINS %@", text)
+        let says = NSPredicate(format: "label CONTAINS[c] %@", text)
         return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: says, object: find(id))], timeout: timeout) == .completed
     }
 
     func tap(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         scroll(to: id, timeout: timeout, file: file, line: line).tap()
+    }
+
+    /// The first element whose identifier starts with `prefix`, as when the rest is a weekday.
+    func first(_ prefix: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
     }
 
     /// The element with `id`, after scrolling to it: down the page, then back up.
@@ -138,7 +143,7 @@ final class AppDriver: NSObject {
         app.alerts.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: ": ")
     }
 
-    /// `name` is a key of the map's `tabs` object: today, week or progress.
+    /// `name` is a key of the map's `tabs` object: today, week, plan or progress.
     func openTab(_ name: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
         let title = map.tabs[name] ?? name
         let element = app.tabBars.buttons[title]
@@ -255,7 +260,10 @@ final class AppDriver: NSObject {
     }
 
     func saveChangesSheetFits(file: StaticString = #filePath, line: UInt = #line) {
-        assertSheetFits("save_changes.sheet", title: "save_changes.question", text: "save_changes.question",
+        let items = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "save_changes.item."))
+        XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 10), "what changed", file: file, line: line)
+        let last = items.allElementsBoundByIndex.max { $0.frame.maxY < $1.frame.maxY }?.identifier ?? ""
+        assertSheetFits("save_changes.sheet", title: "save_changes.question", text: last,
                         button: "save_changes.once", file: file, line: line)
     }
 
