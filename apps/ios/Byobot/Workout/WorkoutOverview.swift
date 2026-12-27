@@ -15,47 +15,28 @@ struct WorkoutOverview: View {
     let swap: (Swapping) -> Void
     let add: (Adding) -> Void
     let primary: () -> Void
-    /// The exercise or part whose numbers show under it.
     @State private var changing: String?
     @State private var typing: TargetField?
 
     private var running: Bool { workout.running }
-    private var plannedId: String { workout.session.id }
     private var timing: String? { model.cardioClock?.slotId }
 
     var body: some View {
-        let stations = workout.stations
-        let warmup = stations.first { $0.kind == .warmup }
-        let rows = workout.rows
         List {
             WorkoutClock(workout: workout)
                 .listRowInsets(EdgeInsets(top: Space.s, leading: Space.page, bottom: 0, trailing: Space.page))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-            if let warmup {
-                warmupCard(warmup)
-            }
-            OverviewHeader(title: rows.contains { $0.part != nil } ? "Workout" : "Exercises", trailing: setCount(rows))
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                card(row, at: index, of: rows.count)
-            }
-            .onMove { from, to in
-                guard let first = from.first else { return }
-                model.move(workout.moves(row: first, to: to, timing: timing), in: plannedId)
-            }
-            if editable {
-                AddRow(title: Adding.exercise.title(workout)) { add(.exercise) }
-                    .cardRow(top: rows.isEmpty, bottom: true)
-                    .identifier(.workoutAddExercise)
-            }
+            WorkoutSections(workout: workout, editable: editable, warmupSkipped: warmupSkipped, open: open, swap: swap,
+                            add: add, changing: $changing, typing: $typing)
             Color.clear.frame(height: 96).listRowBackground(Color.clear).listRowSeparator(.hidden)
         }
         .overviewList()
-        .animation(Motion.change, value: rows.map(\.id))
+        .animation(Motion.change, value: workout.rows.map(\.id))
         .safeAreaInset(edge: .bottom) {
             BottomAction {
                 Button(action: primary) {
-                    Text(primaryLabel(stations))
+                    Text(primaryLabel(workout.stations))
                 }
                 .buttonStyle(.primary)
                 .disabled(!running && model.book.activeSession != nil)
@@ -65,8 +46,78 @@ struct WorkoutOverview: View {
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, 92) }
         .onChange(of: running) { changing = nil }
         .onChange(of: timing) { changing = nil }
-        .sheet(item: $typing) { field in
-            NumberPad(field) { model.retarget(workout.changes(field, to: $0), in: plannedId) }
+        .keypad($typing, in: workout)
+    }
+
+    private func primaryLabel(_ stations: [Station]) -> String {
+        guard running else { return model.book.activeSession == nil ? "Start" : "Finish your other workout first" }
+        guard let next = stations.first(where: { !$0.done && !($0.kind == .warmup && warmupSkipped) }) else {
+            return "Finish workout"
+        }
+        let title = WorkoutNames.title(next, in: workout)
+        let name = next.kind == .warmup ? title.lowercased() : title
+        return next.started || next.slots.contains { $0.id == timing } ? "Back to \(name)" : "Start \(name)"
+    }
+}
+
+extension View {
+    /// The keypad for a number of `workout` tapped to type over.
+    func keypad(_ field: Binding<TargetField?>, in workout: Workout) -> some View {
+        modifier(Keypad(field: field, workout: workout))
+    }
+}
+
+private struct Keypad: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    @Binding var field: TargetField?
+    let workout: Workout
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $field) { field in
+            NumberPad(field) { model.retarget(workout.changes(field, to: $0), in: workout.session.id) }
+        }
+    }
+}
+
+/// A workout's warmup drills, then each exercise, superset and part of the cardio, as rows of a List to change, reorder,
+/// swap or take out, for one day or in its plan.
+struct WorkoutSections: View {
+    @EnvironmentObject var model: AppModel
+    let workout: Workout
+    let editable: Bool
+    var warmupSkipped = false
+    var open: (String?) -> Void = { _ in }
+    let swap: (Swapping) -> Void
+    let add: (Adding) -> Void
+    /// The exercise or part whose numbers show under it.
+    @Binding var changing: String?
+    @Binding var typing: TargetField?
+
+    private var running: Bool { workout.running }
+    private var plannedId: String { workout.session.id }
+    private var timing: String? { running ? model.cardioClock?.slotId : nil }
+
+    var body: some View {
+        let warmup = workout.stations.first { $0.kind == .warmup }
+        let rows = workout.rows
+        if let warmup {
+            warmupCard(warmup)
+        }
+        if workout.place == nil || warmup != nil {
+            OverviewHeader(title: rows.contains { $0.part != nil } ? "Workout" : "Exercises", trailing: setCount(rows))
+        }
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            card(row, at: index, of: rows.count)
+        }
+        .onMove { from, to in
+            guard let first = from.first else { return }
+            model.move(workout.moves(row: first, to: to, timing: timing), in: plannedId)
+        }
+        if editable {
+            AddRow(title: workout.cardio.isEmpty ? "Exercise" : "Add") { add(.exercise) }
+                .accessibilityLabel(Adding.exercise.title(workout))
+                .cardRow(top: rows.isEmpty, bottom: true)
+                .identifier(.workoutAddExercise)
         }
     }
 
@@ -128,7 +179,8 @@ struct WorkoutOverview: View {
         }
         .moveDisabled(!editable)
         if editable {
-            AddRow(title: "Add drill") { add(.drill) }
+            AddRow(title: "Drill") { add(.drill) }
+                .accessibilityLabel("Add drill")
                 .cardRow(top: false, bottom: true)
                 .identifier(.workoutAddDrill)
         }
@@ -149,16 +201,6 @@ struct WorkoutOverview: View {
         let slots = rows.filter { $0.part == nil }.flatMap(\.station.working)
         guard !slots.isEmpty else { return "" }
         return running ? "\(slots.setsDone)/\(slots.sets.count) sets" : "\(slots.sets.count) sets"
-    }
-
-    private func primaryLabel(_ stations: [Station]) -> String {
-        guard running else { return model.book.activeSession == nil ? "Start" : "Finish your other workout first" }
-        guard let next = stations.first(where: { !$0.done && !($0.kind == .warmup && warmupSkipped) }) else {
-            return "Finish workout"
-        }
-        let title = WorkoutNames.title(next, in: workout)
-        let name = next.kind == .warmup ? title.lowercased() : title
-        return next.started || next.slots.contains { $0.id == timing } ? "Back to \(name)" : "Start \(name)"
     }
 
     /// Take out an exercise or a part you haven't started: each of its blocks.
@@ -206,6 +248,7 @@ private struct WorkoutClock: View {
 /// A part of the cardio, an exercise, or each exercise of a superset on its pink wash, with its numbers under it when
 /// it's open to change.
 private struct RowView: View {
+    @EnvironmentObject var model: AppModel
     let workout: Workout
     let row: WorkoutRow
     let changing: String?
@@ -241,6 +284,7 @@ private struct RowView: View {
                         let first = slots.first
                         OverviewRow(number: item.number, name: workout.name(item.id),
                                     meta: WorkoutNames.meta(slots, swapped: first?.plannedActivityId != nil),
+                                    load: load(slots), raised: slots.raised(workout.weights),
                                     noted: slots.noted?.notes != nil,
                                     done: !slots.isEmpty && slots.allSatisfy { $0.logged != nil }, grouped: true,
                                     nameId: AccessibilityId.child(.workoutExercise, row.id + "_" + item.id),
@@ -251,7 +295,8 @@ private struct RowView: View {
                     }
                 }
                 ForEach(row.station.activities, id: \.id) { item in
-                    numbers(key(item.id), of: item.id, note: row.station.slots.filter { $0.activityId == item.id }.noted)
+                    let slots = row.station.slots.filter { $0.activityId == item.id }
+                    numbers(key(item.id), of: item.id, note: slots.noted, last: slots.lastTime(workout.weights))
                 }
             }
         } else if let item = row.station.activities.first {
@@ -259,16 +304,20 @@ private struct RowView: View {
                 OverviewRow(number: item.number, name: workout.name(item.id),
                             meta: WorkoutNames.meta(row.station.slots,
                                                     swapped: row.station.slots.first?.plannedActivityId != nil),
+                            load: load(row.station.slots), raised: row.station.slots.raised(workout.weights),
                             noted: row.station.slots.noted?.notes != nil, done: row.station.done,
                             nameId: AccessibilityId.child(.workoutExercise, row.id),
                             swapId: AccessibilityId.child(.workoutSwap, item.id),
                             onSwap: onSwap(row.station.slots))
                     .contentShape(Rectangle())
                     .onTapGesture { tap(row.id) }
-                numbers(row.id, note: row.station.slots.noted)
+                numbers(row.id, note: row.station.slots.noted, last: row.station.slots.lastTime(workout.weights))
             }
         }
     }
+
+    /// The weight of its working sets, or of its warmup's when there are no others.
+    private func load(_ slots: [Slot]) -> String? { slots.counted.load }
 
     private func key(_ activityId: String) -> String { "\(row.id)/\(activityId)" }
 
@@ -278,10 +327,18 @@ private struct RowView: View {
     }
 
     @ViewBuilder
-    private func numbers(_ key: String, of activityId: String? = nil, note: PlannedEffort?) -> some View {
+    private func numbers(_ key: String, of activityId: String? = nil, note: PlannedEffort?, last: String? = nil) -> some View {
         if changing == key {
-            VStack(spacing: 0) {
-                TargetChips(rows: workout.targets(of: row, activityId: activityId), type: type)
+            VStack(alignment: .leading, spacing: 0) {
+                TargetChips(rows: workout.targets(of: row, activityId: activityId), type: type) { field, value in
+                    model.retarget(workout.changes(field, to: value), in: workout.session.id)
+                }
+                if let last {
+                    Text(last).font(.footnote.monospacedDigit()).foregroundStyle(Style.tertiary)
+                        .padding(.leading, 2)
+                        .padding(.bottom, Space.m)
+                        .identifier(AccessibilityId.child(.workoutLast, row.id))
+                }
                 if let note {
                     NoteLine(effort: note, name: workout.name(note.activityId), plannedId: workout.session.id)
                 }
