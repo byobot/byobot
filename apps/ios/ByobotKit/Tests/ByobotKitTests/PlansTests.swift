@@ -174,6 +174,10 @@ final class PlansTests: XCTestCase {
                        [["Barbell Back Squat", "→ Leg Press"], ["Curl", "added"]])
         XCTAssertEqual(changes([hinge]), [["Barbell Back Squat", "removed"]])
         XCTAssertEqual(changes([hinge, squat]), [["Order", "changed"]])
+        let run = [block("1", "outdoor_run", rounds: 1), block("2", "outdoor_run", rounds: 6), block("3", "outdoor_run", rounds: 1)]
+        XCTAssertEqual(
+            PlanChange.between(run, [run[0], run[1], block("3", "outdoor_walk", rounds: 1)]) { $0 }.map { [$0.name, $0.detail] },
+            [["outdoor_run", "8 → 7 sets"], ["outdoor_walk", "added"]], "part of an exercise swapped lists it once")
         let heavy: Metrics = ["reps": Measure(min: 3, max: 5), "load": .exact(100, unit: "kg")]
         XCTAssertEqual(changes([block("1", "back_squat", rounds: 4, heavy), hinge]), [["Barbell Back Squat", "5–8 → 3–5 reps"]],
                        "a weight isn't a change to the plan")
