@@ -169,19 +169,7 @@ private struct ExercisePage: View {
                     NoteButton(effort: noted, name: name, plannedId: workout.session.id)
                 }
                 if let swapping = Swapping.left(mine, in: station) {
-                    Button {
-                        swap(swapping)
-                    } label: {
-                        Label("Swap", systemImage: "arrow.left.arrow.right")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Style.text)
-                            .padding(.horizontal, 12)
-                            .frame(height: 34)
-                            .background(Style.raised, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Swap \(name)")
-                    .identifier(.workoutSwap)
+                    SwapPill(name: name) { swap(swapping) }
                 }
             }
             if !superset {
