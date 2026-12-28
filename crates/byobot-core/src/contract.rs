@@ -640,7 +640,7 @@ mod tests {
     #[test]
     fn payload_errors_name_what_the_schema_and_the_registry_refuse() {
         let contract = Contract::shipped().unwrap();
-        let effort = |metrics: Value| json!({"activity_id": "ab_wheel", "time": {"start": "2026-03-02T10:00:00-05:00"}, "metrics": metrics});
+        let effort = |metrics: Value| json!({"activity_id": "ab_wheel_rollout", "time": {"start": "2026-03-02T10:00:00-05:00"}, "metrics": metrics});
         assert_eq!(
             contract.payload_errors("effort", &effort(json!({"reps": {"value": 5}})), None),
             Vec::<String>::new()
@@ -648,13 +648,15 @@ mod tests {
         let errors = contract.payload_errors("effort", &effort(json!({"nope": {"value": 5}})), None);
         assert_eq!(errors, ["unknown code nope; use a registry code or your own x. one"]);
         assert_eq!(contract.payload_errors("effort", &json!([]), None).len(), 1);
-        let missing = contract.payload_errors("effort", &json!({"activity_id": "ab_wheel"}), None);
+        let missing = contract.payload_errors("effort", &json!({"activity_id": "ab_wheel_rollout"}), None);
         assert_eq!(missing, ["\"time\" is a required property"]);
-        let wrong = contract.payload_errors("effort", &json!({"activity_id": "ab_wheel", "time": {"start": 5}}), None);
+        let wrong =
+            contract.payload_errors("effort", &json!({"activity_id": "ab_wheel_rollout", "time": {"start": 5}}), None);
         assert!(wrong[0].starts_with("time/start: 5 "), "{wrong:?}");
-        let long = json!({"activity_id": "ab_wheel".repeat(1000), "time": {"start": "2026-03-02T10:00:00-05:00"}});
+        let long =
+            json!({"activity_id": "ab_wheel_rollout".repeat(1000), "time": {"start": "2026-03-02T10:00:00-05:00"}});
         let cut = contract.payload_errors("effort", &long, None);
-        let start = format!("activity_id: \"{}... does not match ", &"ab_wheel".repeat(8)[..63]);
+        let start = format!("activity_id: \"{}... does not match ", &"ab_wheel_rollout".repeat(8)[..63]);
         assert!(cut[0].starts_with(&start) && cut[0].len() < 200, "{cut:?}");
         let refused = |kind: &str, metrics: Value| contract.refusals(kind, &json!({"metrics": metrics}));
         assert!(refused("effort", json!({"load": {"value": 100, "unit": "kg"}, "x.grip": {"value": 1}})).is_empty());
@@ -691,7 +693,7 @@ mod tests {
     fn a_time_may_end_as_it_starts() {
         let contract = Contract::shipped().unwrap();
         let at = "2026-03-02T10:00:00-05:00";
-        let effort = json!({"activity_id": "ab_wheel", "time": {"start": at, "end": at}});
+        let effort = json!({"activity_id": "ab_wheel_rollout", "time": {"start": at, "end": at}});
         assert!(contract.payload_errors("effort", &effort, None).is_empty());
     }
 
@@ -699,7 +701,8 @@ mod tests {
     fn a_plan_holds_no_weights() {
         let contract = Contract::shipped().unwrap();
         let errors = |metrics: Value| {
-            let blocks = json!([{"id": "b", "efforts": [{"id": "e", "activity_id": "ab_wheel", "metrics": metrics}]}]);
+            let blocks =
+                json!([{"id": "b", "efforts": [{"id": "e", "activity_id": "ab_wheel_rollout", "metrics": metrics}]}]);
             let workout = json!({"id": "w", "name": "Lower", "days": ["monday"], "blocks": blocks});
             contract.payload_errors("plan", &json!({"name": "Strength", "workouts": [workout]}), None)
         };
@@ -713,7 +716,7 @@ mod tests {
     fn a_range_runs_low_to_high_with_either_bound() {
         let contract = Contract::shipped().unwrap();
         let errors = |reps: Value| {
-            let effort = json!({"activity_id": "ab_wheel", "time": {"start": "2026-03-02T10:00:00-05:00"},
+            let effort = json!({"activity_id": "ab_wheel_rollout", "time": {"start": "2026-03-02T10:00:00-05:00"},
                 "metrics": {"reps": reps}});
             contract.payload_errors("effort", &effort, None)
         };
@@ -751,7 +754,7 @@ mod tests {
             json!({"id": PLACEHOLDER_ID, "schema_version": 1, "op": "put", "kind_version": version,
                 "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
                 "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000", "actor": {"kind": "human", "id": "check"},
-                "prev": [], "payload": {"activity_id": "ab_wheel", "time": {"start": 5}}})
+                "prev": [], "payload": {"activity_id": "ab_wheel_rollout", "time": {"start": 5}}})
         };
         let contract = Contract::shipped().unwrap();
         assert_eq!(contract.check(&event(2)), Ok(()));
@@ -772,7 +775,7 @@ mod tests {
                 "record": {"kind": "effort", "id": PLACEHOLDER_ID}, "hlc": "0000000000000-000000",
                 "ts": "2026-01-01T00:00:00Z", "device_id": "00000000-0000-0000-0000-000000000000",
                 "actor": {"kind": "human", "id": "check"}, "prev": [],
-                "payload": {"activity_id": "ab_wheel", "time": {"start": 5}}})
+                "payload": {"activity_id": "ab_wheel_rollout", "time": {"start": 5}}})
         };
         assert_eq!(
             contract.check(&event(1)),

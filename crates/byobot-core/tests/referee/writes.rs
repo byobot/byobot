@@ -96,11 +96,11 @@ fn an_activity_is_the_librarys_or_your_own() {
     let m = invalid(writes::log(&mut s, &me(), &[new("activity", Some("rowing_thing"), json!({"name": "Thing"}))]));
     assert!(m.contains("x.rowing_thing"), "{m}");
     log(&mut s, "activity", Some("x.rowing_thing"), json!({"name": "Thing"}));
-    log(&mut s, "activity", Some("ab_wheel"), json!({"name": "Ab wheel, mine"}));
-    log(&mut s, "location", Some("ab_wheel"), json!({"name": "Same id, other kind"}));
-    writes::remove(&mut s, &me(), "location", "ab_wheel", None).unwrap();
-    writes::remove(&mut s, &me(), "activity", "ab_wheel", None).unwrap();
-    let library = "SELECT library FROM activities WHERE id = 'ab_wheel'";
+    log(&mut s, "activity", Some("ab_wheel_rollout"), json!({"name": "Ab wheel, mine"}));
+    log(&mut s, "location", Some("ab_wheel_rollout"), json!({"name": "Same id, other kind"}));
+    writes::remove(&mut s, &me(), "location", "ab_wheel_rollout", None).unwrap();
+    writes::remove(&mut s, &me(), "activity", "ab_wheel_rollout", None).unwrap();
+    let library = "SELECT library FROM activities WHERE id = 'ab_wheel_rollout'";
     let conn = rusqlite::Connection::open(d.0.join("a.db")).unwrap();
     assert_eq!(conn.query_row(library, [], |r| r.get::<_, i64>(0)).unwrap(), 1);
 }
@@ -274,7 +274,7 @@ fn a_planned_session_gets_ids_for_its_parts() {
     let d = Scratch::new();
     let mut s = open(&d, "a");
     let plan = json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Legs",
-        "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}, {"activity_id": "ab_wheel"}]}]});
+        "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}, {"activity_id": "ab_wheel_rollout"}]}]});
     let e = log(&mut s, "planned_session", Some(P), plan);
     assert_eq!(e["payload"]["blocks"][0]["id"], format!("{P}.0"));
     let ids: Vec<_> =
@@ -358,9 +358,9 @@ fn what_can_be_erased() {
     let d = Scratch::new();
     let mut s = open(&d, "a");
     log(&mut s, "setting", Some("home_zone"), json!({"value": "America/New_York"}));
-    log(&mut s, "activity", Some("ab_wheel"), json!({"name": "Mine"}));
+    log(&mut s, "activity", Some("ab_wheel_rollout"), json!({"name": "Mine"}));
     assert!(invalid(writes::erase(&mut s, &me(), "setting", "home_zone", false)).contains("a setting can't be erased"));
-    assert!(invalid(writes::erase(&mut s, &me(), "activity", "ab_wheel", false)).contains("library activity"));
+    assert!(invalid(writes::erase(&mut s, &me(), "activity", "ab_wheel_rollout", false)).contains("library activity"));
     let target = workout(&mut s);
     let overlay = writes::exclude(&mut s, &me(), &target, None).unwrap();
     assert!(invalid(writes::erase(&mut s, &me(), "overlay", &rid(&overlay), false)).contains("on its own"));
@@ -432,7 +432,7 @@ fn a_new_planned_effort_takes_the_next_unused_id() {
     let mut s = open(&d, "a");
     let block = |ids: &[&str]| {
         let efforts: Vec<Value> =
-            ids.iter().map(|i| json!({"id": format!("{P}.0.{i}"), "activity_id": "ab_wheel"})).collect();
+            ids.iter().map(|i| json!({"id": format!("{P}.0.{i}"), "activity_id": "ab_wheel_rollout"})).collect();
         json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Core", "blocks": [{"efforts": efforts}]})
     };
     log(&mut s, "planned_session", Some(P), block(&["0", "0.2", "0.3"]));
@@ -644,7 +644,7 @@ fn a_session_erased_with_its_efforts_leaves_one_moved_away() {
 fn a_planned_session_can_be_removed_and_erased() {
     let d = Scratch::new();
     let mut s = open(&d, "a");
-    let plan = || json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Legs", "blocks": [{"efforts": [{"activity_id": "ab_wheel"}]}]});
+    let plan = || json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Legs", "blocks": [{"efforts": [{"activity_id": "ab_wheel_rollout"}]}]});
     let removed = log(&mut s, "planned_session", None, plan());
     writes::remove(&mut s, &me(), "planned_session", &rid(&removed), None).unwrap();
     let erased = log(&mut s, "planned_session", None, plan());
@@ -674,7 +674,7 @@ fn a_new_library_rebuilds_its_activities() {
         .unwrap()
         .by_id()
         .iter()
-        .filter(|(id, _)| *id != "ab_wheel")
+        .filter(|(id, _)| *id != "ab_wheel_rollout")
         .map(|(id, p)| {
             let mut a = p.as_object().unwrap().clone();
             a.insert("id".into(), id.clone().into());
@@ -682,9 +682,9 @@ fn a_new_library_rebuilds_its_activities() {
         })
         .collect();
     let s = d.open("a", Options { library: Arc::new(Library::new(activities).unwrap()), ..at(NOW, -300) });
-    assert!(reads::swap_list(&s, "ab_wheel", None, 5).is_err());
+    assert!(reads::swap_list(&s, "ab_wheel_rollout", None, 5).is_err());
     drop(s);
-    assert!(reads::swap_list(&open(&d, "a"), "ab_wheel", None, 5).is_ok());
+    assert!(reads::swap_list(&open(&d, "a"), "ab_wheel_rollout", None, 5).is_ok());
 }
 
 #[test]
@@ -1116,7 +1116,7 @@ fn a_parent_of_any_kind_is_kept_and_reads_as_unattached() {
     set["links"] = class.clone();
     let set = rid(&log(&mut s, "effort", None, set));
     let day = json!({"time": {"start": "2026-03-04T00:00:00", "end": "2026-03-05T00:00:00"}, "name": "Legs", "links": class,
-        "blocks": [{"efforts": [{"activity_id": "ab_wheel"}]}]});
+        "blocks": [{"efforts": [{"activity_id": "ab_wheel_rollout"}]}]});
     log(&mut s, "planned_session", None, day);
     let listed = reads::list(&s, "effort", &Map::new(), reads::Detail::Full, 10).unwrap();
     let found = &listed["items"][0];
