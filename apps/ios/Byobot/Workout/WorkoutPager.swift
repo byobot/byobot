@@ -14,7 +14,7 @@ final class PagerSelection: ObservableObject {
     /// The pages as they were laid out when it last landed on one.
     var pages: [String] = []
 
-    /// Ask the pager to show `id`, as a tap on the next name or the rail does.
+    /// Ask the pager to show `id`, as a tap on the next name does.
     func show(_ id: String?) {
         movingTo = id == resting ? nil : id
         self.id = id
@@ -50,7 +50,6 @@ struct WorkoutPager: View {
             }
             PagerFoot(workout: workout, selection: selection, show: show, finish: finish)
         }
-        .overlay(alignment: .trailing) { PagerRail(workout: workout, selection: selection) }
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, 120) }
         .finishCheck(on: model.finishes)
         .background(Style.background)
@@ -150,7 +149,7 @@ private struct PagerFoot: View {
             Button {
                 show(next)
             } label: {
-                Label(pagerName(next, in: workout), systemImage: "arrow.up")
+                Text("Next: \(name(next))")
                     .font(.subheadline)
                     .foregroundStyle(Style.secondary)
                     .lineLimit(1)
@@ -165,40 +164,10 @@ private struct PagerFoot: View {
             FinishBar(workout: workout, show: show, finish: finish).frame(height: 56)
         }
     }
-}
 
-private struct PagerRail: View {
-    let workout: Workout
-    @ObservedObject var selection: PagerSelection
-
-    var body: some View {
-        let ids = WorkoutPager.pages(workout)
-        let stations = workout.stations
-        if !workout.onlyCardio, selection.id != WorkoutPager.finishPage {
-            VStack(spacing: 6) {
-                ForEach(ids, id: \.self) { id in
-                    let on = id == selection.id ?? ids[0]
-                    let done = stations.first { $0.id == id }?.done ?? false
-                    Button {
-                        withAnimation(Motion.change) { selection.show(id) }
-                    } label: {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(on ? Style.accent : (done ? Style.success : Style.raised))
-                            .frame(width: on ? 6 : 4, height: on ? 18 : 10)
-                            .frame(width: 16, height: 22)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Go to \(pagerName(id, in: workout))")
-                }
-            }
-            .padding(.trailing, 4)
-        }
+    private func name(_ page: String) -> String {
+        workout.stations.first { $0.id == page }.map { WorkoutNames.title($0, in: workout) } ?? "Finish"
     }
-}
-
-private func pagerName(_ id: String, in workout: Workout) -> String {
-    guard let station = workout.stations.first(where: { $0.id == id }) else { return "Finish" }
-    return WorkoutNames.title(station, in: workout)
 }
 
 /// The paging scroll itself. Scroll position stays local so a swipe does not rewrite the chrome until the page rests.

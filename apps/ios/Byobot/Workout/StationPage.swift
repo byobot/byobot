@@ -131,7 +131,6 @@ private struct ExercisePage: View {
             footer(target)
                 .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56, alignment: .bottom)
                 .padding(.horizontal, Space.page)
-                .padding(.trailing, 14)
         }
         .padding(.top, Space.l)
         .onChange(of: station.next?.id) {
@@ -195,7 +194,6 @@ private struct ExercisePage: View {
             }
         }
         .padding(.horizontal, Space.page)
-        .padding(.trailing, 14)
     }
 
     /// `4 sets · 5 reps`, and what it stands in for once swapped.
@@ -737,7 +735,7 @@ private struct BeatArrow: View {
 private extension View {
     /// A List row that draws only itself, at the page's margins.
     func plainRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page + 14))
+        listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
@@ -745,7 +743,7 @@ private extension View {
     /// A card in the page's list, with `Space.m` from the set rows beside it.
     func cardRow(afterRows: Bool) -> some View {
         listRowInsets(EdgeInsets(top: afterRows ? Space.m : 0, leading: Space.page,
-                                 bottom: Space.m, trailing: Space.page + 14))
+                                 bottom: Space.m, trailing: Space.page))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
