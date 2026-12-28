@@ -67,7 +67,7 @@ struct ScreenTitle: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.screenTitle).foregroundStyle(Style.text)
+        EdgeText(text, .style(.largeTitle))
             .padding(.top, Space.xs)
             .accessibilityAddTraits(.isHeader)
     }

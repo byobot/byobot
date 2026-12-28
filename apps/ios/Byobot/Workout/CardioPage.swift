@@ -25,7 +25,7 @@ struct CardioPage: View {
         let clock = onClock == nil ? nil : model.cardioClock
         VStack(spacing: Space.s) {
             HStack(spacing: Space.m) {
-                Text(plan.name).font(.title3.bold()).foregroundStyle(Style.text).lineLimit(1)
+                EdgeText(plan.name, .style(.title3)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .identifier(.workoutPageTitle)
                 if let step {
