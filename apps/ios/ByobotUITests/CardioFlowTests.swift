@@ -59,7 +59,6 @@ final class CardioFlowTests: XCTestCase {
         let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 2 OF 5 · 800 M"),
                                                object: caption)
         wait(for: [second], timeout: 15)
-        XCTAssertEqual(driver.find("workout.overview").value as? String, "2/3", "the intervals' number in the overview")
         driver.tap("workout.overview")
         XCTAssertTrue(driver.find("cardio.part.demo_track_warm").waitForExistence(timeout: 10))
         XCTAssertTrue(driver.find("workout.add_exercise").exists)

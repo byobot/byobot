@@ -328,7 +328,7 @@ struct Chevron: View {
 
 /// One exercise in a list: its number, name, sets and load. In a superset the numbers sit on a pink wash.
 struct PlanRow: View {
-    let number: Int
+    let number: Int?
     let name: String
     var sets: String = ""
     var load: String = ""
@@ -338,7 +338,7 @@ struct PlanRow: View {
 
     var body: some View {
         HStack(spacing: Space.m) {
-            Text(String(format: "%02d", number))
+            Text(number.map { String(format: "%02d", $0) } ?? "")
                 .font(.caption.weight(grouped ? .semibold : .regular).monospacedDigit())
                 .foregroundStyle(grouped ? Style.accent : Style.tertiary)
                 .frame(width: 30)

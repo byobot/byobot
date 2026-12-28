@@ -91,8 +91,8 @@ extension Workout {
             if isCardio(block) {
                 let run = Array(blocks[i...].prefix(while: isCardio))
                 out.append(Station(kind: .cardio, id: block.id, blocks: run, slots: run.flatMap(slotsOf),
-                                   activities: run.enumerated().map { .init(id: $1.efforts[0].activityId, number: number + $0) }))
-                number += run.count
+                                   activities: run.map { .init(id: $0.efforts[0].activityId, number: number) }))
+                number += 1
                 i += run.count
                 continue
             }
@@ -197,7 +197,8 @@ public enum EffortScale: String, CaseIterable, Sendable {
 public struct WorkoutRow: Identifiable, Equatable, Sendable {
     public var station: Station
     public var part: CardioPart?
-    public var number: Int
+    /// Nil on the parts of a cardio after its first.
+    public var number: Int?
 
     public var id: String { part?.id ?? station.id }
     public var started: Bool { part?.started ?? station.started }
@@ -215,7 +216,7 @@ extension Workout {
             guard let plan = CardioPlan(station, in: self) else {
                 return [WorkoutRow(station: station, part: nil, number: number)]
             }
-            return plan.parts.enumerated().map { WorkoutRow(station: station, part: $1, number: number + $0) }
+            return plan.parts.enumerated().map { WorkoutRow(station: station, part: $1, number: $0 == 0 ? number : nil) }
         }
     }
 
