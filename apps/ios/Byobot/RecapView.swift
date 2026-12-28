@@ -3,7 +3,8 @@
 import ByobotKit
 import SwiftUI
 
-/// What a workout came to: a story about its weight or distance, its totals, and each exercise beside the last time.
+/// What a workout came to: its weight or distance in things you can picture, their story, and each exercise beside the
+/// last time.
 struct RecapView: View {
     @EnvironmentObject var model: AppModel
     let name: String
@@ -26,11 +27,6 @@ struct RecapView: View {
         let done = finished ? recap.items : recap.items.filter { $0.left == nil }
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
-                if let comparison {
-                    SceneCard(name: comparison.scene, playing: playing)
-                } else {
-                    Card { Loop(frames: Mascot.doze, cell: 3).frame(maxWidth: .infinity).padding(.vertical, Space.xl) }
-                }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(name).label().foregroundStyle(Style.tertiary)
                     EdgeText(comparison.map { finished ? $0.finished : $0.soFar } ?? "Nothing logged yet.", .points(32))
@@ -41,6 +37,11 @@ struct RecapView: View {
                     Text(recap.totals(after: seconds)).font(.body.monospacedDigit()).foregroundStyle(Style.secondary)
                         .identifier(.recapTotals)
                 }
+                if let comparison {
+                    SceneCard(name: comparison.scene, playing: playing)
+                } else {
+                    Card { Loop(frames: Mascot.doze, cell: 3).frame(maxWidth: .infinity).padding(.vertical, Space.xl) }
+                }
                 if let notes { Card { Text(notes).foregroundStyle(Style.text).identifier(.progressNotes) } }
                 card(left)
                 card(done)
@@ -48,7 +49,7 @@ struct RecapView: View {
                 if current, let all, all > 0, recap.kilograms > 0 { AllTimeCard(kilograms: all, weight: recap.weight(all)) }
             }
             .padding(.horizontal, Space.page)
-            .padding(.top, Space.s)
+            .padding(.top, Space.l)
             .padding(.bottom, Space.xl)
         }
         .scrollIndicators(.hidden)
