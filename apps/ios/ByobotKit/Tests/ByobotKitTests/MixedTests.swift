@@ -37,9 +37,9 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(first.stations.map(\.kind), [.cardio, .exercise, .superset])
         XCTAssertEqual(first.stations[0].blocks.map(\.id), ["b_easy", "b_run"])
         XCTAssertEqual(first.rows.map(\.id), ["b_easy", "b_run", "b_squat", "b_pair"])
-        XCTAssertEqual(first.rows.map(\.number), [1, 2, 3, 4])
+        XCTAssertEqual(first.rows.map(\.number), [1, nil, 2, 3])
         XCTAssertEqual(first.rows.map { $0.part?.name }, ["Warmup", "4 × 2:00", nil, nil])
-        XCTAssertEqual(first.stations[2].activities.map(\.number), [4, 5])
+        XCTAssertEqual(first.stations[2].activities.map(\.number), [3, 4])
         XCTAssertEqual(workout([squat, run]).stations.map(\.kind), [.exercise, .cardio])
     }
 
@@ -82,11 +82,9 @@ final class MixedTests: XCTestCase {
 
     func testThePageIsCountedByTheOverviewsNumbers() {
         let counts = { (workout: Workout) in workout.stations.map(workout.count) }
-        XCTAssertEqual(counts(workout([easy, run, squat, pair])), ["1/5", "3/5", "4–5/5"])
-        XCTAssertEqual(counts(workout([easy, run, squat], done: ["e_easy": [1], "e_run": [1]])), ["2/3", "3/3"])
-        XCTAssertEqual(counts(workout([easy, run, squat], done: ["e_easy": [1], "e_run": [1, 2, 3, 4]])), ["2/3", "3/3"])
-        XCTAssertEqual(counts(workout([easy, run])), ["1/2"], "only cardio")
-        XCTAssertEqual(counts(workout([run])), [nil], "one row")
+        XCTAssertEqual(counts(workout([easy, run, squat, pair])), ["1/4", "2/4", "3–4/4"])
+        XCTAssertEqual(counts(workout([easy, run, squat])), ["1/2", "2/2"])
+        XCTAssertEqual(counts(workout([easy, run])), [nil], "only cardio")
         let drills = Block(id: "b_drills", efforts: [PlannedEffort(id: "e_drill", activityId: "push_up", warmup: true)])
         XCTAssertEqual(counts(workout([drills, squat, pair])), ["0/3", "1/3", "2–3/3"])
     }

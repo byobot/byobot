@@ -33,9 +33,9 @@ extension View {
     }
 }
 
-/// One exercise or drill: its number, or a green check once it's done, its name and what's planned, and a swap.
+/// One exercise or drill: its number if it has one, or a green check once it's done, its name and what's planned, and a swap.
 struct OverviewRow: View {
-    let number: Int
+    let number: Int?
     let name: String
     var meta = ""
     var load: String?
@@ -57,7 +57,7 @@ struct OverviewRow: View {
                 if done {
                     RowCheck()
                 } else {
-                    Text(String(format: "%02d", number))
+                    Text(number.map { String(format: "%02d", $0) } ?? "")
                         .font(.caption.weight(grouped ? .bold : .semibold).monospacedDigit())
                         .foregroundStyle(grouped ? Style.accent : Style.tertiary)
                 }

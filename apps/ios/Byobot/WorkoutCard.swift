@@ -30,7 +30,7 @@ struct WorkoutCard: View {
                 }
             }
             RowDivider().padding(.top, Space.m)
-            ForEach(Array(numbered(workout.groups, workout.cardio.flatMap(\.parts)).enumerated()), id: \.offset) { _, run in
+            ForEach(Array(numbered(workout.groups, workout.cardio.map(\.parts)).enumerated()), id: \.offset) { _, run in
                 if let only = run.first, let part = only.part {
                     PlanRow(number: only.number, name: part.title, sets: part.amount,
                             load: part.steps[0].targets.first?.value ?? "", grouped: false)
@@ -63,13 +63,15 @@ struct WorkoutCard: View {
             .identifier(AccessibilityId.child(.todayPlanLine, line.slots[0].activityId))
     }
 
-    /// The groups with each exercise, and each of the cardio's `parts`, numbered from 1 in order.
-    private func numbered(_ groups: [[[Slot]]], _ parts: [CardioPart]) -> [[Numbered]] {
+    /// The groups with each exercise numbered from 1 in order, and each cardio by the first of its parts.
+    private func numbered(_ groups: [[[Slot]]], _ cardio: [[CardioPart]]) -> [[Numbered]] {
         var next = 0
         return groups.map { group in
             group.map { slots in
-                next += 1
-                return Numbered(slots: slots, number: next, part: parts.first { $0.id == slots[0].block.id })
+                let part = cardio.joined().first { $0.id == slots[0].block.id }
+                let numbered = part == nil || cardio.contains { $0.first == part }
+                if numbered { next += 1 }
+                return Numbered(slots: slots, number: numbered ? next : nil, part: part)
             }
         }
     }
@@ -77,7 +79,7 @@ struct WorkoutCard: View {
 
 private struct Numbered: Identifiable {
     let slots: [Slot]
-    let number: Int
+    let number: Int?
     let part: CardioPart?
-    var id: Int { number }
+    var id: String { slots[0].id }
 }
