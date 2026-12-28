@@ -33,44 +33,60 @@ struct Reel: @unchecked Sendable {
     }
 }
 
-/// A story across the width of the screen, from its first frame each time `playing` turns on. Its last frame stands
-/// still under Reduce Motion.
-struct SceneView: View {
-    static let height: CGFloat = 74 * cell
-    private static let cell: CGFloat = 3
-
+/// A story on a card, from its first frame each time `playing` turns on. Its last frame stands still under Reduce
+/// Motion.
+struct SceneCard: View {
     let name: String
     var playing = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var scale
     @State private var reel: Reel?
     @State private var start = Date()
 
     var body: some View {
-        Color.clear
-            .frame(height: Self.height)
-            .overlay {
+        SceneLayout(scale: scale) {
+            Color.clear.overlay {
                 if let reel {
                     TimelineView(FrameSchedule(holds: reel.holds, start: start, paused: reduceMotion || !playing)) { timeline in
-                        Self.picture(reel.frames[frame(of: reel, at: timeline.date)])
+                        Image(decorative: reel.frames[frame(of: reel, at: timeline.date)], scale: 1)
+                            .interpolation(.none).resizable()
                     }
                 }
             }
-            .clipped()
-            .accessibilityHidden(true)
-            .task(id: name) {
-                reel = Reel(name)
-                start = Date()
-            }
-            .onChange(of: playing) { start = Date() }
-    }
-
-    static func picture(_ frame: CGImage) -> some View {
-        Image(decorative: frame, scale: 1).interpolation(.none).resizable()
-            .frame(width: CGFloat(frame.width) * cell, height: CGFloat(frame.height) * cell)
+        }
+        .background(Style.surface)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .outlined(Radius.card)
+        .accessibilityHidden(true)
+        .task(id: name) {
+            reel = Reel(name)
+            start = Date()
+        }
+        .onChange(of: playing) { start = Date() }
     }
 
     private func frame(of reel: Reel, at date: Date) -> Int {
         if reduceMotion { return reel.frames.count - 1 }
         return playing ? FrameClock.index(at: date, since: start, holds: reel.holds) : 0
+    }
+}
+
+/// A story filling the width it's given, centered, its sides cut off where they don't fit. The ground it draws in its
+/// last row is left out, so what stands on it stands on the bottom edge.
+private struct SceneLayout: Layout {
+    let scale: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        return CGSize(width: width, height: SceneGrid.cell(filling: width, scale: scale) * Double(SceneGrid.rows - 1))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let cell = SceneGrid.cell(filling: bounds.width, scale: scale)
+        let size = CGSize(width: cell * Double(SceneGrid.columns), height: cell * Double(SceneGrid.rows))
+        let left = ((bounds.width - size.width) / 2 * scale).rounded() / scale
+        for picture in subviews {
+            picture.place(at: CGPoint(x: bounds.minX + left, y: bounds.minY), proposal: ProposedViewSize(size))
+        }
     }
 }
