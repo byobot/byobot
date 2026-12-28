@@ -30,6 +30,9 @@ final class PlanFlowTests: XCTestCase {
         let button = driver.find(id).frame
         XCTAssertEqual(row.minX, button.minX, accuracy: 3, "\(row), \(button)", file: file, line: line)
         XCTAssertEqual(row.maxX, button.maxX, accuracy: 3, "\(row), \(button)", file: file, line: line)
+        let size = frames[0].size
+        driver.shot("the day buttons, each \(Int(size.width)) by \(Int(size.height)), \(Int(row.width)) wide over a button of "
+            + "\(Int(button.width))")
         return row
     }
 
