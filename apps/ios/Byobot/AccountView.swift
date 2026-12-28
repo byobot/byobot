@@ -30,9 +30,11 @@ struct AccountView: View {
             if model.serverAccount?.admin == true {
                 Section {
                     NavigationLink("Invite someone") { InviteView() }.identifier(.accountInvite)
-                    Button("Rename server") {
+                    Button {
                         name = model.givenServerName ?? ""
                         renaming = true
+                    } label: {
+                        LabeledContent("Server name", value: model.givenServerName ?? "Add one")
                     }
                     .identifier(.accountRenameServer)
                 }
@@ -44,7 +46,7 @@ struct AccountView: View {
             if let export { ShareSheet(file: export, finished: exported) }
         }
         .alert("Rename server", isPresented: $renaming) {
-            TextField(model.server?.host() ?? "Name", text: $name).identifier(.accountServerName)
+            TextField("Name", text: $name).identifier(.accountServerName)
             Button("Save") { Task { await model.renameServer(name) } }.identifier(.accountRenameServerConfirm)
             Button("Cancel", role: .cancel) {}
         }

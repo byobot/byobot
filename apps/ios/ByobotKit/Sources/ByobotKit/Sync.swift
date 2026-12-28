@@ -74,7 +74,7 @@ public struct Server: Sendable {
                                  from: try await send("account/email/confirm", try JSONEncoder().encode(["code": code])))
     }
 
-    /// The server's admin names it. An empty name leaves it known by its address.
+    /// The server's admin names it. An empty name takes it away.
     public func rename(_ name: String) async throws {
         _ = try await send("server/name", try JSONEncoder().encode(["name": name]))
     }
