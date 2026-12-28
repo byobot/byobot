@@ -103,10 +103,12 @@ private struct PagerTopBar: View {
                 share
             } else {
                 HeartRateChip()
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(Format.clock(elapsed(at: context.date))).font(.headline.monospacedDigit())
-                        .foregroundStyle(Style.text)
-                        .identifier(.workoutElapsed)
+                if let start {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(Format.clock(context.date.timeIntervalSince(start))).font(.headline.monospacedDigit())
+                            .foregroundStyle(Style.text)
+                            .identifier(.workoutElapsed)
+                    }
                 }
             }
         }
@@ -117,7 +119,7 @@ private struct PagerTopBar: View {
 
     @ViewBuilder
     private var share: some View {
-        if let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) {
+        if let session = model.book.activeSession, let start {
             ShareRecap(recap: model.book.recap(workout), name: workout.session.name, turn: model.book.place(of: session),
                        seconds: Date.now.timeIntervalSince(start)) {
                 Image(systemName: "square.and.arrow.up")
@@ -129,12 +131,8 @@ private struct PagerTopBar: View {
         }
     }
 
-    /// Time since the first working set or cardio step, else since the start, as in a workout of only cardio.
-    private func elapsed(at now: Date) -> TimeInterval {
-        guard let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) else { return 0 }
-        if workout.onlyCardio { return now.timeIntervalSince(start) }
-        return now.timeIntervalSince(workout.workBegan(clock: model.cardioClock) ?? start)
-    }
+    /// When you tapped Start.
+    private var start: Date? { model.book.activeSession.flatMap { Timestamp.date($0.startedAt) } }
 }
 
 /// The next page's name, to tap, and on the last page Finish.

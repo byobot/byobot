@@ -83,11 +83,12 @@ extension Workout {
         !stations.isEmpty && stations.allSatisfy { $0.kind == .cardio }
     }
 
-    /// When working time began: the first working set or step logged, or `clock` while that cardio is under way. Nil
-    /// during warmup.
+    /// When the warmup ended: at the first working set or step logged, or `clock` while it times a working step. Nil
+    /// until then.
     public func workBegan(clock: CardioClock?) -> Date? {
-        let logged = slots.filter { !$0.isWarmup }.compactMap { $0.logged.flatMap { Timestamp.date($0.performedAt) } }.min()
-        let timed = clock.flatMap { cardio(holding: $0.slotId) == nil ? nil : $0.startedAt }
+        let working = slots.filter { !$0.isWarmup }
+        let logged = working.compactMap { $0.logged.flatMap { Timestamp.date($0.performedAt) } }.min()
+        let timed = clock.flatMap { clock in working.contains { $0.id == clock.slotId } ? clock.startedAt : nil }
         return [logged, timed].compactMap { $0 }.min()
     }
 

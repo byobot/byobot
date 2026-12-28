@@ -137,6 +137,8 @@ final class MixedTests: XCTestCase {
         XCTAssertNil(mixed.workBegan(clock: nil), "warmup until the run or a set starts")
         let clock = CardioClock(slotId: "e_run:1", startedAt: start.addingTimeInterval(90))
         XCTAssertEqual(mixed.workBegan(clock: clock), clock.startedAt)
+        XCTAssertNil(workout([easy, run, squat]).workBegan(clock: CardioClock(slotId: "e_easy:1", startedAt: start)),
+                     "the cardio's own warmup is still warmup")
         XCTAssertTrue(workout([easy, run]).onlyCardio)
         XCTAssertEqual(workout([easy, run]).cardioUnderWay(startedAt: start, now: start),
                        CardioClock(slotId: "e_easy:1", startedAt: start), "only cardio starts its clock at once")
