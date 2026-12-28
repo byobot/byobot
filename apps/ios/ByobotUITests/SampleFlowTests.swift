@@ -46,7 +46,8 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("06 rest")
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
-        driver.page(to: "workout.finish")
+        driver.app.buttons["Go to Finish"].tap()
+        XCTAssertNotNil(driver.showing("workout.finish"), "the dot at the right edge opens the last page")
         let totals = driver.find("recap.totals").label
         XCTAssertTrue(totals.contains("400 kg · 1 of 9 sets"), totals)
         XCTAssertTrue(driver.find("recap.headline").label.hasSuffix(" so far."), driver.find("recap.headline").label)

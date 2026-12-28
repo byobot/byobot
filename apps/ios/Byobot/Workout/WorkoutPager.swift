@@ -167,30 +167,39 @@ private struct PagerFoot: View {
     }
 }
 
-/// A dot for each page the button at the top counts, to tap.
+/// A bar for each page the button at the top counts and a dot for the last page, to tap.
 private struct PagerRail: View {
     let workout: Workout
     @ObservedObject var selection: PagerSelection
 
     var body: some View {
-        let stations = workout.stations
-        if !workout.onlyCardio, selection.id != WorkoutPager.finishPage {
+        if !workout.onlyCardio {
+            let pages = WorkoutPager.pages(workout)
+            let done = Set(workout.stations.filter(\.done).map(\.id))
             VStack(spacing: 6) {
-                ForEach(stations) { station in
-                    let on = station.id == selection.id ?? stations.first?.id
+                ForEach(pages, id: \.self) { page in
+                    let on = page == selection.id ?? pages[0]
                     Button {
-                        withAnimation(Motion.change) { selection.show(station.id) }
+                        withAnimation(Motion.change) { selection.show(page) }
                     } label: {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(on ? Style.accent : (station.done ? Style.success : Style.raised))
-                            .frame(width: on ? 6 : 4, height: on ? 18 : 10)
-                            .frame(width: 16, height: 22)
+                        mark(page, on: on, done: done.contains(page)).frame(width: 16, height: 22)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Go to \(WorkoutNames.title(station, in: workout))")
+                    .accessibilityLabel("Go to \(pagerName(page, in: workout))")
                 }
             }
             .padding(.trailing, 4)
+        }
+    }
+
+    @ViewBuilder
+    private func mark(_ page: String, on: Bool, done: Bool) -> some View {
+        if page == WorkoutPager.finishPage {
+            Circle().fill(on ? Style.accent : Style.past).frame(width: on ? 9 : 6)
+        } else {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(on ? Style.accent : (done ? Style.success : Style.raised))
+                .frame(width: on ? 6 : 4, height: on ? 18 : 10)
         }
     }
 }
