@@ -22,7 +22,7 @@ To try the app before you sign in, tap **Look around**. It opens a sample plan a
 
 ## Tabs
 
-**Today** shows the session you're in or the next one planned. Each exercise is numbered. Exercises done as a superset share a pink band behind their numbers. **Start** at the bottom begins it. **Change** opens it to edit first. With nothing planned Today lists everything you can start.
+**Today** shows the session you're in or the next one planned. Each exercise is numbered. Exercises done as a superset share a pink band behind their numbers. **Start** at the bottom begins it. **Change** opens it to edit first. With nothing planned Today has a card for each workout you did in the last few weeks. The one you did longest ago is in front. Swipe for the next. Before you have your own there are a few simple ones to begin with.
 
 **This Week** runs from Monday to Sunday. It counts the workouts and sets you've done against the plan and lists each day with what's planned. Hold a day to start it now, move it or skip it. That changes this week alone. **Back to plan** undoes it.
 
@@ -50,9 +50,9 @@ One session can hold a run and lifts. The run is a page among the exercises. Dra
 
 ## Start something else
 
-**Start something else** on Today or This Week lists the workouts you can start. The ones your plan has in the week ahead are first, by day. Then come the ones you've done, newest first. A switch at the top goes between strength and cardio. **Search** finds a workout by its name or by an exercise in it.
+**Start something else** on Today or This Week lists the workouts you can start. The ones your plan has in the week ahead are first, by day. Then come the ones you've done, newest first. The search finds a workout by its name or by an exercise in it. It also finds any exercise or cardio to start a workout from.
 
-Tap one to see what's in it. Swipe up for the next one in the list. **Start** opens it just like a planned session, with your last weights at that gym. Starting one of your plan's early counts for its day.
+Tap a workout to see what's in it. **Start** opens it just like a planned session, with your last weights at that gym. Starting one of your plan's early counts for its day.
 
 A workout your agent starts opens the same way, with the sets it has logged already in it.
 
