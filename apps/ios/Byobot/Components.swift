@@ -301,6 +301,26 @@ struct Switcher<Value: Hashable>: View {
     }
 }
 
+/// The pill on a page that swaps what it's about.
+struct SwapPill: View {
+    let name: String
+    let swap: () -> Void
+
+    var body: some View {
+        Button(action: swap) {
+            Label("Swap", systemImage: "arrow.left.arrow.right")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Style.text)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(Style.raised, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Swap \(name)")
+        .identifier(.workoutSwap)
+    }
+}
+
 /// The small capitals over the cards that follow.
 struct SectionLabel: View {
     let text: String
