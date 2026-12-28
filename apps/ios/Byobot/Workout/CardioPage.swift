@@ -79,8 +79,7 @@ struct CardioPage: View {
             } else {
                 DoneCard(name: after.isEmpty ? "Plan" : plan.name, elapsed: elapsed)
             }
-            UpcomingList(steps: resting ? plan.remaining : plan.remaining.filter { $0.id != step?.id },
-                         lifts: after.map { (WorkoutNames.title($0, in: workout), WorkoutNames.meta($0.slots, swapped: false)) })
+            UpcomingList(steps: resting ? plan.remaining : plan.remaining.filter { $0.id != step?.id })
         }
     }
 
@@ -209,15 +208,14 @@ private struct FinishedStepRow: View {
     }
 }
 
-/// Every step still to come, with the rest between intervals as a slim line, then the lifts.
+/// Every step still to come, with the rest between intervals as a slim line.
 private struct UpcomingList: View {
     let steps: [CardioStep]
-    let lifts: [(name: String, plan: String)]
 
     var body: some View {
         VStack(spacing: 6) {
             ForEach(steps) { step in
-                row(step.title, step.plan)
+                row(step)
                     .identifier(AccessibilityId.child(.cardioUpcoming, step.id))
                 if let rest = step.rest {
                     Text("\(CardioFormat.clock(rest)) rest").font(.caption).foregroundStyle(Style.tertiary)
@@ -225,16 +223,15 @@ private struct UpcomingList: View {
                         .padding(.leading, Space.m)
                 }
             }
-            ForEach(lifts.indices, id: \.self) { row(lifts[$0].name, lifts[$0].plan) }
         }
         .padding(.top, Space.xs)
     }
 
-    private func row(_ name: String, _ plan: String) -> some View {
+    private func row(_ step: CardioStep) -> some View {
         HStack(spacing: Space.m) {
-            Text(name).font(.subheadline.weight(.medium)).foregroundStyle(Style.text).lineLimit(1)
+            Text(step.title).font(.subheadline.weight(.medium)).foregroundStyle(Style.text).lineLimit(1)
             Spacer(minLength: 0)
-            Text(plan).font(.subheadline).foregroundStyle(Style.secondary).lineLimit(1)
+            Text(step.plan).font(.subheadline).foregroundStyle(Style.secondary).lineLimit(1)
         }
         .padding(.horizontal, Space.m)
         .frame(height: 40)
