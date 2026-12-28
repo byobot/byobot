@@ -253,6 +253,11 @@ public actor Core {
         return Workouts(book, done: found.rows, today: today)
     }
 
+    /// What Today offers with nothing planned.
+    public func cards(in book: Book, today: String = LocalDate.today()) throws -> [StartCard] {
+        try workouts(in: book, today: today).cards.map { StartCard(workout: $0, session: try session(for: $0, in: book)) }
+    }
+
     /// What a session you finished came to, beside the last times before it.
     public func recap(of session: PerformedSession, library: [Activity]) throws -> Recap {
         let efforts = try self.efforts(in: session)
@@ -345,12 +350,28 @@ public actor Core {
     /// What starting `workout` asks for: your plan's session as it stands, else the blocks it was planned with, else each
     /// exercise as you did it. Weights are your last ones here.
     public func session(for workout: KnownWorkout, in book: Book) throws -> PlannedSession {
-        if case .planned(let id) = workout.kind, let planned = book.plannedSession(id) { return planned }
-        guard case .done(let id) = workout.kind, let asked = book.sessions.first(where: { $0.id == id })?.plannedSessionId,
-              let planned: PlannedSession = try list("planned_session", ["id": .string(asked)]).first else {
-            return try self.workout(of: workout.activityIds, name: workout.name, in: book)
+        switch workout.kind {
+        case .planned(let id):
+            if let planned = book.plannedSession(id) { return planned }
+        case .starter(let id):
+            if let starter = Starter.all.first(where: { $0.id == id }) {
+                return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: workout.name,
+                                                                             blocks: try weighted(starter.blocks, in: book)))
+            }
+        case .done(let id):
+            if let asked = book.sessions.first(where: { $0.id == id })?.plannedSessionId,
+               let planned: PlannedSession = try list("planned_session", ["id": .string(asked)]).first {
+                return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: workout.name, metrics: planned.metrics,
+                                                                             blocks: try weighted(planned.blocks, in: book),
+                                                                             notes: planned.notes))
+            }
         }
-        var blocks = planned.blocks
+        return try self.workout(of: workout.activityIds, name: workout.name, in: book)
+    }
+
+    /// `blocks` with your last weights here.
+    private func weighted(_ blocks: [Block], in book: Book) throws -> [Block] {
+        var blocks = blocks
         for b in blocks.indices {
             for e in blocks[b].efforts.indices where blocks[b].efforts[e].warmup != true {
                 var metrics = blocks[b].efforts[e].metrics ?? [:]
@@ -358,8 +379,7 @@ public actor Core {
                 blocks[b].efforts[e].metrics = metrics
             }
         }
-        return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: workout.name, metrics: planned.metrics,
-                                                                     blocks: blocks, notes: planned.notes))
+        return blocks
     }
 
     /// The working sets of the last time you did `activityId` where you are.

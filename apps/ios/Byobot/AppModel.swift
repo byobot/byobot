@@ -147,7 +147,7 @@ final class AppModel {
         serverAccount = nil
         givenServerName = nil
         hasLogbook = false
-        for key in ["serverAddress", StrengthOrCardio.key, Lookback.key] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in ["serverAddress", Lookback.key] { UserDefaults.standard.removeObject(forKey: key) }
         for name in [Self.directory, Self.demoDirectory] {
             if let dir = Self.url(name) { try? FileManager.default.removeItem(at: dir) }
         }
@@ -624,6 +624,11 @@ final class AppModel {
         try? await core?.workouts(in: book)
     }
 
+    /// What Today offers with nothing planned.
+    func cards() async -> [StartCard]? {
+        try? await core?.cards(in: book)
+    }
+
     /// What starting `workout` asks for.
     func session(for workout: KnownWorkout) async -> PlannedSession? {
         try? await core?.session(for: workout, in: book)
@@ -634,8 +639,9 @@ final class AppModel {
         try? await core?.workout(of: activities, in: book)
     }
 
-    /// Save a workout in no plan, to change it before you start it.
+    /// Save a workout in no plan, to change it before you start it. One that's saved stays as it is.
     func saveDraft(_ workout: PlannedSession) async -> PlannedSession? {
+        guard workout.id.isEmpty else { return workout }
         guard let draft = try? await core?.saveDraft(workout, in: book) else { return nil }
         await refresh()
         return draft
