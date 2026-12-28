@@ -8,17 +8,7 @@ struct PlansView: View {
     let open: (String) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.m) {
-                PlansList(open: open)
-            }
-            .padding(.horizontal, Space.page)
-            .padding(.bottom, Space.xl)
-        }
-        .background(Style.background)
-        .navigationTitle("Plans")
-        .navigationBarTitleDisplayMode(.large)
-        .undoToast()
+        TitledPage(title: "Plans") { PlansList(open: open) }.undoToast()
     }
 }
 
