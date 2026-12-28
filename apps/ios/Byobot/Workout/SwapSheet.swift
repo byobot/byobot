@@ -41,7 +41,7 @@ struct Swapping: Identifiable {
 /// What to do instead: exercises that work the same muscles, ones you have the equipment for first, or other cardio, and
 /// the way back to the plan.
 struct SwapSheet: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let item: Swapping
     let plannedId: String

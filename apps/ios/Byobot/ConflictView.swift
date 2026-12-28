@@ -6,7 +6,7 @@ import ByobotKit
 import SwiftUI
 
 struct ConflictView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let conflict: Conflict
 

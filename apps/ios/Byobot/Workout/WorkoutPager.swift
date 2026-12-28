@@ -27,7 +27,7 @@ final class PagerSelection: ObservableObject {
 struct WorkoutPager: View {
     static let finishPage = "finish"
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     let selection: PagerSelection
     @Binding var warmupSkipped: Bool
@@ -77,7 +77,7 @@ struct WorkoutPager: View {
 
 /// The count, the clock and the heart rate, redrawn when the page changes. The last page has a picture to share instead.
 private struct PagerTopBar: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     @ObservedObject var selection: PagerSelection
     let overview: () -> Void
@@ -212,7 +212,7 @@ private func pagerName(_ id: String, in workout: Workout) -> String {
 
 /// The paging scroll itself. Scroll position stays local so a swipe does not rewrite the chrome until the page rests.
 private struct WorkoutPageStack: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     @ObservedObject var selection: PagerSelection
     let height: CGFloat
@@ -347,7 +347,7 @@ private struct PageTops: PreferenceKey {
 
 /// The cardio under way, on every other page: its step's clock or its rest's, and a tap back to it.
 private struct CardioBar: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let plan: CardioPlan
     let step: CardioStep
     let open: () -> Void

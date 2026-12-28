@@ -12,7 +12,7 @@ enum PlanPage: Hashable {
 
 /// The plan you follow, each day of its week and the sets it comes to.
 struct PlanTab: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var path: [PlanPage] = []
 
     var body: some View {
@@ -72,7 +72,7 @@ struct PlanTab: View {
 
 /// `5 days · 51 sets · 2 cardio days` under a plan's name.
 struct PlanSize: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let plan: Plan
 
     var body: some View {
@@ -85,7 +85,7 @@ struct PlanSize: View {
 
 /// A plan's week: each day with its workout, one to add, and the body with the sets a week.
 struct PlanWeek: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let plan: Plan
     let open: (PlanPlace) -> Void
     @State private var adding = false
@@ -170,7 +170,7 @@ private struct PlanDayRow: View {
 
 /// The tab before a first plan.
 private struct NoPlan: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var naming = false
 
     var body: some View {

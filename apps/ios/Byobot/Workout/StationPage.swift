@@ -23,7 +23,7 @@ struct StationPage: View {
 
 /// An exercise's sets, or a superset's rounds, with the set you're on as a card to type or nudge and log.
 private struct ExercisePage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(EffortScale.storageKey) private var scale = EffortScale.feel
     let workout: Workout
     let station: Station
@@ -647,7 +647,7 @@ private struct RoundRow: View {
 
 /// The rest between sets, as a row in the page's list.
 private struct RestPillRow: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         if let rest = model.rest {

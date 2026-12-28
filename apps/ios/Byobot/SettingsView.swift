@@ -8,7 +8,7 @@ import SwiftUI
 struct SettingsView: View {
     private static let privacy = URL(string: "https://docs.byobot.app/privacy.html")!
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         SettingsPage(title: "Settings") {
@@ -105,7 +105,7 @@ struct SettingsPage<Content: View>: View {
 
 /// What waits for you: two versions to pick from, an erase to allow, a sign-in key that someone replaced.
 private struct NoticesSection: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         if let replaced = model.serverAccount?.keyReplacedAt {

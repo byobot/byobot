@@ -7,63 +7,64 @@ import BackgroundTasks
 import ByobotGlance
 import ByobotKit
 import Foundation
+import Observation
 import SwiftUI
 import UIKit
 
-@MainActor
-final class AppModel: ObservableObject {
+@MainActor @Observable
+final class AppModel {
     /// One for the app and for the Lock Screen's buttons, which can run it with no window open.
     static let shared = AppModel()
 
-    @Published private(set) var book = Book()
-    @Published private(set) var ready = false
+    private(set) var book = Book()
+    private(set) var ready = false
     /// Sample data in a store of its own, such as for App Review.
-    @Published private(set) var demo = false
-    @Published var message: String?
+    private(set) var demo = false
+    var message: String?
     /// The rest between sets, counting down. End it with `endRest`.
-    @Published private(set) var rest: Countdown?
+    private(set) var rest: Countdown?
     /// What you typed or nudged for each set not done yet, by slot id.
-    @Published var drafts: [String: Metrics] = [:]
+    var drafts: [String: Metrics] = [:]
     /// Counts each set and drill finished, so the page can cheer it.
-    @Published private(set) var finishes = 0
+    private(set) var finishes = 0
     /// Something just taken out, with the change to take back to bring it back.
-    @Published var undoable: Undoable?
+    var undoable: Undoable?
     /// When the set you do next began: the end of the last rest or set, or when you came to its page if later.
     private var setBegan: Date?
     private var arrived: Date?
     /// An interval block or a hold running on the clock.
-    @Published var clock: RunningClock?
+    var clock: RunningClock?
     /// The cardio step on the clock.
-    @Published private(set) var cardioClock: CardioClock?
+    private(set) var cardioClock: CardioClock?
     private var clockPhase: Int?
     /// Clock slots already sent to be logged, so a tick doesn't log one twice.
     private var clockLogged: Set<String> = []
     /// Apple Health has types byobot reads that you haven't been asked about yet.
-    @Published var healthNeedsAccess = false
+    var healthNeedsAccess = false
     var healthEnabled: Bool { book.health.enabled }
     /// The server you're signed in to.
-    @Published private(set) var server: URL?
+    private(set) var server: URL?
     /// The name your server was given.
-    @Published private(set) var givenServerName: String?
+    private(set) var givenServerName: String?
     /// What your server is called: the name it was given, or else its host.
     var serverName: String { givenServerName ?? server?.host() ?? "your server" }
     /// This phone holds your server's logbook, so you can log: true from the first sync after signing in.
-    @Published private(set) var hasLogbook = false
-    @Published private(set) var syncedAt: String?
-    @Published private(set) var syncProblem: String?
+    private(set) var hasLogbook = false
+    private(set) var syncedAt: String?
+    private(set) var syncProblem: String?
     /// An invite that was opened, for the first screen to take.
-    @Published var opened: Invite?
+    var opened: Invite?
     /// The same, while you're signed in: it waits for your yes to sign out first.
-    @Published var openedSignedIn: Invite?
+    var openedSignedIn: Invite?
     /// Someone joining from an invite, until they go on to Today.
-    @Published var joining: Joining?
+    var joining: Joining?
     /// Your account as your server sees it, read after each sync.
-    @Published private(set) var serverAccount: AccountStatus?
+    private(set) var serverAccount: AccountStatus?
     var syncing: Bool { syncRun != nil }
     /// How much of what this phone holds your server erased, waiting for your yes.
-    @Published private(set) var erasing: UInt64?
+    private(set) var erasing: UInt64?
     /// Ask about it now.
-    @Published var asksToErase = false
+    var asksToErase = false
     /// How much you said yes to, for the next sync.
     private var mayErase: UInt64 = 0
 
@@ -78,7 +79,7 @@ final class AppModel: ObservableObject {
     private var readingHealth = false
     private var opening: Task<Void, Never>?
     private let signedIn: SignedIn
-    @Published private var syncRun: Task<Void, Never>?
+    private var syncRun: Task<Void, Never>?
     private var syncAgain = false
     private var syncSoon: Task<Void, Never>?
     private let origin = Origin(app: "byobot_ios", version: AppModel.version, device: UIDevice.current.name)

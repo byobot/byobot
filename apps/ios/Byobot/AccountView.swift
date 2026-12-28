@@ -6,7 +6,7 @@ import UIKit
 
 /// The server this phone keeps in step with, who can open your logbook, and taking it elsewhere.
 struct AccountView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.openURL) private var openURL
     @State private var export: URL?
     @State private var leaving: UInt64?

@@ -5,7 +5,7 @@ import SwiftUI
 
 /// How the AI you already use reaches your logbook.
 struct ConnectAIView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
 

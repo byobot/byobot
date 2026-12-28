@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A workout of a plan, for every week: its days, its exercises to change without weights, and the body with its sets.
 struct PlanWorkoutView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let place: PlanPlace
     /// Shows a copy just made in its place.

@@ -32,7 +32,7 @@ struct StrengthOrCardio: View {
 /// Your plan's coming workouts, then the ones you've done, in large type under `header`, with a search over them and
 /// Build your own at the bottom.
 struct Chooser<Header: View>: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.navigate) private var navigate
     @Environment(\.dynamicTypeSize) private var typeSize
     var aboveTabBar = false
@@ -159,7 +159,7 @@ private struct KnownWorkoutRow: View {
 
 /// The Add sheet, to pick everything in a workout of your own at once.
 private struct BuildSheet: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.navigate) private var navigate
     let cardio: Bool
 

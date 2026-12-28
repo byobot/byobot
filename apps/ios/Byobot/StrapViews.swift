@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Pick the strap to read during a workout, and see that it's on.
 struct StrapView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @EnvironmentObject var strap: Strap
 
     var body: some View {
