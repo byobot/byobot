@@ -25,7 +25,7 @@ private struct FinishPop<T: Equatable>: View {
             .overlay {
                 Image(systemName: "checkmark").font(.system(size: 44, weight: .bold)).foregroundStyle(.white)
             }
-            .keyframeAnimator(initialValue: Pop(), trigger: trigger) { content, pop in
+            .keyframeAnimator(initialValue: Pop(), trigger: trigger) { [reduceMotion] content, pop in
                 content.scaleEffect(reduceMotion ? 1 : pop.scale).opacity(pop.opacity)
             } keyframes: { _ in
                 KeyframeTrack(\.scale) {

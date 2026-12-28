@@ -185,6 +185,17 @@ jobs:
       - name: Generate the Xcode project
         working-directory: apps/ios
         run: xcodegen generate
+      # The newest Xcode warns of more. The tests stay on the last one whose iOS GitHub's Macs can simulate.
+      - name: The app as it's archived, with no warnings
+        working-directory: apps/ios
+        shell: bash
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+        run: |
+          xcodebuild archive -project Byobot.xcodeproj -scheme Byobot -destination generic/platform=iOS \
+            -derivedDataPath "$RUNNER_TEMP/archive" -archivePath "$RUNNER_TEMP/Byobot" CODE_SIGNING_ALLOWED=NO |
+            tee "$RUNNER_TEMP/archive.log"
+          ! grep "warning:" "$RUNNER_TEMP/archive.log"
       # Before the simulator starts, so the two don't share the Mac's three cores.
       - name: The app and its tests
         working-directory: apps/ios
