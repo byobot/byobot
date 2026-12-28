@@ -50,8 +50,8 @@ final class AppModel {
     private(set) var username: String?
     /// The name your server was given.
     private(set) var givenServerName: String?
-    /// What your server is called: the name it was given, or else its host.
-    var serverName: String { givenServerName ?? server?.host() ?? "your server" }
+    /// What your server is called in a sentence. Its address is only where you need it, to connect an AI.
+    var serverName: String { givenServerName ?? "your server" }
     /// This phone holds your server's logbook, so you can log: true from the first sync after signing in.
     private(set) var hasLogbook = false
     private(set) var syncedAt: String?
@@ -480,7 +480,7 @@ final class AppModel {
         }
     }
 
-    /// As your server's admin, name it. An empty name leaves it known by its address.
+    /// As your server's admin, name it. An empty name takes it away.
     func renameServer(_ name: String) async {
         do {
             try await withServer { try await $0.rename(name) }

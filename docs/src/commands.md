@@ -74,7 +74,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | Command | What it does | For agents |
 |---|---|---|
 | `byobot host` | Serve each named profile as an account. | — |
-| `byobot server name` | Name the server. The app shows the name in place of its address. | — |
+| `byobot server name` | Name the server. The app uses the name where it says "your server". | — |
 | `byobot server notice_key` | Make the key that reads people's email addresses and the lock that seals them. | — |
 | `byobot server notice` | Email everyone on the server, such as about a break-in. | — |
 | `byobot account invite` | Make a link that lets someone new join. | — |
