@@ -7,20 +7,28 @@ import SwiftUI
 /// change it, and each exercise and cardio, with supersets grouped.
 struct WorkoutCard: View {
     let workout: Workout
-    var title: (when: String, name: String)?
+    var title: (when: String?, name: String)?
     let change: () -> Void
 
     var body: some View {
         Card {
             if let title {
-                HStack {
-                    Text(title.when).label().foregroundStyle(Style.tertiary)
-                    Spacer()
-                    changeButton
+                if let when = title.when {
+                    HStack {
+                        Text(when).label().foregroundStyle(Style.tertiary)
+                        Spacer()
+                        changeButton
+                    }
                 }
-                Text(title.name).font(.cardTitle).foregroundStyle(Style.text)
-                    .padding(.top, 6)
-                    .identifier(.todaySessionName)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title.name).font(.cardTitle).foregroundStyle(Style.text)
+                        .identifier(.todaySessionName)
+                    if title.when == nil {
+                        Spacer()
+                        changeButton
+                    }
+                }
+                .padding(.top, title.when == nil ? 0 : 6)
                 size.padding(.top, 2)
             } else {
                 HStack {
@@ -43,6 +51,7 @@ struct WorkoutCard: View {
                     row(only, grouped: false)
                 }
             }
+            Spacer(minLength: 0)
         }
     }
 
