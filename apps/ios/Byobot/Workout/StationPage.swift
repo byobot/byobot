@@ -696,14 +696,7 @@ private struct ClockPill: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 112)
-                .background(alignment: .leading) {
-                    GeometryReader { box in
-                        Rectangle().fill(Style.drain).frame(width: box.size.width * left)
-                            .animation(.linear(duration: 0.25), value: left)
-                    }
-                }
-                .background(Style.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .draining(left)
                 .accessibilityElement(children: .contain)
                 .identifier(.workoutClock)
             }
