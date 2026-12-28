@@ -275,7 +275,7 @@ fn a_replica_holding_the_relog_but_not_the_erase_matches_the_model() {
     assert_eq!(w.expected("phone")["erased"], json!([key("effort", "e1")]));
 }
 
-const PLANNED: [&str; 3] = ["barbell_back_squat", "ab_wheel", "assisted_dip"];
+const PLANNED: [&str; 3] = ["barbell_back_squat", "ab_wheel_rollout", "assisted_dip"];
 
 /// A planned session of blocks of (activity, given id) efforts.
 fn planned(blocks: &[Vec<(usize, Option<String>)>]) -> Value {
