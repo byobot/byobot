@@ -101,6 +101,20 @@ final class ProgressTests: XCTestCase {
         }
     }
 
+    func testIntervalsByTimeReadAsTheirCountAndTime() throws {
+        let kind = try JSONDecoder().decode(CardioKind.self, from: Data("""
+        {"activity_id": "treadmill_run", "timed": true, "measure": "duration", "workouts": 1, "last_on": "2026-12-27",
+         "current": true, "now": 960, "times": [{"workout_id": "w", "started_at": "2026-12-27T10:00:00-05:00", "value": 960, "count": 4}]}
+        """.utf8))
+        XCTAssertEqual(kind.id, "treadmill_run intervals")
+        XCTAssertEqual(kind.title(among: [kind], in: Book()), "Treadmill_run intervals")
+        XCTAssertEqual(kind.value(in: .miles).number, "16 min")
+        let workout = try JSONDecoder().decode(CardioWorkout.self, from: Data("""
+        {"id": "w", "started_at": "2026-12-27T10:00:00-05:00", "duration": 1920, "intervals": {"count": 4, "duration": 240}}
+        """.utf8))
+        XCTAssertEqual(workout.size(in: .miles).main, "4 × 4:00")
+    }
+
     func testARunLoggedWithNoDistanceTakesOne() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await run("Run", [["duration": .exact(1800, unit: "s")]], in: core)
