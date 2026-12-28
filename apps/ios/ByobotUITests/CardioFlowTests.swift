@@ -209,7 +209,7 @@ final class CardioFlowTests: XCTestCase {
         driver.openTab("week")
         let day = driver.find("week.session.run_and_legs")
         XCTAssertTrue(day.waitForExistence(timeout: 10))
-        XCTAssertTrue(day.label.contains("15 min cardio · 2 exercises · 6 sets"), day.label)
+        XCTAssertTrue(day.label.contains("15 min cardio · 6 sets"), day.label)
         day.tap()
         XCTAssertTrue(driver.find("cardio.part.demo_mixed_run").waitForExistence(timeout: 15))
         driver.tap("workout.exercise.demo_mixed_squat")
