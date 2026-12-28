@@ -220,7 +220,6 @@ private struct UpcomingList: View {
                 if let rest = step.rest {
                     Text("\(CardioFormat.clock(rest)) rest").font(.caption).foregroundStyle(Style.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, Space.m)
                 }
             }
         }

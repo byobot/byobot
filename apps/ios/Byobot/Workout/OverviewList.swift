@@ -109,15 +109,18 @@ extension OverviewRow {
     }
 }
 
-/// The pink row at the end of a card that adds to it, such as Add exercise.
+/// The pink row at the end of a card or a list that adds to it, such as Add exercise.
 struct AddRow: View {
     let title: String
+    /// It is on the page and not in a card, under rows of the same kind.
+    var atEdge = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.m) {
-                Image(systemName: "plus").font(.system(size: 15, weight: .bold)).frame(width: 30)
+                Image(systemName: "plus").font(.system(size: 15, weight: .bold))
+                    .frame(width: atEdge ? 18 : 30, alignment: atEdge ? .leading : .center)
                 Text(title).font(.body.weight(.medium))
                 Spacer(minLength: 0)
             }
