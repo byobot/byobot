@@ -284,6 +284,24 @@ fn an_agent_changes_a_run_s_pace_heart_rate_and_intervals() {
 }
 
 #[test]
+fn a_part_becomes_the_warmup_or_the_work_itself() {
+    let mut gym = Gym::intervals();
+    gym.start();
+    gym.run(&coach(), "workout change", json!({"id": "repeats", "rounds": 1, "warmup": true}));
+    let now = gym.now();
+    assert_eq!(effort(&now, "repeat")["warmup"], true);
+    let change = &now["changes"][0];
+    let rounds = json!({"from": 6, "to": 1});
+    let targeted =
+        json!([{"id": "repeats", "rounds": rounds}, {"id": "repeat", "warmup": {"from": false, "to": true}}]);
+    assert_eq!((&change["targeted"], &change["edited"]), (&targeted, &json!(false)));
+    let why = gym.refused("workout change", json!({"id": "repeat", "warmup": true}));
+    assert_eq!(why, "that changes nothing in repeat");
+    gym.run(&me(), "workout change", json!({"id": "repeat", "warmup": false}));
+    assert!(effort(&gym.now(), "repeat").get("warmup").is_none(), "the record has it only when it's true");
+}
+
+#[test]
 fn a_null_removes_a_target_and_a_superset_s_rounds_are_set_on_its_block() {
     let mut gym = Gym::new();
     gym.start();
@@ -313,7 +331,7 @@ fn a_change_that_says_nothing_new_or_names_nothing_is_refused() {
     let mut gym = Gym::new();
     assert_eq!(gym.refused("workout change", json!({"id": "squat", "rounds": 2})), "no workout is in progress");
     gym.start();
-    assert_eq!(gym.refused("workout change", json!({"id": "squat"})), "give targets, rounds or notes");
+    assert_eq!(gym.refused("workout change", json!({"id": "squat"})), "give targets, rounds, warmup or notes");
     assert_eq!(gym.refused("workout change", json!({"id": "squat", "rounds": 3})), "that changes nothing in squat");
     let same = json!({"id": "squat_1", "targets": {"reps": {"value": 5}}});
     assert_eq!(gym.refused("workout change", same), "that changes nothing in squat_1");
