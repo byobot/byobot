@@ -33,8 +33,7 @@ struct RecapView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(name).label().foregroundStyle(Style.tertiary)
-                    Text(comparison.map { finished ? $0.finished : $0.soFar } ?? "Nothing logged yet.")
-                        .font(.system(size: 32, weight: .bold)).foregroundStyle(Style.text)
+                    EdgeText(comparison.map { finished ? $0.finished : $0.soFar } ?? "Nothing logged yet.", .points(32))
                         .minimumScaleFactor(0.8)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)

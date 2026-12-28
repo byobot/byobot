@@ -51,7 +51,7 @@ struct WarmupPage: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("00").font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Style.tertiary)
-                Text("Warmup").font(.system(size: 30, weight: .bold)).foregroundStyle(Style.text)
+                EdgeText("Warmup", .points(30))
                     .identifier(.workoutPageTitle)
                 Text(subtitle).foregroundStyle(Style.secondary)
             }
