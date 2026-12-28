@@ -9,8 +9,6 @@ extension View {
                           change: @escaping () -> Void) -> some View {
         sheet(isPresented: isPresented) {
             SaveChangesSheet(name: name, changes: changes, justToday: justToday, change: change)
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Style.surface)
                 .byobotStyle()
         }
     }

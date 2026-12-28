@@ -81,10 +81,7 @@ struct NumberPad: View {
             }
         }
         .padding(.horizontal, Space.l)
-        .padding(.top, Space.l)
-        .background(Style.surface)
-        .presentationDetents([.height(380)])
-        .presentationDragIndicator(.visible)
+        .fittedSheet()
     }
 
     private func press(_ key: String) {

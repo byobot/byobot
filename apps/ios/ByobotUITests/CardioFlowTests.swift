@@ -12,7 +12,7 @@ final class CardioFlowTests: XCTestCase {
         driver = try AppDriver(self)
     }
 
-    func testATrackSessionFromWarmupToTheFinish() {
+    func testATrackSessionFromWarmupToTheFinish() throws {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
@@ -25,6 +25,8 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("cardio.part.demo_track_800s")
         driver.shot("10 cardio overview")
         driver.tap("workout.planned.demo_track_800s_intervals")
+        try driver.assertKeypadIsWhole()
+        driver.shot("10 cardio overview, typing a number")
         driver.tap("keypad.key.5")
         driver.tap("keypad.done")
         let fewer = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "5 × 800 m"),
