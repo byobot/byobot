@@ -46,7 +46,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(named.filter { book.activity($0) == nil }, [], "every activity is in the library")
         let track = try XCTUnwrap(book.plannedSessions(on: LocalDate.week()).first { $0.name == "Track 800s" })
         let plan = try XCTUnwrap(book.workout(track).cardio.first)
-        XCTAssertEqual(plan.parts.map(\.name), ["Warmup", "6 × 800 m", "Cool-down"])
+        XCTAssertEqual(plan.parts.map(\.name), ["Warmup", "6 × 800 m", "Cooldown"])
     }
 
     func testAPastWorkoutSaysWhatItCameTo() async throws {

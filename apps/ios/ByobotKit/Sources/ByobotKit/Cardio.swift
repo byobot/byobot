@@ -58,7 +58,7 @@ public struct CardioPlan: Sendable {
         }
     }
 
-    /// Steps grouped as the plan's blocks are, for the overview: a warmup, `6 × 800 m`, a cool-down.
+    /// Steps grouped as the plan's blocks are, for the overview: a warmup, `6 × 800 m`, a cooldown.
     public var parts: [CardioPart] {
         var out: [CardioPart] = []
         for step in steps {
@@ -176,7 +176,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     public var caption: String {
         switch kind {
         case .warmup: return "WARMUP"
-        case .coolDown: return "COOL-DOWN"
+        case .coolDown: return "COOLDOWN"
         case .steady: return name.uppercased()
         case .interval(let n, let of):
             let base = "INTERVAL \(n) OF \(of)"
@@ -201,7 +201,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     public var title: String {
         switch kind {
         case .warmup: return "Warmup"
-        case .coolDown: return "Cool-down"
+        case .coolDown: return "Cooldown"
         case .steady: return name
         case .interval(let n, _): return "Interval \(n)"
         }
@@ -252,7 +252,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     public var endLabel: String {
         switch kind {
         case .warmup: return "Skip warmup"
-        case .coolDown: return "Skip cool-down"
+        case .coolDown: return "Skip cooldown"
         case .interval(let n, _): return "End interval \(n)"
         case .steady: return "End " + (name.split(separator: " ").last.map(String.init)?.lowercased() ?? "step")
         }

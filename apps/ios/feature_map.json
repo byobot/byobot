@@ -320,7 +320,7 @@
         "In the overview, set the intervals to 12 and tap workout.start.",
         "End a step with cardio.end and skip its rest: cardio.caption keeps its place and the earlier cardio.finished.<id> leaves at the top.",
         "Swipe down: the first cardio.finished.<id> is back. End the step and the list returns to cardio.caption.",
-        "With the cool-down on screen, each step's cardio.caption is lower than the one before."
+        "With the cooldown on screen, each step's cardio.caption is lower than the one before."
       ],
       "identifiers": ["cardio.part", "workout.planned", "workout.start", "cardio.caption", "cardio.end", "workout.rest_skip", "cardio.finished", "cardio.upcoming"]
     },

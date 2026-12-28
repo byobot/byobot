@@ -11,7 +11,7 @@ public struct Station: Identifiable, Equatable, Sendable {
     /// Its first block's. Sets done before a swap have a page of their own, so theirs says what they were done as too.
     public var id: String
     /// Its blocks in order. An exercise can run across several, such as its warmup sets and then its working sets, and
-    /// so can cardio, such as a warmup, intervals and a cool-down.
+    /// so can cardio, such as a warmup, intervals and a cooldown.
     public var blocks: [Block]
     /// Every set in the order you do them.
     public var slots: [Slot]

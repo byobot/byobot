@@ -50,7 +50,7 @@ enum Adding: String, Identifiable {
     private static func cardioLeft(_ workout: Workout) -> CardioPlan? { workout.cardio.first { $0.current != nil } }
 
     /// Add what you picked: an exercise of three sets or 20 minutes of cardio at the end, a drill to the warmup, a part
-    /// to the cardio. A workout of only cardio still ends with its cool-down.
+    /// to the cardio. A workout of only cardio still ends with its cooldown.
     @MainActor
     func pick(_ item: AddSheet.Item, _ workout: Workout, _ model: AppModel) {
         let planned = workout.session.id
@@ -90,11 +90,11 @@ private extension CardioPlan {
         main.slot.effort.metrics?.filter { ["pace", "incline", "heart_rate"].contains($0.key) } ?? [:]
     }
 
-    /// Where among its parts one goes to come before a cool-down not begun, else the end.
+    /// Where among its parts one goes to come before a cooldown not begun, else the end.
     var beforeCoolDown: Int { parts.firstIndex { $0.steps[0].kind == .coolDown && !$0.started } ?? parts.count }
 }
 
-/// A part that cardio can have one of: a warmup, intervals or a cool-down.
+/// A part that cardio can have one of: a warmup, intervals or a cooldown.
 private enum CardioAddition: String, CaseIterable, Hashable {
     case warmup, intervals, coolDown = "cool_down"
 
@@ -114,7 +114,7 @@ private enum CardioAddition: String, CaseIterable, Hashable {
             .map { AddSheet.Item(id: $0.rawValue, name: $0.title, detail: $0.detail(plan)) }
     }
 
-    /// Where it goes among the parts: the warmup first, the cool-down last, intervals before the cool-down.
+    /// Where it goes among the parts: the warmup first, the cooldown last, intervals before the cooldown.
     func position(in plan: CardioPlan) -> Int {
         switch self {
         case .warmup: 0
@@ -127,7 +127,7 @@ private enum CardioAddition: String, CaseIterable, Hashable {
         switch self {
         case .warmup: "Warmup"
         case .intervals: "Intervals"
-        case .coolDown: "Cool-down"
+        case .coolDown: "Cooldown"
         }
     }
 
