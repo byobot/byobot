@@ -67,6 +67,7 @@ struct InviteView: View {
         }
         .background(Style.surface)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Style.line, lineWidth: 1) }
     }
 
     @ViewBuilder private func lists(_ invites: Invites) -> some View {
