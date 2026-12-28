@@ -125,7 +125,7 @@
     },
     {
       "id": "settings",
-      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. The gym you train at is a card near the top that opens Gyms. Appearance, Body map and Effort are picked in place. Connections has a page each for Apple Health, WHOOP if the server offers it, your AI, the heart rate strap, and Phones and apps. The server's row opens Account. On the sample, settings.leave_demo is at the top and Connections and Account are gone. Conflicts, an erase that waits and a replaced sign-in key show above the gym.",
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. The gym you train at is a card near the top that opens Gyms. Appearance, Body map and Effort are picked in place. Connections has a page each for Apple Health, WHOOP if the server offers it, your AI, the heart rate strap, and Phones and apps. The row with your username opens Account. On the sample, settings.leave_demo is at the top and Connections and Account are gone. Conflicts, an erase that waits and a replaced sign-in key show above the gym.",
       "identifiers": ["settings.open", "settings.gyms", "settings.appearance", "settings.figure", "settings.effort_scale", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.erasing", "settings.key_replaced", "settings.health", "settings.whoop", "settings.ai", "settings.strap", "settings.apps", "settings.account", "settings.privacy"]
     },
     {
@@ -160,8 +160,8 @@
     },
     {
       "id": "account",
-      "entry": "The server's row in Settings: Sync now, what the app calls you and your email address, the sign-in key, your logbook's export and the server's copy, Invite someone and Rename server for the server's admin, Sign out and Delete account. New sign-in key, Lock everyone out and Restart the server's copy ask for Face ID first.",
-      "identifiers": ["account.server", "account.address", "account.sync", "account.problem", "account.new_key", "account.lock_out", "account.lock_out_confirm", "account.export", "account.export_unsent", "account.start_over", "account.start_over_confirm", "account.start_over_leaving", "account.called", "account.called_name", "account.called_confirm", "account.email", "account.sign_in", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
+      "entry": "The row with your username in Settings: the username, what the app calls you and your email address, Sync now, the sign-in key, your logbook's export and the server's copy, Invite someone and Server name for the server's admin, Sign out and Delete account. New sign-in key, Lock everyone out and Restart the server's copy ask for Face ID first.",
+      "identifiers": ["account.username", "account.sync", "account.problem", "account.new_key", "account.lock_out", "account.lock_out_confirm", "account.export", "account.export_unsent", "account.start_over", "account.start_over_confirm", "account.start_over_leaving", "account.called", "account.called_name", "account.called_confirm", "account.email", "account.sign_in", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
     },
     {
       "id": "erase",
@@ -519,9 +519,9 @@
         "Tap settings.open, then settings.account and account.sync. Go back.",
         "Tap settings.whoop, then whoop.connect: the server's WHOOP page opens in Safari. Come back to the app and to Settings.",
         "Tap settings.account, then account.invite. Tap invite.copy: the invite waits among invite.open. Tap its invite.cancel, then go back.",
-        "Tap account.rename_server, type Example home and tap account.rename_server_confirm: account.server shows the name and account.address the address."
+        "Tap account.rename_server, type Example home and tap account.rename_server_confirm: account.rename_server shows the name."
       ],
-      "identifiers": ["welcome.sign_in", "sign_in.address", "sign_in.username", "sign_in.key", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "finish.anyway", "save_changes.once", "settings.open", "settings.account", "account.sync", "settings.whoop", "whoop.connect", "account.invite", "invite.copy", "invite.open", "invite.cancel", "account.rename_server", "account.rename_server_confirm", "account.server", "account.address"]
+      "identifiers": ["welcome.sign_in", "sign_in.address", "sign_in.username", "sign_in.key", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "finish.anyway", "save_changes.once", "settings.open", "settings.account", "account.sync", "settings.whoop", "whoop.connect", "account.invite", "invite.copy", "invite.open", "invite.cancel", "account.rename_server", "account.rename_server_confirm"]
     },
     {
       "id": "join",

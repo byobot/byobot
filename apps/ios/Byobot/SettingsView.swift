@@ -70,7 +70,7 @@ struct SettingsView: View {
                 AccountView()
             } label: {
                 if model.server != nil {
-                    LabeledContent(model.serverName) {
+                    LabeledContent(model.username ?? "Signed in") {
                         if model.syncProblem != nil {
                             Text("Can't sync").foregroundStyle(Style.danger)
                         } else {
