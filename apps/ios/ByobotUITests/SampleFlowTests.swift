@@ -275,6 +275,8 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("recap.item.barbell_back_squat").label.contains("80 kg × 5, 5, 5"),
                       driver.find("recap.item.barbell_back_squat").label)
         driver.shot("80 finish page")
+        let beside = CGRect(x: 1, y: driver.find("workout.overview").frame.maxY + 40, width: 16, height: 100)
+        XCTAssertTrue(try Pixels(beside).isPlain, "the story is on a card, not across the page")
         RunLoop.current.run(until: Date().addingTimeInterval(5))
         driver.shot("81 finish page, later in its story")
         driver.app.swipeUp()

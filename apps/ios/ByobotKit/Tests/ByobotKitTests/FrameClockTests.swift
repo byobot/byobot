@@ -60,4 +60,13 @@ final class FrameClockTests: XCTestCase {
             }
         }
     }
+
+    func testASceneFillsItsCardWithWholePixels() {
+        for (width, scale) in [(335.0, 3.0), (353, 3), (362, 3), (380, 3), (400, 3), (374, 2), (335, 2)] {
+            let cell = SceneGrid.cell(filling: width, scale: scale)
+            XCTAssertEqual(cell * scale, (cell * scale).rounded(), accuracy: 1e-9)
+            XCTAssertGreaterThanOrEqual(cell * Double(SceneGrid.columns), width)
+            XCTAssertGreaterThan(width / cell, 124, "the turtle and what it lifts stay in view")
+        }
+    }
 }
