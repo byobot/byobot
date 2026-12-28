@@ -169,7 +169,7 @@ struct Question: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(Screens.small ? .title.bold() : .screenTitle).foregroundStyle(Style.text)
+        EdgeText(text, .style(Screens.small ? .title1 : .largeTitle))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             .identifier(.joinQuestion)

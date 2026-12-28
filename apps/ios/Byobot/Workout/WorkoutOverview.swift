@@ -221,9 +221,7 @@ private struct WorkoutClock: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(first == nil ? "Warmup" : "Workout").label().foregroundStyle(Style.tertiary)
-                    Text(Format.clock(context.date.timeIntervalSince(start)))
-                        .font(.system(size: 64, weight: .bold).monospacedDigit())
-                        .foregroundStyle(Style.text)
+                    EdgeText(Format.clock(context.date.timeIntervalSince(start)), .points(64))
                         .identifier(.workoutClockTotal)
                     if let first, !workout.onlyCardio {
                         Text("Warmup \(Format.clock(first.timeIntervalSince(start)))")

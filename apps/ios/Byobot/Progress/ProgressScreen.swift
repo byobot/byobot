@@ -91,7 +91,7 @@ struct ProgressPage<Content: View>: View {
             VStack(alignment: .leading, spacing: Space.m) {
                 VStack(alignment: .leading, spacing: 0) {
                     LookbackMenu()
-                    Text(title).font(.title.bold()).foregroundStyle(Style.text)
+                    EdgeText(title, .style(.title1))
                         .accessibilityAddTraits(.isHeader)
                         .identifier(.progressTitle)
                 }
