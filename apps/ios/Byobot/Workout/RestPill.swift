@@ -21,18 +21,26 @@ struct RestPill: View {
             }
             .padding(.top, 2)
             .frame(maxWidth: .infinity, minHeight: 84, maxHeight: fills ? .infinity : 84)
-            .background(alignment: .leading) {
-                GeometryReader { box in
-                    Rectangle().fill(Style.drain).frame(width: box.size.width * left)
-                        .animation(.linear(duration: 0.25), value: left)
-                }
-            }
-            .background(Style.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .draining(left)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Rest, \(Format.clock(rest.remaining(at: now))) left")
             .identifier(.workoutRest)
         }
+    }
+}
+
+extension View {
+    /// On a pill whose `color` empties from the right as `left` goes from 1 to 0, in an outline that stays.
+    func draining(_ left: Double, _ color: Color = Style.drain, radius: CGFloat = Radius.card) -> some View {
+        background(alignment: .leading) {
+            GeometryReader { box in
+                Rectangle().fill(color).frame(width: box.size.width * left)
+                    .animation(.linear(duration: 0.25), value: left)
+            }
+        }
+        .background(Style.surface)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .outlined(radius)
     }
 }
 

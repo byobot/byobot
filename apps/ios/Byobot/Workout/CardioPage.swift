@@ -238,6 +238,6 @@ private struct UpcomingList: View {
         }
         .padding(.horizontal, Space.m)
         .frame(height: 40)
-        .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Style.raised))
+        .outlined(Radius.control)
     }
 }

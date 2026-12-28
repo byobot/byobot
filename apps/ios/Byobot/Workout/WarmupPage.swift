@@ -107,6 +107,7 @@ struct WarmupPage: View {
         let on = running?.after == slot.id ? running : nil
         return TimelineView(.periodic(from: .now, by: 0.25)) { context in
             let now = context.date
+            let left = on.map { $0.seconds > 0 ? $0.remaining(at: now) / $0.seconds : 0 } ?? 1
             VStack(alignment: .leading, spacing: 14) {
                 Text("\(position(slot)) of \(station.slots.count)").label().foregroundStyle(Style.tertiary)
                 Text(workout.name(slot.activityId))
@@ -130,15 +131,7 @@ struct WarmupPage: View {
                         .identifier(.workoutTarget)
                         if on == nil { nudge(field, 1, slot) }
                     }
-                    .background(alignment: .leading) {
-                        GeometryReader { box in
-                            let left = on.map { $0.seconds > 0 ? $0.remaining(at: now) / $0.seconds : 0 } ?? 1
-                            Rectangle().fill(Style.raised).frame(width: box.size.width * left)
-                                .animation(.linear(duration: 0.25), value: left)
-                        }
-                    }
-                    .background(Style.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+                    .draining(left, Style.raised, radius: Radius.button)
                     Button {
                         press(slot)
                     } label: {
