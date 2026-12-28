@@ -45,7 +45,7 @@ struct CardioCards: View {
                 } last: {
                     if progress.workouts.count > Self.few {
                         AllRow(title: "All workouts", count: progress.workouts.count, id: .progressAllWorkouts) {
-                            AllWorkouts { RowCard(progress.workouts) { CardioWorkoutRow(workout: $0) } }
+                            TitledPage(title: "Workouts") { RowCard(progress.workouts) { CardioWorkoutRow(workout: $0) } }
                         }
                     }
                 }
@@ -104,20 +104,13 @@ private struct AllCardio: View {
     var body: some View {
         let kinds = progress?.kinds ?? []
         let current = kinds.filter(\.current), left = kinds.filter { !$0.current }
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.m) {
-                if !current.isEmpty { RowCard(current) { row($0, among: kinds) } }
-                if !left.isEmpty {
-                    SectionLabel("Not lately")
-                    RowCard(left) { row($0, among: kinds) }
-                }
+        TitledPage(title: "Cardio") {
+            if !current.isEmpty { RowCard(current) { row($0, among: kinds) } }
+            if !left.isEmpty {
+                SectionLabel("Not lately")
+                RowCard(left) { row($0, among: kinds) }
             }
-            .padding(.horizontal, Space.page)
-            .padding(.vertical, Space.m)
         }
-        .background(Style.background)
-        .navigationTitle("Cardio")
-        .navigationBarTitleDisplayMode(.large)
         .task(id: ProgressKey(model, lookback)) {
             guard let read = await model.cardio(over: lookback), !Task.isCancelled else { return }
             progress = read
