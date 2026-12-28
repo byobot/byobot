@@ -28,13 +28,17 @@ struct SharePicture: Transferable {
 
 private struct Poster: View {
     let picture: SharePicture
+    private let cell: CGFloat = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
-                if let frame = Reel(picture.comparison.scene)?.frames.last { SceneView.picture(frame) }
+                if let frame = Reel(picture.comparison.scene)?.frames.last {
+                    Image(decorative: frame, scale: 1).interpolation(.none).resizable()
+                        .frame(width: CGFloat(frame.width) * cell, height: CGFloat(frame.height) * cell)
+                }
             }
-            .frame(width: 390, height: SceneView.height)
+            .frame(width: 390, height: CGFloat(SceneGrid.rows) * cell)
             .clipped()
             .padding(.top, 44)
             VStack(alignment: .leading, spacing: 0) {
