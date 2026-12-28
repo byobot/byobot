@@ -73,8 +73,6 @@ struct NewWorkoutSheet: View {
         }
         .padding(.horizontal, Space.page)
         .fittedSheet()
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Style.surface)
         .onAppear { naming = true }
         .byobotStyle()
     }
@@ -106,8 +104,6 @@ struct DaysSheet: View {
         }
         .padding(.horizontal, Space.page)
         .fittedSheet()
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Style.surface)
         .byobotStyle()
     }
 }
