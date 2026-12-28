@@ -197,6 +197,14 @@ final class AppDriver: NSObject {
         test.add(shot)
     }
 
+    /// What's on screen, for CI to print when the run fails.
+    private func hierarchy() {
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "App UI hierarchy"
+        tree.lifetime = .keepAlways
+        test.add(tree)
+    }
+
     /// The element with `id` on screen. A workout's pages each hold their own, and only one page shows at a time.
     func showing(_ id: String, label: String? = nil, timeout: TimeInterval = 15) -> XCUIElement? {
         let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
@@ -209,6 +217,7 @@ final class AppDriver: NSObject {
             if let hit { return hit }
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         } while Date() < deadline
+        if timeout > 5 { hierarchy() }
         return nil
     }
 
