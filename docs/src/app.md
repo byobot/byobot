@@ -42,7 +42,7 @@ Settings opens from the gear at the top right of each tab. The card near the top
 
 ## The overview
 
-Tap a workout to open its overview. The warmup drills come first, then each exercise and each part of the cardio. Each exercise shows the weight to use. byobot works it out from [last time](how-it-works.md#your-plan), and an arrow marks one that goes up. Tap an exercise before you start to see its numbers and what you did last time. Tap a number to type a new one. The exercise's note is under its numbers. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Exercise** and **Drill** add more. All of this works before you start and during the workout.
+Tap a workout to open its overview. The warmup drills come first, then each exercise and the cardio. Each exercise shows the weight to use. byobot works it out from [last time](how-it-works.md#your-plan), and an arrow marks one that goes up. Tap an exercise before you start to see its numbers and what you did last time. Tap a number to type a new one. The exercise's note is under its numbers. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Exercise** and **Drill** add more. All of this works before you start and during the workout.
 
 **Start** begins the workout. The clock at the top starts with the warmup. A session of only cardio goes straight to its first step. A cardio-only session started from Today opens on that step, and the overview stays a tap away. The workout clock sits at the right of the top bar.
 
@@ -82,7 +82,9 @@ The step also shows on your Lock Screen and in the Dynamic Island. You can pause
 
 The app guides you and keeps time. It doesn't track distance or pace by GPS. Those come in afterward from Apple Health and WHOOP. The rest you take is saved as the time you actually rested.
 
-The overview can swap the steps still to come to another cardio machine. **Add** lists every kind of cardio beside the exercises. It also has the warmup, intervals or cooldown that the cardio still to do lacks.
+A cardio is one exercise in the overview, with its warmup, its work and its cooldown under it. Tap a part for its numbers. A switch over them makes it a warmup, steady, intervals or a cooldown. Its length can be a time or a distance. **Part** adds another, which can be another activity, such as a walk before a run. Drag a part to move it within the cardio or swipe it to delete it.
+
+**Swap** on the page or in the overview changes the part to another activity, or all the cardio left. The new one keeps the length but not the pace. If it's on another machine the clock waits for you to tap **Start**.
 
 ## Heart rate strap
 
