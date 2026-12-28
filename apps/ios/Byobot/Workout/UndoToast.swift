@@ -28,10 +28,6 @@ struct UndoToast: View {
             .background(Style.toast, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
             .padding(.horizontal, Space.page)
             .transition(.move(edge: .bottom).combined(with: .opacity))
-            .task(id: item.id) {
-                try? await Task.sleep(for: .seconds(5))
-                if model.undoable?.id == item.id { withAnimation(Motion.change) { model.undoable = nil } }
-            }
         }
     }
 }
