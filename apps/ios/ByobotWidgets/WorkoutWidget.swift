@@ -11,10 +11,6 @@ struct ByobotWidgets: WidgetBundle {
     var body: some Widget { WorkoutWidget() }
 }
 
-struct WidgetIntents: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] { [GlanceIntents.self] }
-}
-
 /// The workout on the Lock Screen, in the 160 points iOS gives it: its clock, target and heart rate, with buttons that
 /// work without unlocking.
 struct WorkoutWidget: Widget {
