@@ -383,16 +383,8 @@ private struct DrillRow: View {
             .accessibilityElement(children: .combine)
             .identifier(AccessibilityId.child(.workoutDrill, slot.effort.id))
             if let onSwap {
-                Button(action: onSwap) {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Style.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Swap \(workout.name(slot.activityId))")
-                .identifier(AccessibilityId.child(.workoutSwap, slot.effort.id))
+                SwapArrows(name: workout.name(slot.activityId), id: AccessibilityId.child(.workoutSwap, slot.effort.id),
+                           swap: onSwap)
             }
         }
         .padding(.vertical, 7)

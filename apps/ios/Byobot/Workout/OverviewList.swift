@@ -82,18 +82,7 @@ struct OverviewRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .identifier(nameId ?? "")
-            if let onSwap {
-                Button(action: onSwap) {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Style.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Swap \(name)")
-                .identifier(swapId ?? AccessibilityId.workoutSwap.rawValue)
-            }
+            if let onSwap { SwapArrows(name: name, id: swapId ?? AccessibilityId.workoutSwap.rawValue, swap: onSwap) }
         }
         .padding(.vertical, 9)
         .frame(minHeight: 58)
@@ -106,6 +95,26 @@ extension OverviewRow {
         guard let load else { return Text("") }
         let shown = Text(raised ? "↑\(load)" : load).fontWeight(.semibold).foregroundStyle(raised ? Style.accent : Style.text)
         return Text(" · ").foregroundStyle(Style.secondary) + shown
+    }
+}
+
+/// The arrows at the end of a row that swap what's on it.
+struct SwapArrows: View {
+    let name: String
+    let id: String
+    let swap: () -> Void
+
+    var body: some View {
+        Button(action: swap) {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Style.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Swap \(name)")
+        .identifier(id)
     }
 }
 
