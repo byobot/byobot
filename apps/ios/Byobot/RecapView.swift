@@ -105,6 +105,9 @@ private struct RecapRow: View {
                         Text(line).font(.callout.weight(.medium).monospacedDigit())
                             .foregroundStyle(skipped ? Style.tertiary : Style.text)
                     }
+                    if let around = item.around {
+                        Text(around).font(.footnote.monospacedDigit()).foregroundStyle(Style.secondary)
+                    }
                     if let last = item.last {
                         Text(last).font(.footnote.monospacedDigit()).foregroundStyle(Style.tertiary)
                     }

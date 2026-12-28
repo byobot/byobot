@@ -756,11 +756,13 @@ final class AppModel: ObservableObject {
         stopClock()
     }
 
-    /// Change the workout `id` names, one of a plan's or one day's.
-    private func change(_ id: String, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
+    /// Change the workout `id` names, one of a plan's or one day's. One you haven't started or named is named for what's
+    /// in it when that's `renames`.
+    private func change(_ id: String, renames: Bool = false, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
         write { core, book in
             guard let workout = book.workout(id) else { return }
             try await work(core, workout)
+            if renames { try await core.rename(draft: workout.session, in: book) }
         }
     }
 
@@ -769,7 +771,7 @@ final class AppModel: ObservableObject {
     func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
              warmup: Bool = false, rounds: Int? = nil, in planned: String) {
         let location = book.currentLocationId
-        change(planned) { core, workout in
+        change(planned, renames: true) { core, workout in
             var targets = targets
             if targets == nil {
                 let last = try await core.lastTime(activityId, at: location, before: Timestamp.now())
@@ -777,6 +779,32 @@ final class AppModel: ObservableObject {
             }
             try await core.add(activityId, to: block, at: position, targets: targets, warmup: warmup, rounds: rounds,
                                in: workout)
+        }
+    }
+
+    /// Add `activityId` to the cardio of the page `station` in `planned`, as a part of `kind`.
+    func addPart(_ kind: CardioPart.Kind, of activityId: String, to station: String, in planned: String) {
+        let location = book.currentLocationId
+        change(planned, renames: true) { core, workout in
+            guard let plan = workout.cardio.first(where: { $0.station.id == station }) else { return }
+            let last = kind == .intervals ? try await core.lastTime(activityId, at: location, before: Timestamp.now()).sets : []
+            let part = workout.newPart(kind, of: activityId, in: plan, last: last)
+            try await core.add(activityId, at: part.position, targets: part.targets, warmup: part.warmup,
+                               rounds: part.rounds, in: workout)
+        }
+    }
+
+    /// Make a part of the cardio in `planned` its warmup, steady, intervals or its cooldown, `shape` long if it was that
+    /// before.
+    func turn(_ part: String, into kind: CardioPart.Kind, shape: CardioShape?, in planned: String) {
+        let location = book.currentLocationId
+        change(planned, renames: true) { core, workout in
+            guard let part = workout.cardio.flatMap(\.parts).first(where: { $0.id == part }) else { return }
+            let last = kind == .intervals && shape == nil
+                ? try await core.lastTime(part.activityId, at: location, before: Timestamp.now()).sets : []
+            let edit = workout.turn(part, into: kind, shape: shape, last: last)
+            for change in edit.changes { try await core.change(change, in: workout) }
+            for move in edit.moves { try await core.move(move.id, to: move.position, in: workout) }
         }
     }
 
@@ -826,8 +854,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A step on the clock keeps its time when it's swapped, unless it's now on another machine, which waits for you.
     func swap(_ effortIds: [String], to activityId: String, in planned: String) {
-        change(planned) { core, workout in
+        if let step = cardioStep?.step, effortIds.contains(step.slot.effort.id),
+           book.activity(activityId)?.payload.equipment != book.activity(step.slot.activityId)?.payload.equipment {
+            endRest()
+            cardioClock = nil
+        }
+        change(planned, renames: true) { core, workout in
             let already = workout.session.blocks.flatMap(\.efforts).filter { $0.activityId == activityId }.map(\.id)
             for id in effortIds where !already.contains(id) { try await core.swap(id, to: activityId, in: workout) }
         }

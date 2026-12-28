@@ -123,10 +123,11 @@ final class WorkoutsTests: XCTestCase {
         let book = Book(activities: library)
         XCTAssertEqual(book.workoutName(["bench_press", "barbell_row", "plank"]), "Upper body")
         XCTAssertEqual(book.workoutName(["back_squat", "plank"]), "Lower body")
-        XCTAssertEqual(book.workoutName(["bench_press", "back_squat", "rower"]), "Full body")
+        XCTAssertEqual(book.workoutName(["bench_press", "back_squat", "rower"]), "Rower + Full body")
         XCTAssertEqual(book.workoutName(["bench_press", "bench_press"]), "Bench Press")
         XCTAssertEqual(book.workoutName(["outdoor_run", "rower"]), "Cardio")
-        XCTAssertEqual(book.workoutName(["rower", "someones_own"]), "Workout")
+        XCTAssertEqual(book.workoutName(["outdoor_run", "rower", "plank"]), "Cardio + Core")
+        XCTAssertEqual(book.workoutName(["rower", "someones_own"]), "Rower + Workout")
     }
 
     func testAnExerciseIsAskedForAsLastTime() {

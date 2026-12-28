@@ -14,6 +14,7 @@ struct CardioPage: View {
     let resting: Bool
     /// What follows that isn't done.
     let after: [Station]
+    let swap: (Swapping) -> Void
     let open: (Station) -> Void
     let finish: () -> Void
 
@@ -30,6 +31,9 @@ struct CardioPage: View {
                     .identifier(.workoutPageTitle)
                 if let step {
                     NoteButton(effort: step.slot.effort, name: step.name, plannedId: workout.session.id)
+                    if let part = plan.parts.first(where: { $0.steps.contains(step) }), let swapping = Swapping.cardio(part, in: plan) {
+                        SwapPill(name: step.name) { swap(swapping) }
+                    }
                 }
             }
             ScrollViewReader { proxy in

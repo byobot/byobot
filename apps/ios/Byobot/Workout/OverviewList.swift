@@ -1,11 +1,12 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import ByobotKit
 import SwiftUI
 
 extension View {
     /// A List row drawn as part of a card on the page: the card's corners round at its first and last row, and a
-    /// hairline under the row starts at the name column.
-    func cardRow(top: Bool, bottom: Bool, divider: Bool = false) -> some View {
+    /// hairline under the row starts at the name column, or at the card's edge when it's `wide`.
+    func cardRow(top: Bool, bottom: Bool, divider: Bool = false, wide: Bool = false) -> some View {
         listRowInsets(EdgeInsets(top: 0, leading: Space.page + 14, bottom: 0, trailing: Space.page + 4))
             .listRowSeparator(.hidden)
             .listRowBackground(
@@ -17,7 +18,7 @@ extension View {
                     .fill(Style.surface)
                     .overlay(alignment: .bottom) {
                         if divider {
-                            Rectangle().fill(Style.line).frame(height: 1).padding(.leading, 56)
+                            Rectangle().fill(Style.line).frame(height: 1).padding(.leading, wide ? 0 : 56)
                         }
                     }
                     .padding(.horizontal, Space.page)
@@ -82,18 +83,7 @@ struct OverviewRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .identifier(nameId ?? "")
-            if let onSwap {
-                Button(action: onSwap) {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Style.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Swap \(name)")
-                .identifier(swapId ?? AccessibilityId.workoutSwap.rawValue)
-            }
+            if let onSwap { SwapArrows(name: name, id: swapId ?? AccessibilityId.workoutSwap.rawValue, swap: onSwap) }
         }
         .padding(.vertical, 9)
         .frame(minHeight: 58)
@@ -106,6 +96,96 @@ extension OverviewRow {
         guard let load else { return Text("") }
         let shown = Text(raised ? "↑\(load)" : load).fontWeight(.semibold).foregroundStyle(raised ? Style.accent : Style.text)
         return Text(" · ").foregroundStyle(Style.secondary) + shown
+    }
+}
+
+/// The arrows at the end of a row that swap what's on it.
+struct SwapArrows: View {
+    let name: String
+    let id: String
+    let swap: () -> Void
+
+    var body: some View {
+        Button(action: swap) {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Style.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Swap \(name)")
+        .identifier(id)
+    }
+}
+
+/// A part of the cardio under its title, on the line that joins them: what it is, its activity when that's another, and
+/// what's planned.
+struct PartRow: View {
+    let part: CardioPart
+    /// The last one, where the line ends.
+    let last: Bool
+    /// It has the step on the clock.
+    let now: Bool
+    let noted: Bool
+    var onSwap: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Circle().fill(part.done ? Style.success : now ? Style.accent : Style.past)
+                .frame(width: 8, height: 8)
+                .padding(3)
+                .background(Style.surface)
+                .frame(maxHeight: .infinity)
+                .background(alignment: .top) {
+                    GeometryReader { box in
+                        Rectangle().fill(Style.raised)
+                            .frame(width: 2, height: last ? box.size.height / 2 : box.size.height)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                (Text(part.kind.title).fontWeight(.semibold)
+                    + Text(part.other.map { "  \($0)" } ?? "").foregroundStyle(Style.secondary))
+                    .font(.subheadline)
+                    .foregroundStyle(Style.text)
+                    .strikethrough(part.done)
+                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    Text(part.meta).foregroundStyle(Style.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    if noted {
+                        Image(systemName: "note.text").foregroundStyle(Style.accent).accessibilityLabel("Has a note")
+                    }
+                }
+                .font(.footnote)
+            }
+            .opacity(part.done ? 0.5 : 1)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .identifier(AccessibilityId.child(.cardioPart, part.id))
+            if let onSwap {
+                SwapArrows(name: part.other ?? part.kind.title, id: AccessibilityId.child(.cardioSwap, part.id), swap: onSwap)
+            }
+        }
+        .frame(minHeight: 52)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The pink line that adds to what's over it, such as another part of the cardio.
+struct AddLine: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: "plus").font(.subheadline.weight(.medium)).foregroundStyle(Style.accent)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

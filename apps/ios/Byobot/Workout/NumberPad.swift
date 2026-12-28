@@ -6,23 +6,55 @@ import SwiftUI
 /// A number or a time typed on big keys. The first key replaces what was there. A time fills in from the right, so 930
 /// is 9:30.
 struct NumberPad: View {
-    let title: String
-    let start: String
-    var unit: String?
-    var entry = TargetField.Entry.decimal
-    /// The number typed, in seconds for a time.
-    let done: (Double) -> Void
+    private let title: String
+    private let start: String
+    private let unit: String?
+    private let entry: TargetField.Entry
+    /// What a length can be typed in, and what it's in now.
+    private let lengths: [LengthUnit]
+    private let startLength: LengthUnit?
+    /// The number typed, in seconds for a time, and what a length was typed in.
+    private let done: (Double, LengthUnit?) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var length: LengthUnit?
     @State private var text = ""
     @State private var fresh = true
 
+    init(title: String, start: String, unit: String? = nil, entry: TargetField.Entry = .decimal,
+         done: @escaping (Double) -> Void) {
+        self.title = title
+        self.start = start
+        self.unit = unit
+        self.entry = entry
+        self.done = { typed, _ in done(typed) }
+        lengths = []
+        startLength = nil
+    }
+
+    /// Types over a number of the plan.
+    init(_ field: TargetField, done: @escaping (Double, LengthUnit?) -> Void) {
+        title = field.label
+        start = field.value
+        unit = field.unit
+        entry = field.entry
+        self.done = done
+        lengths = field.lengths
+        startLength = field.lengths.isEmpty ? nil : field.length
+        _length = State(initialValue: startLength)
+    }
+
     private static let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"]
 
-    private var decimals: Bool { entry == .decimal }
+    /// The length was changed to another unit, so what was there is no start.
+    private var turned: LengthUnit? { length == startLength ? nil : length }
+    private var isTime: Bool { turned?.isTime ?? (entry == .time) }
+    private var decimals: Bool { turned.map { !$0.isTime } ?? (entry == .decimal) }
+    private var shownTitle: String { turned.map { $0.isTime ? "Time" : "Distance" } ?? title }
+    private var shownUnit: String? { turned.map(\.unit) ?? unit }
 
     /// What the keys typed, as it reads.
     private var typed: String {
-        guard entry == .time else { return text.isEmpty ? "0" : text }
+        guard isTime else { return text.isEmpty ? "0" : text }
         return seconds.map(CardioFormat.clock) ?? "0:00"
     }
 
@@ -34,26 +66,35 @@ struct NumberPad: View {
 
     var body: some View {
         VStack(spacing: 14) {
+            if !lengths.isEmpty, let length {
+                SegmentRow(options: lengths.map { ($0, $0.label) }, selection: length) {
+                    self.length = $0
+                    text = ""
+                    fresh = $0 == startLength
+                }
+                .padding(.top, Space.s)
+                .identifier(.keypadLength)
+            }
             HStack {
                 Button("Cancel") { dismiss() }
                     .foregroundStyle(Style.secondary)
                     .identifier(.keypadCancel)
                 Spacer()
                 VStack(spacing: 4) {
-                    Text(title).label().foregroundStyle(Style.tertiary)
+                    Text(shownTitle).label().foregroundStyle(Style.tertiary)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(fresh ? start : typed)
                             .font(.system(size: 30, weight: .bold).monospacedDigit())
                             .foregroundStyle(!fresh && text.isEmpty ? Style.tertiary : Style.text)
                             .padding(.horizontal, 4)
                             .background(fresh ? Style.accent.opacity(0.35) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                        if let unit { Text(unit).foregroundStyle(Style.secondary) }
+                        if let shownUnit { Text(shownUnit).foregroundStyle(Style.secondary) }
                     }
                 }
                 Spacer()
                 Button("Done") {
-                    let value = entry == .time ? seconds : Double(text.hasSuffix(".") ? String(text.dropLast()) : text)
-                    if !fresh, let value { done(value) }
+                    let value = isTime ? seconds : Double(text.hasSuffix(".") ? String(text.dropLast()) : text)
+                    if !fresh, let value { done(value, length) }
                     dismiss()
                 }
                 .font(.body.weight(.semibold))
@@ -93,12 +134,5 @@ struct NumberPad: View {
         default: if next.count < 6 { next = next == "0" ? key : next + key }
         }
         text = next
-    }
-}
-
-extension NumberPad {
-    /// Types over a number of the plan.
-    init(_ field: TargetField, done: @escaping (Double) -> Void) {
-        self.init(title: field.label, start: field.value, unit: field.unit, entry: field.entry, done: done)
     }
 }
