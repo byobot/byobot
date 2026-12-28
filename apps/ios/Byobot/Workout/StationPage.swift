@@ -118,7 +118,7 @@ private struct ExercisePage: View {
                     }
                     ForEach(rowsAfter(target)) { row($0, target: target) }
                     if !station.beforeSwap {
-                        AddRow(title: "Set", action: addSet)
+                        AddRow(title: "Set", atEdge: true, action: addSet)
                             .plainRow()
                             .identifier(.workoutAddSet)
                     }
@@ -131,7 +131,6 @@ private struct ExercisePage: View {
             footer(target)
                 .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56, alignment: .bottom)
                 .padding(.horizontal, Space.page)
-                .padding(.trailing, 14)
         }
         .padding(.top, Space.l)
         .onChange(of: station.next?.id) {
@@ -193,7 +192,6 @@ private struct ExercisePage: View {
             }
         }
         .padding(.horizontal, Space.page)
-        .padding(.trailing, 14)
     }
 
     /// `4 sets · 5 reps`, and what it stands in for once swapped.
@@ -274,17 +272,17 @@ private struct ExercisePage: View {
                 withAnimation(Motion.change) { warmupsOpen.toggle() }
             } label: {
                 HStack(spacing: 12) {
-                    Text("W").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary).frame(width: 18)
+                    Text("W").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary)
+                        .frame(width: 18, alignment: .leading)
                     Text(count == 1 ? "1 warmup" : "\(count) warmups").font(.subheadline).foregroundStyle(Style.secondary)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Style.tertiary)
                         .rotationEffect(.degrees(warmupsOpen ? 180 : 0))
                     Spacer()
-                    RowCheck()
+                    RowCheck(atEdge: true)
                 }
                 .frame(height: 36)
-                .padding(.horizontal, 6)
                 .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1).opacity(line ? 1 : 0) }
                 .contentShape(Rectangle())
             }
@@ -292,7 +290,7 @@ private struct ExercisePage: View {
             .plainRow()
             .identifier(.workoutWarmupSets)
         case .addWarmup:
-            AddRow(title: "Warmup set", action: addWarmup)
+            AddRow(title: "Warmup set", atEdge: true, action: addWarmup)
                 .plainRow()
                 .identifier(.workoutAddWarmupSet)
         }
@@ -585,12 +583,12 @@ private struct SetRow: View {
             Text(previous ?? "").font(.subheadline).foregroundStyle(on ? Style.secondary : Style.tertiary)
                 .frame(width: 64, alignment: .trailing)
             Group {
-                if done { RowCheck() } else { Color.clear }
+                if done { RowCheck(atEdge: true) } else { Color.clear }
             }
             .frame(width: 24)
         }
         .frame(height: done ? 36 : 42)
-        .padding(.horizontal, 6)
+        .padding(.horizontal, on ? 6 : 0)
         .background {
             if on {
                 RoundedRectangle(cornerRadius: 8).fill(Style.raised)
@@ -650,7 +648,7 @@ private struct RoundRow: View {
                 .identifier(AccessibilityId.child(.workoutSetRow, cell.id))
             }
             Group {
-                if cells.allSatisfy(\.done) { RowCheck() } else { Color.clear }
+                if cells.allSatisfy(\.done) { RowCheck(atEdge: true) } else { Color.clear }
             }
             .frame(width: 24)
         }
@@ -735,7 +733,7 @@ private struct BeatArrow: View {
 private extension View {
     /// A List row that draws only itself, at the page's margins.
     func plainRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page + 14))
+        listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
@@ -743,7 +741,7 @@ private extension View {
     /// A card in the page's list, with `Space.m` from the set rows beside it.
     func cardRow(afterRows: Bool) -> some View {
         listRowInsets(EdgeInsets(top: afterRows ? Space.m : 0, leading: Space.page,
-                                 bottom: Space.m, trailing: Space.page + 14))
+                                 bottom: Space.m, trailing: Space.page))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
