@@ -1,4 +1,4 @@
-//! The readme banners, the server pages' mark, and the app's turtle, palette and icon, from the mascot's pixel grid
+//! The readme banners, the server pages' mark, an invite's picture, and the app's turtle, palette and icon, from the mascot's pixel grid
 //! in `brand/mascot.json`.
 
 use serde_json::{Value, json};
@@ -278,17 +278,28 @@ impl Mascot {
         Ok(svg(&format!("viewBox=\"0 0 {} {}\"", turtle[0].len(), turtle.len()), paths))
     }
 
-    /// The app icon: the turtle centred on ink.
-    fn icon(&self, size: usize, cell: usize) -> Result<Vec<u8>, String> {
-        let turtle = self.turtle()?;
+    /// Happy, looking up at the invite that comes out of its open shell.
+    fn invited(&self) -> Result<Grid, String> {
+        let invite = &self.0["invite"];
+        let up = int(&invite["up"])?;
+        let mut out = grid(&self.0["grid"])?;
+        let at = &self.0["eyes_at"];
+        stamp(&mut out, int(&at[0])?, int(&at[1])? - int(&invite["eyes_up"])?, &self.face("happy")?);
+        out.splice(0..0, blank(out[0].len(), up));
+        stamp(&mut out, 0, 0, &grid(&invite["over"])?);
+        Ok(out)
+    }
+
+    /// A picture of `size`: the drawing centred on ink, `cell` pixels to one of its own.
+    fn on_ink(&self, drawing: &Grid, size: (usize, usize), cell: usize) -> Result<Vec<u8>, String> {
         let ink = rgb(&self.color('#')?)?;
         let colors: Vec<(char, [u8; 3])> =
             self.palette()?.iter().map(|(k, h)| Ok((*k, rgb(h)?))).collect::<Result<_, String>>()?;
-        let (w, h) = (turtle[0].len() * cell, turtle.len() * cell);
-        let (x0, y0) = ((size - w) / 2, (size - h) / 2);
-        let rows = (0..size).map(|y| {
-            let row = (y >= y0 && y < y0 + h).then(|| &turtle[(y - y0) / cell]);
-            (0..size)
+        let (w, h) = (drawing[0].len() * cell, drawing.len() * cell);
+        let (x0, y0) = ((size.0 - w) / 2, (size.1 - h) / 2);
+        let rows = (0..size.1).map(|y| {
+            let row = (y >= y0 && y < y0 + h).then(|| &drawing[(y - y0) / cell]);
+            (0..size.0)
                 .flat_map(|x| {
                     let c = row.filter(|_| x >= x0 && x < x0 + w).map(|r| r[(x - x0) / cell]);
                     c.and_then(|c| colors.iter().find(|(k, _)| *k == c)).map_or(ink, |(_, v)| *v)
@@ -360,15 +371,15 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-/// A square 8-bit RGB PNG.
-fn png(size: usize, rows: impl Iterator<Item = Vec<u8>>) -> Vec<u8> {
+/// An 8-bit RGB PNG, `size` its width and height.
+fn png(size: (usize, usize), rows: impl Iterator<Item = Vec<u8>>) -> Vec<u8> {
     let chunk = |kind: &[u8], data: &[u8]| {
         let body = [kind, data].concat();
         [&(data.len() as u32).to_be_bytes()[..], &body, &crc32(&body).to_be_bytes()].concat()
     };
     let raw: Vec<u8> = rows.flat_map(|r| std::iter::once(0).chain(r)).collect();
-    let side = (size as u32).to_be_bytes();
-    let header = [&side[..], &side, &[8, 2, 0, 0, 0]].concat();
+    let [width, height] = [size.0, size.1].map(|n| (n as u32).to_be_bytes());
+    let header = [&width[..], &height, &[8, 2, 0, 0, 0]].concat();
     [
         &b"\x89PNG\r\n\x1a\n"[..],
         &chunk(b"IHDR", &header),
@@ -417,7 +428,11 @@ pub fn outputs() -> Result<Vec<Output>, String> {
                 }]
             }))?,
         ),
-        Output { path: format!("{assets}/AppIcon.appiconset/AppIcon.png"), bytes: m.icon(1024, 35)? },
+        Output {
+            path: format!("{assets}/AppIcon.appiconset/AppIcon.png"),
+            bytes: m.on_ink(&m.turtle()?, (1024, 1024), 35)?,
+        },
+        Output { path: "crates/byobot/src/host/invite.png".into(), bytes: m.on_ink(&m.invited()?, (1140, 800), 20)? },
         Output::text(
             &format!("{assets}/AccentColor.colorset/Contents.json"),
             asset(json!({"colors": [srgb(light, false)?, srgb(dark, true)?]}))?,
