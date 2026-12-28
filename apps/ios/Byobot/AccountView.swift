@@ -15,8 +15,7 @@ struct AccountView: View {
     @State private var naming = false
     @State private var called = ""
     @State private var lockingOut = false
-    @State private var startingOver = false
-    @State private var serverAhead: JSONValue?
+    @State private var restoring = false
     @State private var working = false
 
     var body: some View {
@@ -63,6 +62,7 @@ struct AccountView: View {
                 if let problem = model.syncProblem {
                     Text(problem).foregroundStyle(Style.danger).identifier(.accountProblem)
                 }
+                if model.needsRestore { restore }
             } else {
                 NavigationLink("Sign in") { SignInView(ownServer: SignInView.usesOwnServer) }.identifier(.accountSignIn)
                 if let problem = model.syncProblem {
@@ -124,7 +124,6 @@ struct AccountView: View {
         Section {
             Button("Export logbook") { Task { export = await model.exportLogbook() } }
                 .identifier(.accountExport)
-            if model.server != nil { restart.disabled(working || model.syncing) }
         } header: {
             CardLabel(text: "Your logbook")
         } footer: {
@@ -133,25 +132,14 @@ struct AccountView: View {
         .tint(Style.text)
     }
 
-    private var restart: some View {
-        Button("Restart the server's copy") { startingOver = true }
-            .identifier(.accountStartOver)
-            .confirmationDialog("Restart the server's copy?", isPresented: $startingOver, titleVisibility: .visible) {
-                Button("Restart", role: .destructive) { onceOwnerIsPresent { serverAhead = await model.startServerOver() } }
-                    .identifier(.accountStartOverConfirm)
+    private var restore: some View {
+        Button("Restore from this phone") { restoring = true }
+            .disabled(model.restoring || model.syncing)
+            .identifier(.accountRestore)
+            .confirmationDialog("Restore from this phone?", isPresented: $restoring, titleVisibility: .visible) {
+                Button("Restore", role: .destructive) { model.restoreServer() }.identifier(.accountRestoreConfirm)
             } message: {
-                Text("Your server drops its copy of your logbook and takes this phone's.")
-            }
-            .alert("Your server has changes this phone doesn't",
-                   isPresented: Binding(get: { serverAhead != nil }, set: { if !$0 { serverAhead = nil } }),
-                   presenting: serverAhead) { ahead in
-                Button("Restart without them", role: .destructive) {
-                    onceOwnerIsPresent { serverAhead = await model.startServerOver(leaving: ahead) }
-                }
-                .identifier(.accountStartOverLeaving)
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("Sync first to keep them.")
+                Text("Your server drops the logbook it holds for good and takes this phone's.")
             }
     }
 

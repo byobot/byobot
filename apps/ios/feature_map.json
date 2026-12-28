@@ -160,13 +160,13 @@
     },
     {
       "id": "account",
-      "entry": "The row with your username in Settings: the username, what the app calls you and your email address, Sync now, the sign-in key, your logbook's export and the server's copy, Invite someone and Server name for the server's admin, Sign out and Delete account. New sign-in key, Lock everyone out and Restart the server's copy ask for Face ID first.",
-      "identifiers": ["account.username", "account.sync", "account.problem", "account.new_key", "account.lock_out", "account.lock_out_confirm", "account.export", "account.export_unsent", "account.start_over", "account.start_over_confirm", "account.start_over_leaving", "account.called", "account.called_name", "account.called_confirm", "account.email", "account.sign_in", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
+      "entry": "The row with your username in Settings: the username, what the app calls you and your email address, Sync now, the sign-in key, your logbook's export, Invite someone and Server name for the server's admin, Sign out and Delete account. New sign-in key and Lock everyone out ask for Face ID first. account.restore is there only while the server can't use its copy of the logbook. It asks for Face ID and puts this phone's in its place.",
+      "identifiers": ["account.username", "account.sync", "account.problem", "account.new_key", "account.lock_out", "account.lock_out_confirm", "account.export", "account.export_unsent", "account.restore", "account.restore_confirm", "account.called", "account.called_name", "account.called_confirm", "account.email", "account.sign_in", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
     },
     {
       "id": "erase",
-      "entry": "An alert over any screen when a sync brings erases of things this phone still holds. After Not now, settings.erasing in Settings asks again.",
-      "identifiers": ["erase.confirm", "erase.later"]
+      "entry": "An alert over any screen when a sync brings erases of things this phone still holds. After Not now, settings.erasing in Settings asks again. erase.restore asks for Face ID, then says the server has changes this phone doesn't, and restore.leaving puts back what was erased.",
+      "identifiers": ["erase.confirm", "erase.restore", "erase.later", "restore.leaving"]
     },
     {
       "id": "apps",
