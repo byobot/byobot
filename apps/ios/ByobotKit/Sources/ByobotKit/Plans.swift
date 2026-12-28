@@ -304,12 +304,16 @@ public struct PlanChange: Identifiable, Equatable, Sendable {
     public var detail: String
     public var id: String { "\(name) \(detail)" }
 
-    /// Each exercise's change in the order they're done, then whether they moved.
+    /// Each exercise's change in the order they're done, then whether they moved. A swap is one exercise fully taking
+    /// another's place.
     static func between(_ before: [Block], _ after: [Block], name: (String) -> String) -> [PlanChange] {
         let was = Lifted(before), now = Lifted(after)
         var swaps: [String: String] = [:]
         for id in now.order {
-            if let old = was.efforts[id]?.activityId, let new = now.efforts[id]?.activityId, old != new { swaps[new] = old }
+            guard let old = was.efforts[id]?.activityId, let new = now.efforts[id]?.activityId,
+                  !now.activities.contains(old), !was.activities.contains(new), swaps[new] == nil,
+                  !swaps.values.contains(old) else { continue }
+            swaps[new] = old
         }
         var out: [PlanChange] = []
         for activity in now.activities {
