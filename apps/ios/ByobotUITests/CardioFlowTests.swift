@@ -214,6 +214,7 @@ final class CardioFlowTests: XCTestCase {
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '12'"), object: reps)], timeout: 15)
         driver.shot("20 mixed overview, changed before the start")
         driver.tap("workout.start")
+        let started = Date()
         XCTAssertTrue(driver.find("workout.clock_total").waitForExistence(timeout: 15), "warmup clock after Start")
         XCTAssertFalse(driver.find("cardio.caption").exists, "the run waits on the overview")
         let begin = driver.find("workout.continue")
@@ -227,6 +228,8 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("workout.next").exists, "a mixed workout keeps its next page")
         assertStopwatchOnTheRight()
         XCTAssertEqual(driver.find("workout.overview").value as? String, "1/3")
+        let sinceStart = Date().timeIntervalSince(started)
+        XCTAssertGreaterThanOrEqual(seconds("workout.elapsed"), sinceStart - 1, "the clock at the top counts from Start")
         driver.shot("22 mixed run")
         driver.tap("workout.next")
         let top = driver.restingTop("workout.page_title", label: "Goblet Squat")
@@ -250,6 +253,7 @@ final class CardioFlowTests: XCTestCase {
         driver.gone("workout.rest")
         driver.tap("workout.overview")
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(seconds("workout.clock_total"), Date().timeIntervalSince(started) - 2, "as the overview's does")
         driver.shot("25 mixed overview, under way")
         driver.app.navigationBars.buttons.firstMatch.tap()
         driver.openTab("today")
@@ -334,6 +338,11 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("workout.overview").exists)
         assertStopwatchOnTheRight()
         driver.shot("18 cardio-only from today")
+    }
+
+    /// What the clock with `id` says, such as 75 for `1:15`.
+    private func seconds(_ id: String) -> TimeInterval {
+        driver.find(id).label.split(separator: ":").reduce(0) { $0 * 60 + (TimeInterval($1) ?? .nan) }
     }
 
     /// The workout clock sits on the trailing edge of the top bar, with or without a count.
