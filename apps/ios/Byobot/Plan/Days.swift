@@ -69,7 +69,6 @@ struct NewWorkoutSheet: View {
             .identifier(.newWorkoutAdd)
         }
         .padding(.horizontal, Space.page)
-        .padding(.vertical, Space.xl)
         .fittedSheet()
         .presentationDragIndicator(.visible)
         .presentationBackground(Style.surface)
@@ -103,7 +102,6 @@ struct DaysSheet: View {
             .identifier(.daysDone)
         }
         .padding(.horizontal, Space.page)
-        .padding(.vertical, Space.xl)
         .fittedSheet()
         .presentationDragIndicator(.visible)
         .presentationBackground(Style.surface)

@@ -56,7 +56,6 @@ private struct UnfinishedSheet: View {
             })
         }
         .padding(.horizontal, Space.page)
-        .padding(.vertical, Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fittedSheet()
         .accessibilityElement(children: .contain)

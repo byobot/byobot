@@ -255,6 +255,7 @@ final class AppDriver: NSObject {
         XCTAssertLessThan(frames[3].minY - frames[2].maxY, 40, "\(text) sits close to its buttons", file: file, line: line)
         let top = frames[1].minY - frames[0].minY
         let bottom = frames[0].maxY - frames[3].maxY
+        XCTAssertGreaterThan(top, 8, "\(id) cuts off what it holds", file: file, line: line)
         XCTAssertEqual(top, bottom, accuracy: 8, "\(id)'s top and bottom margins: \(top), \(bottom)", file: file,
                        line: line)
     }
