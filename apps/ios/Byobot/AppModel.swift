@@ -851,9 +851,15 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Offer Undo for a few seconds, on whichever page you're on by then.
     private func offerUndo(_ message: String, _ events: [String]) {
         guard !events.isEmpty else { return }
-        undoable = Undoable(message: message, eventIds: events)
+        let item = Undoable(message: message, eventIds: events)
+        undoable = item
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if undoable?.id == item.id { withAnimation(Motion.change) { undoable = nil } }
+        }
     }
 
     func undoLast() {
