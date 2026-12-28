@@ -4,7 +4,7 @@ import ByobotKit
 import SwiftUI
 import UIKit
 
-/// The server this phone keeps in step with, who can open your logbook, and taking it elsewhere.
+/// Who you are to byobot, keeping this phone in step, who can open your logbook, and taking it elsewhere.
 struct AccountView: View {
     @Environment(AppModel.self) var model
     @Environment(\.openURL) private var openURL
@@ -21,11 +21,9 @@ struct AccountView: View {
 
     var body: some View {
         SettingsPage(title: "Account") {
-            server
-            if model.server != nil {
-                you
-                signInKey
-            }
+            if model.server != nil { you }
+            sync
+            if model.server != nil { signInKey }
             logbook
             if model.serverAccount?.admin == true {
                 Section {
@@ -52,17 +50,16 @@ struct AccountView: View {
         }
     }
 
-    private var server: some View {
+    private var sync: some View {
         Section {
-            if let server = model.server {
-                LabeledContent(model.serverName, value: Format.synced(model.syncedAt))
-                    .identifier(.accountServer)
-                if model.givenServerName != nil {
-                    LabeledContent("Address", value: server.address).identifier(.accountAddress)
+            if model.server != nil {
+                Button { Task { await model.sync() } } label: {
+                    LabeledContent("Sync now") {
+                        Text(Format.synced(model.syncedAt)).foregroundStyle(Style.secondary)
+                    }
                 }
-                Button("Sync now") { Task { await model.sync() } }
-                    .disabled(model.syncing)
-                    .identifier(.accountSync)
+                .disabled(model.syncing)
+                .identifier(.accountSync)
                 if let problem = model.syncProblem {
                     Text(problem).foregroundStyle(Style.danger).identifier(.accountProblem)
                 }
@@ -77,11 +74,14 @@ struct AccountView: View {
 
     private var you: some View {
         Section {
+            if let username = model.username {
+                LabeledContent("Username", value: username).identifier(.accountUsername)
+            }
             Button {
                 called = model.book.displayName ?? ""
                 naming = true
             } label: {
-                LabeledContent("What we call you", value: model.book.displayName ?? model.serverAccount?.account ?? "")
+                LabeledContent("What we call you", value: model.book.displayName ?? model.username ?? "")
             }
             .identifier(.accountCalled)
             .alert("What should we call you?", isPresented: $naming) {

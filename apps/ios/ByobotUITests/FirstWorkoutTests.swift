@@ -64,7 +64,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("8 settings")
         driver.tap("settings.health")
         let goes = driver.scroll(to: "health.goes")
-        XCTAssertTrue(goes.label.contains("go to localhost"), goes.label)
+        XCTAssertTrue(goes.label.contains("go to your server"), goes.label)
         driver.shot("8 where Health data goes")
         driver.back(from: "Apple Health")
         driver.tap("settings.account")
@@ -72,6 +72,8 @@ final class FirstWorkoutTests: XCTestCase {
         driver.tap("account.sync")
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
+        XCTAssertTrue(driver.waitFor("account.username", label: "example"))
+        noAddress()
         driver.shot("9 sent")
 
         driver.back(from: "Account")
@@ -106,8 +108,7 @@ final class FirstWorkoutTests: XCTestCase {
         name.typeText("Example home")
         driver.shot("13 rename the server")
         driver.tap("account.rename_server_confirm")
-        XCTAssertTrue(driver.find("account.address").waitForExistence(timeout: 30), "the address, once the server has a name")
-        assertNamed("account.server")
+        XCTAssertTrue(driver.waitFor("account.rename_server", label: "Example home", timeout: 30))
         driver.shot("13 server renamed")
 
         driver.showAnotherFace(after: startOver)
@@ -118,10 +119,12 @@ final class FirstWorkoutTests: XCTestCase {
         driver.shot("15 sent again")
 
         driver.back(from: "Account")
-        assertNamed("settings.account")
-        driver.shot("16 settings with the server's name")
+        XCTAssertTrue(driver.waitFor("settings.account", label: "example"), "the username")
+        noAddress()
+        driver.shot("16 settings with your username")
         driver.tap("settings.apps")
         XCTAssertTrue(driver.find("apps.this").waitForExistence(timeout: 30), "this iPhone, among the account's apps")
+        noAddress()
         driver.shot("16 phones and apps")
         driver.tap("apps.remove.example_coach")
         XCTAssertTrue(driver.find("apps.remove_confirm").waitForExistence(timeout: 15))
@@ -214,9 +217,12 @@ final class FirstWorkoutTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 30), .completed, "\(invites.count) wait, not \(count)", file: file, line: line)
     }
 
-    private func assertNamed(_ row: String) {
-        let named = NSPredicate(format: "identifier == %@ AND label CONTAINS 'Example home'", row)
-        XCTAssertTrue(driver.app.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 15), row)
+    private var address: XCUIElementQuery {
+        driver.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'localhost'"))
+    }
+
+    private func noAddress(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(address.firstMatch.exists, "the server's address", file: file, line: line)
     }
 
     private func startOver() {

@@ -300,8 +300,7 @@ enum AccessibilityId: String {
     case settingsPrivacy = "settings.privacy"
     case settingsKeyReplaced = "settings.key_replaced"
 
-    case accountServer = "account.server"
-    case accountAddress = "account.address"
+    case accountUsername = "account.username"
     case accountSync = "account.sync"
     case accountProblem = "account.problem"
     case accountNewKey = "account.new_key"
