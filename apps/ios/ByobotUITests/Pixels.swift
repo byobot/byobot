@@ -56,6 +56,15 @@ struct Pixels: Equatable {
         return Double(hits.count) / Double(max(bytes.count / 4, 1))
     }
 
+    /// The average of every color in each column, from left to right.
+    var columns: [Double] {
+        (0..<width).map { x in
+            let pixels = stride(from: x * 4, to: bytes.count, by: width * 4)
+            let sum = pixels.reduce(0) { $0 + Int(bytes[$1]) + Int(bytes[$1 + 1]) + Int(bytes[$1 + 2]) }
+            return (Double(sum) / Double(3 * max(bytes.count / (width * 4), 1))).rounded()
+        }
+    }
+
     private func has(within margin: CGFloat? = nil, _ matches: (UInt8, UInt8, UInt8) -> Bool) -> Bool {
         let edge = margin.map { Int($0 * scale) } ?? width
         return stride(from: 0, to: bytes.count, by: 4).contains { i in
