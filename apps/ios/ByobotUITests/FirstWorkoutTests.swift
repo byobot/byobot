@@ -111,13 +111,6 @@ final class FirstWorkoutTests: XCTestCase {
         XCTAssertTrue(driver.waitFor("account.rename_server", label: "Example home", timeout: 30))
         driver.shot("13 server renamed")
 
-        driver.showAnotherFace(after: startOver)
-        RunLoop.current.run(until: Date().addingTimeInterval(3))
-        driver.showFace(after: startOver)
-        let refilled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: driver.find("account.start_over"))
-        wait(for: [refilled], timeout: 60)
-        driver.shot("15 sent again")
-
         driver.back(from: "Account")
         XCTAssertTrue(driver.waitFor("settings.account", label: "example"), "the username")
         noAddress()
@@ -223,12 +216,5 @@ final class FirstWorkoutTests: XCTestCase {
 
     private func noAddress(file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(address.firstMatch.exists, "the server's address", file: file, line: line)
-    }
-
-    private func startOver() {
-        driver.tap("account.start_over")
-        XCTAssertTrue(driver.find("account.start_over_confirm").waitForExistence(timeout: 15))
-        driver.shot("14 start the server's copy again?")
-        driver.tap("account.start_over_confirm")
     }
 }

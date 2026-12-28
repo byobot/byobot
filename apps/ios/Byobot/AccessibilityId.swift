@@ -308,9 +308,8 @@ enum AccessibilityId: String {
     case accountLockOutConfirm = "account.lock_out_confirm"
     case accountExport = "account.export"
     case accountExportUnsent = "account.export_unsent"
-    case accountStartOver = "account.start_over"
-    case accountStartOverConfirm = "account.start_over_confirm"
-    case accountStartOverLeaving = "account.start_over_leaving"
+    case accountRestore = "account.restore"
+    case accountRestoreConfirm = "account.restore_confirm"
     case accountCalled = "account.called"
     case accountCalledName = "account.called_name"
     case accountCalledConfirm = "account.called_confirm"
@@ -379,7 +378,9 @@ enum AccessibilityId: String {
     case gymCancel = "gym.cancel"
 
     case eraseConfirm = "erase.confirm"
+    case eraseRestore = "erase.restore"
     case eraseLater = "erase.later"
+    case restoreLeaving = "restore.leaving"
 
     case alertOk = "alert.ok"
     case loadingLabel = "loading.label"

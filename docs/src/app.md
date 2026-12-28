@@ -125,14 +125,15 @@ The **Account** row in Settings shows your username and when the app last synced
 - **Server name** lets the admin name the server. The app then uses the name where it says "your server". Save an empty name to take it away.
 - **New sign-in key** opens a page that gives you another key. Use it if you lost yours. The old key works for 7 more days. If someone else made the new one, sign in with the old key and choose **Keep this key**.
 - **Lock everyone out and start fresh** signs out every phone and agent and gives you a new key. Use it if someone else may have your key or a phone of yours. It asks for your sign-in key first.
-- **Restart the server's copy** replaces your server's copy of your logbook with the phone's. Use it if your server's copy is damaged or something was erased there by mistake. If another phone erased it, sign that phone out first.
 - **Export logbook** shares your whole logbook as a file. It holds the key that protects your logbook. Keep it private.
 - **Sign out** removes the phone's copy of your logbook and ends the app's access to your server. The app tells you first if some changes haven't reached the server yet.
 - **Delete account** deletes your account and its logbook from your server and this phone for good. You type your username first.
 
-New sign-in key, Lock everyone out, Restart the server's copy and Delete account each ask for Face ID or Touch ID first.
+New sign-in key, Lock everyone out, Restore from this phone and Delete account each ask for Face ID or Touch ID first.
 
-If something is erased on your server the app asks before it erases the phone's copy too. If you didn't erase it choose **Not now**. Then **Restart the server's copy** brings it back.
+If something is erased on your server the app asks before it erases the phone's copy too. If you didn't erase it choose **Restore from this phone**. Your server then takes the phone's copy of your logbook in place of its own. If another phone erased it, sign that phone out first.
+
+**Restore from this phone** also shows on the Account page if your server's copy is damaged.
 
 A logbook stays with one server. To use another server sign out first.
 

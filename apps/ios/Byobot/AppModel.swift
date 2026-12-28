@@ -55,7 +55,14 @@ final class AppModel {
     /// This phone holds your server's logbook, so you can log: true from the first sync after signing in.
     private(set) var hasLogbook = false
     private(set) var syncedAt: String?
-    private(set) var syncProblem: String?
+    /// Why this phone last couldn't sync.
+    private var syncFailure: Error?
+    var syncProblem: String? { syncFailure?.localizedDescription }
+    /// Restoring your server's copy from this phone's logbook would let it sync again.
+    var needsRestore: Bool { (syncFailure as? SyncError)?.mendsFromPhone == true }
+    private(set) var restoring = false
+    /// How far your server is ahead of this phone, waiting for your yes to drop what this phone doesn't have.
+    var serverAhead: JSONValue?
     /// An invite that was opened, for the first screen to take.
     var opened: Invite?
     /// The same, while you're signed in: it waits for your yes to sign out first.
@@ -153,7 +160,7 @@ final class AppModel {
         await signedIn.forget()
         server = nil
         syncedAt = nil
-        syncProblem = nil
+        syncFailure = nil
         serverAccount = nil
         username = nil
         foundAssistant = nil
@@ -348,7 +355,7 @@ final class AppModel {
         try await signedIn.signIn(account)
         server = account.server
         UserDefaults.standard.set(account.server.address == Hosted.server ? "" : account.server.address, forKey: "serverAddress")
-        syncProblem = nil
+        syncFailure = nil
         await sync()
     }
 
@@ -372,7 +379,7 @@ final class AppModel {
         await signedIn.signOut()
         server = nil
         syncedAt = nil
-        syncProblem = nil
+        syncFailure = nil
         serverAccount = nil
         username = nil
         foundAssistant = nil
@@ -413,7 +420,7 @@ final class AppModel {
     private func syncOnce() async {
         guard let store, let account = await signedIn.account else { return }
         if let home = await store.prefs.server, home != account.server {
-            syncProblem = "This phone's logbook belongs to \(home.address). Sign in there, or sign out first."
+            syncFailure = SyncError.otherServer(home.address)
             await signedIn.signOut()
             server = nil
             return
@@ -424,15 +431,15 @@ final class AppModel {
             try await store.settle(on: account.server)
             forgetErases()
             syncedAt = Timestamp.string(Date())
-            syncProblem = nil
+            syncFailure = nil
             await readAccount()
         } catch let question as EraseQuestion {
             asksToErase = asksToErase || erasing != question.records
             erasing = question.records
             if mayErase == agreed { mayErase = 0 }
-            syncProblem = nil
+            syncFailure = nil
         } catch {
-            if !Task.isCancelled { syncProblem = error.localizedDescription }
+            if !Task.isCancelled { syncFailure = error }
         }
         hasLogbook = (try? await store.synced()) ?? false
         server = await signedIn.account?.server
@@ -519,7 +526,7 @@ final class AppModel {
         do {
             return try await withServer { try await $0.connectWhoop() }
         } catch {
-            syncProblem = error.localizedDescription
+            syncFailure = error
             return nil
         }
     }
@@ -534,21 +541,29 @@ final class AppModel {
         }
     }
 
-    /// Have your server drop its copy of the logbook and take this phone's. When it has changes this phone doesn't it
-    /// answers how far they go, to give as `leaving` once they may be dropped.
-    func startServerOver(leaving: JSONValue? = nil) async -> JSONValue? {
-        await writing?.value
-        guard let store else { return nil }
-        do {
-            let ahead = try await withServer { try await store.startOver(on: $0, leaving: leaving) }
-            if ahead == nil {
+    /// Once it's surely you, have your server drop its copy of the logbook and take this phone's. When it has changes this
+    /// phone doesn't, `serverAhead` asks about them first, to give as `leaving` once they may be dropped.
+    func restoreServer(leaving: JSONValue? = nil) {
+        guard !restoring else { return }
+        restoring = true
+        Task {
+            defer { restoring = false }
+            do {
+                try await Owner.present(to: "Replace your server's copy of your logbook")
+            } catch {
+                message = Owner.problem(error)
+                return
+            }
+            await writing?.value
+            guard let store else { return }
+            do {
+                serverAhead = try await withServer { try await store.startOver(on: $0, leaving: leaving) }
+                guard serverAhead == nil else { return }
                 forgetErases()
                 await sync()
+            } catch {
+                message = error.localizedDescription
             }
-            return ahead
-        } catch {
-            message = error.localizedDescription
-            return nil
         }
     }
 
