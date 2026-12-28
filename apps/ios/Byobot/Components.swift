@@ -61,6 +61,25 @@ struct HeaderRows<Top: View, Title: View>: View {
     }
 }
 
+/// A page of cards that a tab opens, under a title that scrolls with them.
+struct TitledPage<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.m) {
+                ScreenTitle(title)
+                content
+            }
+            .padding(.horizontal, Space.page)
+            .padding(.bottom, Space.xl)
+        }
+        .background(Style.background)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 struct ScreenTitle: View {
     let text: String
 
