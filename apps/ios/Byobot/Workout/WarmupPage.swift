@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The warmup drills one at a time: a timed drill runs down on its button, a drill of reps is done with one press.
 struct WarmupPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     let station: Station
     @Binding var skipped: Bool

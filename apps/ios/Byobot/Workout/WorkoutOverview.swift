@@ -7,7 +7,7 @@ import SwiftUI
 /// superset and cardio to change, reorder, swap or take out, and the one big button that starts or takes you
 /// back.
 struct WorkoutOverview: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     let editable: Bool
     let warmupSkipped: Bool
@@ -66,7 +66,7 @@ extension View {
 }
 
 private struct Keypad: ViewModifier {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Binding var field: TargetField?
     let workout: Workout
 
@@ -80,7 +80,7 @@ private struct Keypad: ViewModifier {
 /// A workout's warmup drills, then each exercise, superset and cardio with its parts under it, as rows of a List to
 /// change, reorder, swap or take out, for one day or in its plan.
 struct WorkoutSections: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     let editable: Bool
     var warmupSkipped = false
@@ -230,7 +230,7 @@ struct WorkoutSections: View {
 /// until the first working set or cardio step, and how long that took from then on. A workout of only cardio has no
 /// warmup of its own to time.
 private struct WorkoutClock: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
 
     var body: some View {
@@ -263,7 +263,7 @@ private struct WorkoutClock: View {
 /// A cardio or a part of it, an exercise, or each exercise of a superset on its pink wash, with its numbers under it
 /// when it's open to change.
 private struct RowView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     let row: WorkoutRow
     /// No part of the same cardio comes before it.

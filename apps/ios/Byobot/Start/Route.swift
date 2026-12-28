@@ -34,7 +34,7 @@ extension EnvironmentValues {
 
 /// A tab that leads to a workout.
 struct WorkoutStack<Root: View>: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var path: [Route] = []
     @ViewBuilder let root: Root
 

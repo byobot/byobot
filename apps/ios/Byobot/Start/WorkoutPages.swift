@@ -14,7 +14,7 @@ struct WorkoutPages: View {
         var isPlanned: Bool
     }
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.navigate) private var navigate
     private let pages: [Page]
     @State private var showing: String?

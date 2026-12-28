@@ -6,7 +6,7 @@ import SwiftUI
 /// What a workout came to: its weight or distance in things you can picture, their story, and each exercise beside the
 /// last time.
 struct RecapView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let name: String
     let recap: Recap
     /// The workout's place among yours, which picks what it's compared with.

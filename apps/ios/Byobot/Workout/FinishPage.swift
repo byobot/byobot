@@ -6,7 +6,7 @@ import SwiftUI
 /// The last page: what the workout comes to so far, pictured, then what's left to do and each exercise beside the last
 /// time.
 struct FinishPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     /// The page is on screen, so its story plays.
     let showing: Bool

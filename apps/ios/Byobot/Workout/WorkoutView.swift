@@ -6,7 +6,7 @@ import SwiftUI
 /// A planned session from its overview to its last step: the list of everything in it to change before or after you
 /// start, and once you have, a page for the warmup, each exercise, each superset and the cardio that you swipe between.
 struct WorkoutView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let plannedId: String
     @State private var paging = false
@@ -71,7 +71,7 @@ struct WorkoutView: View {
         }
         .sheet(item: $swapping) { item in
             SwapSheet(item: item, plannedId: plannedId)
-                .environmentObject(model)
+                .environment(model)
         }
         .unfinishedPrompt(isPresented: $askUnfinished, workout: workout,
                           keepGoing: {}, finishAnyway: { finishAnyway = true })

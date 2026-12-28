@@ -14,7 +14,7 @@ struct PlansView: View {
 
 /// The plan you follow, then the rest, and one to add.
 struct PlansList: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let open: (String) -> Void
     @State private var naming = false
 
@@ -68,7 +68,7 @@ struct PlansList: View {
 
 /// One plan: its week, what you can do with it, and following it.
 struct PlanView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let id: String
     let open: (PlanPlace) -> Void
@@ -150,7 +150,7 @@ struct PlanView: View {
 private struct FollowSheet: View {
     private enum Start: Hashable { case today, monday, week }
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let plan: Plan
     @State private var start = Start.today

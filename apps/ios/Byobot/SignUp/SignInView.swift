@@ -10,7 +10,7 @@ struct SignInView: View {
         Hosted.server == nil || !(UserDefaults.standard.string(forKey: "serverAddress") ?? "").isEmpty
     }
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     @AppStorage("serverAddress") private var address = ""
     @State var ownServer: Bool

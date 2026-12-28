@@ -8,7 +8,7 @@ import SwiftUI
 /// is on screen; from there that step makes its way down. Scroll anywhere: the list returns when the next step or rest
 /// begins. It shows your heart rate with a strap on; distance and pace come in afterward from Apple Health and WHOOP.
 struct CardioPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     let plan: CardioPlan
     let resting: Bool

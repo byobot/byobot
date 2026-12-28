@@ -59,7 +59,7 @@ private struct StrengthWorkoutRow: View {
 }
 
 private struct LiftRow: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let lift: LiftProgress
 
     var body: some View {
@@ -75,7 +75,7 @@ private struct LiftRow: View {
 
 /// Every exercise you've done: what you still do, then what you've left.
 private struct AllExercises: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     @State private var exercises: [LiftProgress] = []
     @State private var query = ""
@@ -100,7 +100,7 @@ private struct AllExercises: View {
 
 /// One exercise: where it stands, its best set each workout, and those workouts.
 private struct LiftPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     let id: String
     @State private var history: LiftHistory?

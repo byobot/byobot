@@ -12,7 +12,7 @@ enum Adding: Hashable, Identifiable {
 
 /// Everything you can add to `workout`, to pick from.
 struct AddingSheet: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let adding: Adding
     let workout: Workout
     @State private var kind = CardioPart.Kind.warmup

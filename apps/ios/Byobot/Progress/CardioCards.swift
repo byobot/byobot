@@ -7,7 +7,7 @@ import SwiftUI
 /// Cardio on the Progress tab: the three kinds you do most, a chart of the one you pick, your time a week and your
 /// last workouts.
 struct CardioCards: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let progress: CardioProgress
     let span: ChartSpan
     @State private var picked: String?
@@ -97,7 +97,7 @@ private struct CardioTile: View {
 
 /// Every kind of cardio you've done: what you still do, then what you've left.
 private struct AllCardio: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     @State private var progress: CardioProgress?
 
@@ -132,7 +132,7 @@ private struct AllCardio: View {
 
 /// One kind of cardio: where it stands, its chart and the workouts with it.
 private struct CardioKindPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     let id: String
     let title: String
@@ -369,7 +369,7 @@ private struct WeekBars: View {
 
 /// A workout with cardio in it. One logged with no distance takes it here.
 private struct CardioWorkoutRow: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: CardioWorkout
     @State private var adding = false
 

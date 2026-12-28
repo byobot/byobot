@@ -7,7 +7,7 @@ import SafariServices
 import SwiftUI
 
 struct ConnectionsSection: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @EnvironmentObject var strap: Strap
 
     var body: some View {
@@ -38,7 +38,7 @@ struct ConnectionsSection: View {
 
 /// What byobot reads from Apple Health, and where it goes.
 private struct HealthView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         SettingsPage(title: "Apple Health") {
@@ -65,7 +65,7 @@ private struct HealthView: View {
 }
 
 private struct WhoopView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var page: URL?
     @State private var disconnecting = false
 
@@ -123,7 +123,7 @@ struct WebPage: UIViewControllerRepresentable {
 
 /// Every phone and app signed in to your account.
 private struct ConnectedAppsView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var apps: [ConnectedApp]?
     @State private var problem: String?
     @State private var removing: ConnectedApp?
