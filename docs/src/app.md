@@ -119,7 +119,7 @@ When two devices change the same thing at once (or you and your agent do) the ap
 The **Account** row in Settings shows your username and when the app last synced. It opens the Account page.
 
 - **Username** is what you sign in with.
-- **What we call you** is the name the app greets you with. Clear it to go back to your username.
+- **Name** is what the app calls you. Clear it to go back to your username.
 - **Email** is there if your server asks for one. Confirm it with the code the server sends you or change it.
 - **Invite someone** lets the server's admin send an invite. **Send invite** opens the share sheet. They pick their own username. The page lists the invites nobody has used and who joined. **Cancel** ends one.
 - **Server name** lets the admin name the server. The app then uses the name where it says "your server". Save an empty name to take it away.

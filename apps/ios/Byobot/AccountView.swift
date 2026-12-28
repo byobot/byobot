@@ -81,10 +81,10 @@ struct AccountView: View {
                 called = model.book.displayName ?? ""
                 naming = true
             } label: {
-                LabeledContent("What we call you", value: model.book.displayName ?? model.username ?? "")
+                LabeledContent("Name", value: model.book.displayName ?? model.username ?? "")
             }
             .identifier(.accountCalled)
-            .alert("What should we call you?", isPresented: $naming) {
+            .alert("Name", isPresented: $naming) {
                 TextField("Your name", text: $called).identifier(.accountCalledName)
                 Button("Save") { model.callMe(called) }.identifier(.accountCalledConfirm)
                 Button("Cancel", role: .cancel) {}
