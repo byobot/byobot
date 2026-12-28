@@ -134,7 +134,7 @@ fn weights_compare_only_at_the_gym_you_last_did_the_lift() {
         b.log(vec![New { kind: "location".into(), id: Some(gym.into()), payload: json!({"name": gym}) }]);
     }
     for (ago, gym, load) in
-        [(45, "example_gym", 100.0), (30, "hotel", 60.0), (12, "hotel", 70.0), (2, "example_gym", 110.0)]
+        [(45, "example_gym", 100.0), (30, "hotel", 120.0), (12, "hotel", 125.0), (2, "example_gym", 110.0)]
     {
         let mut records = workout(ago, &[(CURL, lb(load, 8))]);
         records[0].payload["location_id"] = gym.into();
@@ -241,6 +241,117 @@ fn one_exercise_has_the_best_set_of_each_workout_in_the_lookback() {
     assert_eq!(loads, [&json!(215.0), &json!(225.0)]);
     assert_eq!((&times[1]["on"], &times[1]["sets"]), (&json!("2026-12-25"), &json!(2)));
     assert_eq!(progress["exercise"]["change"]["by"], 40.0);
+}
+
+#[test]
+fn a_lift_with_no_weight_compares_across_gyms() {
+    let mut b = Book::new();
+    for gym in ["example_gym", "hotel"] {
+        b.log(vec![New { kind: "location".into(), id: Some(gym.into()), payload: json!({"name": gym}) }]);
+    }
+    for (ago, gym, reps) in [(40, "hotel", 6), (2, "example_gym", 9)] {
+        let metrics = json!({"load": {"value": 0, "unit": "kg"}, "reps": {"value": reps}});
+        let mut records = workout(ago, &[("pull_up_overhand_grip", metrics)]);
+        records[0].payload["location_id"] = gym.into();
+        b.log(records);
+    }
+    let change = row(&b.strength(28), "pull_up_overhand_grip")["change"].clone();
+    assert_eq!(change, json!({"code": "reps", "by": 3.0, "better": true}));
+}
+
+#[test]
+fn the_best_set_is_the_one_that_says_you_could_lift_the_most_once() {
+    let mut b = Book::new();
+    let kg = |code: &str, v: f64, reps: i64| json!({code: {"value": v, "unit": "kg"}, "reps": {"value": reps}});
+    let (dip, load, help) = ("assisted_dip", "load", "assistance");
+    b.log(workout(40, &[(dip, kg(help, 26.0, 9)), (BENCH, kg(load, 100.0, 15))]));
+    b.log(workout(
+        3,
+        &[
+            (dip, kg(help, 20.0, 9)),
+            (dip, kg(help, 19.0, 5)),
+            (SQUAT, lb(225.0, 1)),
+            (SQUAT, lb(200.0, 3)),
+            (BENCH, kg(load, 125.0, 6)),
+        ],
+    ));
+    let progress = b.strength(28);
+    assert_eq!(row(&progress, SQUAT)["best"]["load"]["value"], 225.0);
+    let dips = row(&progress, dip);
+    assert_eq!(dips["best"]["assistance"]["value"], 20.0);
+    assert_eq!(dips["change"], json!({"code": "assistance", "by": -6.0, "unit": "kg", "better": true}));
+    let level = json!({"code": "reps", "by": -9.0, "better": null});
+    assert_eq!(row(&progress, BENCH)["change"], level, "more weight for fewer reps, worth the same");
+}
+
+#[test]
+fn a_lift_is_told_by_what_its_last_four_weeks_have() {
+    let mut b = Book::new();
+    b.log(workout(60, &[("parallel_bar_dip", lb(25.0, 5)), (SQUAT, lb(230.0, 5))]));
+    b.log(workout(3, &[("parallel_bar_dip", json!({"reps": {"value": 12}})), (SQUAT, lb(200.0, 5))]));
+    let progress = b.strength(91);
+    assert_eq!(row(&progress, "parallel_bar_dip")["best"], json!({"reps": {"value": 12.0}}));
+    assert_eq!(row(&progress, SQUAT)["best"]["load"]["value"], 200.0);
+}
+
+#[test]
+fn a_lift_compares_with_only_the_last_four_weeks_before_the_lookback() {
+    let mut b = Book::new();
+    for (ago, load) in [(200, 300.0), (128, 290.0), (100, 205.0), (29, 240.0), (1, 230.0)] {
+        b.log(workout(ago, &[(SQUAT, lb(load, 5))]));
+    }
+    let progress = b.strength(91);
+    let squat = row(&progress, SQUAT);
+    assert_eq!((&squat["best"]["load"]["value"], &squat["change"]["by"]), (&json!(230.0), &json!(25.0)));
+}
+
+#[test]
+fn the_lookback_starts_the_day_after_the_same_weekday_four_weeks_back() {
+    let mut b = Book::new();
+    for ago in [400, 365, 364, 28, 27, 0] {
+        b.log(workout(ago, &[(SQUAT, lb(200.0, 5)), (SQUAT, lb(200.0, 5))]));
+        b.log(vec![
+            session(&format!("run {ago}"), ago, 30),
+            effort(&format!("run {ago}"), ago, 0, "rower", seconds(700.0)),
+        ]);
+    }
+    let progress = b.strength(28);
+    assert_eq!(
+        (&progress["from"], &progress["to"], &progress["days"]),
+        (&json!("2026-11-30"), &json!("2026-12-27"), &json!(28))
+    );
+    assert_eq!(progress["workouts"].as_array().unwrap().len(), 2);
+    assert_eq!(progress["sets_per_week"]["quads"], 1.0, "four sets over four weeks");
+    assert_eq!(row(&progress, SQUAT)["workouts"], 4);
+    let progress = b.cardio(28);
+    assert_eq!(progress["workouts"].as_array().unwrap().len(), 2);
+    assert_eq!(kind(&progress, "rower", "duration")["workouts"], 4);
+}
+
+#[test]
+fn an_exercise_you_have_not_done_for_four_weeks_is_one_you_left() {
+    let mut b = Book::new();
+    let run = |ago: i64, activity: &str, s: f64| {
+        let name = format!("{activity} {ago}");
+        vec![session(&name, ago, 30), effort(&name, ago, 0, activity, seconds(s))]
+    };
+    b.log(workout(0, &[(SQUAT, lb(200.0, 5)), (SQUAT, lb(200.0, 5))]));
+    b.log(workout(27, &[(BENCH, lb(150.0, 5))]));
+    b.log(workout(28, &[(CURL, lb(30.0, 10))]));
+    b.log(run(0, "outdoor_run", 1800.0));
+    b.log(run(27, "outdoor_ride", 3600.0));
+    b.log(run(28, "elliptical", 900.0));
+    for (ago, s) in [(200, 600.0), (110, 1200.0), (100, 1000.0)] {
+        b.log(run(ago, "rower", s));
+    }
+    let progress = b.strength(91);
+    let current = |id: &str| row(&progress, id)["current"].clone();
+    assert_eq!((current(BENCH), current(CURL)), (json!(true), json!(false)));
+    let progress = b.cardio(28);
+    let current = |id: &str| kind(&progress, id, "duration")["current"].clone();
+    assert_eq!((current("outdoor_ride"), current("elliptical")), (json!(true), json!(false)));
+    let rower = kind(&progress, "rower", "duration");
+    assert_eq!((&rower["current"], &rower["now"]), (&json!(false), &json!(1100.0)), "its own last four weeks");
 }
 
 fn seconds(s: f64) -> Value {
@@ -359,14 +470,70 @@ fn a_row_after_lifts_keeps_the_pace_and_heart_rate_it_was_logged_with() {
 }
 
 #[test]
+fn a_kind_keeps_its_own_time_beside_another_and_only_times_with_a_distance_have_a_pace() {
+    let mut b = Book::new();
+    let run = json!({"distance": {"value": 5000, "unit": "m"}, "duration": {"value": 1500, "unit": "s"}});
+    b.log(vec![session("run", 3, 30), effort("run", 3, 0, "outdoor_run", run)]);
+    b.log(vec![
+        session("both", 1, 40),
+        effort("both", 1, 0, "outdoor_run", seconds(600.0)),
+        effort("both", 1, 20, "rower", seconds(900.0)),
+    ]);
+    let progress = b.cardio(28);
+    assert_eq!(kind(&progress, "rower", "duration")["now"], 900.0);
+    let times = &kind(&progress, "outdoor_run", "pace")["times"];
+    assert_eq!((times.as_array().unwrap().len(), &times[0]["value"]), (1, &json!(300.0)));
+}
+
+#[test]
+fn a_time_or_distance_of_nothing_counts_as_none() {
+    let mut b = Book::new();
+    let nothing = |code: &str, unit: &str| json!({code: {"value": 0, "unit": unit}});
+    let mut run = seconds(600.0);
+    run["distance"] = json!({"value": 0, "unit": "m"});
+    b.log(vec![session("run", 2, 30), effort("run", 2, 0, "outdoor_run", run)]);
+    b.log(vec![session("row", 1, 30), effort("row", 1, 0, "rower", nothing("duration", "s"))]);
+    sources::ingest_samples(&mut b.store, &[watch("a", 4, 40, "swimming", 0.0)], &[]).unwrap();
+    let progress = b.cardio(28);
+    let [row, run, swim] = [0, 1, 2].map(|n| &progress["workouts"][n]);
+    assert!(run["lacks_distance"].is_string() && row.get("lacks_distance").is_none(), "{progress}");
+    assert!(
+        run.get("heart_rate").is_none() && run.get("pace").is_none() && swim.get("distance").is_none(),
+        "{progress}"
+    );
+    assert_eq!(kind(&progress, "outdoor_run", "duration")["now"], 600.0);
+    let swims = progress["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "swimming").unwrap();
+    assert_eq!((&swims["measure"], &swims["now"]), (&json!("duration"), &json!(2400.0)));
+}
+
+#[test]
+fn a_workout_only_a_source_saw_opens_by_its_own_id_and_one_you_logged_by_its_session() {
+    let mut b = Book::new();
+    b.log(vec![session("easy", 5, 30), effort("easy", 5, 0, "rower", seconds(1800.0))]);
+    b.log(vec![session("empty", 3, 40)]);
+    let samples = [watch("a", 1, 40, "swimming", 1500.0), watch("b", 3, 39, "swimming", 1500.0)];
+    sources::ingest_samples(&mut b.store, &samples, &[]).unwrap();
+    let progress = b.cardio(28);
+    let [seen, empty, logged] = [0, 1, 2].map(|n| &progress["workouts"][n]);
+    assert_eq!(empty["session_id"], json!(rid("session", "empty")));
+    assert_eq!(logged["session_id"], json!(rid("session", "easy")));
+    assert_eq!(logged["started_at"], json!(time(5, 0)));
+    assert_eq!((&seen["name"], &seen["heart_rate"]), (&json!("swimming"), &json!(148.0)));
+    assert_eq!((&seen["session_id"], &seen["started_at"]), (&Value::Null, &json!(time(1, 1))));
+    assert!(seen["id"].as_str().is_some_and(|id| !id.is_empty()), "{progress}");
+}
+
+#[test]
 fn weeks_run_from_monday_and_fill_the_lookback() {
     let mut b = Book::new();
+    b.log(vec![session("before", 7, 20), effort("before", 7, 0, "rower", seconds(1200.0))]);
     b.log(vec![session("easy", 6, 30), effort("easy", 6, 0, "rower", seconds(1800.0))]);
     for (days, count) in [(28, 4), (91, 13), (182, 26), (364, 52)] {
         let progress = b.cardio(days);
         let weeks = progress["weeks"].as_array().unwrap();
         assert_eq!(weeks.len(), count);
         assert_eq!(weeks[count - 1], json!({"starts_on": "2026-12-21", "duration": 1800.0, "distance": 0.0}));
+        assert_eq!(weeks[count - 2], json!({"starts_on": "2026-12-14", "duration": 1200.0, "distance": 0.0}));
     }
 }
 
