@@ -56,6 +56,7 @@ final class CardioFlowTests: XCTestCase {
         let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "INTERVAL 2 OF 5 · 800 M"),
                                                object: caption)
         wait(for: [second], timeout: 15)
+        XCTAssertEqual(driver.find("workout.overview").value as? String, "2/3", "the intervals' number in the overview")
         driver.tap("workout.overview")
         XCTAssertTrue(driver.find("cardio.part.demo_track_warm").waitForExistence(timeout: 10))
         XCTAssertTrue(driver.find("workout.add_exercise").exists)
@@ -220,11 +221,13 @@ final class CardioFlowTests: XCTestCase {
         let caption = driver.find("cardio.caption")
         XCTAssertTrue(caption.waitForExistence(timeout: 15), "the run starts when you tap Start")
         XCTAssertEqual(caption.label, "TREADMILL RUN")
-        XCTAssertTrue(driver.find("workout.next").exists, "a mixed workout keeps its page counter and next page")
+        XCTAssertTrue(driver.find("workout.next").exists, "a mixed workout keeps its next page")
         assertStopwatchOnTheRight()
+        XCTAssertEqual(driver.find("workout.overview").value as? String, "1/3")
         driver.shot("22 mixed run")
         driver.tap("workout.next")
         let top = driver.restingTop("workout.page_title", label: "Goblet Squat")
+        XCTAssertEqual(driver.find("workout.overview").value as? String, "2/3")
         XCTAssertFalse(top.isNaN)
         let heartRate = driver.find("strap.bpm")
         XCTAssertTrue(heartRate.exists, "the heart rate on a lift's page")
@@ -330,7 +333,7 @@ final class CardioFlowTests: XCTestCase {
         driver.shot("18 cardio-only from today")
     }
 
-    /// The workout clock sits on the trailing edge of the top bar, with or without a page counter.
+    /// The workout clock sits on the trailing edge of the top bar, with or without a count.
     private func assertStopwatchOnTheRight() {
         let elapsed = driver.find("workout.elapsed")
         XCTAssertTrue(elapsed.waitForExistence(timeout: 10))
