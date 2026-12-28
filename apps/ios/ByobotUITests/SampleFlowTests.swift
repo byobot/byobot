@@ -151,6 +151,10 @@ final class SampleFlowTests: XCTestCase {
         let weight = try XCTUnwrap(driver.showing("workout.weight")).frame
         let log = try XCTUnwrap(driver.showing("workout.log_set")).frame
         let next = try XCTUnwrap(driver.showing("workout.next")).frame
+        let card = try XCTUnwrap(driver.showing("workout.set_card")).frame
+        XCTAssertEqual(log.minX, card.minX, accuracy: 1, "Log set starts with the card")
+        XCTAssertEqual(log.maxX, card.maxX, accuracy: 1, "Log set ends with the card")
+        XCTAssertEqual(driver.find("workout.elapsed").frame.maxX, card.maxX, accuracy: 1, "the clock ends with the card")
         driver.shot("60 before log set")
         driver.tapShowing("workout.log_set")
         XCTAssertNotNil(driver.showing("workout.effort.solid"))

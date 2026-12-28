@@ -28,7 +28,6 @@ struct WarmupPage: View {
             }
             .padding(.horizontal, Space.page)
             .padding(.top, Space.l)
-            .padding(.trailing, 14)
         }
         .scrollBounceBehavior(.basedOnSize)
         .task(id: running) {
@@ -91,12 +90,11 @@ struct WarmupPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(WorkoutNames.target(values(slot))).font(.subheadline).foregroundStyle(Style.tertiary)
             Group {
-                if slot.logged != nil { RowCheck() } else { Color.clear }
+                if slot.logged != nil { RowCheck(atEdge: true) } else { Color.clear }
             }
             .frame(width: 24)
         }
         .frame(height: 42)
-        .padding(.horizontal, 4)
         .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1) }
         .identifier(AccessibilityId.child(.workoutDrill, slot.effort.id))
     }
