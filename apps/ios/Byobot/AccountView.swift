@@ -14,7 +14,7 @@ struct AccountView: View {
     @State private var name = ""
     @State private var naming = false
     @State private var called = ""
-    @State private var lockingOut = false
+    @State private var leavingEverywhere = false
     @State private var restoring = false
     @State private var working = false
 
@@ -105,11 +105,11 @@ struct AccountView: View {
         Section {
             Button("New sign-in key") { openKeyPage(fresh: false) }
                 .identifier(.accountNewKey)
-            Button("Lock everyone out and start fresh") { lockingOut = true }
-                .identifier(.accountLockOut)
-                .confirmationDialog("Lock everyone out?", isPresented: $lockingOut, titleVisibility: .visible) {
-                    Button("Lock everyone out", role: .destructive) { openKeyPage(fresh: true) }
-                        .identifier(.accountLockOutConfirm)
+            Button("Sign out everywhere") { leavingEverywhere = true }
+                .identifier(.accountSignOutEverywhere)
+                .confirmationDialog("Sign out everywhere?", isPresented: $leavingEverywhere, titleVisibility: .visible) {
+                    Button("Sign out everywhere", role: .destructive) { openKeyPage(fresh: true) }
+                        .identifier(.accountSignOutEverywhereConfirm)
                 } message: {
                     Text("Every phone and app is signed out, this one too, and WHOOP is disconnected. You need your sign-in key, and you get a new one.")
                 }

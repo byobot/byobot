@@ -472,7 +472,7 @@ impl Accounts {
         Ok(())
     }
 
-    /// Whether `sign_in_key` may lock everyone out: the account's own, or while a new one can still be canceled, the one
+    /// Whether `sign_in_key` may sign out everywhere: the account's own, or while a new one can still be canceled, the one
     /// it replaced. So a phone in the wrong hands can't make a new key and lock its person out with it.
     pub fn may_start_fresh(&self, account: &str, sign_in_key: &str) -> Result<bool, Error> {
         let pending = self.key_replaced(account)?.is_some();
