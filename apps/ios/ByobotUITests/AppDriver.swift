@@ -282,6 +282,17 @@ final class AppDriver: NSObject {
                        line: line)
     }
 
+    /// The keypad's sheet is one color from above its title to below its last row of keys, not the page behind it.
+    func assertKeypadIsWhole(file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertFalse(restingTop("keypad.key.0").isNaN, "the keypad shows", file: file, line: line)
+        let (one, zero, cancel) = (find("keypad.key.1").frame, find("keypad.key.0").frame, find("keypad.cancel").frame)
+        let strip = { (y: CGFloat) in CGRect(x: one.minX + 24, y: y, width: one.width - 48, height: 4) }
+        let between = try Pixels(strip(one.maxY + 2))
+        XCTAssertTrue(between.isPlain, "between two rows", file: file, line: line)
+        XCTAssertEqual(try Pixels(strip(cancel.midY - 48)), between, "above the title", file: file, line: line)
+        XCTAssertEqual(try Pixels(strip(zero.maxY + 6)), between, "under the last row", file: file, line: line)
+    }
+
     func saveChangesSheetFits(file: StaticString = #filePath, line: UInt = #line) {
         let items = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "save_changes.item."))
         XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 10), "what changed", file: file, line: line)
