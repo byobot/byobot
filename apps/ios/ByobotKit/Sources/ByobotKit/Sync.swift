@@ -8,7 +8,11 @@ public enum SyncError: LocalizedError, Equatable {
     case notHTTPS
     case signedOut
     case resetAgain
+    /// The server can't use the copy of the logbook it holds, such as a damaged one.
+    case brokenCopy
     case otherStore
+    /// This phone's logbook syncs with the server at this address, not the one you signed in to.
+    case otherServer(String)
     case linkElsewhere
     case server(status: Int)
 
@@ -17,9 +21,19 @@ public enum SyncError: LocalizedError, Equatable {
         case .notHTTPS: "A server's address starts with https://."
         case .signedOut: "Sign in to your server again."
         case .resetAgain: "The server keeps starting the sync over."
-        case .otherStore: "Your server holds another logbook than this phone's. Start its copy again from this phone, or sign out."
+        case .brokenCopy: "Your server can't read its copy of your logbook."
+        case .otherStore: "Your server holds another logbook than this phone's. Restore from this phone, or sign out."
+        case .otherServer(let address): "This phone's logbook belongs to \(address). Sign in there, or sign out first."
         case .linkElsewhere: "Your server sent a link to somewhere else."
         case .server(let status): "The server answered \(status)."
+        }
+    }
+
+    /// This phone's logbook in the place of the server's copy mends it.
+    public var mendsFromPhone: Bool {
+        switch self {
+        case .resetAgain, .brokenCopy, .otherStore: true
+        case .notHTTPS, .signedOut, .otherServer, .linkElsewhere, .server: false
         }
     }
 }
@@ -39,7 +53,11 @@ public struct Server: Sendable {
 
     /// One exchange: the core's request in, the server's answer out.
     func exchange(_ body: Data) async throws -> Data {
-        try await send("sync", body)
+        do {
+            return try await send("sync", body)
+        } catch let refusal as Refusal where ["store", "internal"].contains(refusal.code) {
+            throw SyncError.brokenCopy
+        }
     }
 
     /// Your account as the server sees it.
