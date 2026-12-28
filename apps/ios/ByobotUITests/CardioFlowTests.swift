@@ -59,6 +59,7 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("workout.overview")
         XCTAssertTrue(driver.find("cardio.part.demo_track_warm").waitForExistence(timeout: 10))
         XCTAssertTrue(driver.find("workout.add_exercise").exists)
+        XCTAssertEqual(driver.find("workout.continue").label, "Back to interval 2")
         driver.shot("14 cardio overview, under way")
         let parts = driver.app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "cardio.part."))

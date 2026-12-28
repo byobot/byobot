@@ -248,12 +248,14 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
         return out
     }
 
+    /// `warmup`, `interval 3` or the activity's name, after a verb on a button.
+    public var buttonName: String { kind == .steady ? name : title.lowercased() }
+
     /// `End interval 3`, `Skip warmup` or `End run`: what stops it early.
     public var endLabel: String {
         switch kind {
-        case .warmup: return "Skip warmup"
-        case .coolDown: return "Skip cool-down"
-        case .interval(let n, _): return "End interval \(n)"
+        case .warmup, .coolDown: return "Skip " + buttonName
+        case .interval: return "End " + buttonName
         case .steady: return "End " + (name.split(separator: " ").last.map(String.init)?.lowercased() ?? "step")
         }
     }
