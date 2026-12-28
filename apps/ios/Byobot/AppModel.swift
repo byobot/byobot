@@ -23,6 +23,8 @@ final class AppModel {
     var message: String?
     /// The rest between sets, counting down. End it with `endRest`.
     private(set) var rest: Countdown?
+    /// The timed warmup drill running down.
+    private(set) var drill: Countdown?
     /// What you typed or nudged for each set not done yet, by slot id.
     var drafts: [String: Metrics] = [:]
     /// Counts each set and drill finished, so the page can cheer it.
@@ -748,6 +750,7 @@ final class AppModel {
     /// The rest, drafts and timers of a workout, gone once it ends.
     private func clearWorkout() {
         rest = nil
+        drill = nil
         drafts = [:]
         undoable = nil
         setBegan = nil
@@ -1131,6 +1134,34 @@ final class AppModel {
 
     // MARK: Clocks
 
+    func startDrill(_ slot: Slot, seconds: TimeInterval) {
+        arrive()
+        drill = Countdown(startedAt: Date(), seconds: seconds, after: slot.id)
+        Haptics.lift()
+    }
+
+    /// Stop the drill on the clock without logging it.
+    func dropDrill() { drill = nil }
+
+    /// Log the warmup drill `slot` as done, with the seconds it ran when it was on the clock.
+    func finishDrill(_ slot: Slot, in workout: Workout, at now: Date = Date()) {
+        var metrics = drafts[slot.draftId] ?? book.asPlanned(slot, in: workout)
+        if let drill, drill.after == slot.id {
+            metrics["duration"] = .exact(drill.elapsed(at: now).rounded(), unit: "s")
+        }
+        drill = nil
+        withAnimation(Motion.change) { log(slot, metrics: metrics, in: workout.session, ended: now) }
+    }
+
+    private func tickDrill(now: Date) {
+        guard let drill, drill.isDone(at: now) else { return }
+        guard let planned = book.plannedSession(book.activeSession?.plannedSessionId) else { return self.drill = nil }
+        let workout = book.workout(planned)
+        guard let slot = workout.slots.first(where: { $0.id == drill.after && $0.logged == nil }) else { return self.drill = nil }
+        finishDrill(slot, in: workout, at: drill.endsAt)
+        Haptics.restOver()
+    }
+
     func startClock(_ slots: [Slot], for planned: PlannedSession) {
         endRest()
         clock = RunningClock(plannedSessionId: planned.id, slotIds: slots.map(\.id), startedAt: Date())
@@ -1152,12 +1183,13 @@ final class AppModel {
         }
     }
 
-    /// Move the timers on: buzz when rest ends or a phase changes, and log clock work once it's done.
+    /// Move the timers on: buzz when rest ends or a phase changes, and log a drill and clock work once done.
     func tick(now: Date = Date()) {
         if let rest, rest.isDone(at: now) {
             endRest(at: rest.endsAt)
             Haptics.restOver()
         }
+        tickDrill(now: now)
         tickCardio(now: now)
         strap.tick(now: now)
         showOnLockScreen()
