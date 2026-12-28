@@ -96,9 +96,10 @@ struct CardioPage: View {
                       primary: .init(title: step.endLabel, icon: "forward.end.fill", id: .cardioEnd) {
                           model.endCardioStep()
                       })
-        } else if step != nil {
-            ActionBar(primary: .init(title: "\(plan.finished.isEmpty ? "Start" : "Resume") \(plan.name)", icon: "play.fill",
-                                     id: .cardioStart) { model.startCardio(plan.station) })
+        } else if let step {
+            ActionBar(primary: .init(title: "Start \(step.buttonName)", icon: "play.fill", id: .cardioStart) {
+                model.startCardio(plan.station)
+            })
         } else if after.isEmpty {
             ActionBar(primary: .init(title: "Finish", icon: "checkmark", id: .cardioFinish, run: finish))
         } else {

@@ -80,6 +80,16 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(lunges.size, "3 exercises · 7 sets")
     }
 
+    func testAButtonNamesTheStepItStarts() throws {
+        let cool = Block(id: "b_cool", efforts: [PlannedEffort(id: "e_cool", activityId: "treadmill_run", warmup: true)])
+        let steady = Block(id: "b_steady", efforts: [PlannedEffort(id: "e_steady", activityId: "treadmill_run")])
+        let steps = try XCTUnwrap(workout([easy, run, steady, cool]).cardio.first).steps
+        XCTAssertEqual(steps.map(\.buttonName), ["warmup", "interval 1", "interval 2", "interval 3", "interval 4",
+                                                 "Treadmill Run", "cooldown"])
+        XCTAssertEqual([steps[0], steps[2], steps[5], steps[6]].map(\.endLabel),
+                       ["Skip warmup", "End interval 2", "End run", "Skip cooldown"])
+    }
+
     func testAWorkoutIsCountedByWhatIsInIt() {
         let lifts = workout([squat, pair])
         XCTAssertEqual(lifts.size, "3 exercises · 7 sets")
