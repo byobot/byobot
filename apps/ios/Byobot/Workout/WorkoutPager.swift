@@ -183,6 +183,7 @@ private struct PagerRail: View {
                         withAnimation(Motion.change) { selection.show(page) }
                     } label: {
                         mark(page, on: on, done: done.contains(page)).frame(width: 16, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Go to \(pagerName(page, in: workout))")
