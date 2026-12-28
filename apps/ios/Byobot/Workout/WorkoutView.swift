@@ -66,9 +66,6 @@ struct WorkoutView: View {
         .toolbar(.hidden, for: .tabBar)
         .onAppear { goToCardio() }
         .onChange(of: running) { goToCardio() }
-        .task(id: running) {
-            if running { await model.followWorkout() }
-        }
         .sheet(item: $swapping) { item in
             SwapSheet(item: item, plannedId: plannedId)
                 .environment(model)
