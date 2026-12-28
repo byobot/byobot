@@ -75,6 +75,10 @@ extension Record where Payload == PlannedSessionPayload {
 extension Record where Payload == ActivityPayload {
     /// A run, a ride or time on a machine, done on a clock.
     public var isCardio: Bool { payload.tags?.contains("cardio") == true }
+    /// It's done with a weight, even before you've set one.
+    public var isLoaded: Bool {
+        payload.defaultMetrics?.contains("load") ?? !["bodyweight", "band"].contains(payload.loadType)
+    }
 }
 
 extension JSONValue {

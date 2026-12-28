@@ -109,7 +109,7 @@ struct SetCard: View {
             onType(field)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Self.number(measure, field))
+                Text(Self.number(measure))
                     .font(.system(size: 44, weight: .bold).monospacedDigit())
                     .foregroundStyle(Style.text)
                     .lineLimit(1)
@@ -128,7 +128,7 @@ struct SetCard: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Type \(Self.name(field))")
-        .accessibilityValue(Self.number(measure, field))
+        .accessibilityValue(Self.number(measure))
         .identifier(Self.id(field))
     }
 
@@ -164,10 +164,9 @@ struct SetCard: View {
         }
     }
 
-    /// `60`, `BW` for no weight, or `–` when there's nothing yet.
-    static func number(_ measure: Measure?, _ field: String) -> String {
-        guard let n = measure?.value?.number ?? measure?.startingNumber else { return field == "load" ? "BW" : "–" }
-        return formatNumber(n)
+    /// `60`, or `–` when there's nothing yet.
+    static func number(_ measure: Measure?) -> String {
+        measure?.startingNumber.map(formatNumber) ?? "–"
     }
 
     static func unit(_ measure: Measure?, _ field: String) -> String? {

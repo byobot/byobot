@@ -64,9 +64,8 @@ public enum Nudge {
 
     /// One step up (`+1`) or down (`-1`), kept within the metric's bounds.
     public static func apply(_ metrics: Metrics, _ name: String, _ direction: Int) -> Metrics {
-        guard var measure = metrics[name], let n = measure.value?.number, let step = step(name, unit: measure.unit) else {
-            return metrics
-        }
+        guard var measure = metrics[name], let step = step(name, unit: measure.unit) else { return metrics }
+        let n = measure.startingNumber ?? 0
         var next = ((n + Double(direction) * step) * 1000).rounded() / 1000
         next = max(MetricRegistry.spec(name)?.minimum ?? 0, next)
         if MetricRegistry.spec(name)?.exclusiveMinimum == true, next <= 0 { return metrics }

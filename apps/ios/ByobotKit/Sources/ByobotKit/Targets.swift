@@ -168,7 +168,7 @@ extension Workout {
         }
         if planned["duration"] != nil, planned["reps"] == nil { return [field(.time, "duration")] }
         if place != nil { return [field(.reps, "reps")] + (effort.warmup == true ? [] : [field(.effort, "rir")]) }
-        let loaded = planned["load"] != nil || activity(effort.activityId)?.defaultMetrics?.contains("load") == true
+        let loaded = planned["load"] != nil || activity(effort.activityId)?.isLoaded == true
         return [field(.reps, "reps")] + (loaded ? [field(.load, "load")] : [])
     }
 

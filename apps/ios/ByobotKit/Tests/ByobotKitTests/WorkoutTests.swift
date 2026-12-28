@@ -193,6 +193,7 @@ final class WorkoutTests: XCTestCase {
         XCTAssertEqual(Nudge.apply(["load": .exact(225, unit: "[lb_av]")], "load", 1), ["load": .exact(230, unit: "[lb_av]")])
         XCTAssertEqual(Nudge.apply(["reps": .exact(0)], "reps", -1), ["reps": .exact(0)])
         XCTAssertEqual(Nudge.apply(["duration": .exact(60, unit: "s")], "duration", 1), ["duration": .exact(65, unit: "s")])
+        XCTAssertEqual(Nudge.apply(["load": Measure(unit: "[lb_av]")], "load", 1), ["load": .exact(5, unit: "[lb_av]")], "a first weight")
     }
 
     // MARK: Where you train

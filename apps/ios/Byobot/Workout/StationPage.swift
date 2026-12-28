@@ -312,9 +312,9 @@ private struct ExercisePage: View {
             .none
         }
         return SetCard(label: label(slot, short: false), side: slot.side, trailing: trailing, fields: fields(slot),
-                       values: values(slot),
+                       values: shown(slot),
                        typing: typing?.slot.id == slot.id ? typing?.field : nil,
-                       onType: { field in typing = Typing(slot: slot, field: field, measure: values(slot)[field]) },
+                       onType: { field in typing = Typing(slot: slot, field: field, measure: shown(slot)[field]) },
                        onNudge: { field, direction in nudge(field, direction, on: slot) },
                        onHeader: editing == nil ? nil : { close() })
             .accessibilityElement(children: .contain)
@@ -396,12 +396,19 @@ private struct ExercisePage: View {
 
     private func fields(_ slot: Slot) -> [String] {
         if slot.isTimed { return ["duration"] }
-        let loaded = values(slot)["load"] != nil || workout.activity(slot.activityId)?.defaultMetrics?.contains("load") == true
+        let loaded = values(slot)["load"] != nil || workout.activity(slot.activityId)?.isLoaded == true
         return loaded ? ["load", "reps"] : ["reps"]
     }
 
     private func values(_ slot: Slot) -> Metrics {
         slot.logged?.payload.metrics ?? model.drafts[slot.draftId] ?? model.book.asPlanned(slot, in: workout)
+    }
+
+    /// Its values, with a weight not set yet as only a unit.
+    private func shown(_ slot: Slot) -> Metrics {
+        var out = values(slot)
+        if fields(slot).contains("load"), out["load"] == nil { out["load"] = Measure(unit: workout.usualLoadUnit) }
+        return out
     }
 
     /// What you did in the same set last time here.
@@ -431,17 +438,16 @@ private struct ExercisePage: View {
     /// `60 × 5`, `8 reps` or `30 s`.
     static func text(_ metrics: Metrics, timed: Bool) -> String {
         if timed { return WorkoutNames.target(metrics) }
-        let reps = SetCard.number(metrics["reps"], "reps")
+        let reps = SetCard.number(metrics["reps"])
         guard let load = metrics["load"] else { return "\(reps) reps" }
-        return "\(SetCard.number(load, "load")) × \(reps)"
+        return "\(SetCard.number(load)) × \(reps)"
     }
 
     private func unit(_ typing: Typing) -> String? {
         switch typing.field {
         case "reps": nil
         case "duration": "s"
-        default:
-            typing.measure?.unit ?? model.book.lastTime(typing.slot.activityId).sets.last?["load"]?.unit ?? "kg"
+        default: typing.measure?.unit
         }
     }
 
@@ -460,7 +466,7 @@ private struct ExercisePage: View {
     }
 
     private func nudge(_ field: String, _ direction: Int, on slot: Slot) {
-        if let measure = Nudge.apply(values(slot), field, direction)[field] { set(field, to: measure, on: slot) }
+        if let measure = Nudge.apply(shown(slot), field, direction)[field] { set(field, to: measure, on: slot) }
     }
 
     private func set(_ field: String, to measure: Measure, on slot: Slot) {
