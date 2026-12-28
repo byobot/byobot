@@ -54,10 +54,7 @@ struct WorkoutOverview: View {
         guard let next = stations.first(where: { !$0.done && !($0.kind == .warmup && warmupSkipped) }) else {
             return "Finish workout"
         }
-        let title = WorkoutNames.title(next, in: workout)
-        let step = CardioPlan(next, in: workout).flatMap { plan in timing.flatMap(plan.step) ?? plan.current }
-        let name = step?.buttonName ?? (next.kind == .warmup ? title.lowercased() : title)
-        return next.started || next.slots.contains { $0.id == timing } ? "Back to \(name)" : "Start \(name)"
+        return WorkoutNames.button(next, in: workout, timing: timing)
     }
 }
 
@@ -410,6 +407,15 @@ enum WorkoutNames {
         case .exercise, .superset: station.activities.map { workout.name($0.id) }.joined(separator: " + ")
         case .cardio: CardioPlan(station, in: workout)?.name ?? ""
         }
+    }
+
+    /// `Start warmup`, `Back to interval 2` or `Start Goblet Squat`: what goes to `station`, with the cardio step `timing`
+    /// on the clock.
+    static func button(_ station: Station, in workout: Workout, timing: String?) -> String {
+        let title = title(station, in: workout)
+        let step = CardioPlan(station, in: workout).flatMap { plan in timing.flatMap(plan.step) ?? plan.current }
+        let name = step?.buttonName ?? (station.kind == .warmup ? title.lowercased() : title)
+        return (station.started || station.slots.contains { $0.id == timing } ? "Back to " : "Start ") + name
     }
 
     /// `4 sets · 5–8 reps`, `3 sets · 10, 8, 6 reps` or `2 sets · 30 s each side`, with `swapped` beside it once it was.
