@@ -965,6 +965,50 @@ fn a_record_a_newer_byobot_wrote_can_be_erased_but_not_changed() {
 }
 
 #[test]
+fn a_setting_is_set_again_over_versions_nothing_here_reads() {
+    let d = Scratch::new();
+    let mut a = open(&d, "a");
+    let zone = |name: &str| json!({"value": name});
+    let first = log(&mut a, "setting", Some("home_zone"), zone("Europe/Oslo"));
+    let mut b = peer(&d, &a, "b");
+    let unread: Vec<Value> = (0..MAX_PREV + 6)
+        .map(|n| {
+            let mut e = first.clone();
+            (e["id"], e["schema_version"]) = (format!("018f0000-0000-7000-8000-0000000000{n:02}").into(), json!(1000));
+            e
+        })
+        .collect();
+    b.accept(&first).unwrap();
+    for store in [&mut a, &mut b] {
+        store.accept_many(&unread).unwrap();
+    }
+    let newer = |s: &Store| s.counts().unwrap().into_iter().find(|(k, _)| *k == "newer").unwrap().1;
+    let now = |s: &Store| s.current("setting", "home_zone").unwrap().unwrap()["payload"]["value"].clone();
+
+    writes::edit(&mut b, &me(), "setting", "home_zone", &zone("Europe/Rome")).unwrap();
+    assert_eq!(newer(&b), 1, "one write names only so many versions");
+    writes::edit(&mut b, &me(), "setting", "home_zone", &zone("Europe/Paris")).unwrap();
+    assert_eq!(newer(&b), 0);
+    sync(&mut a, &mut b);
+    assert_eq!([now(&a), now(&b)], ["Europe/Paris", "Europe/Paris"]);
+    assert!(a.conflicts("setting", "home_zone").unwrap().is_empty());
+}
+
+#[test]
+fn a_setting_only_a_newer_byobot_wrote_can_still_be_set() {
+    let d = Scratch::new();
+    let mut a = open(&d, "a");
+    let mut unread = log(&mut a, "setting", Some("home_zone"), json!({"value": "Europe/Oslo"}));
+    let mut b = peer(&d, &a, "b");
+    unread["schema_version"] = json!(1000);
+    b.accept(&unread).unwrap();
+    assert!(b.current("setting", "home_zone").unwrap().is_none());
+    let set = log(&mut b, "setting", Some("home_zone"), json!({"value": "Europe/Rome"}));
+    assert_eq!(set["prev"], json!([unread["id"]]));
+    assert_eq!(b.current("setting", "home_zone").unwrap().unwrap()["id"], set["id"]);
+}
+
+#[test]
 fn a_device_whose_clock_runs_days_ahead_is_named() {
     let d = Scratch::new();
     let mut a = open(&d, "a");
