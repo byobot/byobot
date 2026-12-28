@@ -43,6 +43,16 @@ struct Pixels: Equatable {
         return colors.reduce(0) { $0 + Double(bytes[$1]) } / Double(max(colors.count, 1))
     }
 
+    /// How much of it is one of `colors`, such as 0x18191E, give or take what a screenshot rounds: from 0 to 1.
+    func share(of colors: UInt32...) -> Double {
+        let shades = colors.map { color in [16, 8, 0].map { Int(color >> $0 & 0xFF) } }
+        let pixels = stride(from: 0, to: bytes.count, by: 4)
+        let hits = pixels.filter { i in
+            shades.contains { shade in shade.indices.allSatisfy { abs(shade[$0] - Int(bytes[i + $0])) <= 4 } }
+        }
+        return Double(hits.count) / Double(max(bytes.count / 4, 1))
+    }
+
     private func has(within margin: CGFloat? = nil, _ matches: (UInt8, UInt8, UInt8) -> Bool) -> Bool {
         let edge = margin.map { Int($0 * scale) } ?? width
         return stride(from: 0, to: bytes.count, by: 4).contains { i in
