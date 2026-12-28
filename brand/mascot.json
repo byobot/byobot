@@ -41,6 +41,20 @@
     "training": [".p....p.", "..p..p..", ".p....p."]
   },
   "ascii_eyes": {"idle": "| |", "happy": "^ ^", "sleeping": "- -", "training": "> <"},
+  "invite": {
+    "up": 3,
+    "eyes_up": 1,
+    "over": [
+      "......###########.........",
+      "......#swwwwwwws#.........",
+      ".##...#wswwwwwsw#.........",
+      "#gg#..#wwspppsww#.........",
+      "#pgg#.#wwwpppwww#.........",
+      "#hpgg##wwwpppwww#.........",
+      ".#hppg#wwwwwwwww#.........",
+      "..##h....................."
+    ]
+  },
   "zzz": ["ppp", ".p.", "p..", "ppp"],
   "feet": [[1, 6], [6, 11], [11, 16], [16, 23]],
   "walk": {"hold": 0.11, "raised": [[0, 2], [], [1, 3], []]},
