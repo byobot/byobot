@@ -288,7 +288,7 @@ private struct WorkoutPageStack: View {
     private func stationPage(_ station: Station, after: [Station]) -> some View {
         if let plan = CardioPlan(station, in: workout) {
             CardioPage(workout: workout, plan: plan, resting: restPage == station.id,
-                       after: after.filter { !$0.done }, next: { go(station.id) },
+                       after: after.filter { !$0.done }, open: { show($0.id) },
                        finish: { show(WorkoutPager.finishPage) })
         } else {
             StationPage(workout: workout, station: station, resting: restPage == station.id,
