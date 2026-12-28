@@ -109,7 +109,7 @@ struct SwapSheet: View {
     }
 
     private static func text(_ metrics: Metrics) -> String {
-        let reps = SetCard.number(metrics["reps"], "reps")
+        let reps = SetCard.number(metrics["reps"])
         guard let load = metrics["load"] else { return "\(reps) reps" }
         return "\(load.display) × \(reps)"
     }

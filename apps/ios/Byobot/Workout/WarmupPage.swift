@@ -216,7 +216,7 @@ struct Typing: Identifiable {
         }
     }
 
-    var start: String { SetCard.number(measure, field) == "BW" ? "0" : SetCard.number(measure, field) }
+    var start: String { measure?.startingNumber.map(formatNumber) ?? "0" }
 
     var unit: String? {
         switch field {
