@@ -200,20 +200,24 @@ jobs:
       - name: A simulator that trusts the server
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b
-          # Password AutoFill off, so iOS never offers to save the test's key while the sign-in waits on it.
-          data="$HOME/Library/Developer/CoreSimulator/Devices/$SIMULATOR/data"
-          for settings in \
-            Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist \
-            Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
-            Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist; do
-            plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$data/$settings"
-          done
           # Push and live logs, which no test uses, take a third of the Mac for as long as the simulator runs.
           for service in apsd diagnosticd; do
             xcrun simctl spawn "$SIMULATOR" launchctl disable "system/com.apple.$service"
           done
           xcrun simctl shutdown "$SIMULATOR"
+          # Password AutoFill off, so iOS never covers the app to offer to save the test's key. A simulator that's running
+          # can write its settings back.
+          data="$HOME/Library/Developer/CoreSimulator/Devices/$SIMULATOR/data"
+          settings=(
+            "$data/Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist"
+            "$data/Library/UserConfigurationProfiles/EffectiveUserSettings.plist"
+            "$data/Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist"
+          )
+          for file in "${settings[@]}"; do plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$file"; done
           xcrun simctl bootstatus "$SIMULATOR" -b
+          for file in "${settings[@]}"; do
+            test "$(plutil -extract restrictedBool.allowPasswordAutoFill.value raw "$file")" = false
+          done
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
           until [ -f "$root" ]; do sleep 1; done
           xcrun simctl keychain "$SIMULATOR" add-root-cert "$root"
