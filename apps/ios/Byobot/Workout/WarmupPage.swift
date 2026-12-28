@@ -10,7 +10,6 @@ struct WarmupPage: View {
     let station: Station
     @Binding var skipped: Bool
     let skip: () -> Void
-    @State private var running: Countdown?
     @State private var typing: Typing?
 
     var body: some View {
@@ -30,15 +29,6 @@ struct WarmupPage: View {
             .padding(.top, Space.l)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .task(id: running) {
-            guard let running else { return }
-            let left = running.remaining(at: Date())
-            try? await Task.sleep(for: .seconds(left))
-            guard !Task.isCancelled, self.running == running, running.isDone(at: Date()),
-                  let slot = station.next, slot.id == running.after else { return }
-            finish(slot, seconds: running.seconds)
-            Haptics.restOver()
-        }
         .sheet(item: $typing) { typing in
             NumberPad(title: typing.title, start: typing.start, unit: typing.unit, entry: .whole) { value in
                 set(typing.field, to: value, on: typing.slot)
@@ -57,7 +47,7 @@ struct WarmupPage: View {
             Spacer()
             if !station.done {
                 Button("Skip") {
-                    running = nil
+                    model.dropDrill()
                     skipped = true
                     skip()
                 }
@@ -102,7 +92,7 @@ struct WarmupPage: View {
     private func card(_ slot: Slot) -> some View {
         let field = slot.isTimed ? "duration" : "reps"
         let value = values(slot)[field]
-        let on = running?.after == slot.id ? running : nil
+        let on = model.drill?.after == slot.id ? model.drill : nil
         return TimelineView(.periodic(from: .now, by: 0.25)) { context in
             let now = context.date
             let left = on.map { $0.seconds > 0 ? $0.remaining(at: now) / $0.seconds : 0 } ?? 1
@@ -167,22 +157,11 @@ struct WarmupPage: View {
     }
 
     private func press(_ slot: Slot) {
-        if slot.isTimed, running?.after != slot.id {
-            guard let seconds = values(slot)["duration"]?.seconds, seconds > 0 else { return finish(slot, seconds: nil) }
-            model.arrive()
-            running = Countdown(startedAt: Date(), seconds: seconds, after: slot.id)
-            Haptics.lift()
-            return
+        if slot.isTimed, model.drill?.after != slot.id, let seconds = values(slot)["duration"]?.seconds, seconds > 0 {
+            model.startDrill(slot, seconds: seconds)
+        } else {
+            model.finishDrill(slot, in: workout)
         }
-        finish(slot, seconds: running.map { $0.elapsed(at: Date()) })
-    }
-
-    /// Log the drill as done, with the seconds it ran when it was timed.
-    private func finish(_ slot: Slot, seconds: TimeInterval?) {
-        running = nil
-        var metrics = values(slot)
-        if let seconds { metrics["duration"] = .exact(seconds.rounded(), unit: "s") }
-        withAnimation(Motion.change) { model.log(slot, metrics: metrics, in: workout.session) }
     }
 
     private func set(_ field: String, to value: Double, on slot: Slot) {
