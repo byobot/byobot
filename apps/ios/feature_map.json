@@ -160,8 +160,8 @@
     },
     {
       "id": "account",
-      "entry": "The row with your username in Settings: the username, what the app calls you and your email address, Sync now, the sign-in key, your logbook's export, Invite someone and Server name for the server's admin, Sign out and Delete account. New sign-in key and Lock everyone out ask for Face ID first. account.restore is there only while the server can't use its copy of the logbook. It asks for Face ID and puts this phone's in its place.",
-      "identifiers": ["account.username", "account.sync", "account.problem", "account.new_key", "account.lock_out", "account.lock_out_confirm", "account.export", "account.export_unsent", "account.restore", "account.restore_confirm", "account.called", "account.called_name", "account.called_confirm", "account.email", "account.sign_in", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
+      "entry": "The row with your username in Settings: the username, what the app calls you and your email address, Sync now, the sign-in key, your logbook's export, Invite someone and Server name for the server's admin, Sign out and Delete account. New sign-in key and Sign out everywhere ask for Face ID first. account.restore is there only while the server can't use its copy of the logbook. It asks for Face ID and puts this phone's in its place.",
+      "identifiers": ["account.username", "account.sync", "account.problem", "account.new_key", "account.sign_out_everywhere", "account.sign_out_everywhere_confirm", "account.export", "account.export_unsent", "account.restore", "account.restore_confirm", "account.called", "account.called_name", "account.called_confirm", "account.email", "account.sign_in", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
     },
     {
       "id": "erase",

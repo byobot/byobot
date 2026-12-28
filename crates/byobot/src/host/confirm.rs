@@ -191,7 +191,7 @@ impl Host {
         if let Some(before) = before.filter(|own| own.confirmed && own.address != address) {
             let text = format!(
                 "The email address of your byobot account {account} was changed. It isn't this one any more.\n\nIf you \
-                 didn't change it, open the byobot app and use Lock everyone out and start fresh.\n"
+                 didn't change it, open the byobot app and use Sign out everywhere.\n"
             );
             let _ = asks.mail.send(&before.address, "Your byobot email address was changed", &text);
         }

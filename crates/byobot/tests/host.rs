@@ -270,7 +270,7 @@ fn open_link(server: &Server, name: &str, link: &str) -> String {
         let mut asked = server.form(path, &[("step", "email"), ("email", &format!("{name}@example.com"))]);
         page = asked.body_mut().read_to_string().unwrap();
     }
-    if page.contains("Lock everyone out") {
+    if page.contains("Sign out everywhere") {
         let mut asked = server.form(path, &[("step", "start"), ("password", &server.key(name))]);
         page = asked.body_mut().read_to_string().unwrap();
     }
