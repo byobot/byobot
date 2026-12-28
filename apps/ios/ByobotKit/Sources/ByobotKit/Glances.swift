@@ -38,7 +38,7 @@ extension Workout {
     }
 
     private func phase(after step: CardioStep, in plan: CardioPlan, from end: Date) -> Glance.Phase? {
-        guard let following = plan.remaining.first(where: { $0.id != step.id }) else { return nil }
+        guard let following = plan.following(step) else { return nil }
         if let rest = step.rest { return phase(Countdown(startedAt: end, seconds: rest), before: following.title) }
         return phase(following, on: CardioClock(slotId: following.id, startedAt: end))
     }

@@ -2,7 +2,7 @@
 
 import SwiftUI
 
-/// Adds an exercise or a warmup drill to a workout: grouped choices, the recent ones first, with a search over all.
+/// Adds an exercise, a warmup drill or a part of the cardio to a workout: grouped choices, the recent ones first, with a search over all.
 struct AddSheet: View {
     struct Item: Identifiable, Equatable {
         var id: String
@@ -22,6 +22,8 @@ struct AddSheet: View {
     let parts: [Part]
     /// Pick any number, then add them together.
     var several = false
+    /// What a part of the cardio is to be.
+    var kind: KindSwitch?
     let onPick: ([Item]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -30,6 +32,9 @@ struct AddSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if let kind {
+                    kind.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
                 ForEach(shown) { part in
                     Section {
                         ForEach(part.items) { item in

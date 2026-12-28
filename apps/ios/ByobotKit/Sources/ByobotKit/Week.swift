@@ -50,14 +50,14 @@ public struct WeekProgress: Equatable, Sendable {
 
 extension Workout {
     /// Each exercise's sets in the order you'll do them, warmup sets only where it has no others: a drill, an exercise or
-    /// a part of the cardio on its own, and the exercises of a superset together.
+    /// some cardio on its own, and the exercises of a superset together.
     public var groups: [[[Slot]]] {
         stations.flatMap { station -> [[[Slot]]] in
             switch station.kind {
             case .warmup: station.slots.sets.map { [$0] }
             case .exercise: [[station.slots.counted]]
             case .superset: [station.activities.map { item in station.slots.filter { $0.activityId == item.id }.counted }]
-            case .cardio: (CardioPlan(station, in: self)?.parts ?? []).map { [$0.steps.map(\.slot)] }
+            case .cardio: [[station.slots]]
             }
         }
     }

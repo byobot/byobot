@@ -290,10 +290,13 @@ extension Workout {
         return cardioTime.flatMap { $0 > 0 ? CardioFormat.duration($0) : nil } ?? ""
     }
 
-    /// Its exercises and the parts of its cardio by name, without the warmup's drills.
+    /// Its exercises and its cardio by name, without the warmup's drills: `Outdoor Run 6 × 800 m, Goblet Squat`.
     public var contents: String {
-        rows.flatMap { row in row.part.map { [$0.name] } ?? row.station.activities.map { name($0.id) } }
-            .joined(separator: ", ")
+        stations.filter { $0.kind != .warmup }.flatMap { station -> [String] in
+            guard let plan = CardioPlan(station, in: self) else { return station.activities.map { name($0.id) } }
+            return [plan.steps.contains(where: \.isInterval) ? "\(plan.name) \(plan.amount)" : plan.name]
+        }
+        .joined(separator: ", ")
     }
 }
 

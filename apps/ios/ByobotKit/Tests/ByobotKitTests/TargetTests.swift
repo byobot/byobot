@@ -18,7 +18,7 @@ final class TargetTests: XCTestCase {
     }
 
     func fields(_ workout: Workout, row: Int = 0) -> [TargetField] {
-        workout.targets(of: workout.rows[row]).flatMap(\.fields)
+        workout.targets(of: workout.rows()[row]).flatMap(\.fields)
     }
 
     func field(_ workout: Workout, _ kind: TargetField.Kind) throws -> TargetField {
@@ -28,9 +28,9 @@ final class TargetTests: XCTestCase {
     func testIntervalsShowTheirNumbers() {
         let track = run(["distance": .exact(800, unit: "m"), "duration": Measure(min: 224, max: 232, unit: "s"),
                          "pace": .exact(450, unit: "s/[mi_i]")], rounds: 6)
-        XCTAssertEqual(fields(track).map(\.label), ["Intervals", "Distance", "Target", "Pace", "Rest"])
-        XCTAssertEqual(fields(track).map(\.value), ["6", "800", "3:44–3:52", "7:30", "1:30"])
-        XCTAssertEqual(fields(track).map(\.unit), [nil, "m", nil, "/ mi", nil])
+        XCTAssertEqual(fields(track).map(\.label), ["Intervals", "Distance", "Target", "Rest", "Pace"])
+        XCTAssertEqual(fields(track).map(\.value), ["6", "800", "3:44–3:52", "1:30", "7:30"])
+        XCTAssertEqual(fields(track).map(\.unit), [nil, "m", nil, nil, "/ mi"])
         let tread = run(["duration": .exact(15, unit: "min"), "pace": .exact(600, unit: "s/[mi_i]"),
                          "incline": .exact(1, unit: "%")], "treadmill_run")
         XCTAssertEqual(fields(tread).map(\.label), ["Time", "Speed", "Incline"])
@@ -55,7 +55,7 @@ final class TargetTests: XCTestCase {
         let tread = run(["duration": .exact(900, unit: "s"), "pace": .exact(600, unit: "s/[mi_i]")], "treadmill_run")
         XCTAssertEqual(tread.changes(try field(tread, .speed), to: 8),
                        [TargetChange(id: "e", targets: ["pace": .exact(450, unit: "s/[mi_i]")])])
-        XCTAssertEqual(tread.changes(try field(tread, .speed), to: 0), [])
+        XCTAssertEqual(tread.changes(try field(tread, .speed), to: 0), [TargetChange(id: "e", targets: ["pace": Measure?.none])])
     }
 
     func testAnExercisesSetsAreTypedByRunOfTheSame() throws {
@@ -66,7 +66,7 @@ final class TargetTests: XCTestCase {
         }
         let lift = workout([bench("warm", 5, 95, warmup: true), bench("top", 5, 205), bench("back", 8, 175, rounds: 3),
                             bench("last", 8, 175)])
-        let rows = lift.targets(of: lift.rows[0])
+        let rows = lift.targets(of: lift.rows()[0])
         XCTAssertEqual(rows.map(\.label), ["W", "1", "2–4", "5"])
         let warmup: [TargetField.Kind] = [.sets, .reps, .load]
         XCTAssertEqual(rows.map { $0.fields.map(\.kind) }, [warmup] + Array(repeating: warmup + [.rest], count: 3))
