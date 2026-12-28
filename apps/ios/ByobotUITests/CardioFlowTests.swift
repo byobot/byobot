@@ -224,7 +224,7 @@ final class CardioFlowTests: XCTestCase {
         let caption = driver.find("cardio.caption")
         XCTAssertTrue(caption.waitForExistence(timeout: 15), "the run starts when you tap Start")
         XCTAssertEqual(caption.label, "TREADMILL RUN")
-        XCTAssertEqual(driver.find("workout.next").label, "Next: Goblet Squat")
+        XCTAssertEqual(driver.find("workout.next").label, "Goblet Squat")
         assertStopwatchOnTheRight()
         XCTAssertEqual(driver.find("workout.overview").value as? String, "1/3")
         let sinceStart = Date().timeIntervalSince(started)

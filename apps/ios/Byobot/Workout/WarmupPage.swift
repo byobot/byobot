@@ -28,6 +28,7 @@ struct WarmupPage: View {
             }
             .padding(.horizontal, Space.page)
             .padding(.top, Space.l)
+            .padding(.trailing, 14)
         }
         .scrollBounceBehavior(.basedOnSize)
         .task(id: running) {
