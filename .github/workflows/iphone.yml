@@ -74,7 +74,7 @@ jobs:
     needs: mac_needed
     if: needs.mac_needed.outputs.mac == 'true'
     runs-on: xcode-27
-    timeout-minutes: 100
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
