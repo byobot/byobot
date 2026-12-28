@@ -11,7 +11,9 @@ use axum::extract::{Path, RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use byobot_core::error::Error;
+use data_encoding::HEXLOWER;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::Host;
 use super::accounts::{Gives, Link};
@@ -77,10 +79,17 @@ pub async fn show(State(host): State<Arc<Host>>, Path(code): Path<String>, RawQu
     }
 }
 
+const PICTURE: &[u8] = include_bytes!("invite.png");
+
 /// The picture an invite shows as where it's shared.
 pub async fn picture() -> Response {
     let headers = [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")];
-    (headers, include_bytes!("invite.png").as_slice()).into_response()
+    (headers, PICTURE).into_response()
+}
+
+/// The picture's address, a new one for each new picture, since whoever shows it keeps the one they have.
+fn picture_address(host: &Host) -> String {
+    format!("{}/invite.png?{}", host.url, HEXLOWER.encode(&Sha256::digest(PICTURE)[..8]))
 }
 
 const HERE: &str = "here";
@@ -113,7 +122,7 @@ fn app_page(host: &Host, code: &str) -> Response {
     };
     let body = get + &quiet(&format!("/invite/{code}?{HERE}"), "Join without an iPhone");
     let tag = |name: &str, value: &str| format!("<meta property=\"og:{name}\" content=\"{}\">", escape(value));
-    let mut preview = tag("title", INVITED) + &tag("image", &format!("{}/invite.png", host.url));
+    let mut preview = tag("title", INVITED) + &tag("image", &picture_address(host));
     preview += "<meta name=\"twitter:card\" content=\"summary_large_image\">";
     if let Some(name) = server.filter(|name| !name.eq_ignore_ascii_case("byobot")) {
         preview += &(tag("site_name", &name) + &tag("description", &name));

@@ -21,7 +21,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use byobot_core::table::{self, Applied, BATCH, Store, apply, ingest_samples, request, start_over};
-use data_encoding::{BASE64, BASE64URL_NOPAD};
+use data_encoding::{BASE64, BASE64URL_NOPAD, HEXLOWER};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::Home;
@@ -2073,8 +2073,11 @@ fn an_invite_s_page_offers_the_app_and_a_preview_of_it_uses_nothing_up() {
         "{head}"
     );
     let picture = between(head, "og:image\" content=\"", "\"").strip_prefix(&server.url).unwrap().to_string();
-    let picture = server.browse("GET", &picture, &[]);
-    assert_eq!((picture.status().as_u16(), &picture.headers()["content-type"]), (200, &"image/png".parse().unwrap()));
+    let mut drawn = server.browse("GET", &picture, &[]);
+    assert_eq!((drawn.status().as_u16(), &drawn.headers()["content-type"]), (200, &"image/png".parse().unwrap()));
+    let drawn = HEXLOWER.encode(&Sha256::digest(drawn.body_mut().read_to_vec().unwrap()));
+    let version = picture.split_once('?').unwrap().1;
+    assert!(version.len() >= 8 && drawn.starts_with(version), "a new picture gets a new address: {picture}");
     assert!(!head.contains("og:site_name"));
     home.ok(&["server", "name", "Example <b>home</b>"]);
     let named = server.get(path).1;
