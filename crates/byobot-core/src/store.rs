@@ -1070,21 +1070,25 @@ impl Store {
             self.unused(kind, rid)?;
         }
         let found = self.record(kind, rid)?;
-        if found
-            .as_ref()
-            .is_some_and(|f| kind != "source_record" && op != "erase" && !f.tips.iter().all(|t| f.heads.contains(t)))
-        {
+        let unread: Vec<String> = match &found {
+            Some(f) if kind != "source_record" && op != "erase" => {
+                f.tips.iter().filter(|t| !f.heads.contains(t)).cloned().collect()
+            }
+            _ => vec![],
+        };
+        if !unread.is_empty() && !replaced_whole(kind) {
             return Err(Error::Conflict(format!(
                 "{kind} {rid} holds a version written by a newer byobot; upgrade to change it"
             )));
         }
         // a write names the version it was made from, so a concurrent one stays a conflict
-        let prev = change.prev.clone().unwrap_or_else(|| found.and_then(|f| f.current).into_iter().collect());
+        let mut prev = change.prev.clone().unwrap_or_else(|| found.and_then(|f| f.current).into_iter().collect());
         if prev.len() > MAX_PREV {
             return Err(Error::Conflict(format!(
                 "{kind} {rid} has more than {MAX_PREV} current versions; resolve some first"
             )));
         }
+        prev.extend(unread.into_iter().take(MAX_PREV - prev.len()));
         let wall = self.now();
         let reading = self.clock(wall)?.tick(u64::try_from(wall.millis()).unwrap_or(0));
         let hlc = reading.format().map_err(|e| invalid(e.to_string()))?;
@@ -1278,6 +1282,12 @@ const RUNAWAY_MS: i64 = 24 * 3600 * 1000;
 
 /// How far ahead of its own wall clock a store follows the readings it sees.
 const FOLLOWED_MS: i64 = 7 * RUNAWAY_MS;
+
+/// Whether a new version also replaces ones this build can't read. A setting is one value under the only id it can have,
+/// so nothing else could ever clear such a version of it.
+fn replaced_whole(kind: &str) -> bool {
+    kind == "setting"
+}
 
 /// A stored reading, or the lowest when there is none.
 fn reading(hlc: &str) -> Reading {
