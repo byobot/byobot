@@ -62,7 +62,7 @@ private struct ConnectSteps: View {
             }
             Section {
                 step(1, add)
-                step(2, "Sign in with **\(model.serverAccount?.account ?? "your username")** and your key.")
+                step(2, "Sign in with **\(model.username ?? "your username")** and your key.")
                 step(3, "Keep **Also let it make changes** ticked so it can write your plan.")
             }
         }
