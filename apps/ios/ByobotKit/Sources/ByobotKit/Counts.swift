@@ -62,6 +62,19 @@ extension Workout {
         return bits.isEmpty ? size : bits.joined(separator: " · ") + " done"
     }
 
+    /// `2/4`, or `2–3/5` on a superset: which of the overview's numbered rows `station` is on, and how many there are.
+    /// Cardio is on the row of its next step. Nil with one row or none.
+    public func count(on station: Station) -> String? {
+        guard let last = stations.last?.activities.last?.number, last > 1 else { return nil }
+        var numbers = station.activities.map(\.number)
+        if let parts = CardioPlan(station, in: self)?.parts {
+            let part = parts.firstIndex { !$0.done } ?? parts.count - 1
+            numbers = [numbers[part]]
+        }
+        guard let from = numbers.first, let to = numbers.last else { return nil }
+        return (from == to ? "\(from)" : "\(from)–\(to)") + "/\(last)"
+    }
+
     /// `Interval 3`, `Cooldown` or the exercise's name: what to do next.
     public var nextName: String? {
         next.map { slot in cardio(holding: slot.id)?.step(slot.id)?.title ?? name(slot.activityId) }

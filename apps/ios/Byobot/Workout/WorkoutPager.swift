@@ -83,11 +83,11 @@ private struct PagerTopBar: View {
     let overview: () -> Void
 
     var body: some View {
-        let ids = WorkoutPager.pages(workout)
-        let current = selection.id.flatMap { id in ids.firstIndex(of: id) } ?? 0
+        let stations = workout.stations
+        let count = stations.first { $0.id == selection.id ?? stations.first?.id }.flatMap(workout.count)
         HStack(spacing: 10) {
             Button(action: overview) {
-                Label(workout.onlyCardio ? "Overview" : "\(current + 1)/\(ids.count)", systemImage: "square.grid.2x2")
+                Label(count ?? "Overview", systemImage: "square.grid.2x2")
                     .font(.subheadline.weight(.medium).monospacedDigit())
                     .foregroundStyle(Style.text)
                     .padding(.horizontal, 14)
@@ -96,6 +96,7 @@ private struct PagerTopBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("All exercises")
+            .accessibilityValue(count ?? "")
             .identifier(.workoutOverview)
             Spacer(minLength: 0)
             if selection.id == WorkoutPager.finishPage {

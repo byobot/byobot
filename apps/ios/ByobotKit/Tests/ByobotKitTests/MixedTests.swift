@@ -80,6 +80,17 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(lunges.size, "3 exercises · 7 sets")
     }
 
+    func testThePageIsCountedByTheOverviewsNumbers() {
+        let counts = { (workout: Workout) in workout.stations.map(workout.count) }
+        XCTAssertEqual(counts(workout([easy, run, squat, pair])), ["1/5", "3/5", "4–5/5"])
+        XCTAssertEqual(counts(workout([easy, run, squat], done: ["e_easy": [1], "e_run": [1]])), ["2/3", "3/3"])
+        XCTAssertEqual(counts(workout([easy, run, squat], done: ["e_easy": [1], "e_run": [1, 2, 3, 4]])), ["2/3", "3/3"])
+        XCTAssertEqual(counts(workout([easy, run])), ["1/2"], "only cardio")
+        XCTAssertEqual(counts(workout([run])), [nil], "one row")
+        let drills = Block(id: "b_drills", efforts: [PlannedEffort(id: "e_drill", activityId: "push_up", warmup: true)])
+        XCTAssertEqual(counts(workout([drills, squat, pair])), ["0/3", "1/3", "2–3/3"])
+    }
+
     func testAButtonNamesTheStepItStarts() throws {
         let cool = Block(id: "b_cool", efforts: [PlannedEffort(id: "e_cool", activityId: "treadmill_run", warmup: true)])
         let steady = Block(id: "b_steady", efforts: [PlannedEffort(id: "e_steady", activityId: "treadmill_run")])
