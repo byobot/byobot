@@ -14,7 +14,7 @@ struct SettingsView: View {
         SettingsPage(title: "Settings") {
             if model.demo { sample }
             NoticesSection()
-            Section { gyms }
+            GymsSection()
             PreferencesSection()
             if !model.demo {
                 ConnectionsSection()
@@ -45,23 +45,6 @@ struct SettingsView: View {
                     .identifier(.settingsLeaveDemo)
             }
         }
-    }
-
-    private var gyms: some View {
-        NavigationLink {
-            GymsView()
-        } label: {
-            if let gym = model.book.location(model.book.currentLocationId) {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text("Training at").label().foregroundStyle(Style.accent)
-                    Text(gym.name).font(.cardTitle).foregroundStyle(Style.text)
-                }
-                .padding(.vertical, Space.xs)
-            } else {
-                Text("Gyms")
-            }
-        }
-        .identifier(.settingsGyms)
     }
 
     private var account: some View {
