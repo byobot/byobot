@@ -50,6 +50,9 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("cardio.end")
         XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 15))
         driver.shot("13 cardio rest")
+        let rest = driver.find("workout.rest").frame
+        let brightness = { (x: CGFloat) in try Pixels(CGRect(x: rest.minX + x, y: rest.midY, width: 0.3, height: 4)).brightness }
+        XCTAssertLessThan(try brightness(0) + 3, try min(brightness(-6), brightness(6)), "an outline around the rest")
         driver.tap("workout.rest_add")
         XCTAssertTrue(driver.find("workout.rest").exists)
         driver.tap("workout.rest_skip")
