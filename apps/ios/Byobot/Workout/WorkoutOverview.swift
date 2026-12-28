@@ -129,8 +129,9 @@ struct WorkoutSections: View {
     private func card(_ row: WorkoutRow, at index: Int, in rows: [WorkoutRow]) -> some View {
         let last = index == rows.count - 1
         let ends = row.role == .addPart || row.isPart && !last && !rows[index + 1].isPart && rows[index + 1].role != .addPart
-        return RowView(workout: workout, row: row, last: last || !rows[index + 1].isPart, changing: changing,
-                       swappable: editable, timing: timing, swap: swap, add: add, tap: { tap(row, $0) },
+        return RowView(workout: workout, row: row, first: index == 0 || !rows[index - 1].isPart,
+                       last: last || !rows[index + 1].isPart, changing: changing, swappable: editable,
+                       timing: timing, swap: swap, add: add, tap: { tap(row, $0) },
                        type: { typing = $0 }, turn: turn)
             .cardRow(top: index == 0, bottom: !editable && last, divider: row.role != .title && (editable || !last), wide: ends)
             .moveDisabled(!editable || row.role == .addPart || (row.plan != nil && row.begun(timing)))
@@ -265,6 +266,8 @@ private struct RowView: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
     let row: WorkoutRow
+    /// No part of the same cardio comes before it.
+    let first: Bool
     /// No part of the same cardio follows.
     let last: Bool
     let changing: String?
@@ -302,11 +305,14 @@ private struct RowView: View {
             }
         case .part(let part):
             VStack(spacing: 0) {
-                PartRow(part: part, last: last, now: part.steps.contains { $0.id == timing },
+                PartRow(part: part, first: first, last: last, now: part.steps.contains { $0.id == timing },
                         noted: part.steps.map(\.slot).noted?.notes != nil, onSwap: onSwap(part, plan))
                     .contentShape(Rectangle())
                     .onTapGesture { tap(part.id) }
                 numbers(part.id, of: part, note: part.steps.map(\.slot).noted)
+                    .background(alignment: .leading) {
+                        if !last { PartLine().frame(width: 30) }
+                    }
             }
         case .addPart:
             addPart

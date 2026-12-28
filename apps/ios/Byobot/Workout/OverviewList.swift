@@ -123,7 +123,9 @@ struct SwapArrows: View {
 /// what's planned.
 struct PartRow: View {
     let part: CardioPart
-    /// The last one, where the line ends.
+    /// The first one, where the line starts.
+    let first: Bool
+    /// The last one, where it ends.
     let last: Bool
     /// It has the step on the clock.
     let now: Bool
@@ -137,11 +139,10 @@ struct PartRow: View {
                 .padding(3)
                 .background(Style.surface)
                 .frame(maxHeight: .infinity)
-                .background(alignment: .top) {
-                    GeometryReader { box in
-                        Rectangle().fill(Style.raised)
-                            .frame(width: 2, height: last ? box.size.height / 2 : box.size.height)
-                            .frame(maxWidth: .infinity)
+                .background {
+                    VStack(spacing: 0) {
+                        PartLine().opacity(first ? 0 : 1)
+                        PartLine().opacity(last ? 0 : 1)
                     }
                 }
                 .frame(width: 30)
@@ -171,6 +172,13 @@ struct PartRow: View {
         }
         .frame(minHeight: 52)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The line that joins a cardio's parts.
+struct PartLine: View {
+    var body: some View {
+        Rectangle().fill(Style.raised).frame(width: 2)
     }
 }
 
