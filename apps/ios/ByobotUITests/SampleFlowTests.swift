@@ -46,6 +46,8 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("06 rest")
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
+        let dot = driver.app.buttons["Go to Finish"].frame
+        driver.shot("06 the last page's dot, at \(Int(dot.midX)) by \(Int(dot.midY)) of \(driver.app.frame.size)")
         driver.app.buttons["Go to Finish"].tap()
         XCTAssertNotNil(driver.showing("workout.finish"), "the dot at the right edge opens the last page")
         let totals = driver.find("recap.totals").label
@@ -155,7 +157,8 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertEqual(log.minX, card.minX, accuracy: 1, "Log set starts with the card")
         XCTAssertEqual(log.maxX, card.maxX, accuracy: 1, "Log set ends with the card")
         XCTAssertEqual(driver.find("workout.elapsed").frame.maxX, card.maxX, accuracy: 1, "the clock ends with the card")
-        driver.shot("60 before log set")
+        driver.shot("60 before log set: the card and Log set run from \(Int(card.minX)) to \(Int(card.maxX)) of "
+            + "\(Int(driver.app.frame.width))")
         driver.tapShowing("workout.log_set")
         XCTAssertNotNil(driver.showing("workout.effort.solid"))
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
@@ -262,7 +265,7 @@ final class SampleFlowTests: XCTestCase {
         driver.gone("workout.finish")
     }
 
-    func testAFinishedWorkoutSaysWhatItCameTo() {
+    func testAFinishedWorkoutSaysWhatItCameTo() throws {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
         driver.tap("workout.continue")
@@ -279,8 +282,11 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("3,360 kg · 9 sets · "), driver.find("recap.totals").label)
         XCTAssertTrue(driver.find("recap.item.barbell_back_squat").label.contains("80 kg × 5, 5, 5"),
                       driver.find("recap.item.barbell_back_squat").label)
-        driver.shot("80 finish page")
         let story = driver.find("recap.totals").frame.maxY + 40
+        let margin = try Pixels(CGRect(x: 1, y: story, width: 16, height: 100)).share(of: 0xF2F3F7)
+        let card = try Pixels(CGRect(x: 26, y: story, width: 6, height: 100)).share(of: 0xFFFFFF)
+        driver.shot("80 finish page: \(headline) The page is \(Int(100 * margin))% bare beside the card, which is "
+            + "\(Int(100 * card))% white at its edge")
         XCTAssertFalse(try Pixels(CGRect(x: 60, y: story, width: 240, height: 100)).isPlain, "the story, under the totals")
         XCTAssertTrue(try Pixels(CGRect(x: 1, y: story, width: 16, height: 100)).isPlain, "it's on a card, not across the page")
         RunLoop.current.run(until: Date().addingTimeInterval(5))
