@@ -186,8 +186,6 @@ private struct FollowSheet: View {
         }
         .padding(.horizontal, Space.page)
         .fittedSheet()
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Style.surface)
         .byobotStyle()
     }
 
