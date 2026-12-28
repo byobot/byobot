@@ -210,15 +210,15 @@ pub fn hyphenated_warmup(text: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-fn cooldown_hyphen_re() -> Result<&'static Regex, String> {
+fn cooldown_split_re() -> Result<&'static Regex, String> {
     static COOLDOWN: LazyLock<std::result::Result<Regex, regex::Error>> =
-        LazyLock::new(|| Regex::new(&format!("(?i){}-{}", "cool", "downs?")));
-    pattern(&COOLDOWN, "cooldown hyphen")
+        LazyLock::new(|| Regex::new(&format!(r"(?i:{0}[-_]downs?)|{1}Downs?|{0}Downs?", "cool", "Cool")));
+    pattern(&COOLDOWN, "cooldown spelling")
 }
 
-/// Hyphenated cooldown in copy: nouns and adjectives are cooldown, verbs are cool down.
+/// Split cooldown in copy and identifiers: nouns and adjectives are cooldown, verbs are cool down.
 pub fn hyphenated_cooldown(text: &str) -> Result<Vec<String>, String> {
-    Ok(cooldown_hyphen_re()?
+    Ok(cooldown_split_re()?
         .find_iter(text)
         .map(|m| format!("{:?}: write cooldown, or cool down for the verb", m.as_str()))
         .collect())
@@ -716,11 +716,23 @@ mod tests {
     #[test]
     fn hyphenated_cooldown_is_caught() {
         for ok in
-            ["Cooldown set", "1 cooldown", "2 cooldowns", "cool down after lifting", "workout.cool_down", "cooldown"]
+            ["Cooldown set", "1 cooldown", "2 cooldowns", "cool down after lifting", "workout.cooldown", "cooldown"]
         {
             assert!(hyphenated_cooldown(ok).unwrap().is_empty(), "{ok}");
         }
-        for planted in ["a cool-down set", "Cool-down", "COOL-DOWN", "Cool-Down", "cool-downs", "Cool-downs"] {
+        for planted in [
+            "a cool-down set",
+            "Cool-down",
+            "COOL-DOWN",
+            "Cool-Down",
+            "cool-downs",
+            "Cool-downs",
+            "workout.cool_down",
+            "workout.skip_cool_down",
+            "isCoolDown",
+            "coolDownSkipped",
+            "CoolDownPage",
+        ] {
             assert_eq!(hyphenated_cooldown(planted).unwrap().len(), 1, "{planted}");
         }
     }

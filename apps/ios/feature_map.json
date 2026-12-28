@@ -200,7 +200,7 @@
     {"prefix": "workout.set_row", "suffix": "the planned effort id and its round, joined by an underscore"},
     {"prefix": "workout.effort", "suffix": "the choice, lowercase, other characters as underscores"},
     {"prefix": "keypad.key", "suffix": "the key, or delete"},
-    {"prefix": "add.item", "suffix": "the activity id, or warmup, intervals or cool_down for the part the cardio lacks"},
+    {"prefix": "add.item", "suffix": "the activity id, or warmup, intervals or cooldown for the part the cardio lacks"},
     {"prefix": "workout.nudge.minus", "suffix": "the metric name"},
     {"prefix": "workout.nudge.plus", "suffix": "the metric name"},
     {"prefix": "note.line", "suffix": "the planned effort id"},

@@ -16,7 +16,7 @@ public struct CardioPlan: Sendable {
         steps = slots.enumerated().map { i, slot in
             let kind: CardioStep.Kind
             if slot.isWarmup {
-                kind = beforeWork.contains(slot.id) ? .warmup : .coolDown
+                kind = beforeWork.contains(slot.id) ? .warmup : .cooldown
             } else if slot.rounds > 1 {
                 kind = .interval(number: slot.round, of: slot.rounds)
             } else {
@@ -148,7 +148,7 @@ public struct CardioPart: Identifiable, Equatable, Sendable {
 
 public struct CardioStep: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case warmup, coolDown, steady
+        case warmup, cooldown, steady
         case interval(number: Int, of: Int)
     }
 
@@ -176,7 +176,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     public var caption: String {
         switch kind {
         case .warmup: return "WARMUP"
-        case .coolDown: return "COOLDOWN"
+        case .cooldown: return "COOLDOWN"
         case .steady: return name.uppercased()
         case .interval(let n, let of):
             let base = "INTERVAL \(n) OF \(of)"
@@ -201,7 +201,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     public var title: String {
         switch kind {
         case .warmup: return "Warmup"
-        case .coolDown: return "Cooldown"
+        case .cooldown: return "Cooldown"
         case .steady: return name
         case .interval(let n, _): return "Interval \(n)"
         }
@@ -252,7 +252,7 @@ public struct CardioStep: Identifiable, Equatable, Sendable {
     public var endLabel: String {
         switch kind {
         case .warmup: return "Skip warmup"
-        case .coolDown: return "Skip cooldown"
+        case .cooldown: return "Skip cooldown"
         case .interval(let n, _): return "End interval \(n)"
         case .steady: return "End " + (name.split(separator: " ").last.map(String.init)?.lowercased() ?? "step")
         }
