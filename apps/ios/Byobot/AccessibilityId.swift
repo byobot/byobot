@@ -288,7 +288,6 @@ enum AccessibilityId: String {
     case settingsSample = "settings.sample"
     case settingsLeaveDemo = "settings.leave_demo"
     case settingsConflict = "settings.conflict"
-    case settingsGyms = "settings.gyms"
     case settingsStrap = "settings.strap"
     case settingsAccount = "settings.account"
     case settingsAi = "settings.ai"
@@ -356,7 +355,6 @@ enum AccessibilityId: String {
     case gymsHere = "gyms.here"
     case gymsTrain = "gyms.train"
     case gymsAdd = "gyms.add"
-    case gymsAddFirst = "gyms.add_first"
 
     case gymAdd = "gym.add"
     case gymMore = "gym.more"
