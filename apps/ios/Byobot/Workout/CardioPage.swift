@@ -12,10 +12,9 @@ struct CardioPage: View {
     let workout: Workout
     let plan: CardioPlan
     let resting: Bool
-    /// The lifts that follow.
+    /// What follows that isn't done.
     let after: [Station]
-    /// On to the next page.
-    let next: () -> Void
+    let open: (Station) -> Void
     let finish: () -> Void
 
     /// The step on the clock, else the one the clock would start on.
@@ -100,10 +99,11 @@ struct CardioPage: View {
             ActionBar(primary: .init(title: "Start \(step.buttonName)", icon: "play.fill", id: .cardioStart) {
                 model.startCardio(plan.station)
             })
-        } else if after.isEmpty {
-            ActionBar(primary: .init(title: "Finish", icon: "checkmark", id: .cardioFinish, run: finish))
+        } else if let next = after.first {
+            ActionBar(primary: .init(title: WorkoutNames.button(next, in: workout, timing: nil), icon: "play.fill",
+                                     id: .cardioLifts) { open(next) })
         } else {
-            ActionBar(primary: .init(title: "Start lifts", icon: "play.fill", id: .cardioLifts, run: next))
+            ActionBar(primary: .init(title: "Finish", icon: "checkmark", id: .cardioFinish, run: finish))
         }
     }
 

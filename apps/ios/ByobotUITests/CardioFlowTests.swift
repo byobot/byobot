@@ -242,6 +242,7 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("cardio.bar")
         driver.tapShowing("cardio.end")
         driver.shot("24 mixed run done")
+        XCTAssertEqual(driver.find("cardio.lifts").label, "Start Goblet Squat")
         driver.tapShowing("cardio.lifts")
         XCTAssertEqual(driver.restingTop("workout.page_title", label: "Goblet Squat"), top, accuracy: 1,
                        "the lift's page, with and without the run's bar")
