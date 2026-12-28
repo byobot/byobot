@@ -397,10 +397,13 @@ pub fn now(store: &Store) -> Result<Value> {
     Ok(out)
 }
 
+/// Targets that say how hard an activity is, so they mean nothing for another.
+const OF_ITS_ACTIVITY: [&str; 4] = ["load", "pace", "power", "incline"];
+
 /// Do `to` in place of the planned effort `effort`, or of every effort in the block `effort` names when they are all
 /// one activity. Sets already logged keep the activity they were done with; the rest are done as `to`. Targets are
 /// `targets` if given; else swapping back to an activity the effort had before brings back its last targets, and any
-/// other swap keeps them but load, which belongs to the activity. So does its note.
+/// other swap keeps them but those that belong to the activity. So does its note.
 pub fn swap(
     store: &mut Store,
     actor: &Value,
@@ -441,7 +444,7 @@ pub fn swap(
             (None, Some(o)) => o.get("metrics").cloned(),
             (None, None) => e.get("metrics").cloned().map(|mut m| {
                 if let Some(m) = m.as_object_mut() {
-                    m.remove("load");
+                    m.retain(|code, _| !OF_ITS_ACTIVITY.contains(&code.as_str()));
                 }
                 m
             }),

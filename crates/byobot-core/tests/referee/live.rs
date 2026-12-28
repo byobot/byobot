@@ -178,6 +178,18 @@ fn swapping_back_brings_back_the_plan_s_own_targets() {
 }
 
 #[test]
+fn a_run_swapped_for_a_walk_keeps_its_length_but_not_its_pace() {
+    let mut gym = Gym::intervals();
+    gym.run(&me(), "log", json!({"kind": "activity", "id": "x.walk", "payload": {"name": "Walk"}}));
+    gym.start();
+    gym.run(&me(), "workout swap", json!({"effort": "repeat", "to": "x.walk"}));
+    let want = json!({"distance": {"value": 400, "unit": "m"}, "heart_rate": {"min": 160, "max": 175, "unit": "/min"}});
+    assert_eq!(effort(&gym.now(), "repeat")["metrics"], want);
+    gym.run(&me(), "workout swap", json!({"effort": "repeat", "to": "x.run"}));
+    assert_eq!(effort(&gym.now(), "repeat")["metrics"]["pace"], json!({"value": 240, "unit": "s/km"}), "and back");
+}
+
+#[test]
 fn a_swap_can_set_new_targets() {
     let mut gym = Gym::new();
     gym.start();
