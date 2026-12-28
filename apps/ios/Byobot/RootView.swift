@@ -87,7 +87,7 @@ private struct InviteAlert: View {
                 .identifier(.invitedSignOut)
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("This signs \(model.serverAccount?.account ?? "you") out of this phone. You need your sign-in key to come back."
+                Text("This signs \(model.username ?? "you") out of this phone. You need your sign-in key to come back."
                      + (unsent > 0 ? " \(unsent) changes haven’t reached your server and go with it." : ""))
             }
     }

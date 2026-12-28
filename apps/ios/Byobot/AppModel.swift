@@ -46,6 +46,8 @@ final class AppModel {
     var healthEnabled: Bool { book.health.enabled }
     /// The server you're signed in to.
     private(set) var server: URL?
+    /// The username you're signed in as.
+    private(set) var username: String?
     /// The name your server was given.
     private(set) var givenServerName: String?
     /// What your server is called: the name it was given, or else its host.
@@ -128,6 +130,7 @@ final class AppModel {
             }
             #endif
             hasLogbook = try await store?.synced() ?? false
+            username = await store?.prefs.username
             givenServerName = await store?.prefs.serverName
             if Self.demoExists { demoStore = try await Self.open(Self.demoDirectory, origin: origin) }
             demo = demoStore != nil
@@ -152,6 +155,7 @@ final class AppModel {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        username = nil
         foundAssistant = nil
         givenServerName = nil
         hasLogbook = false
@@ -370,6 +374,7 @@ final class AppModel {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        username = nil
         foundAssistant = nil
         givenServerName = nil
         forgetErases()
@@ -466,9 +471,10 @@ final class AppModel {
     func readAccount() async {
         serverAccount = try? await withServer { try await $0.account() }
         guard let serverAccount else { return }
+        username = serverAccount.account
         givenServerName = serverAccount.serverName
         do {
-            try await store?.nameServer(givenServerName)
+            try await store?.keep(username: username, serverName: givenServerName)
         } catch {
             message = error.localizedDescription
         }

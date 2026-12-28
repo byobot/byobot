@@ -122,14 +122,15 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(places, 0)
     }
 
-    func testALogbookRemembersItsServerAndItsName() async throws {
+    func testALogbookRemembersItsServerAndWhoYouAreOnIt() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.com"))
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.settle(on: server)
-        try await core.nameServer("Example home")
+        try await core.keep(username: "sam", serverName: "Example home")
         let again = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         let kept = await again.prefs
         XCTAssertEqual(kept.server, server)
+        XCTAssertEqual(kept.username, "sam")
         XCTAssertEqual(kept.serverName, "Example home")
     }
 
