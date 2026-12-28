@@ -185,7 +185,6 @@ private struct FollowSheet: View {
             .identifier(.followConfirm)
         }
         .padding(.horizontal, Space.page)
-        .padding(.vertical, Space.xl)
         .fittedSheet()
         .presentationDragIndicator(.visible)
         .presentationBackground(Style.surface)
