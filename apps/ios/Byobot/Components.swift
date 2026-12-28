@@ -301,6 +301,45 @@ struct Switcher<Value: Hashable>: View {
     }
 }
 
+/// A choice of a few as wide as the card it's on, such as what a part of the cardio is.
+struct SegmentRow<Value: Hashable>: View {
+    let options: [(value: Value, title: String)]
+    let selection: Value
+    var allowed: (Value) -> Bool = { _ in true }
+    let pick: (Value) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                let on = option.value == selection
+                Button {
+                    if !on { withAnimation(Motion.change) { pick(option.value) } }
+                } label: {
+                    Text(option.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(on ? Style.text : allowed(option.value) ? Style.secondary : Style.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, Space.xs)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Style.surface)
+                                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!allowed(option.value))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Style.raised, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+}
+
 /// The pill on a page that swaps what it's about.
 struct SwapPill: View {
     let name: String

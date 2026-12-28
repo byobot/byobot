@@ -44,8 +44,8 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(plan.steps[1].meters, 800)
         XCTAssertEqual(plan.steps[1].target, 224...232)
         XCTAssertEqual(plan.steps[0].targets.map(\.value), ["8:51 / mi"])
-        XCTAssertEqual(plan.parts.map(\.name), ["Warmup", "6 × 800 m", "Cooldown"])
-        XCTAssertEqual(plan.parts.map(\.meta), ["10:00 · 8:51 / mi", "Target 3:44–3:52 · 1:30 rest", "10:00"])
+        XCTAssertEqual(plan.parts.map(\.kind), [.warmup, .intervals, .cooldown])
+        XCTAssertEqual(plan.parts.map(\.meta), ["10:00 · 8:51 / mi", "6 × 800 m in 3:44–3:52 · 1:30 rest", "10:00"])
     }
 
     func testLoggedStepsMoveTheCurrentOne() throws {

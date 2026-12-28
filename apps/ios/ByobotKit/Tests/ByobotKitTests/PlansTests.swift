@@ -38,11 +38,11 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(lower.day, LocalDate.weekday())
         XCTAssertEqual([lower.workout.amount, lower.workout.contents],
                        ["10 sets", "Barbell Back Squat, Barbell Romanian Deadlift, Walking Lunge"])
-        XCTAssertEqual(track.workout.contents, "Warmup, 6 × 800 m, Cooldown")
+        XCTAssertEqual(track.workout.contents, "Outdoor Run 6 × 800 m")
         XCTAssertTrue(track.workout.setsPerMuscle.isEmpty)
         XCTAssertGreaterThanOrEqual(lower.workout.setsPerMuscle["quads"] ?? 0, 6)
         XCTAssertNil(lower.workout.weights["demo_lower_squat"], "a plan has no weights")
-        let squat = try XCTUnwrap(lower.workout.rows.first)
+        let squat = try XCTUnwrap(lower.workout.rows().first)
         XCTAssertEqual(lower.workout.targets(of: squat)[0].fields.map(\.kind), [.sets, .reps, .effort, .rest])
     }
 

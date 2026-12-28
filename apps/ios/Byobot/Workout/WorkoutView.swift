@@ -53,11 +53,7 @@ struct WorkoutView: View {
                     }
                 }
                 .animation(running ? Motion.change : nil, value: onPages)
-                .sheet(item: $adding) { item in
-                    AddSheet(title: item.title(workout), parts: item.parts(model.book, workout)) { picked in
-                        for one in picked { item.pick(one, workout, model) }
-                    }
-                }
+                .sheet(item: $adding) { AddingSheet(adding: $0, workout: workout) }
             } else {
                 ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark")
                     .identifier(.workoutMissing)
