@@ -22,6 +22,7 @@ final class CardioFlowTests: XCTestCase {
         driver.shot("10 this week")
         driver.tap("week.session.track_800s")
         XCTAssertTrue(driver.find("cardio.part.demo_track_800s").waitForExistence(timeout: 15))
+        try lineJoinsTheDots(dark: false)
         driver.tap("cardio.part.demo_track_800s")
         driver.shot("10 cardio overview")
         driver.tap("workout.planned.demo_track_800s_intervals")
@@ -50,9 +51,12 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("cardio.end")
         XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 15))
         driver.shot("13 cardio rest")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
         let rest = driver.find("workout.rest").frame
-        let brightness = { (x: CGFloat) in try Pixels(CGRect(x: rest.minX + x, y: rest.midY, width: 0.3, height: 4)).brightness }
-        XCTAssertLessThan(try brightness(0) + 3, try min(brightness(-6), brightness(6)), "an outline around the rest")
+        let across = try Pixels(CGRect(x: rest.minX - 6, y: rest.midY, width: 12, height: 4)).columns
+        let outline = try XCTUnwrap(across.min()), sides = try min(XCTUnwrap(across.first), XCTUnwrap(across.last))
+        driver.shot("13 the rest's edge, across it: \(across.map { "\(Int($0))" }.joined(separator: " "))")
+        XCTAssertLessThan(outline + 3, sides, "an outline around the rest: \(across)")
         driver.tap("workout.rest_add")
         XCTAssertTrue(driver.find("workout.rest").exists)
         driver.tap("workout.rest_skip")
@@ -135,16 +139,20 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertNotNil(driver.showing("workout.finish"), "the finish page, by itself")
         XCTAssertEqual(driver.find("recap.headline").label, "You ran past 18 Titanics.")
         XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("4,800 m · "), driver.find("recap.totals").label)
-        driver.shot("28 finished track session")
+        let run = driver.first("recap.item.").label
+        XCTAssertTrue(run.contains("warmup") && run.contains("cooldown"), run)
+        driver.shot("28 finished track session: \(run)")
         driver.tapShowing("workout.finish")
         XCTAssertTrue(driver.find("settings.open").waitForExistence(timeout: 15), "back where it was opened from")
     }
 
-    func testStepsDoneLeaveUntilTheEndOfTheListShows() {
+    func testStepsDoneLeaveUntilTheEndOfTheListShows() throws {
         driver.launch("sample", dark: true)
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
         driver.tap("week.session.track_800s")
+        XCTAssertTrue(driver.find("cardio.part.demo_track_800s").waitForExistence(timeout: 15))
+        try lineJoinsTheDots(dark: true)
         driver.tap("cardio.part.demo_track_800s")
         driver.tap("workout.planned.demo_track_800s_intervals")
         driver.tap("keypad.key.1")
@@ -197,6 +205,26 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
     }
+
+    /// On the sample's track overview, a line runs from the first dot to the last, with nothing above or below it.
+    private func lineJoinsTheDots(dark: Bool) throws {
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let dots = ["warm", "800s", "cool"].map { driver.find("cardio.swap.demo_track_\($0)").frame.midY }
+        let x = driver.find("cardio.part.demo_track_warm").frame.minX - Self.partInset
+        let share = { (from: CGFloat, to: CGFloat, color: UInt32) in
+            try Pixels(CGRect(x: x - 0.3, y: from, width: 0.6, height: to - from)).share(of: color)
+        }
+        let line: UInt32 = dark ? 0x2A2D35 : 0xE6E7ED, card: UInt32 = dark ? 0x212329 : 0xFFFFFF
+        let above = try share(dots[0] - 24, dots[0] - 9, card), below = try share(dots[2] + 9, dots[2] + 24, card)
+        let between = try [share(dots[0] + 9, dots[1] - 9, line), share(dots[1] + 9, dots[2] - 9, line)]
+        let percent = ([above] + between + [below]).map { "\(Int(100 * $0))%" }
+        driver.shot("10 the parts' line, \(dark ? "dark" : "light"): card above \(percent[0]), line between \(percent[1]) and "
+            + "\(percent[2]), card below \(percent[3])")
+        XCTAssertGreaterThan(([above, below] + between).min() ?? 0, 0.95, "from the first dot to the last: \(percent)")
+    }
+
+    /// From the middle of a part's dot to its words: half the dot's column and the space after it.
+    private static let partInset: CGFloat = 15 + 12
 
     /// Where the clock of `interval` comes to rest.
     private func captionTop(interval: Int) -> CGFloat {
@@ -305,7 +333,7 @@ final class CardioFlowTests: XCTestCase {
         XCTAssertEqual(parts.count, 2)
         let warmup = parts.element(boundBy: 0)
         XCTAssertTrue(warmup.label.contains("Warmup") && warmup.label.contains("Treadmill Walk"), warmup.label)
-        driver.shot("43 a walk, then intervals")
+        driver.shot("43 a walk, then intervals: \(title.label); \(warmup.label); \(run.label)")
         let time = driver.app.buttons
             .matching(NSPredicate(format: "identifier BEGINSWITH 'workout.planned.' AND label == 'Time'")).firstMatch
         XCTAssertTrue(time.waitForExistence(timeout: 10), "the new part's numbers show")
