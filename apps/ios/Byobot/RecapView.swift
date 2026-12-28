@@ -27,30 +27,29 @@ struct RecapView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 if let comparison {
-                    SceneView(name: comparison.scene, playing: playing)
+                    SceneCard(name: comparison.scene, playing: playing)
                 } else {
-                    Loop(frames: Mascot.doze, cell: 3).frame(maxWidth: .infinity).frame(height: SceneView.height)
+                    Card { Loop(frames: Mascot.doze, cell: 3).frame(maxWidth: .infinity).padding(.vertical, Space.xl) }
                 }
-                VStack(alignment: .leading, spacing: Space.l) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(name).label().foregroundStyle(Style.tertiary)
-                        Text(comparison.map { finished ? $0.finished : $0.soFar } ?? "Nothing logged yet.")
-                            .font(.system(size: 32, weight: .bold)).foregroundStyle(Style.text)
-                            .minimumScaleFactor(0.8)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                            .identifier(.recapHeadline)
-                        Text(recap.totals(after: seconds)).font(.body.monospacedDigit()).foregroundStyle(Style.secondary)
-                            .identifier(.recapTotals)
-                    }
-                    if let notes { Card { Text(notes).foregroundStyle(Style.text).identifier(.progressNotes) } }
-                    card(left)
-                    card(done)
-                    if !recap.asides.isEmpty { asides }
-                    if current, let all, all > 0, recap.kilograms > 0 { AllTimeCard(kilograms: all, weight: recap.weight(all)) }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(name).label().foregroundStyle(Style.tertiary)
+                    Text(comparison.map { finished ? $0.finished : $0.soFar } ?? "Nothing logged yet.")
+                        .font(.system(size: 32, weight: .bold)).foregroundStyle(Style.text)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .identifier(.recapHeadline)
+                    Text(recap.totals(after: seconds)).font(.body.monospacedDigit()).foregroundStyle(Style.secondary)
+                        .identifier(.recapTotals)
                 }
-                .padding(.horizontal, Space.page)
+                if let notes { Card { Text(notes).foregroundStyle(Style.text).identifier(.progressNotes) } }
+                card(left)
+                card(done)
+                if !recap.asides.isEmpty { asides }
+                if current, let all, all > 0, recap.kilograms > 0 { AllTimeCard(kilograms: all, weight: recap.weight(all)) }
             }
+            .padding(.horizontal, Space.page)
+            .padding(.top, Space.s)
             .padding(.bottom, Space.xl)
         }
         .scrollIndicators(.hidden)
