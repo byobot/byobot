@@ -77,8 +77,8 @@ private struct Keypad: ViewModifier {
     }
 }
 
-/// A workout's warmup drills, then each exercise, superset and cardio with its parts under it, as rows of a List to change, reorder,
-/// swap or take out, for one day or in its plan.
+/// A workout's warmup drills, then each exercise, superset and cardio with its parts under it, as rows of a List to
+/// change, reorder, swap or take out, for one day or in its plan.
 struct WorkoutSections: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
