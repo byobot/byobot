@@ -1055,9 +1055,14 @@ fn a_fresh_start_locks_everyone_out_and_keeps_the_logbook() {
     };
 
     let link = key_link(&server, &lost, true);
+    let until = Instant::now() + Duration::from_secs(30);
     std::thread::scope(|s| {
         for _ in 0..3 {
-            s.spawn(|| while attempt(&old) == 303 {});
+            s.spawn(|| {
+                while attempt(&old) == 303 {
+                    assert!(until > Instant::now(), "the old key still signs in");
+                }
+            });
         }
         open_link(&server, "guest", &link);
     });
