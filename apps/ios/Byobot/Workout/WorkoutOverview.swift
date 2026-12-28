@@ -211,8 +211,9 @@ struct WorkoutSections: View {
     }
 }
 
-/// What the workout holds before the start; then the big clock: warmup time until the first working set or cardio
-/// step, then the workout's. A workout of only cardio has no warmup of its own to time.
+/// What the workout holds before the start; then the big clock since Start, as at the top of every page. It says Warmup
+/// until the first working set or cardio step, and how long that took from then on. A workout of only cardio has no
+/// warmup of its own to time.
 private struct WorkoutClock: View {
     @EnvironmentObject var model: AppModel
     let workout: Workout
@@ -223,7 +224,7 @@ private struct WorkoutClock: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(first == nil ? "Warmup" : "Workout").label().foregroundStyle(Style.tertiary)
-                    Text(Format.clock(context.date.timeIntervalSince(first ?? start)))
+                    Text(Format.clock(context.date.timeIntervalSince(start)))
                         .font(.system(size: 64, weight: .bold).monospacedDigit())
                         .foregroundStyle(Style.text)
                         .identifier(.workoutClockTotal)
