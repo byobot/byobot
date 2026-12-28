@@ -136,8 +136,6 @@ enum Motion {
 }
 
 extension Font {
-    /// A screen's title: Today, This Week, Progress.
-    static let screenTitle = Font.largeTitle.bold()
     /// A card's title: the session's name.
     static let cardTitle = Font.title2.bold()
     /// A big number in a tile.
