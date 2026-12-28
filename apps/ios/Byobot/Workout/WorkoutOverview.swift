@@ -55,7 +55,8 @@ struct WorkoutOverview: View {
             return "Finish workout"
         }
         let title = WorkoutNames.title(next, in: workout)
-        let name = next.kind == .warmup ? title.lowercased() : title
+        let step = CardioPlan(next, in: workout).flatMap { plan in timing.flatMap(plan.step) ?? plan.current }
+        let name = step?.buttonName ?? (next.kind == .warmup ? title.lowercased() : title)
         return next.started || next.slots.contains { $0.id == timing } ? "Back to \(name)" : "Start \(name)"
     }
 }
