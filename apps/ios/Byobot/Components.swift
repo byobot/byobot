@@ -155,6 +155,13 @@ struct StatTile: View {
     }
 }
 
+extension View {
+    /// A thin line around it, as on what's still to come.
+    func outlined(_ radius: CGFloat) -> some View {
+        overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Style.raised))
+    }
+}
+
 /// The one big pink action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
