@@ -46,11 +46,14 @@ private struct FinishPop<T: Equatable>: View {
 
 /// The small green check at the end of a finished row.
 struct RowCheck: View {
+    /// It ends a row that is on the page and not in a card.
+    var atEdge = false
+
     var body: some View {
         Image(systemName: "checkmark")
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(Style.success)
-            .frame(width: 24)
+            .frame(width: 24, alignment: atEdge ? .trailing : .center)
             .accessibilityLabel("Done")
     }
 }
