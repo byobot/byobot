@@ -78,6 +78,8 @@ final class SignUpTests: XCTestCase {
         let code = try mailed(to: "sam@example.com")
         let boxes = driver.find("email.code")
         XCTAssertTrue(boxes.waitForExistence(timeout: 15))
+        XCTAssertEqual(boxes.label, "Code")
+        XCTAssertNotEqual(boxes.placeholderValue, "Code")
         driver.shot("72 check your email")
         driver.shotAboveKeyboard("72 check your email, keyboard", field: "email.code", button: "email.later")
         boxes.tap()

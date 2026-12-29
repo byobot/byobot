@@ -226,8 +226,11 @@ final class AppDriver: NSObject {
         XCTAssertTrue(go.waitForExistence(timeout: 5), button, file: file, line: line)
         XCTAssertTrue(go.isHittable, "\(button) is hittable", file: file, line: line)
         XCTAssertGreaterThan(question.frame.minY, 44, "\(name) question under the status bar", file: file, line: line)
-        let behind = CGRect(x: 72, y: 46, width: 48, height: 16)
-        XCTAssertFalse((try? Pixels(behind).isPlain) ?? true, "sky behind the status bar", file: file, line: line)
+        let bar = find("email.later").exists ? find("email.later") : find("join.back")
+        let skyX = bar.exists ? min(bar.frame.maxX + 24, app.frame.width - 80) : 72
+        let skyY = bar.exists ? bar.frame.midY - 8 : 46
+        let behind = CGRect(x: skyX, y: skyY, width: 48, height: 16)
+        XCTAssertFalse((try? Pixels(behind).isPlain) ?? true, "sky beside the bar", file: file, line: line)
         XCTAssertLessThanOrEqual(go.frame.maxY, keyboard.frame.minY + 1, "\(button) under the keyboard", file: file,
                                  line: line)
         XCTAssertLessThanOrEqual(answer.frame.maxY, keyboard.frame.minY + 1, "\(field) under the keyboard", file: file,
