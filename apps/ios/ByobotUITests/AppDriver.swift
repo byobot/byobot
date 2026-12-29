@@ -65,6 +65,16 @@ final class AppDriver: NSObject {
         field.typeText(text)
     }
 
+    /// Search the list that's open for `text`, in place of what was searched before.
+    func search(_ text: String) {
+        let field = app.searchFields.firstMatch
+        field.tap()
+        if let there = field.value as? String, there != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: there.count))
+        }
+        field.typeText(text)
+    }
+
     /// What a person sets on their iPhone or has their agent do, and a test can't. iOS 27's simulator never asks whether
     /// an app may paste, so the answer is one of them.
     enum Setting: String {

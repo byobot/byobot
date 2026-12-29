@@ -18,7 +18,7 @@ final class StartFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("start.workout.lower_body").exists, "done three days ago")
         driver.shot("90 start something else")
 
-        search("romanian")
+        driver.search("romanian")
         XCTAssertTrue(driver.find("start.workout.lower_body").waitForExistence(timeout: 5), "by an exercise in it")
         XCTAssertTrue(driver.find("add.item.barbell_romanian_deadlift").exists, "and the exercise")
         XCTAssertFalse(driver.find("start.workout.easy_run").exists)
@@ -44,8 +44,10 @@ final class StartFlowTests: XCTestCase {
     func testAWorkoutIsBuiltFromTheAddListAndStarted() {
         driver.launch("sample", dark: true)
         driver.tap("today.else", timeout: 30)
-        driver.tap("start.build")
+        XCTAssertTrue(driver.scroll(to: "add.item.barbell_shrug").exists, "listed with no search")
+        driver.search("back squat")
         driver.tap("add.item.barbell_back_squat")
+        driver.search("hamstrings")
         driver.tap("add.item.barbell_romanian_deadlift")
         XCTAssertEqual(driver.find("add.picked").label, "Add 2 exercises")
         driver.shot("94 build your own")
@@ -55,6 +57,32 @@ final class StartFlowTests: XCTestCase {
         driver.shot("95 built")
         driver.tapShowing("start.start")
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 15))
+    }
+
+    func testAnExerciseYourGymLacksTheEquipmentForAsksToAddIt() {
+        driver.launch("sample")
+        driver.tap("today.else", timeout: 30)
+        driver.search("quads")
+        XCTAssertTrue(driver.find("add.item.barbell_back_squat").waitForExistence(timeout: 5), "the quads come first")
+        let hack = driver.scroll(to: "add.item.hack_squat")
+        XCTAssertTrue(hack.label.contains("Needs hack squat machine"), hack.label)
+        driver.shot("101 what the gym lacks, in gray")
+        hack.tap()
+        XCTAssertNotNil(driver.showing("equipment.question", label: "Add a hack squat machine to Example Gym?"))
+        driver.shot("102 the question")
+        driver.tap("equipment.add")
+        XCTAssertTrue(driver.waitFor("add.picked", label: "Add Hack Squat"))
+        let fits = NSPredicate(format: "NOT label CONTAINS 'Needs'")
+        wait(for: [XCTNSPredicateExpectation(predicate: fits, object: hack)], timeout: 15)
+
+        let extensions = "add.item.machine_seated_leg_extension"
+        driver.tap(extensions)
+        driver.tap("equipment.skip")
+        XCTAssertTrue(driver.waitFor("add.picked", label: "Add 2 exercises"))
+        XCTAssertTrue(driver.find(extensions).label.contains("Needs"), "the gym stays as it was")
+        driver.shot("103 both picked")
+        driver.tap("add.picked")
+        XCTAssertNotNil(driver.showing("today.plan_line.hack_squat"))
     }
 
     func testACardIsSwipedToChangedAndStarted() {
@@ -110,17 +138,12 @@ final class StartFlowTests: XCTestCase {
         return last
     }
 
-    private func search(_ text: String) {
-        driver.app.searchFields.firstMatch.tap()
-        driver.app.searchFields.firstMatch.typeText(text)
-    }
-
     /// Add an exercise to the workout that's open to change.
     private func add(_ text: String, _ id: String) {
         XCTAssertTrue(driver.find("workout.start").waitForExistence(timeout: 15))
         driver.app.swipeUp()
         driver.tap("workout.add_exercise")
-        search(text)
+        driver.search(text)
         driver.tap("add.item.\(id)")
         driver.gone("add.cancel")
     }

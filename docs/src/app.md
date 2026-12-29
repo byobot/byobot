@@ -60,13 +60,13 @@ One session can hold a run and lifts. The run is a page among the exercises. Dra
 
 ## Start something else
 
-**Start something else** on Today or This Week lists the workouts you can start. The ones your plan has in the week ahead are first, by day. Then come the ones you've done, newest first. The search finds a workout by its name or by an exercise in it. It also finds any exercise or cardio to start a workout from.
+**Start something else** on Today or This Week lists the workouts you can start. The ones your plan has in the week ahead are first, by day. Then come the ones you've done, newest first. Below them are cardio and every exercise, grouped by the muscles it works. The search finds a workout by its name or by an exercise in it. It also finds an exercise by its name. Search for **quads**, **legs** or **abs** to go to that group.
 
 Tap a workout to see what's in it. **Start** opens it just like a planned session, with your last weights at that gym. Starting one of your plan's early counts for its day.
 
 A workout your agent starts opens the same way, with the sets it has logged already in it.
 
-**Build your own** lists the exercises that fit your gym. Pick the ones you want and byobot names the workout by the muscles it works. The clock waits until you tap **Start**.
+**Build your own** lists only the exercises. Pick the ones you want and byobot names the workout by the muscles it works. The clock waits until you tap **Start**.
 
 ## Lifting
 
@@ -106,7 +106,7 @@ Once you're signed in you can log offline. The app syncs over HTTPS when you ope
 
 The app compares a load only with sets at the same gym because the same weight can feel different on different equipment. Your gyms are at the top of Settings. Tap the circle beside the one you're at.
 
-Tap a gym to see its equipment. A check marks what it has. Tap a piece to check or uncheck it. A new gym starts with all the equipment byobot knows, so uncheck what yours doesn't have. **Hotel** and **Home** start with a few common items instead. Search for a piece byobot doesn't know and you can add it. **Add equipment** at the end of the list does the same. Swaps that use equipment your gym has are listed first.
+Tap a gym to see its equipment. A check marks what it has. Tap a piece to check or uncheck it. A new gym starts with all the equipment byobot knows, so uncheck what yours doesn't have. **Hotel** and **Home** start with a few common items instead. Search for a piece byobot doesn't know and you can add it. **Add equipment** at the end of the list does the same. Swaps that use equipment your gym has are listed first. An exercise your gym lacks the equipment for is gray wherever you add one. Pick it and byobot asks whether to add the equipment to your gym.
 
 When two devices change the same thing at once (or you and your agent do) the app shows both versions under **Conflicts** in Settings. You pick the one to keep.
 

@@ -28,8 +28,7 @@ private struct ChooseSheet: View {
 
     var body: some View {
         AddSheet(title: building ? "Build your own" : "Start something else",
-                 parts: Adding.exercise.parts(model.book, model.book.workout(.empty)),
-                 unsearched: building ? nil : [Adding.exercise.cardio(model.book)],
+                 groups: model.book.exercises(cardioFirst: true),
                  several: true) { picked in
             Task {
                 if let session = await model.workout(of: picked.map(\.id)) { navigate.to(.built(session)) }
