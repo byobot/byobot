@@ -60,7 +60,7 @@ A workout your agent starts opens the same way, with the sets it has logged alre
 
 ## Lifting
 
-**Continue** opens a page for each exercise. Swipe up for the next one and down for the one before. The grid button at the top goes back to the overview. A superset shares one page with a row for each round.
+**Continue** opens a page for each exercise. Swipe up for the next one and down for the one before. Tap the marks at the right edge to jump to one. The grid button at the top goes back to the overview. A superset shares one page with a row for each round.
 
 The set to do sits on a card. Tap the weight or the reps to type them, or use the buttons under them. A change carries to the sets after it. **Log set** then asks how the set felt: **Easy**, **Solid** or **Failure**. These save reps in reserve. Settings can switch them to RIR or RPE numbers. The rest starts by itself on that card, and **+30s** and **Skip rest** take the place of the effort choices. The app saves the rest you actually took.
 
