@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 use tracing::Instrument;
 
 use super::accounts::Access;
+use super::arrivals::arrive;
 use super::{Host, Served, TOOLS, confirm, connections, deletion, keys, links, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
@@ -58,6 +59,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/whoop/connect/{code}", get(whoop::ask).post(whoop::go))
         .route("/whoop/callback", get(whoop::callback))
         .route("/api/openapi.json", get(openapi))
+        .layer(middleware::from_fn_with_state(host.clone(), arrive))
         .layer(DefaultBodyLimit::max(SMALL));
     let signed_in = Router::new()
         .route("/sync", post(sync_with))

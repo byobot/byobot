@@ -42,11 +42,7 @@ struct WeekView: View {
                 }
             }
             if model.book.activeSession == nil {
-                NavigationLink(value: Route.choose) {
-                    Label("Start something else", systemImage: "plus")
-                }
-                .buttonStyle(.secondary)
-                .identifier(.weekElse)
+                StartElse(.weekElse)
             }
         }
         .undoToast()

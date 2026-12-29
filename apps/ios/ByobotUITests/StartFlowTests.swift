@@ -2,7 +2,7 @@
 
 import XCTest
 
-/// Starting something else than what's up next, in the sample: a workout done before, and one built on the spot.
+/// Starting a workout your plan didn't ask for: a card on Today, one found or one built on the spot.
 final class StartFlowTests: XCTestCase {
     private var driver: AppDriver!
 
@@ -14,37 +14,26 @@ final class StartFlowTests: XCTestCase {
     func testAPastWorkoutIsFoundChangedAndDoneAgain() {
         driver.launch("sample")
         driver.tap("today.else", timeout: 30)
-        XCTAssertTrue(driver.find("start.workout.lower_body").waitForExistence(timeout: 15), "done three days ago")
-        driver.shot("90 choose")
-        driver.app.buttons["Cardio"].tap()
-        XCTAssertTrue(driver.find("start.workout.easy_run").waitForExistence(timeout: 5), "done yesterday")
-        XCTAssertFalse(driver.find("start.workout.lower_body").exists)
-        driver.shot("91 choose cardio")
-        driver.app.buttons["Strength"].tap()
+        XCTAssertTrue(driver.find("start.workout.easy_run").waitForExistence(timeout: 15), "done yesterday")
+        XCTAssertTrue(driver.find("start.workout.lower_body").exists, "done three days ago")
+        driver.shot("90 start something else")
 
-        driver.tap("start.search")
-        driver.find("start.search").typeText("romanian")
+        search("romanian")
         XCTAssertTrue(driver.find("start.workout.lower_body").waitForExistence(timeout: 5), "by an exercise in it")
+        XCTAssertTrue(driver.find("add.item.barbell_romanian_deadlift").exists, "and the exercise")
         XCTAssertFalse(driver.find("start.workout.easy_run").exists)
-        driver.shot("92 search")
+        driver.shot("91 search")
         driver.tap("start.workout.lower_body")
 
         XCTAssertNotNil(driver.showing("start.name", label: "Lower body"))
-        driver.shot("93 workout")
+        driver.shot("92 workout")
         driver.tap("workout.change")
-        XCTAssertTrue(driver.find("workout.start").waitForExistence(timeout: 15))
-        driver.app.swipeUp()
-        driver.tap("workout.add_exercise")
-        driver.app.searchFields.firstMatch.tap()
-        driver.app.searchFields.firstMatch.typeText("walking")
-        driver.tap("add.item.walking_lunge")
-        driver.gone("add.cancel")
+        add("walking", "walking_lunge")
         driver.app.navigationBars.buttons.firstMatch.tap()
         XCTAssertNotNil(driver.showing("today.plan_line.walking_lunge"), "changed before the start")
-        driver.shot("94 changed")
+        driver.shot("93 changed")
         driver.tapShowing("start.start")
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 15), "the overview, as for a planned one")
-        driver.shot("95 started")
         driver.tap("workout.continue")
         driver.page(to: "workout.finish")
         driver.tapShowing("workout.finish")
@@ -59,25 +48,42 @@ final class StartFlowTests: XCTestCase {
         driver.tap("add.item.barbell_back_squat")
         driver.tap("add.item.barbell_romanian_deadlift")
         XCTAssertEqual(driver.find("add.picked").label, "Add 2 exercises")
-        driver.shot("96 build your own")
+        driver.shot("94 build your own")
         driver.tap("add.picked")
         XCTAssertNotNil(driver.showing("start.name", label: "Lower body"), "named by what it works")
         XCTAssertNotNil(driver.showing("today.plan_line.barbell_romanian_deadlift"))
-        driver.shot("97 built")
+        driver.shot("95 built")
         driver.tapShowing("start.start")
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 15))
     }
 
-    func testTodayWithNothingPlannedHoldsEverythingYouCanStart() {
+    func testACardIsSwipedToChangedAndStarted() {
         driver.launch("sample", "unplanned")
-        XCTAssertTrue(driver.find("start.workout.lower_body").waitForExistence(timeout: 30))
-        XCTAssertFalse(driver.find("today.start").exists)
-        driver.shot("99 today, nothing planned")
-        driver.tap("start.workout.lower_body")
-        driver.tapShowing("start.start")
+        let start = driver.find("today.start")
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        let first = start.label
+        let page = driver.app.frame.width
+        let before = cards()
+        XCTAssertGreaterThan(before.count, 2, "\(before)")
+        XCTAssertEqual(before[0].minX, 20, accuracy: 1)
+        XCTAssertLessThan(before[1].minX, page - 20, "the next card's edge shows")
+        XCTAssertEqual(before[0].height, before[2].height, accuracy: 1, "all as tall as the tallest")
+        driver.shot("96 today, nothing planned")
+
+        driver.first("today.card").swipeLeft(velocity: .fast)
+        XCTAssertTrue(driver.waitFor("today.start", label: "Upper body"), "\(first), then \(start.label)")
+        XCTAssertEqual(cards()[1].minX, 20, accuracy: 1, "one card, however hard the swipe: \(cards())")
+        driver.shot("97 the next card")
+
+        driver.tapShowing("workout.change")
+        add("walking", "walking_lunge")
+        driver.app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertNotNil(driver.showing("today.plan_line.walking_lunge"), "still in front, and changed")
+        driver.shot("98 a changed card")
+        driver.tap("today.start")
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 15))
         driver.app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertEqual(driver.find("today.session_name").label, "Lower body", "in progress, and back to it from Today")
+        XCTAssertEqual(driver.find("today.session_name").label, "Upper body", "in progress, and back to it from Today")
         driver.tap("today.continue")
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 15))
     }
@@ -85,17 +91,38 @@ final class StartFlowTests: XCTestCase {
     func testACardioWorkoutStartsOnItsClock() {
         driver.launch("sample")
         driver.tap("today.else", timeout: 30)
-        driver.app.buttons["Cardio"].tap()
         driver.tap("start.workout.easy_run")
-        XCTAssertNotNil(driver.showing("start.name", label: "Easy run"))
-        let next = driver.find("start.next").label
-        driver.app.swipeUp()
-        XCTAssertNotNil(driver.showing("start.name", label: next), "the next in the list")
-        driver.shot("98 swiped")
-        driver.app.swipeDown()
         XCTAssertNotNil(driver.showing("start.name", label: "Easy run"))
         driver.tapShowing("start.start")
         XCTAssertTrue(driver.find("cardio.clock").waitForExistence(timeout: 15))
+    }
+
+    /// Where each card comes to rest, front to back.
+    private func cards() -> [CGRect] {
+        var last: [CGRect] = []
+        for _ in 0..<10 {
+            let frames = driver.app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'today.card'"))
+                .allElementsBoundByIndex.map(\.frame)
+            if frames == last { break }
+            last = frames
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return last
+    }
+
+    private func search(_ text: String) {
+        driver.app.searchFields.firstMatch.tap()
+        driver.app.searchFields.firstMatch.typeText(text)
+    }
+
+    /// Add an exercise to the workout that's open to change.
+    private func add(_ text: String, _ id: String) {
+        XCTAssertTrue(driver.find("workout.start").waitForExistence(timeout: 15))
+        driver.app.swipeUp()
+        driver.tap("workout.add_exercise")
+        search(text)
+        driver.tap("add.item.\(id)")
+        driver.gone("add.cancel")
     }
 
     func testAWorkoutAnAgentStartedOpensLikeAnyOther() {
@@ -104,7 +131,7 @@ final class StartFlowTests: XCTestCase {
         XCTAssertEqual(driver.find("today.session_name").label, "Squats")
         driver.tap("today.continue")
         XCTAssertTrue(driver.find("workout.exercise.b1").waitForExistence(timeout: 15))
-        driver.shot("100 started by an agent")
+        driver.shot("99 started by an agent")
         driver.tap("workout.exercise.b1")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"))
         driver.tapShowing("workout.add_set")
@@ -113,6 +140,6 @@ final class StartFlowTests: XCTestCase {
         driver.page(to: "workout.finish")
         let totals = driver.find("recap.totals").label
         XCTAssertTrue(totals.contains("800 kg"), totals)
-        driver.shot("101 finish page, started by an agent")
+        driver.shot("100 finish page, started by an agent")
     }
 }

@@ -88,11 +88,15 @@ final class SignUpTests: XCTestCase {
         driver.tap("connect_ai.done")
         driver.tap("joined.today")
 
+        XCTAssertTrue(driver.waitFor("today.start", label: "Full body"), "a workout to start on")
+        XCTAssertTrue(driver.find("today.sample").exists)
+        driver.shot("74 first day")
+
         driver.openSettings()
         driver.tap("settings.account")
         XCTAssertTrue(driver.waitFor("account.called", label: "Sam"))
         XCTAssertTrue(driver.waitFor("account.email", label: "sam@example.com"))
-        driver.shot("74 account")
+        driver.shot("75 account")
 
         driver.launch("fresh", clipboard: invite)
         driver.tap("welcome.accept", timeout: 30)

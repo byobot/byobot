@@ -61,22 +61,48 @@ final class WorkoutsTests: XCTestCase {
             plan: [Item(name: "Legs", days: 0, activities: legs, plan: "p"), Item(name: "Push", days: 2, activities: push, plan: "p"),
                    Item(name: "Track", days: 1, activities: ["outdoor_run"], plan: "p"),
                    Item(name: "Push", days: 5, activities: push, plan: "p"), Item(name: "Class", days: 3, activities: legs)])
-        let strength = known.find("", cardio: false, in: book)
-        XCTAssertEqual(strength.map(\.name), ["Push", "Legs", "Pull", "Hotel"], "today's is on Today; done, it can be done again")
-        XCTAssertEqual(strength.map { $0.label(today: today) },
-                       ["Tuesday", "Last done Wednesday", "Last done \(short("2026-12-18"))", "Last done \(short("2026-09-28"))"])
-        XCTAssertEqual(strength[0].kind, .planned("p1"))
-        let cardio = known.find(" ", cardio: true, in: book)
-        XCTAssertEqual(cardio.map(\.name), ["Track", "Easy run", "Rower"], "then the cardio not done yet")
-        XCTAssertEqual(cardio.map { $0.label(today: today) }, ["Tomorrow", "Last done yesterday", nil])
+        let all = known.find(" ", in: book)
+        XCTAssertEqual(all.coming.map(\.name), ["Track", "Push"])
+        XCTAssertEqual(all.coming.map(\.kind), [.planned("p2"), .planned("p1")])
+        XCTAssertEqual(all.coming.map { $0.label(today: today) }, ["Tomorrow", "Tuesday"])
+        XCTAssertEqual(all.done.map(\.name), ["Easy run", "Legs", "Pull", "Hotel"], "today's is on Today; done, it can be done again")
+        XCTAssertEqual(all.done.map { $0.label(today: today) },
+                       ["Last done yesterday", "Last done Wednesday", "Last done \(short("2026-12-18"))", "Last done \(short("2026-09-28"))"])
+        XCTAssertEqual(all.done.map { $0.when(today: today) }, ["Yesterday", "Wednesday", short("2026-12-18"), short("2026-09-28")])
     }
 
-    func testWithNothingDoneThereIsCardioAndAFewLifts() {
-        XCTAssertEqual(workouts([]).known.all.map(\.name), ["Outdoor Run", "Rower"])
-        let lifts = Set(Workouts.firstLifts.map { activity($0, ["quads"]) } + library)
-        let known = Workouts(Book(activities: Array(lifts)), done: [], today: today)
-        XCTAssertEqual(known.all.filter { !$0.isCardio }.map(\.activityIds), Workouts.firstLifts.map { [$0] })
-        XCTAssertEqual(Set(known.all.map(\.detail)), [""])
+    /// The cards' names with those done, by how many days ago, in a library that has every starter's exercises.
+    private func cards(_ done: [(name: String, ago: Int)]) -> [String] {
+        library += Set(Starter.all.flatMap { $0.blocks.flatMap(\.efforts).map(\.activityId) }).subtracting(library.map(\.id))
+            .map { activity($0, ["quads"]) }
+        return workouts(done.map { Item(name: $0.name, days: -$0.ago, activities: ["back_squat"]) }).known.cards.map(\.name)
+    }
+
+    func testTheFirstCardsAreStarters() {
+        XCTAssertEqual(workouts([]).known.cards.map(\.name), ["Easy run"], "none this library can't make")
+        XCTAssertEqual(cards([]), ["Full body", "Easy run", "Upper body", "Lower body"])
+        XCTAssertEqual(workouts([]).known.cards.map { $0.label(today: today) }, [nil, nil, nil, nil])
+        XCTAssertEqual(workouts([]).known.find("run", in: Book(activities: library)).done, [], "they aren't yours to find")
+    }
+
+    func testYourOwnTakeTheStartersPlacesLongestAgoFirst() {
+        XCTAssertEqual(cards([("Full body", 1)]), ["Full body", "Easy run", "Upper body"])
+        XCTAssertEqual(cards([("Pull", 1), ("Push", 3)]), ["Push", "Pull", "Full body"])
+        XCTAssertEqual(cards([("Pull", 1), ("Push", 3), ("Legs", 5)]), ["Legs", "Push", "Pull"])
+        XCTAssertEqual(cards((1...8).map { ("Day \($0)", $0) }), ["Day 6", "Day 5", "Day 4", "Day 3", "Day 2", "Day 1"])
+        XCTAssertEqual(cards([("Pull", 90), ("Push", 100), ("Hotel", 140)]), ["Push", "Pull", "Full body"],
+                       "the four weeks before you stopped")
+    }
+
+    func testASwipeMovesByOneCard() {
+        let rest = { (from: CGFloat, toward: CGFloat) in CardStep.rest(from: from, toward: toward, step: 350, end: 674) }
+        XCTAssertEqual(rest(0, 60), 0, "too short to count")
+        XCTAssertEqual(rest(0, 120), 350)
+        XCTAssertEqual(rest(0, 900), 350, "a hard one too")
+        XCTAssertEqual(rest(350, 1000), 674, "the last card ends at the page's margin")
+        XCTAssertEqual(rest(674, 500), 350)
+        XCTAssertEqual(rest(0, -200), 0)
+        XCTAssertEqual(CardStep.rest(from: 0, toward: 300, step: 350, end: -20), 0, "one card stays put")
     }
 
     func testAPlansWorkoutIsOneWhateverYouSwappedInIt() {
@@ -87,13 +113,13 @@ final class WorkoutsTests: XCTestCase {
             Item(name: "Upper body", days: -11, activities: ["barbell_row", "bench_press"]),
             Item(name: "Upper body", days: -12, activities: ["bench_press"]),
         ])
-        XCTAssertEqual(known.all.filter { !$0.isCardio }.map(\.id), ["s0", "s2", "s4"],
+        XCTAssertEqual(known.done.map(\.id), ["s0", "s2", "s4"],
                        "without a plan, other exercises make another workout")
     }
 
     func testCardioSaysHowFarAndHowLong() {
         let run = { (cardio: DoneActivity) in
-            self.workouts([Item(name: "Run", days: -1, activities: ["outdoor_run"], cardio: cardio)]).known.all[0].detail
+            self.workouts([Item(name: "Run", days: -1, activities: ["outdoor_run"], cardio: cardio)]).known.done[0].detail
         }
         XCTAssertEqual(run(DoneActivity(session: "", activity: "", sets: 1, meters: 5000, seconds: 1570, each: 5000, unit: "km")),
                        "5 km in 26:10")
@@ -111,7 +137,7 @@ final class WorkoutsTests: XCTestCase {
             Item(name: "Bench day", days: -2, activities: ["bench_press"]),
             Item(name: "Easy run", days: -3, activities: ["outdoor_run"]), Item(days: -4, activities: ["back_squat", "plank"]),
         ])
-        let names = { (text: String) in known.find(text, cardio: false, in: book).map(\.name) }
+        let names = { (text: String) in known.find(text, in: book).done.map(\.name) }
         XCTAssertEqual(names("bench"), ["Upper", "Bench day"])
         XCTAssertEqual(names("ROW upper"), ["Upper"], "every word, in any order")
         XCTAssertEqual(names("outdoor"), ["Easy run"], "cardio too")

@@ -46,9 +46,9 @@
     },
     {
       "id": "today",
-      "entry": "The Today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan. With nothing planned, as with sample and unplanned, it holds everything you can start, as on the start screen.",
+      "entry": "The Today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan. With nothing planned, as with sample and unplanned, it holds a card for each workout you did lately, longest ago first, or starters before your first. Swipe a card left for the next. today.start starts the one in front.",
       "tab": "today",
-      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "workout.change", "today.continue", "today.else", "today.sample"]
+      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "workout.change", "today.continue", "today.card", "today.else", "today.sample"]
     },
     {
       "id": "workout",
@@ -82,8 +82,8 @@
     },
     {
       "id": "start",
-      "entry": "today.else or week.else, Start something else, or the Today tab with nothing planned. It lists your plan's coming workouts by day, then those you've done, newest first, with a switch between strength and cardio. start.search finds one by its name or an exercise in it. start.build picks exercises for one of your own. Tapping one opens it on a page like Today's card with start.start and workout.change. Swipe up, or tap start.next, for the next in the list. Start opens the workout as for a planned one.",
-      "identifiers": ["start.mode", "start.none", "start.search", "start.search_end", "start.build", "start.name", "start.next", "start.start", "workout.change", "add.picked"]
+      "entry": "today.else or week.else, Start something else. A sheet with your plan's coming workouts by day, then those you've done, newest first, then cardio. Its search field finds one by its name or an exercise in it, and every exercise. Pick any with add.item and tap add.picked for a workout of them. start.build lists them all. Tapping a workout opens it on a page like Today's card with start.start and workout.change. Start opens the workout as for a planned one.",
+      "identifiers": ["start.build", "start.name", "start.start", "workout.change", "add.picked", "add.cancel"]
     },
     {
       "id": "week",
@@ -187,6 +187,7 @@
     {"prefix": "save_changes.item", "suffix": "the exercise's name, lowercase, other characters as underscores"},
     {"prefix": "workout.last", "suffix": "the exercise's first block id"},
     {"prefix": "today.plan_line", "suffix": "the activity id, or a cardio's first block id"},
+    {"prefix": "today.card", "suffix": "the workout's name, lowercase, other characters as underscores"},
     {"prefix": "start.workout", "suffix": "the workout's name, lowercase, other characters as underscores"},
     {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.session", "suffix": "the session name, lowercase, other characters as underscores"},

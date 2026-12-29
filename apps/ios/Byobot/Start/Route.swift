@@ -5,10 +5,8 @@ import SwiftUI
 
 /// The pages that lead to a workout, and the workout.
 enum Route: Hashable {
-    /// Everything you can start.
-    case choose
-    /// Those workouts, a page each, from the one with this id.
-    case pages([KnownWorkout], String)
+    /// One you can start.
+    case start(KnownWorkout)
     /// One you just put together.
     case built(PlannedSession)
     /// A planned session, before or after its start.
@@ -42,9 +40,8 @@ struct WorkoutStack<Root: View>: View {
         NavigationStack(path: $path) {
             root.navigationDestination(for: Route.self) { route in
                 switch route {
-                case .choose: ChoosePage()
-                case .pages(let known, let id): WorkoutPages(known: known, opening: id)
-                case .built(let session): WorkoutPages(built: session)
+                case .start(let known): StartPage(known)
+                case .built(let session): StartPage(built: session)
                 case .workout(let id): WorkoutView(plannedId: id)
                 }
             }

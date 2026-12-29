@@ -4,6 +4,8 @@
 //! machine; HTTPS comes from what sits in front of it, such as Caddy or Tailscale.
 
 pub mod accounts;
+pub mod apps;
+mod arrivals;
 mod confirm;
 mod connections;
 mod deletion;
@@ -43,6 +45,7 @@ use crate::home::{Home, tilde};
 use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
 use accounts::{Access, Accounts, Caller};
+use arrivals::Arrivals;
 use confirm::Confirming;
 use links::{AppId, AppLink};
 use mail::Asks;
@@ -70,6 +73,7 @@ pub struct Host {
     /// How the server asks people for an email address, once its owner set that up.
     asks: Option<Asks>,
     confirming: Confirming,
+    arrivals: Arrivals,
     /// Usernames tried on each invite, so one can't be used to list who's here.
     picks: Tries,
     /// Where the byobot app comes from, which an invite's page offers first.
@@ -167,6 +171,7 @@ impl Host {
             forms: Zeroizing::new(accounts::secret()?),
             asks,
             confirming: Confirming::new(),
+            arrivals: Arrivals::default(),
             picks: Tries::new("usernames tried on an invite", 100, 15),
             app,
             app_id,
@@ -505,9 +510,8 @@ pub mod tests {
         let verifier = "a-verifier-of-at-least-forty-three-characters-long";
         let challenge = data_encoding::BASE64URL_NOPAD.encode(&<sha2::Sha256 as sha2::Digest>::digest(verifier));
         let back = "http://127.0.0.1:9/cb";
-        let app = accounts::App { name: "Example coach".into(), redirect_uris: vec![back.into()], confidential: false };
+        let (_, id, _) = apps::App::register("Example coach", &[back.into()], false).unwrap();
         host.accounts(|a| {
-            let (id, _) = a.register(&app)?;
             let code = a.approve(account, KEY, &id, access, &challenge, back)?;
             let token = a.exchange(&code, &id, verifier, None)?["access_token"].as_str().unwrap().to_string();
             Ok((a.caller(&token)?.unwrap(), token))
