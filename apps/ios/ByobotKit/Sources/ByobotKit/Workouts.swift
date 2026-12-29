@@ -99,7 +99,7 @@ public struct Workouts: Equatable, Sendable {
         for session in book.plannedSessions
         where session.planId != nil && session.day > today && session.day <= week && session.isOn {
             let ids = session.blocks.flatMap(\.efforts).filter { $0.warmup != true }.map(\.activityId).uniqued
-            let main = book.isCardio(ids) ? book.workout(session).cardio.flatMap(\.parts).first { !$0.steps[0].slot.isWarmup } : nil
+            let main = book.isCardio(ids) ? book.workout(session).cardio.first : nil
             add(.planned(session.id), session.name, plan: session.planId, ids, day: session.day,
                 detail: ids.count == 1 ? main?.amount : nil)
         }
@@ -140,11 +140,18 @@ extension Book {
         !activityIds.isEmpty && activityIds.allSatisfy { activity($0)?.isCardio == true }
     }
 
-    /// What to call a workout nobody named: its one exercise, else the part of the body its lifts mainly work.
+    /// What to call a workout nobody named: its one exercise, else the part of the body its lifts mainly work, after the
+    /// cardio it has too: `Treadmill Run + Core`.
     public func workoutName(_ activityIds: [String]) -> String {
         let ids = activityIds.uniqued
         if ids.count == 1 { return name(of: ids[0]) }
-        if isCardio(ids) { return "Cardio" }
+        let cardio = ids.filter { isCardio([$0]) }
+        if cardio.count == ids.count { return "Cardio" }
+        let lifts = liftsName(ids.filter { !cardio.contains($0) })
+        return cardio.isEmpty ? lifts : "\(cardio.count == 1 ? name(of: cardio[0]) : "Cardio") + \(lifts)"
+    }
+
+    private func liftsName(_ ids: [String]) -> String {
         let muscles = Set(ids.flatMap { activity($0)?.targets?.main ?? [] })
         let legs = !muscles.isDisjoint(with: Self.lower)
         let upper = !muscles.subtracting(Self.lower).subtracting(Self.core).isEmpty

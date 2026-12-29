@@ -14,7 +14,7 @@ struct WorkoutPages: View {
         var isPlanned: Bool
     }
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.navigate) private var navigate
     private let pages: [Page]
     @State private var showing: String?
@@ -77,7 +77,7 @@ struct WorkoutPages: View {
             VStack(alignment: .leading, spacing: Space.l) {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(page.label).label().foregroundStyle(page.isPlanned ? Style.accent : Style.tertiary)
-                    Text(page.name).font(.screenTitle).foregroundStyle(Style.text)
+                    EdgeText(page.name, .style(.largeTitle))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .identifier(.startName)

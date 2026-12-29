@@ -18,6 +18,24 @@ final class PlanFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("plan.plans").waitForExistence(timeout: 15))
     }
 
+    /// Where the seven day buttons are: each big enough to press, and together as wide as the button with `id`.
+    private func dayButtons(asWideAs id: String, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        XCTAssertFalse(driver.restingTop("days.day.monday").isNaN, "the days show", file: file, line: line)
+        let days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+        let frames = days.map { driver.find("days.day.\($0)").frame }
+        for (day, frame) in zip(days, frames) {
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, "\(day): \(frame)", file: file, line: line)
+        }
+        let row = frames.dropFirst().reduce(frames[0]) { $0.union($1) }
+        let button = driver.find(id).frame
+        XCTAssertEqual(row.minX, button.minX, accuracy: 3, "\(row), \(button)", file: file, line: line)
+        XCTAssertEqual(row.maxX, button.maxX, accuracy: 3, "\(row), \(button)", file: file, line: line)
+        let size = frames[0].size
+        driver.shot("the day buttons, each \(Int(size.width)) by \(Int(size.height)), \(Int(row.width)) wide over a button of "
+            + "\(Int(button.width))")
+        return row
+    }
+
     func testThePlanShowsItsWeekAndAWorkoutToChange() {
         openPlan(dark: true)
         XCTAssertTrue(driver.find("plan.plans").label.contains("Example strength"), driver.find("plan.plans").label)
@@ -69,6 +87,8 @@ final class PlanFlowTests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText("Arms")
+        let days = dayButtons(asWideAs: "new_workout.add")
+        XCTAssertLessThanOrEqual(days.maxY, name.frame.minY, "the days are above the name")
         driver.shot("116 new workout")
         driver.tap("new_workout.add")
         XCTAssertTrue(driver.find("plan.workout_name").waitForExistence(timeout: 15))
@@ -76,6 +96,7 @@ final class PlanFlowTests: XCTestCase {
         driver.tap("add.item.dumbbell_curl")
         XCTAssertTrue(driver.first("workout.exercise.").waitForExistence(timeout: 15))
         driver.tap("plan.days")
+        _ = dayButtons(asWideAs: "days.done")
         driver.tap("days.day.sunday")
         driver.shot("117 days")
         driver.tap("days.done")

@@ -284,6 +284,7 @@ fn intervals_average_against_their_target() {
     b.log(track(60, [240.0; 6]));
     b.log(track(2, [228.0, 226.0, 229.0, 227.0, 230.0, 221.0]));
     let progress = b.cardio(28);
+    assert_eq!(progress["kinds"].as_array().unwrap().len(), 1, "a distance done again isn't also a time: {progress}");
     let k = kind(&progress, "outdoor_run", "interval");
     assert_eq!(k["distance"], json!({"value": 800.0, "unit": "m"}));
     assert_eq!((&k["now"], &k["change"]), (&json!(227.0), &json!(-13.0)));
@@ -294,6 +295,43 @@ fn intervals_average_against_their_target() {
     let done = &progress["workouts"][0];
     assert_eq!((&done["duration"], &done["distance"]), (&json!(600.0 + 1361.0 + 450.0), &json!(4800.0)));
     assert_eq!(done["intervals"], json!({"count": 6, "distance": {"value": 800.0, "unit": "m"}}));
+}
+
+#[test]
+fn intervals_by_time_are_a_kind_apart_from_a_steady_run() {
+    let mut b = Book::new();
+    let plan = rid("planned_session", "hills");
+    let planned = New {
+        kind: "planned_session".into(),
+        id: Some(plan.clone()),
+        payload: json!({"name": "Hills", "time": {"start": time(2, 0)}, "blocks": [
+            {"id": "easy", "efforts": [{"id": "steady", "activity_id": "outdoor_run", "metrics": seconds(600.0)}]},
+            {"id": "main", "rounds": 4, "efforts": [{"id": "repeat", "activity_id": "outdoor_run", "metrics": seconds(240.0)}]}]}),
+    };
+    let mut records = vec![planned, session("hills", 2, 40), session("long", 5, 60)];
+    records.push(effort("long", 5, 0, "outdoor_run", seconds(3000.0)));
+    for (n, (part, took)) in
+        [("steady", 600.0), ("repeat", 240.0), ("repeat", 240.0), ("repeat", 230.0), ("repeat", 240.0)]
+            .into_iter()
+            .enumerate()
+    {
+        let mut run = effort("hills", 2, 10 * n as i64, "outdoor_run", seconds(took));
+        run.payload["links"]["answers"] = json!({"kind": "planned_session", "id": plan, "part": part});
+        records.push(run);
+    }
+    b.log(records);
+    let progress = b.cardio(28);
+    let kinds: Vec<_> =
+        progress["kinds"].as_array().unwrap().iter().map(|k| (&k["timed"], k["times"].clone())).collect();
+    let values = |k: &Value| k.as_array().unwrap().iter().map(|t| t["value"].as_f64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(kinds.len(), 2, "{progress}");
+    for (timed, times) in &kinds {
+        let expected = if **timed == true { vec![950.0] } else { vec![3000.0, 600.0] };
+        assert_eq!(values(times), expected, "{progress}");
+    }
+    let done = &progress["workouts"][0];
+    assert_eq!(done["intervals"], json!({"count": 4, "duration": 240.0}));
+    assert!(done["lacks_distance"].is_null(), "{done}");
 }
 
 fn watch(id: &str, ago: i64, minutes: i64, sport: &str, meters: f64) -> Value {

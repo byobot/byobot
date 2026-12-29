@@ -46,7 +46,10 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("06 rest")
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
-        driver.page(to: "workout.finish")
+        let dot = driver.find("workout.rail.finish")
+        driver.shot("06 the last page's dot, at \(Int(dot.frame.midX)) by \(Int(dot.frame.midY)) of \(driver.app.frame.size)")
+        dot.tap()
+        XCTAssertNotNil(driver.showing("workout.finish"), "the dot at the right edge opens the last page")
         let totals = driver.find("recap.totals").label
         XCTAssertTrue(totals.contains("400 kg · 1 of 9 sets"), totals)
         XCTAssertTrue(driver.find("recap.headline").label.hasSuffix(" so far."), driver.find("recap.headline").label)
@@ -78,6 +81,53 @@ final class SampleFlowTests: XCTestCase {
         driver.tapShowing("workout.next")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
                         "the next page's name still moves the pager")
+    }
+
+    func testATapOnTheRailScrollsToItsExercise() throws {
+        continueAfterFailure = true
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        let title = "workout.page_title", squat = "Barbell Back Squat", deadlift = "Barbell Romanian Deadlift"
+        XCTAssertNotNil(driver.showing(title, label: "Warmup"))
+        driver.shot("56 the rail")
+        let marks = try ["warmup", "main", "more"].map { id in
+            let mark = driver.find("workout.rail.demo_lower_\(id)")
+            XCTAssertTrue(mark.exists, id)
+            XCTAssertGreaterThanOrEqual(mark.frame.width, 32, id)
+            XCTAssertGreaterThanOrEqual(mark.frame.height, 44, id)
+            XCTAssertEqual(mark.frame.maxX, driver.app.frame.maxX, accuracy: 1, id)
+            return try XCTUnwrap(mark.exists ? mark.frame : nil, id)
+        }
+        let tap = { [driver] (x: CGFloat, y: CGFloat) in
+            driver!.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+        }
+        tap(marks[2].minX + 3, marks[2].midY + 10)
+        let top = driver.restingTop(title, label: deadlift)
+        XCTAssertFalse(top.isNaN, "two pages on, from the edge of its strip")
+        driver.shot("57 jumped to the superset")
+        tap(marks[0].midX, marks[0].midY)
+        tap(marks[2].midX, marks[2].midY)
+        XCTAssertEqual(driver.restingTop(title, label: deadlift), top, accuracy: 1, "a tap while it still scrolls")
+        tap(marks[1].midX, marks[1].midY)
+        XCTAssertEqual(driver.restingTop(title, label: squat), top, accuracy: 1)
+        let edge = driver.app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: marks[1].midX, dy: marks[1].midY))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: 440)))
+        XCTAssertNotNil(driver.showing(title, label: "Warmup"), "a swipe that starts on the rail")
+    }
+
+    func testReduceMotionStillGoesFromPageToPage() throws {
+        try driver.set(.reduceMotion)
+        defer { try? driver.set(.allowMotion) }
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"))
+        driver.tapShowing("workout.next")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"))
+        driver.app.swipeUp()
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Romanian Deadlift"))
     }
 
     func testTheSetCardKeepsClearOfTheSetList() throws {
@@ -150,7 +200,12 @@ final class SampleFlowTests: XCTestCase {
         let weight = try XCTUnwrap(driver.showing("workout.weight")).frame
         let log = try XCTUnwrap(driver.showing("workout.log_set")).frame
         let next = try XCTUnwrap(driver.showing("workout.next")).frame
-        driver.shot("60 before log set")
+        let card = try XCTUnwrap(driver.showing("workout.set_card")).frame
+        XCTAssertEqual(log.minX, card.minX, accuracy: 1, "Log set starts with the card")
+        XCTAssertEqual(log.maxX, card.maxX, accuracy: 1, "Log set ends with the card")
+        XCTAssertEqual(driver.find("workout.elapsed").frame.maxX, card.maxX, accuracy: 1, "the clock ends with the card")
+        driver.shot("60 before log set: the card and Log set run from \(Int(card.minX)) to \(Int(card.maxX)) of "
+            + "\(Int(driver.app.frame.width))")
         driver.tapShowing("workout.log_set")
         XCTAssertNotNil(driver.showing("workout.effort.solid"))
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
@@ -257,7 +312,7 @@ final class SampleFlowTests: XCTestCase {
         driver.gone("workout.finish")
     }
 
-    func testAFinishedWorkoutSaysWhatItCameTo() {
+    func testAFinishedWorkoutSaysWhatItCameTo() throws {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
         driver.tap("workout.continue")
@@ -274,7 +329,13 @@ final class SampleFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("3,360 kg · 9 sets · "), driver.find("recap.totals").label)
         XCTAssertTrue(driver.find("recap.item.barbell_back_squat").label.contains("80 kg × 5, 5, 5"),
                       driver.find("recap.item.barbell_back_squat").label)
-        driver.shot("80 finish page")
+        let story = driver.find("recap.totals").frame.maxY + 40
+        let margin = try Pixels(CGRect(x: 1, y: story, width: 16, height: 100)).share(of: 0xF2F3F7)
+        let card = try Pixels(CGRect(x: 26, y: story, width: 6, height: 100)).share(of: 0xFFFFFF)
+        driver.shot("80 finish page: \(headline) The page is \(Int(100 * margin))% bare beside the card, which is "
+            + "\(Int(100 * card))% white at its edge")
+        XCTAssertFalse(try Pixels(CGRect(x: 60, y: story, width: 240, height: 100)).isPlain, "the story, under the totals")
+        XCTAssertTrue(try Pixels(CGRect(x: 1, y: story, width: 16, height: 100)).isPlain, "it's on a card, not across the page")
         RunLoop.current.run(until: Date().addingTimeInterval(5))
         driver.shot("81 finish page, later in its story")
         driver.app.swipeUp()

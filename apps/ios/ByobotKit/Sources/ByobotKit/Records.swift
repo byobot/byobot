@@ -72,6 +72,11 @@ extension Record where Payload == PlannedSessionPayload {
     public static var empty: Self { Self(id: "", payload: PlannedSessionPayload(time: RecordTime(start: ""), name: "", blocks: [])) }
 }
 
+extension PlannedSessionPayload {
+    /// What it's for: its activities that aren't warmups.
+    var work: [String] { blocks.flatMap(\.efforts).filter { $0.warmup != true }.map(\.activityId) }
+}
+
 extension Record where Payload == ActivityPayload {
     /// A run, a ride or time on a machine, done on a clock.
     public var isCardio: Bool { payload.tags?.contains("cardio") == true }

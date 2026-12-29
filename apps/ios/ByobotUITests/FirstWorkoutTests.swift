@@ -35,6 +35,14 @@ final class FirstWorkoutTests: XCTestCase {
         ]
         wait(for: lightened, timeout: 60)
         driver.shot("4 workout changed by the agent")
+        let syncing = Date().addingTimeInterval(12)
+        while Date() < syncing {
+            driver.app.swipeUp(velocity: .slow)
+            driver.app.swipeDown(velocity: .slow)
+        }
+        let pages = driver.first("workout.pages").identifier
+        XCTAssertTrue(pages.hasSuffix(".0"), "pages drawn again while they moved, with a sync every 5 seconds: \(pages)")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Front Squat"))
         driver.tapShowing("workout.log_set")
         driver.tapShowing("workout.effort.solid")
         driver.shot("5 set logged")
@@ -86,7 +94,7 @@ final class FirstWorkoutTests: XCTestCase {
         driver.back(from: "WHOOP")
 
         driver.tap("settings.account", timeout: 30)
-        inviteSomeone()
+        try inviteSomeone()
 
         driver.tap("account.rename_server", timeout: 30)
         let name = driver.app.alerts.textFields.firstMatch
@@ -128,10 +136,16 @@ final class FirstWorkoutTests: XCTestCase {
 
     /// CI made two invites already. One that's copied waits with them until it's cancelled, and one that's never sent
     /// doesn't wait at all.
-    private func inviteSomeone() {
+    private func inviteSomeone() throws {
         driver.tap("account.invite", timeout: 30)
         waiting(2)
-        driver.shot("13 invite someone")
+        try inviteCard()
+        driver.launch(dark: true)
+        driver.openSettings(timeout: 60)
+        driver.tap("settings.account")
+        driver.tap("account.invite", timeout: 30)
+        waiting(2)
+        try inviteCard(dark: true)
         driver.tap("invite.copy")
         waiting(3)
         driver.shot("13 invite copied")
@@ -149,6 +163,24 @@ final class FirstWorkoutTests: XCTestCase {
         XCTAssertFalse(sheet.exists, "closed without sending")
         waiting(2)
         driver.back(from: "Invite someone")
+    }
+
+    /// The card's picture is the turtle and its invite in the mascot's colors on ink, with nothing behind them, and an
+    /// outline holds the card together.
+    private func inviteCard(dark: Bool = false) throws {
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        let title = driver.find("invite.copy").frame.midY
+        let card = CGRect(x: 20, y: title - 232, width: driver.app.frame.width - 40, height: 264)
+        let picture = try Pixels(CGRect(x: card.minX + 24, y: card.minY + 2, width: card.width - 48, height: 196))
+        let ink = picture.share(of: 0x18191E)
+        let mascot = picture.share(of: 0x18191E, 0xEE2784, 0xEE5AA8, 0xCFD5E1, 0xBAC1CE, 0xFFFFFF)
+        let edge = CGRect(x: card.minX, y: card.minY + 60, width: 1, height: 100)
+        let outline = try Pixels(edge), page = try Pixels(edge.offsetBy(dx: -10, dy: 0))
+        driver.shot("13 invite someone, \(dark ? "dark" : "light"): \(Int(100 * ink))% ink, \(Int(100 * mascot))% the "
+            + "mascot's colors, outline \(outline.color) on \(page.color)")
+        XCTAssertGreaterThan(ink, 0.8, "the picture is mostly ink")
+        XCTAssertGreaterThan(mascot, 0.99, "nothing is behind the turtle")
+        XCTAssertGreaterThan(outline.share(of: dark ? 0x2E3038 : 0xE3E5EA), 0.99, "the card has an outline")
     }
 
     private func waiting(_ count: Int, file: StaticString = #filePath, line: UInt = #line) {

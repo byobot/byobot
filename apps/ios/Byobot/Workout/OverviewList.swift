@@ -1,11 +1,12 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import ByobotKit
 import SwiftUI
 
 extension View {
     /// A List row drawn as part of a card on the page: the card's corners round at its first and last row, and a
-    /// hairline under the row starts at the name column.
-    func cardRow(top: Bool, bottom: Bool, divider: Bool = false) -> some View {
+    /// hairline under the row starts at the name column, or at the card's edge when it's `wide`.
+    func cardRow(top: Bool, bottom: Bool, divider: Bool = false, wide: Bool = false) -> some View {
         listRowInsets(EdgeInsets(top: 0, leading: Space.page + 14, bottom: 0, trailing: Space.page + 4))
             .listRowSeparator(.hidden)
             .listRowBackground(
@@ -17,7 +18,7 @@ extension View {
                     .fill(Style.surface)
                     .overlay(alignment: .bottom) {
                         if divider {
-                            Rectangle().fill(Style.line).frame(height: 1).padding(.leading, 56)
+                            Rectangle().fill(Style.line).frame(height: 1).padding(.leading, wide ? 0 : 56)
                         }
                     }
                     .padding(.horizontal, Space.page)
@@ -33,9 +34,9 @@ extension View {
     }
 }
 
-/// One exercise or drill: its number, or a green check once it's done, its name and what's planned, and a swap.
+/// One exercise or drill: its number if it has one, or a green check once it's done, its name and what's planned, and a swap.
 struct OverviewRow: View {
-    let number: Int
+    let number: Int?
     let name: String
     var meta = ""
     var load: String?
@@ -57,7 +58,7 @@ struct OverviewRow: View {
                 if done {
                     RowCheck()
                 } else {
-                    Text(String(format: "%02d", number))
+                    Text(number.map { String(format: "%02d", $0) } ?? "")
                         .font(.caption.weight(grouped ? .bold : .semibold).monospacedDigit())
                         .foregroundStyle(grouped ? Style.accent : Style.tertiary)
                 }
@@ -118,15 +119,96 @@ struct SwapArrows: View {
     }
 }
 
-/// The pink row at the end of a card that adds to it, such as Add exercise.
-struct AddRow: View {
+/// A part of the cardio under its title, on the line that joins them: what it is, its activity when that's another, and
+/// what's planned.
+struct PartRow: View {
+    let part: CardioPart
+    /// The first one, where the line starts.
+    let first: Bool
+    /// The last one, where it ends.
+    let last: Bool
+    /// It has the step on the clock.
+    let now: Bool
+    let noted: Bool
+    var onSwap: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Circle().fill(part.done ? Style.success : now ? Style.accent : Style.past)
+                .frame(width: 8, height: 8)
+                .padding(3)
+                .background(Style.surface)
+                .frame(maxHeight: .infinity)
+                .background {
+                    VStack(spacing: 0) {
+                        PartLine().opacity(first ? 0 : 1)
+                        PartLine().opacity(last ? 0 : 1)
+                    }
+                }
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                (Text(part.kind.title).fontWeight(.semibold)
+                    + Text(part.other.map { "  \($0)" } ?? "").foregroundStyle(Style.secondary))
+                    .font(.subheadline)
+                    .foregroundStyle(Style.text)
+                    .strikethrough(part.done)
+                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    Text(part.meta).foregroundStyle(Style.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    if noted {
+                        Image(systemName: "note.text").foregroundStyle(Style.accent).accessibilityLabel("Has a note")
+                    }
+                }
+                .font(.footnote)
+            }
+            .opacity(part.done ? 0.5 : 1)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .identifier(AccessibilityId.child(.cardioPart, part.id))
+            if let onSwap {
+                SwapArrows(name: part.other ?? part.kind.title, id: AccessibilityId.child(.cardioSwap, part.id), swap: onSwap)
+            }
+        }
+        .frame(minHeight: 52)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The line that joins a cardio's parts.
+struct PartLine: View {
+    var body: some View {
+        Rectangle().fill(Style.raised).frame(width: 2)
+    }
+}
+
+/// The pink line that adds to what's over it, such as another part of the cardio.
+struct AddLine: View {
     let title: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
+            Label(title, systemImage: "plus").font(.subheadline.weight(.medium)).foregroundStyle(Style.accent)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The pink row at the end of a card or a list that adds to it, such as Add exercise.
+struct AddRow: View {
+    let title: String
+    /// It is on the page and not in a card, under rows of the same kind.
+    var atEdge = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: Space.m) {
-                Image(systemName: "plus").font(.system(size: 15, weight: .bold)).frame(width: 30)
+                Image(systemName: "plus").font(.system(size: 15, weight: .bold))
+                    .frame(width: atEdge ? 18 : 30, alignment: atEdge ? .leading : .center)
                 Text(title).font(.body.weight(.medium))
                 Spacer(minLength: 0)
             }

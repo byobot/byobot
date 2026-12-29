@@ -6,7 +6,7 @@ import SwiftUI
 /// The session you're in, or the next one up with Start pinned at the bottom, or everything you can start when nothing is
 /// planned.
 struct TodayView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.navigate) private var navigate
     @AppStorage(StrengthOrCardio.key) private var cardio = false
 

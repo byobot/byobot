@@ -38,25 +38,11 @@ struct StrengthCards: View {
             } last: {
                 if progress.workouts.count > Self.few {
                     AllRow(title: "All workouts", count: progress.workouts.count, id: .progressAllWorkouts) {
-                        AllWorkouts { RowCard(progress.workouts) { StrengthWorkoutRow(workout: $0) } }
+                        TitledPage(title: "Workouts") { RowCard(progress.workouts) { StrengthWorkoutRow(workout: $0) } }
                     }
                 }
             }
         }
-    }
-}
-
-/// Every workout of the lookback.
-struct AllWorkouts<Rows: View>: View {
-    @ViewBuilder var rows: Rows
-
-    var body: some View {
-        ScrollView {
-            rows.padding(.horizontal, Space.page).padding(.vertical, Space.m)
-        }
-        .background(Style.background)
-        .navigationTitle("Workouts")
-        .navigationBarTitleDisplayMode(.large)
     }
 }
 
@@ -73,7 +59,7 @@ private struct StrengthWorkoutRow: View {
 }
 
 private struct LiftRow: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let lift: LiftProgress
 
     var body: some View {
@@ -89,7 +75,7 @@ private struct LiftRow: View {
 
 /// Every exercise you've done: what you still do, then what you've left.
 private struct AllExercises: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     @State private var exercises: [LiftProgress] = []
     @State private var query = ""
@@ -97,20 +83,13 @@ private struct AllExercises: View {
     var body: some View {
         let found = exercises.filter { query.isEmpty || model.book.name(of: $0.id).localizedStandardContains(query) }
         let current = found.filter(\.current), left = found.filter { !$0.current }
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.m) {
-                if !current.isEmpty { RowCard(current) { LiftRow(lift: $0) } }
-                if !left.isEmpty {
-                    SectionLabel("Not lately")
-                    RowCard(left) { LiftRow(lift: $0) }
-                }
+        TitledPage(title: "Exercises") {
+            if !current.isEmpty { RowCard(current) { LiftRow(lift: $0) } }
+            if !left.isEmpty {
+                SectionLabel("Not lately")
+                RowCard(left) { LiftRow(lift: $0) }
             }
-            .padding(.horizontal, Space.page)
-            .padding(.vertical, Space.m)
         }
-        .background(Style.background)
-        .navigationTitle("Exercises")
-        .navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
         .task(id: ProgressKey(model, lookback)) {
             guard let read = await model.strength(over: lookback), !Task.isCancelled else { return }
@@ -121,7 +100,7 @@ private struct AllExercises: View {
 
 /// One exercise: where it stands, its best set each workout, and those workouts.
 private struct LiftPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     let id: String
     @State private var history: LiftHistory?

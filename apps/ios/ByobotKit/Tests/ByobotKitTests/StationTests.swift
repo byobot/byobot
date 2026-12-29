@@ -41,7 +41,7 @@ final class StationTests: XCTestCase {
         XCTAssertEqual(workout.slots.sets.map { $0.map(\.id) }, [["l:1", "r:1"], ["l:2", "r:2"]])
         XCTAssertEqual(workout.sets.total, 2)
         XCTAssertEqual(workout.sets.done, 0, "a set is done once both sides are")
-        XCTAssertEqual(workout.targets(of: workout.rows[0]).map(\.label), ["L", "R"])
+        XCTAssertEqual(workout.targets(of: workout.rows()[0]).map(\.label), ["L", "R"])
         let glance = workout.glance(rest: nil, clock: nil, heartRate: nil).now
         XCTAssertEqual([glance.caption, glance.detail], ["Set 1 of 2", "30 s · right side"])
 

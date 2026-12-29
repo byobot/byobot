@@ -46,7 +46,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(named.filter { book.activity($0) == nil }, [], "every activity is in the library")
         let track = try XCTUnwrap(book.plannedSessions(on: LocalDate.week()).first { $0.name == "Track 800s" })
         let plan = try XCTUnwrap(book.workout(track).cardio.first)
-        XCTAssertEqual(plan.parts.map(\.name), ["Warmup", "6 × 800 m", "Cool-down"])
+        XCTAssertEqual(plan.parts.map(\.amount), ["10:00", "6 × 800 m", "10:00"])
     }
 
     func testAPastWorkoutSaysWhatItCameTo() async throws {
@@ -462,7 +462,7 @@ final class CoreTests: XCTestCase {
         func workout() throws -> Workout { book.workout(try XCTUnwrap(book.plannedSession(id))) }
 
         XCTAssertFalse(try workout().running)
-        let goblet = try XCTUnwrap(try workout().rows.first { $0.id == "demo_mixed_squat" })
+        let goblet = try XCTUnwrap(try workout().rows().first { $0.id == "demo_mixed_squat" })
         let fields = try XCTUnwrap(try workout().targets(of: goblet).first).fields
         XCTAssertEqual(fields.map(\.kind), [.sets, .reps, .load, .rest])
         for change in try workout().changes(fields[0], to: 4) + workout().changes(fields[2], to: 24) {

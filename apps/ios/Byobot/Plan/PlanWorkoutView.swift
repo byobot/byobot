@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A workout of a plan, for every week: its days, its exercises to change without weights, and the body with its sets.
 struct PlanWorkoutView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let place: PlanPlace
     /// Shows a copy just made in its place.
@@ -44,15 +44,11 @@ struct PlanWorkoutView: View {
                 }
             }
             .overviewList()
-            .animation(Motion.change, value: workout.rows.map(\.id))
+            .animation(Motion.change, value: workout.rows().map(\.id))
             .undoToast()
             .keypad($typing, in: workout)
             .sheet(item: $swapping) { SwapSheet(item: $0, plannedId: place.id) }
-            .sheet(item: $adding) { item in
-                AddSheet(title: item.title(workout), parts: item.parts(model.book, workout)) { picked in
-                    for one in picked { item.pick(one, workout, model) }
-                }
-            }
+            .sheet(item: $adding) { AddingSheet(adding: $0, workout: workout) }
             .sheet(isPresented: $pickingDays) {
                 DaysSheet(name: planned.name, days: planned.days) { days in
                     model.change(plan) { $0.change(planned.id) { $0.days = days.inOrder } }

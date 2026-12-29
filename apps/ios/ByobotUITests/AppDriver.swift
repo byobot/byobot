@@ -97,6 +97,13 @@ final class AppDriver: NSObject {
         scroll(to: id, timeout: timeout, file: file, line: line).tap()
     }
 
+    /// Swipe the row that holds `element` to its actions, across the screen however narrow the element is.
+    func swipeRowLeft(at element: XCUIElement) {
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.width * 0.75, dy: element.frame.midY))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -app.frame.width / 2, dy: 0)))
+    }
+
     /// The first element whose identifier starts with `prefix`, as when the rest is a weekday.
     func first(_ prefix: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
@@ -197,18 +204,30 @@ final class AppDriver: NSObject {
         test.add(shot)
     }
 
-    /// The element with `id` on screen. A workout's pages each hold their own, and only one page shows at a time.
+    /// What's on screen, for CI to print when the run fails.
+    private func hierarchy() {
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "App UI hierarchy"
+        tree.lifetime = .keepAlways
+        test.add(tree)
+    }
+
+    /// The element with `id` on screen, once its middle is, since a page still coming in has nowhere to tap. A workout's
+    /// pages each hold their own, and only one page shows at a time.
     func showing(_ id: String, label: String? = nil, timeout: TimeInterval = 15) -> XCUIElement? {
         let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             let hit = query.allElementsBoundByIndex.first { element in
-                element.exists && app.frame.intersects(element.frame) && element.isHittable
+                guard element.exists else { return false }
+                let frame = element.frame
+                return app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) && element.isHittable
                     && (label.map { element.label == $0 } ?? true)
             }
             if let hit { return hit }
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         } while Date() < deadline
+        if timeout > 5 { hierarchy() }
         return nil
     }
 
@@ -280,6 +299,17 @@ final class AppDriver: NSObject {
         XCTAssertGreaterThan(top, 8, "\(id) cuts off what it holds", file: file, line: line)
         XCTAssertEqual(top, bottom, accuracy: 8, "\(id)'s top and bottom margins: \(top), \(bottom)", file: file,
                        line: line)
+    }
+
+    /// The keypad's sheet is one color from above its title to below its last row of keys, not the page behind it.
+    func assertKeypadIsWhole(file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertFalse(restingTop("keypad.key.0").isNaN, "the keypad shows", file: file, line: line)
+        let (one, zero, cancel) = (find("keypad.key.1").frame, find("keypad.key.0").frame, find("keypad.cancel").frame)
+        let strip = { (y: CGFloat) in CGRect(x: one.minX + 24, y: y, width: one.width - 48, height: 4) }
+        let between = try Pixels(strip(one.maxY + 2))
+        XCTAssertTrue(between.isPlain, "between two rows", file: file, line: line)
+        XCTAssertEqual(try Pixels(strip(cancel.midY - 48)), between, "above the title", file: file, line: line)
+        XCTAssertEqual(try Pixels(strip(zero.maxY + 6)), between, "under the last row", file: file, line: line)
     }
 
     func saveChangesSheetFits(file: StaticString = #filePath, line: UInt = #line) {

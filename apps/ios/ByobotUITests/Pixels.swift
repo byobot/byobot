@@ -43,6 +43,28 @@ struct Pixels: Equatable {
         return colors.reduce(0) { $0 + Double(bytes[$1]) } / Double(max(colors.count, 1))
     }
 
+    /// The color of its first pixel, such as #18191E.
+    var color: String { "#" + bytes.prefix(3).map { String(format: "%02X", $0) }.joined() }
+
+    /// How much of it is one of `colors`, such as 0x18191E, give or take what a screenshot rounds: from 0 to 1.
+    func share(of colors: UInt32...) -> Double {
+        let shades = colors.map { color in [16, 8, 0].map { Int(color >> $0 & 0xFF) } }
+        let pixels = stride(from: 0, to: bytes.count, by: 4)
+        let hits = pixels.filter { i in
+            shades.contains { shade in shade.indices.allSatisfy { abs(shade[$0] - Int(bytes[i + $0])) <= 4 } }
+        }
+        return Double(hits.count) / Double(max(bytes.count / 4, 1))
+    }
+
+    /// The average of every color in each column, from left to right.
+    var columns: [Double] {
+        (0..<width).map { x in
+            let pixels = stride(from: x * 4, to: bytes.count, by: width * 4)
+            let sum = pixels.reduce(0) { $0 + Int(bytes[$1]) + Int(bytes[$1 + 1]) + Int(bytes[$1 + 2]) }
+            return (Double(sum) / Double(3 * max(bytes.count / (width * 4), 1))).rounded()
+        }
+    }
+
     private func has(within margin: CGFloat? = nil, _ matches: (UInt8, UInt8, UInt8) -> Bool) -> Bool {
         let edge = margin.map { Int($0 * scale) } ?? width
         return stride(from: 0, to: bytes.count, by: 4).contains { i in

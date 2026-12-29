@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Your gyms and which one you're at.
 struct GymsView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var adding = false
 
     var body: some View {
@@ -50,7 +50,7 @@ struct GymsView: View {
 
 /// Says you train at this gym, or takes you there.
 private struct TrainHere: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let gym: Location
 
     var body: some View {
@@ -78,7 +78,7 @@ private struct TrainHere: View {
 
 /// One gym: what it has, its name, and taking it out of the list.
 private struct GymView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var renaming = false
@@ -152,7 +152,7 @@ private struct GymView: View {
 
 /// A new gym: its name, what to start from, and what it has.
 struct AddGymSheet: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var start = GymStart.full
@@ -226,7 +226,7 @@ extension GymStart {
 
 /// Everything a gym can have, checked where it's there, with a search over all and a way to add your own.
 private struct EquipmentList: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let has: Set<String>
     let change: (String, Bool) -> Void
     @State private var query = ""

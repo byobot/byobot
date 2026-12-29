@@ -11,7 +11,7 @@ struct JoinView: View {
         var id: String { rawValue }
     }
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @ObservedObject var joining: Joining
     @Environment(\.authorizationController) private var passwords
     @FocusState private var typing: Bool

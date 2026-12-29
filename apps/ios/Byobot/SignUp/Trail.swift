@@ -102,7 +102,6 @@ struct TakeView: View {
     /// Cells of the reel left off the screen's left edge, or nil to center it.
     var skip: CGFloat?
     static let rows: CGFloat = 40
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: Reel?
 
@@ -119,7 +118,7 @@ struct TakeView: View {
             }
             .clipped()
             .accessibilityHidden(true)
-            .task(id: scheme) { shown = await Reel.read("\(reel)_\(scheme.reels)") }
+            .task(id: reel) { shown = await Reel.read(reel) }
     }
 
     private func picture(_ reel: Reel, at date: Date) -> some View {
@@ -135,10 +134,11 @@ struct TrailPage<Content: View, Buttons: View>: View {
     let take: Take
     @ViewBuilder let content: Content
     @ViewBuilder let buttons: Buttons
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
-            TakeView(reel: "trail", take: take, cell: Screens.small ? 4 : 6, skip: Screens.small ? 0 : 8)
+            TakeView(reel: "trail_\(scheme.reels)", take: take, cell: Screens.small ? 4 : 6, skip: Screens.small ? 0 : 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -169,7 +169,7 @@ struct Question: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(Screens.small ? .title.bold() : .screenTitle).foregroundStyle(Style.text)
+        EdgeText(text, .style(Screens.small ? .title1 : .largeTitle))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             .identifier(.joinQuestion)

@@ -7,7 +7,7 @@ import SwiftUI
 struct EmailView: View {
     /// A code is on its way already.
     let sent: Bool
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     @FocusState private var typing: Bool
     @State private var take = Take([Trail.arrived])

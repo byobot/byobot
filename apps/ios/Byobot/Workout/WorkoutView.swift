@@ -6,7 +6,7 @@ import SwiftUI
 /// A planned session from its overview to its last step: the list of everything in it to change before or after you
 /// start, and once you have, a page for the warmup, each exercise, each superset and the cardio that you swipe between.
 struct WorkoutView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let plannedId: String
     @State private var paging = false
@@ -53,11 +53,7 @@ struct WorkoutView: View {
                     }
                 }
                 .animation(running ? Motion.change : nil, value: onPages)
-                .sheet(item: $adding) { item in
-                    AddSheet(title: item.title(workout), parts: item.parts(model.book, workout)) { picked in
-                        for one in picked { item.pick(one, workout, model) }
-                    }
-                }
+                .sheet(item: $adding) { AddingSheet(adding: $0, workout: workout) }
             } else {
                 ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark")
                     .identifier(.workoutMissing)
@@ -70,12 +66,9 @@ struct WorkoutView: View {
         .toolbar(.hidden, for: .tabBar)
         .onAppear { goToCardio() }
         .onChange(of: running) { goToCardio() }
-        .task(id: running) {
-            if running { await model.followWorkout() }
-        }
         .sheet(item: $swapping) { item in
             SwapSheet(item: item, plannedId: plannedId)
-                .environmentObject(model)
+                .environment(model)
         }
         .unfinishedPrompt(isPresented: $askUnfinished, workout: workout,
                           keepGoing: {}, finishAnyway: { finishAnyway = true })
@@ -91,8 +84,7 @@ struct WorkoutView: View {
     /// Open the page for `station`, or the next one to do.
     private func open(_ station: String?) {
         guard running else { return }
-        if !onPages { selection.resting = nil }
-        selection.show(station ?? selection.id)
+        if let page = station ?? selection.id { selection.show(page) }
         overviewOpen = false
         paging = true
     }

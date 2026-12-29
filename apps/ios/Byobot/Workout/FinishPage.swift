@@ -6,23 +6,24 @@ import SwiftUI
 /// The last page: what the workout comes to so far, pictured, then what's left to do and each exercise beside the last
 /// time.
 struct FinishPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
-    /// The page is on screen, so its story plays.
-    let showing: Bool
+    let selection: PagerSelection
+    @State private var playing = false
 
     var body: some View {
         if let session = model.book.activeSession, let start = Timestamp.date(session.startedAt) {
             TimelineView(.periodic(from: start, by: 60)) { _ in
                 RecapView(name: workout.session.name, recap: model.book.recap(workout),
                           turn: model.book.place(of: session), seconds: Date.now.timeIntervalSince(start),
-                          finished: !workout.unfinished, playing: showing)
+                          finished: !workout.unfinished, playing: playing)
             }
             .overlay(alignment: .bottom) {
                 LinearGradient(colors: [Style.background.opacity(0), Style.background], startPoint: .top, endPoint: .bottom)
                     .frame(height: Space.xl)
                     .allowsHitTesting(false)
             }
+            .onReceive(selection.$id) { playing = $0 == WorkoutPager.finishPage }
         }
     }
 }

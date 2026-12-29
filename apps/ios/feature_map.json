@@ -52,8 +52,8 @@
     },
     {
       "id": "workout",
-      "entry": "Today's Start, or Change, or a session on the This Week tab, or a start screen's Start or Change. It opens on the overview: the warmup drills, then each exercise, superset or part of the cardio, which you drag to reorder or swipe to delete. Before Start, tap one for its numbers, workout.planned, and what you did last time, workout.last, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page is the finish page. If sets or cardio are still unfinished, finish.question asks first.",
-      "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warmup", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.page_meta", "workout.swap", "workout.set_card", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warmup_set", "workout.warmup_sets", "workout.skip_warmup", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "save_changes.sheet", "save_changes.question", "save_changes.item", "save_changes.once", "save_changes.save", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "add.cancel"]
+      "entry": "Today's Start, or Change, or a session on the This Week tab, or a start screen's Start or Change. It opens on the overview: the warmup drills, then each exercise, superset and cardio, which you drag to reorder or swipe to delete. A cardio of several parts has them under its name. A part's numbers sit under a switch between warmup, steady, intervals and cooldown, and workout.add_part adds another. Before Start, tap one for its numbers, workout.planned, and what you did last time, workout.last, and tap a number to type it on the keypad. workout.continue opens the pages, one per exercise, that you swipe up and down; a tap on the right edge scrolls to the closest mark there, and workout.overview at the top goes back. A cardio-only session started from Today opens on its page, with workout.elapsed at the right of the top bar. Each page has its sets, the set to log on a card with workout.weight and workout.reps to type on the keypad or nudge, then workout.log_set and the effort choices. Cardio is one page on its own clock, and cardio.bar on the others leads back to it. The last page is the finish page. If sets or cardio are still unfinished, finish.question asks first.",
+      "identifiers": ["workout.start", "workout.counts", "workout.delete", "workout.continue", "workout.warmup", "workout.add_exercise", "workout.add_drill", "workout.overview", "workout.elapsed", "workout.next", "workout.page_title", "workout.page_meta", "workout.swap", "workout.set_card", "workout.set_label", "workout.weight", "workout.reps", "workout.target", "workout.log_set", "workout.effort_info", "workout.done_editing", "workout.add_set", "workout.add_warmup_set", "workout.warmup_sets", "workout.skip_warmup", "workout.timer", "workout.clock", "workout.clock_stop", "workout.rest", "workout.rest_skip", "workout.rest_add", "workout.undo", "workout.finish", "keypad.done", "keypad.cancel", "keypad.length", "save_changes.sheet", "save_changes.question", "save_changes.item", "save_changes.once", "save_changes.save", "finish.sheet", "finish.question", "finish.unfinished", "finish.keep_going", "finish.anyway", "add.cancel"]
     },
     {
       "id": "note",
@@ -62,13 +62,13 @@
     },
     {
       "id": "swap",
-      "entry": "Swap on an exercise's page, or beside an exercise or drill in the overview: exercises that work the same muscles, ones the gym has the equipment for first. Only the sets still to do are swapped: the ones done keep a page of their own before it.",
-      "identifiers": ["swap.back", "swap.none", "swap.cancel"]
+      "entry": "Swap on an exercise's page, or beside an exercise or drill in the overview: exercises that work the same muscles, ones the gym has the equipment for first. Only the sets still to do are swapped: the ones done keep a page of their own before it. In a cardio of several parts swap.reach picks the part or all that's left.",
+      "identifiers": ["swap.back", "swap.reach", "swap.none", "swap.cancel"]
     },
     {
       "id": "cardio",
       "entry": "The cardio's page in a workout, such as the sample's Track 800s or Run and legs on the This Week tab: the step on its clock, then the steps to come. It starts at once when the workout is only cardio, else on cardio.start or workout.continue. cardio.lifts leads on to the lifts after it. With no lifts the finish page comes next. With a heart rate strap on, strap.now and strap.average show under the clock and strap.bpm at the top of every page. Debug launch strap adds a made-up one, together with sample. The step also shows on the Lock Screen and in the Dynamic Island with End, Pause, Resume, +30s and Skip rest.",
-      "identifiers": ["cardio.start", "cardio.caption", "cardio.clock", "cardio.target_time", "cardio.end", "cardio.pause", "cardio.resume", "cardio.finish", "cardio.done", "cardio.lifts", "cardio.bar", "strap.bpm", "strap.now", "strap.average", "workout.rest", "workout.rest_add", "workout.rest_skip"]
+      "identifiers": ["cardio.kind", "cardio.start", "cardio.caption", "cardio.clock", "cardio.target_time", "cardio.end", "cardio.pause", "cardio.resume", "cardio.finish", "cardio.done", "cardio.lifts", "cardio.bar", "strap.bpm", "strap.now", "strap.average", "workout.rest", "workout.rest_add", "workout.rest_skip"]
     },
     {
       "id": "log",
@@ -186,32 +186,36 @@
     {"prefix": "week.move", "suffix": "the date"},
     {"prefix": "save_changes.item", "suffix": "the exercise's name, lowercase, other characters as underscores"},
     {"prefix": "workout.last", "suffix": "the exercise's first block id"},
-    {"prefix": "today.plan_line", "suffix": "the activity id, or the block id of a part of the cardio"},
+    {"prefix": "today.plan_line", "suffix": "the activity id, or a cardio's first block id"},
     {"prefix": "start.workout", "suffix": "the workout's name, lowercase, other characters as underscores"},
     {"prefix": "week.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.session", "suffix": "the session name, lowercase, other characters as underscores"},
     {"prefix": "progress.exercise", "suffix": "the activity id"},
-    {"prefix": "progress.kind", "suffix": "the activity id, or the sport's name, with the distance after it for intervals"},
+    {"prefix": "progress.kind", "suffix": "the activity id, or the sport's name, with the distance or the word intervals after it for intervals"},
     {"prefix": "progress.effort", "suffix": "the effort id"},
     {"prefix": "workout.exercise", "suffix": "the exercise's first block id, with the activity id after it for each one in a superset and for sets done before a swap"},
     {"prefix": "workout.planned", "suffix": "the planned effort id, or the block id for sets, intervals and rest, and the number's name"},
     {"prefix": "workout.swap", "suffix": "an exercise's activity id, or a warmup drill's planned effort id"},
     {"prefix": "workout.drill", "suffix": "the planned effort id"},
     {"prefix": "workout.set_row", "suffix": "the planned effort id and its round, joined by an underscore"},
+    {"prefix": "workout.rail", "suffix": "the page's first block id, or finish"},
+    {"prefix": "workout.pages", "suffix": "how often a page was drawn again while a finger moved it, in a debug build"},
     {"prefix": "workout.effort", "suffix": "the choice, lowercase, other characters as underscores"},
     {"prefix": "keypad.key", "suffix": "the key, or delete"},
-    {"prefix": "add.item", "suffix": "the activity id, or warmup, intervals or cool_down for the part the cardio lacks"},
+    {"prefix": "add.item", "suffix": "the activity id"},
     {"prefix": "workout.nudge.minus", "suffix": "the metric name"},
     {"prefix": "workout.nudge.plus", "suffix": "the metric name"},
     {"prefix": "note.line", "suffix": "the planned effort id"},
     {"prefix": "swap.alternative", "suffix": "the activity id"},
     {"prefix": "log.field", "suffix": "the metric name"},
     {"prefix": "apps.remove", "suffix": "the app's name, lowercase, other characters as underscores"},
-    {"prefix": "recap.item", "suffix": "the activity id, or the block id for cardio"},
+    {"prefix": "recap.item", "suffix": "the activity id, or the block id and the activity id for cardio"},
     {"prefix": "gyms.gym", "suffix": "the gym's id"},
     {"prefix": "gyms.train", "suffix": "the gym's id"},
     {"prefix": "gym.equipment", "suffix": "the equipment id"},
     {"prefix": "cardio.part", "suffix": "the block id"},
+    {"prefix": "cardio.title", "suffix": "the cardio's first block id"},
+    {"prefix": "workout.add_part", "suffix": "the cardio's first block id"},
     {"prefix": "cardio.swap", "suffix": "the block id"},
     {"prefix": "cardio.target", "suffix": "the metric name"},
     {"prefix": "cardio.finished", "suffix": "the step id, the planned effort id and its round"},
@@ -222,19 +226,19 @@
   "flows": [
     {
       "id": "cardio_workout",
-      "summary": "Run the sample's Track 800s with five intervals: skip the warmup, end an interval, add 30 s to its rest and skip it, add, swap and delete a step, and finish.",
+      "summary": "Run the sample's Track 800s with five intervals: skip the warmup, end an interval, add 30 s to its rest and skip it, add and delete a part, swap the cooldown, and finish.",
       "steps": [
         "Launch sample, open the This Week tab and tap week.session.track_800s.",
         "Tap cardio.part.demo_track_800s, then workout.planned.demo_track_800s_intervals. Type 5 with keypad.key.5 and keypad.done.",
         "Tap workout.start. cardio.caption reads WARMUP over cardio.clock.",
         "Tap cardio.end to skip the warmup. cardio.caption reads INTERVAL 1 OF 5 · 800 M, with cardio.target_time under the clock.",
         "Tap cardio.end to end the interval. workout.rest shows; tap workout.rest_add, then workout.rest_skip.",
-        "Tap workout.overview. Tap workout.add_exercise, with add.item.<activity id> for every kind of cardio, then add.item.outdoor_run: a fourth cardio.part.<id> appears.",
-        "Tap its cardio.swap.<id>, then swap.alternative.outdoor_walk: the step reads Outdoor Walk.",
-        "Swipe that step left and tap workout.delete; workout.undo shows. Tap workout.continue to go back.",
+        "Tap workout.overview. Tap workout.add_part.demo_track_warm, with add.item.<activity id> for every kind of cardio, then add.item.outdoor_run: a fourth cardio.part.<id> appears.",
+        "Tap cardio.swap.demo_track_cool, then swap.alternative.outdoor_walk: the cooldown reads Outdoor Walk.",
+        "Swipe the part you added left and tap workout.delete; workout.undo shows. Tap workout.continue to go back.",
         "Tap cardio.pause, then cardio.finish: the finish page shows. Tap workout.finish. finish.question shows; tap finish.anyway, then save_changes.once."
       ],
-      "identifiers": ["cardio.part", "workout.planned", "keypad.key", "keypad.done", "workout.start", "cardio.caption", "cardio.end", "workout.rest_add", "workout.rest_skip", "workout.overview", "workout.add_exercise", "add.item", "cardio.swap", "swap.alternative", "workout.delete", "workout.undo", "workout.continue", "cardio.pause", "cardio.finish", "recap.next", "workout.finish", "finish.question", "finish.anyway", "save_changes.once"]
+      "identifiers": ["cardio.part", "workout.planned", "keypad.key", "keypad.done", "workout.start", "cardio.caption", "cardio.end", "workout.rest_add", "workout.rest_skip", "workout.overview", "cardio.title", "workout.add_part", "add.item", "cardio.swap", "swap.alternative", "workout.delete", "workout.undo", "workout.continue", "cardio.pause", "cardio.finish", "recap.next", "workout.finish", "finish.question", "finish.anyway", "save_changes.once"]
     },
     {
       "id": "mixed_workout",
@@ -250,6 +254,19 @@
         "Tap today.continue, then workout.continue, and finish as in finish_session."
       ],
       "identifiers": ["workout.exercise", "workout.planned", "keypad.key", "keypad.done", "workout.start", "workout.clock_total", "cardio.caption", "workout.next", "cardio.bar", "cardio.end", "cardio.lifts", "workout.overview", "today.progress", "today.continue", "workout.continue", "workout.finish", "finish.question", "finish.anyway", "save_changes.once"]
+    },
+    {
+      "id": "cardio_parts",
+      "summary": "Turn the run of the sample's Run and legs into intervals with a walk to warm up, then swap the walk under way.",
+      "steps": [
+        "Launch sample, open the This Week tab and tap week.session.run_and_legs.",
+        "Tap cardio.part.demo_mixed_run, then Intervals on cardio.kind: it reads as rounds.",
+        "Tap workout.add_part.demo_mixed_run. Warmup is picked on cardio.kind. Tap add.item.treadmill_walk: cardio.title.<id> reads Treadmill Run over two cardio.part.<id>.",
+        "Tap the new part's Time and pick Meters on keypad.length. Type 400 and tap keypad.done: it reads 400 m.",
+        "Tap workout.start, then workout.continue, which reads Start Treadmill Run. cardio.caption reads WARMUP · TREADMILL WALK.",
+        "Tap workout.swap, then swap.alternative.outdoor_walk: cardio.caption reads WARMUP · OUTDOOR WALK, and cardio.start waits for you."
+      ],
+      "identifiers": ["week.session", "cardio.part", "cardio.kind", "workout.add_part", "add.item", "cardio.title", "workout.planned", "keypad.length", "keypad.key", "keypad.done", "workout.start", "workout.continue", "cardio.caption", "workout.page_title", "workout.swap", "swap.alternative", "cardio.start"]
     },
     {
       "id": "resume_lift_page",
@@ -320,7 +337,7 @@
         "In the overview, set the intervals to 12 and tap workout.start.",
         "End a step with cardio.end and skip its rest: cardio.caption keeps its place and the earlier cardio.finished.<id> leaves at the top.",
         "Swipe down: the first cardio.finished.<id> is back. End the step and the list returns to cardio.caption.",
-        "With the cool-down on screen, each step's cardio.caption is lower than the one before."
+        "With the cooldown on screen, each step's cardio.caption is lower than the one before."
       ],
       "identifiers": ["cardio.part", "workout.planned", "workout.start", "cardio.caption", "cardio.end", "workout.rest_skip", "cardio.finished", "cardio.upcoming"]
     },

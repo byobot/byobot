@@ -6,7 +6,7 @@ import ByobotKit
 import SwiftUI
 
 struct RootView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
@@ -38,15 +38,31 @@ struct RootView: View {
         }
         .background(EraseAlert())
         .background(InviteAlert())
+        .background(WorkoutUnderWay())
         .onOpenURL { model.open($0) }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let link = $0.webpageURL { model.open(link) } }
         .preferredColorScheme(appearance.scheme)
     }
 }
 
+/// Keeps a workout under way on time and in step with your server, whatever screen shows.
+private struct WorkoutUnderWay: View {
+    @Environment(AppModel.self) var model
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        let session = model.book.activeSession?.id
+        Color.clear
+            .task(id: session) { await model.keepTime() }
+            .task(id: phase == .active && session != nil) {
+                if phase == .active, session != nil { await model.followWorkout() }
+            }
+    }
+}
+
 /// An invite opened while you're signed in: joining as someone new signs you out first.
 private struct InviteAlert: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var unsent: UInt64 = 0
 
     var body: some View {
@@ -72,9 +88,10 @@ private struct InviteAlert: View {
 
 /// Your server erased things this phone still holds: they go only once you say so.
 private struct EraseAlert: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
+        @Bindable var model = model
         Color.clear.alert("Erase \(Format.entries(model.erasing ?? 0)) from this phone?", isPresented: $model.asksToErase) {
             Button("Erase", role: .destructive) { model.eraseHere() }.identifier(.eraseConfirm)
             Button("Not now", role: .cancel) {}.identifier(.eraseLater)
