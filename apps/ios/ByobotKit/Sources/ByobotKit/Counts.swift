@@ -18,7 +18,7 @@ extension Workout {
         return working.sets.count - working.setsDone
     }
 
-    /// Cardio whose steps aren't all logged, including a warmup or a cool-down.
+    /// Cardio whose steps aren't all logged, including a warmup or a cooldown.
     public var unfinishedCardio: [CardioPlan] { cardio.filter { !$0.station.done } }
 
     /// A working set or a cardio step is still to do. Unfinished warmups alone don't count.
@@ -62,7 +62,7 @@ extension Workout {
         return bits.isEmpty ? size : bits.joined(separator: " · ") + " done"
     }
 
-    /// `Interval 3`, `Cool-down` or the exercise's name: what to do next.
+    /// `Interval 3`, `Cooldown` or the exercise's name: what to do next.
     public var nextName: String? {
         next.map { slot in cardio(holding: slot.id)?.step(slot.id)?.title ?? name(slot.activityId) }
     }

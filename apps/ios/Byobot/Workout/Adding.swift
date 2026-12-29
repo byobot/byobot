@@ -50,7 +50,7 @@ enum Adding: String, Identifiable {
     private static func cardioLeft(_ workout: Workout) -> CardioPlan? { workout.cardio.first { $0.current != nil } }
 
     /// Add what you picked: an exercise of three sets or 20 minutes of cardio at the end, a drill to the warmup, a part
-    /// to the cardio. A workout of only cardio still ends with its cool-down.
+    /// to the cardio. A workout of only cardio still ends with its cooldown.
     @MainActor
     func pick(_ item: AddSheet.Item, _ workout: Workout, _ model: AppModel) {
         let planned = workout.session.id
@@ -64,7 +64,7 @@ enum Adding: String, Identifiable {
             } else if model.book.activity(item.id)?.isCardio == true {
                 var targets = plan.map { $0.main.slot.activityId == item.id ? $0.held : [:] } ?? [:]
                 targets["duration"] = .exact(1200, unit: "s")
-                model.add(item.id, at: plan.flatMap { workout.onlyCardio ? $0.beforeCoolDown + 1 : nil }, targets: targets,
+                model.add(item.id, at: plan.flatMap { workout.onlyCardio ? $0.beforeCooldown + 1 : nil }, targets: targets,
                           rounds: 1, in: planned)
             } else {
                 model.add(item.id, rounds: 3, in: planned)
@@ -90,18 +90,18 @@ private extension CardioPlan {
         main.slot.effort.metrics?.filter { ["pace", "incline", "heart_rate"].contains($0.key) } ?? [:]
     }
 
-    /// Where among its parts one goes to come before a cool-down not begun, else the end.
-    var beforeCoolDown: Int { parts.firstIndex { $0.steps[0].kind == .coolDown && !$0.started } ?? parts.count }
+    /// Where among its parts one goes to come before a cooldown not begun, else the end.
+    var beforeCooldown: Int { parts.firstIndex { $0.steps[0].kind == .cooldown && !$0.started } ?? parts.count }
 }
 
-/// A part that cardio can have one of: a warmup, intervals or a cool-down.
+/// A part that cardio can have one of: a warmup, intervals or a cooldown.
 private enum CardioAddition: String, CaseIterable, Hashable {
-    case warmup, intervals, coolDown = "cool_down"
+    case warmup, intervals, cooldown
 
     init?(kind: CardioStep.Kind) {
         switch kind {
         case .warmup: self = .warmup
-        case .coolDown: self = .coolDown
+        case .cooldown: self = .cooldown
         case .interval: self = .intervals
         case .steady: return nil
         }
@@ -114,12 +114,12 @@ private enum CardioAddition: String, CaseIterable, Hashable {
             .map { AddSheet.Item(id: $0.rawValue, name: $0.title, detail: $0.detail(plan)) }
     }
 
-    /// Where it goes among the parts: the warmup first, the cool-down last, intervals before the cool-down.
+    /// Where it goes among the parts: the warmup first, the cooldown last, intervals before the cooldown.
     func position(in plan: CardioPlan) -> Int {
         switch self {
         case .warmup: 0
-        case .coolDown: plan.parts.count
-        case .intervals: plan.beforeCoolDown
+        case .cooldown: plan.parts.count
+        case .intervals: plan.beforeCooldown
         }
     }
 
@@ -127,25 +127,25 @@ private enum CardioAddition: String, CaseIterable, Hashable {
         switch self {
         case .warmup: "Warmup"
         case .intervals: "Intervals"
-        case .coolDown: "Cool-down"
+        case .cooldown: "Cooldown"
         }
     }
 
     private func detail(_ plan: CardioPlan) -> String {
         switch self {
-        case .warmup, .coolDown: "5:00"
+        case .warmup, .cooldown: "5:00"
         case .intervals: plan.main.meters == nil ? "4 × 2:00 · 1:00 rest" : "4 × 400 m · 1:00 rest"
         }
     }
 
-    var isWarmup: Bool { self == .warmup || self == .coolDown }
+    var isWarmup: Bool { self == .warmup || self == .cooldown }
     var rounds: Int { self == .intervals ? 4 : 1 }
 
     /// A start to edit from: what the main step holds, at an easy length.
     func targets(_ plan: CardioPlan) -> Metrics {
         var out = plan.held
         switch self {
-        case .warmup, .coolDown:
+        case .warmup, .cooldown:
             out["duration"] = .exact(300, unit: "s")
             out["heart_rate"] = nil
         case .intervals:

@@ -114,9 +114,9 @@ final class CardioFlowTests: XCTestCase {
             driver.tap("cardio.end")
             if interval < 6 { driver.tap("workout.rest_skip") }
         }
-        let coolDown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "COOL-DOWN"),
+        let cooldown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "COOLDOWN"),
                                                  object: driver.find("cardio.caption"))
-        wait(for: [coolDown], timeout: 15)
+        wait(for: [cooldown], timeout: 15)
         driver.tap("cardio.end")
         XCTAssertNotNil(driver.showing("workout.finish"), "the finish page, by itself")
         XCTAssertEqual(driver.find("recap.headline").label, "You ran past 18 Titanics.")
@@ -172,7 +172,7 @@ final class CardioFlowTests: XCTestCase {
         }
         driver.tap("cardio.end")
         let caption = driver.find("cardio.caption")
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'COOL-DOWN'"), object: caption)], timeout: 15)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'COOLDOWN'"), object: caption)], timeout: 15)
         XCTAssertLessThan(bar - driver.find("cardio.target.pace").frame.maxY, 60, "the last step is at the bottom")
         driver.shot("84 the last step")
     }
