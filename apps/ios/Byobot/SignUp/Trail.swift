@@ -105,7 +105,6 @@ struct TakeView: View {
     /// Extra sky above the reel, so the landscape sits below the status bar.
     var sky: CGFloat = 0
     static let rows: CGFloat = 40
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: Reel?
 
@@ -122,7 +121,7 @@ struct TakeView: View {
             }
             .clipped()
             .accessibilityHidden(true)
-            .task(id: scheme) { shown = await Reel.read("\(reel)_\(scheme.reels)") }
+            .task(id: reel) { shown = await Reel.read(reel) }
     }
 
     private func picture(_ reel: Reel, at date: Date) -> some View {
@@ -195,10 +194,11 @@ struct TrailPage<Content: View, Buttons: View>: View {
     let take: Take
     @ViewBuilder let content: Content
     @ViewBuilder let buttons: Buttons
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
-            TakeView(reel: "trail", take: take, cell: Screens.trailCell, skip: Screens.trailSkip,
+            TakeView(reel: "trail_\(scheme.reels)", take: take, cell: Screens.trailCell, skip: Screens.trailSkip,
                      sky: Screens.sky(cell: Screens.trailCell))
                 .layoutPriority(1)
             ScrollView {

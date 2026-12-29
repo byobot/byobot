@@ -67,6 +67,7 @@ struct InviteView: View {
         }
         .background(Style.surface)
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Style.line, lineWidth: 1) }
     }
 
     @ViewBuilder private func lists(_ invites: Invites) -> some View {
@@ -178,7 +179,7 @@ private struct ShareInvite: UIViewControllerRepresentable {
         func activityViewControllerLinkMetadata(_ sheet: UIActivityViewController) -> LPLinkMetadata? {
             let card = LPLinkMetadata()
             (card.originalURL, card.url, card.title) = (link, link, InviteView.title)
-            if let picture = Reel("invite_dark")?.frame(at: TimeInterval(InviteCard.ready.lowerBound) * Take.tick) {
+            if let picture = Reel("invite")?.frame(at: TimeInterval(InviteCard.ready.lowerBound) * Take.tick) {
                 card.imageProvider = NSItemProvider(object: Self.large(picture))
             }
             return card

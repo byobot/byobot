@@ -25,7 +25,7 @@ enum Style {
     static let drain = adaptive(0xEEF0F4, 0x33363F)
     /// The bar that offers Undo, white text on it in both modes.
     static let toast = adaptive(0x2A2D35, 0x3A3D46)
-    /// Hairlines between rows.
+    /// Hairlines, between rows and around a picture as dark as the page.
     static let line = Color(uiColor: Bars.line)
 
     static let text = Color(uiColor: Bars.text)

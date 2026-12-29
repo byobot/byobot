@@ -200,10 +200,12 @@ final class AppDriver: NSObject {
     /// The keyboard is up, and the question, the field and the button sit above it.
     func shotAboveKeyboard(_ name: String, field: String, button: String, file: StaticString = #filePath,
                            line: UInt = #line) {
+        let answer = find(field)
+        XCTAssertTrue(answer.waitForExistence(timeout: 5), field, file: file, line: line)
+        if !app.keyboards.element.exists { answer.tap() }
         let keyboard = app.keyboards.element
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "keyboard", file: file, line: line)
         let question = find("join.question")
-        let answer = find(field)
         let go = find(button)
         XCTAssertTrue(question.waitForExistence(timeout: 5), "join.question", file: file, line: line)
         XCTAssertTrue(answer.waitForExistence(timeout: 5), field, file: file, line: line)
