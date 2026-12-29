@@ -81,7 +81,10 @@
       "hamstrings"
      ]
     },
-    "load_type": "plate_loaded_machine"
+    "load_type": "plate_loaded_machine",
+    "equipment": [
+     "leg_press"
+    ]
    },
    "prev": []
   },
@@ -118,7 +121,10 @@
      ],
      "synergists": []
     },
-    "load_type": "machine"
+    "load_type": "machine",
+    "equipment": [
+     "leg_extension_machine"
+    ]
    },
    "prev": []
   },
@@ -337,14 +343,14 @@
      "id": "leg_press",
      "score": 6.5,
      "missing_equipment": [
-      "plate_loaded_machine"
+      "leg_press"
      ]
     },
     {
      "id": "leg_extension",
      "score": 2.0,
      "missing_equipment": [
-      "machine"
+      "leg_extension_machine"
      ]
     },
     {

@@ -45,6 +45,41 @@ public enum ActorKind: Codable, CaseIterable, Hashable, Sendable {
     }
 }
 
+/// What byobot does with next time's weight: `raise` it once it's earned, or `repeat` last time's.
+public enum PlanWeights: Codable, CaseIterable, Hashable, Sendable {
+    case raise
+    case `repeat`
+    /// A value from a newer byobot, kept as written so it goes back unchanged.
+    case other(String)
+
+    public static let allCases: [PlanWeights] = [.raise, .`repeat`]
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "raise": self = .raise
+        case "repeat": self = .`repeat`
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .raise: return "raise"
+        case .`repeat`: return "repeat"
+        case .other(let value): return value
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 public enum RecordStatus: Codable, CaseIterable, Hashable, Sendable {
     case planned
     case inProgress
@@ -125,6 +160,55 @@ public enum Side: Codable, CaseIterable, Hashable, Sendable {
     }
 }
 
+public enum Weekday: Codable, CaseIterable, Hashable, Sendable {
+    case monday
+    case tuesday
+    case wednesday
+    case thursday
+    case friday
+    case saturday
+    case sunday
+    /// A value from a newer byobot, kept as written so it goes back unchanged.
+    case other(String)
+
+    public static let allCases: [Weekday] = [.monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday]
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "monday": self = .monday
+        case "tuesday": self = .tuesday
+        case "wednesday": self = .wednesday
+        case "thursday": self = .thursday
+        case "friday": self = .friday
+        case "saturday": self = .saturday
+        case "sunday": self = .sunday
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .monday: return "monday"
+        case .tuesday: return "tuesday"
+        case .wednesday: return "wednesday"
+        case .thursday: return "thursday"
+        case .friday: return "friday"
+        case .saturday: return "saturday"
+        case .sunday: return "sunday"
+        case .other(let value): return value
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 /// A record, and optionally a part inside it (a planned effort inside a planned session).
 public struct Ref: Codable, Equatable, Hashable, Sendable {
     public var kind: String
@@ -173,7 +257,7 @@ public struct ActivityPayload: Codable, Equatable, Hashable, Sendable {
     public var targets: Targets?
     /// How it's loaded, one of library/vocabulary.json's `load_types`: `barbell`, `dumbbell`, `kettlebell`, `cable`, `machine` (a weight stack on a fixed path), `plate_loaded_machine`, `bodyweight` (held or worn weight is its `load`) or `band`.
     public var loadType: String?
-    /// Kit it needs besides its load, such as `bench` or `smith_machine`.
+    /// Kit it needs besides its load, such as `bench` or `leg_press`.
     public var equipment: [String]?
     /// `compound` or `isolation` in the library.
     public var movementType: String?
@@ -212,23 +296,74 @@ public struct ActivityPayload: Codable, Equatable, Hashable, Sendable {
 /// Where you train. Loads compare within one location.
 public struct LocationPayload: Codable, Equatable, Hashable, Sendable {
     public var name: String
-    /// Load types and kit you have here, beside what the exercises planned or done here need. Without it, the `equipment` setting counts.
+    /// All the equipment here, named as in library/vocabulary.json where it fits. Without it, everything.
     public var equipment: [String]?
-    /// Load types and kit you don't have here, even where an exercise planned or done here needs them.
-    public var lacks: [String]?
     public var notes: String?
 
-    public init(name: String, equipment: [String]? = nil, lacks: [String]? = nil, notes: String? = nil) {
+    public init(name: String, equipment: [String]? = nil, notes: String? = nil) {
         self.name = name
         self.equipment = equipment
-        self.lacks = lacks
         self.notes = notes
     }
 
     enum CodingKeys: String, CodingKey {
         case name
         case equipment
-        case lacks
+        case notes
+    }
+}
+
+/// What you do in a week, over and over: the workouts and the days they fall on. When you follow it is in the `followed_plans` setting. It holds no weights: those are set week to week.
+public struct PlanPayload: Codable, Equatable, Hashable, Sendable {
+    public var name: String
+    public var goal: String?
+    /// In the order the plan shows them.
+    public var workouts: [PlanWorkout]?
+    /// What byobot does with next time's weight: `raise` it once it's earned, or `repeat` last time's.
+    public var weights: PlanWeights?
+    public var notes: String?
+
+    public init(name: String, goal: String? = nil, workouts: [PlanWorkout]? = nil, weights: PlanWeights? = nil, notes: String? = nil) {
+        self.name = name
+        self.goal = goal
+        self.workouts = workouts
+        self.weights = weights
+        self.notes = notes
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case goal
+        case workouts
+        case weights
+        case notes
+    }
+}
+
+/// One workout of a plan, done on each of its days. One without blocks isn't put on a day yet.
+public struct PlanWorkout: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var days: [Weekday]
+    public var locationId: String?
+    public var blocks: [Block]
+    public var notes: String?
+
+    public init(id: String, name: String, days: [Weekday], locationId: String? = nil, blocks: [Block], notes: String? = nil) {
+        self.id = id
+        self.name = name
+        self.days = days
+        self.locationId = locationId
+        self.blocks = blocks
+        self.notes = notes
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case days
+        case locationId = "location_id"
+        case blocks
         case notes
     }
 }
@@ -237,7 +372,7 @@ public struct PlannedEffort: Codable, Equatable, Hashable, Sendable, Identifiabl
     public var id: String
     public var activityId: String
     public var side: Side?
-    /// A warm-up, left out of training totals.
+    /// A warmup, left out of training totals.
     public var warmup: Bool?
     /// Targets.
     public var metrics: Metrics?
@@ -291,7 +426,7 @@ public struct Block: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// A session to do. `time` is when: a whole day runs from local midnight to the next, a booked class from its start. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.
+/// A session to do. `time` is when: a whole day runs from local midnight to the next, a booked class from its start. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan and, as `part`, the plan's workout it is a day of.
 public struct PlannedSessionPayload: Codable, Equatable, Hashable, Sendable {
     public var time: RecordTime
     /// The app and device that captured it, which may differ from the actor that wrote it.
@@ -387,7 +522,7 @@ public struct EffortPayload: Codable, Equatable, Hashable, Sendable {
     /// Which round of the planned block.
     public var round: Int?
     public var side: Side?
-    /// A warm-up, left out of training totals.
+    /// A warmup, left out of training totals.
     public var warmup: Bool?
     /// Omit to take the session's.
     public var locationId: String?
@@ -436,6 +571,21 @@ public struct SettingPayload: Codable, Equatable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case value
+    }
+}
+
+public struct FollowedPlan: Codable, Equatable, Hashable, Sendable {
+    public var from: String
+    public var planId: String?
+
+    public init(from: String, planId: String? = nil) {
+        self.from = from
+        self.planId = planId
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case from
+        case planId = "plan_id"
     }
 }
 
@@ -626,6 +776,8 @@ public enum SettingId: String, CaseIterable, Sendable {
     case homeZone = "home_zone"
     case equipment
     case currentLocation = "current_location"
+    case followedPlans = "followed_plans"
+    case displayName = "display_name"
 }
 
 /// The registry's codes: what each measures, its units (the first is its own) and bounds.
@@ -634,21 +786,21 @@ public enum MetricRegistry {
     public static let codePattern = "^([a-z][a-z0-9_]{0,63}|x\\.[a-z0-9][a-z0-9_]{0,62})$"
 
     public static let all: [MetricSpec] = [
-        MetricSpec(name: "reps", summary: "Repetitions.", units: [], factors: [:], unitRequired: false, kind: .integer, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
+        MetricSpec(name: "reps", summary: "Repetitions.", units: [], factors: [:], unitRequired: false, kind: .integer, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
         MetricSpec(name: "load", summary: "Weight moved, or worn or held for bodyweight work. For dumbbells or kettlebells, the weight of one.", units: ["kg", "[lb_av]"], factors: ["kg": 1.0, "[lb_av]": 0.45359237], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
         MetricSpec(name: "assistance", summary: "Weight a machine or band takes off, as on an assisted pull-up. More is easier.", units: ["kg", "[lb_av]"], factors: ["kg": 1.0, "[lb_av]": 0.45359237], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
         MetricSpec(name: "pct_of_1rm", summary: "Share of your one-rep max, in percent: 75 is 75%.", units: [], factors: [:], unitRequired: false, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: 200.0, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "duration", summary: "How long. On a block, how long each round lasts (an EMOM is 60 s).", units: ["s", "min", "h"], factors: ["s": 1.0, "min": 60.0, "h": 3600.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "distance", summary: "How far.", units: ["m", "km", "[mi_i]", "[yd_i]", "[ft_i]"], factors: ["m": 1.0, "km": 1000.0, "[mi_i]": 1609.344, "[yd_i]": 0.9144, "[ft_i]": 0.3048], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "pace", summary: "Time per distance.", units: ["s/km", "s/[mi_i]", "s/(100.m)", "s/(500.m)"], factors: ["s/km": 1.0, "s/[mi_i]": 0.621371192237334, "s/(100.m)": 10.0, "s/(500.m)": 2.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "heart_rate", summary: "Heart rate: during an effort or session, its average.", units: ["/min"], factors: ["/min": 1.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: true, maximum: 300.0, pattern: nil, values: nil, on: ["planned_session", "session", "effort", "observation"]),
-        MetricSpec(name: "heart_rate_max", summary: "Highest heart rate during an effort or session.", units: ["/min"], factors: ["/min": 1.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: true, maximum: 300.0, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "power", summary: "Power output.", units: ["W"], factors: ["W": 1.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "rpe", summary: "Rate of perceived exertion, 0 to 10.", units: [], factors: [:], unitRequired: false, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: 10.0, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "rir", summary: "Reps in reserve.", units: [], factors: [:], unitRequired: false, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "rest", summary: "Rest after this effort (or, on a block, between rounds).", units: ["s", "min"], factors: ["s": 1.0, "min": 60.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "tempo", summary: "Lifting tempo: eccentric, bottom, concentric, top, such as 3010.", units: [], factors: [:], unitRequired: false, kind: .text, minimum: nil, exclusiveMinimum: false, maximum: nil, pattern: "^[0-9xX]{4}$", values: nil, on: ["planned_session", "session", "effort"]),
-        MetricSpec(name: "incline", summary: "Treadmill or ramp incline; negative is a decline.", units: ["%", "deg"], factors: ["%": 1.0], unitRequired: true, kind: .number, minimum: nil, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["planned_session", "session", "effort"]),
+        MetricSpec(name: "duration", summary: "How long. On a block, how long each round lasts (an EMOM is 60 s).", units: ["s", "min", "h"], factors: ["s": 1.0, "min": 60.0, "h": 3600.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "distance", summary: "How far.", units: ["m", "km", "[mi_i]", "[yd_i]", "[ft_i]"], factors: ["m": 1.0, "km": 1000.0, "[mi_i]": 1609.344, "[yd_i]": 0.9144, "[ft_i]": 0.3048], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "pace", summary: "Time per distance.", units: ["s/km", "s/[mi_i]", "s/(100.m)", "s/(500.m)"], factors: ["s/km": 1.0, "s/[mi_i]": 0.621371192237334, "s/(100.m)": 10.0, "s/(500.m)": 2.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "heart_rate", summary: "Heart rate: during an effort or session, its average.", units: ["/min"], factors: ["/min": 1.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: true, maximum: 300.0, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort", "observation"]),
+        MetricSpec(name: "heart_rate_max", summary: "Highest heart rate during an effort or session.", units: ["/min"], factors: ["/min": 1.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: true, maximum: 300.0, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "power", summary: "Power output.", units: ["W"], factors: ["W": 1.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "rpe", summary: "Rate of perceived exertion, 0 to 10.", units: [], factors: [:], unitRequired: false, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: 10.0, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "rir", summary: "Reps in reserve.", units: [], factors: [:], unitRequired: false, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "rest", summary: "Rest after this effort (or, on a block, between rounds).", units: ["s", "min"], factors: ["s": 1.0, "min": 60.0], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "tempo", summary: "Lifting tempo: eccentric, bottom, concentric, top, such as 3010.", units: [], factors: [:], unitRequired: false, kind: .text, minimum: nil, exclusiveMinimum: false, maximum: nil, pattern: "^[0-9xX]{4}$", values: nil, on: ["plan", "planned_session", "session", "effort"]),
+        MetricSpec(name: "incline", summary: "Treadmill or ramp incline; negative is a decline.", units: ["%", "deg"], factors: ["%": 1.0], unitRequired: true, kind: .number, minimum: nil, exclusiveMinimum: false, maximum: nil, pattern: nil, values: nil, on: ["plan", "planned_session", "session", "effort"]),
         MetricSpec(name: "active_energy", summary: "Energy burned by activity.", units: ["kcal", "kJ"], factors: ["kcal": 1.0, "kJ": 0.2390057361376673], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: 50000.0, pattern: nil, values: nil, on: ["session", "effort", "observation"]),
         MetricSpec(name: "basal_energy", summary: "Energy burned at rest.", units: ["kcal", "kJ"], factors: ["kcal": 1.0, "kJ": 0.2390057361376673], unitRequired: true, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: 50000.0, pattern: nil, values: nil, on: ["observation"]),
         MetricSpec(name: "whoop_strain", summary: "WHOOP's strain score, 0 to 21.", units: [], factors: [:], unitRequired: false, kind: .number, minimum: 0.0, exclusiveMinimum: false, maximum: 21.0, pattern: nil, values: nil, on: ["session", "observation"]),

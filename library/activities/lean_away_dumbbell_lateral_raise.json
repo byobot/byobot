@@ -1,5 +1,9 @@
 {
   "name": "Dumbbell Lean Away Lateral Raise",
+  "tags": [
+    "one_weight",
+    "unilateral"
+  ],
   "load_type": "dumbbell",
   "movement_type": "isolation",
   "fatigue": 1,

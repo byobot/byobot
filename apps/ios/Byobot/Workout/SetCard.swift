@@ -36,6 +36,7 @@ struct SetCard: View {
     }
 
     let label: String
+    var side: Side?
     let trailing: Trailing
     let fields: [String]
     let values: Metrics
@@ -70,6 +71,7 @@ struct SetCard: View {
     private var header: some View {
         HStack {
             Text(label).label().foregroundStyle(Style.tertiary).identifier(.workoutSetLabel)
+            if let side { Text("· \(side.rawValue) side").label().foregroundStyle(Style.accent) }
             Spacer(minLength: 8)
             switch trailing {
             case .none:
@@ -86,7 +88,7 @@ struct SetCard: View {
                 Button(action: action) {
                     HStack(spacing: 6) {
                         Text("Effort").label()
-                        Image(systemName: "info.circle")
+                        Image(systemName: "info.circle").font(.caption.weight(.semibold))
                     }
                     .foregroundStyle(Style.secondary)
                 }
@@ -95,7 +97,7 @@ struct SetCard: View {
                 .identifier(.workoutEffortInfo)
             }
         }
-        .frame(minHeight: 16)
+        .frame(height: 22)
         .contentShape(Rectangle())
         .onTapGesture { onHeader?() }
     }
@@ -107,7 +109,7 @@ struct SetCard: View {
             onType(field)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Self.number(measure, field))
+                Text(Self.number(measure))
                     .font(.system(size: 44, weight: .bold).monospacedDigit())
                     .foregroundStyle(Style.text)
                     .lineLimit(1)
@@ -126,7 +128,7 @@ struct SetCard: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Type \(Self.name(field))")
-        .accessibilityValue(Self.number(measure, field))
+        .accessibilityValue(Self.number(measure))
         .identifier(Self.id(field))
     }
 
@@ -162,10 +164,9 @@ struct SetCard: View {
         }
     }
 
-    /// `60`, `BW` for no weight, or `–` when there's nothing yet.
-    static func number(_ measure: Measure?, _ field: String) -> String {
-        guard let n = measure?.value?.number ?? measure?.startingNumber else { return field == "load" ? "BW" : "–" }
-        return formatNumber(n)
+    /// `60`, or `–` when there's nothing yet.
+    static func number(_ measure: Measure?) -> String {
+        measure?.startingNumber.map(formatNumber) ?? "–"
     }
 
     static func unit(_ measure: Measure?, _ field: String) -> String? {
@@ -196,7 +197,7 @@ struct EffortChips: View {
                         Text(choice.detail).font(.caption).opacity(0.85)
                     }
                     .foregroundStyle(EffortShade.text(choice.rir))
-                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
                     .background(EffortShade.fill(choice.rir),
                                 in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                     .overlay {
@@ -282,22 +283,5 @@ struct EffortInfoSheet: View {
         .background(Style.surface)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-    }
-}
-
-/// How sets are rated when you log them, in Settings.
-struct EffortScaleSection: View {
-    @AppStorage(EffortScale.storageKey) private var scale = EffortScale.feel
-
-    var body: some View {
-        Section("Effort") {
-            Picker("Effort", selection: $scale) {
-                ForEach(EffortScale.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-            .identifier(.settingsEffortScale)
-        }
     }
 }

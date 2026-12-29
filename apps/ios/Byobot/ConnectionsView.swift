@@ -1,55 +1,135 @@
-// What your account is connected to: WHOOP, and the phones and apps signed in, each with a way to end it.
+// What byobot is connected to: Apple Health, WHOOP, a heart rate strap, and the phones and apps signed in.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import ByobotKit
+import SafariServices
 import SwiftUI
 
-/// The connections in Settings, once your server has said what they are.
 struct ConnectionsSection: View {
-    @EnvironmentObject var model: AppModel
-    @Binding var whoop: URL?
+    @Environment(AppModel.self) var model
+    @EnvironmentObject var strap: Strap
+
+    var body: some View {
+        Section {
+            NavigationLink { HealthView() } label: { LabeledContent("Apple Health", value: health) }
+                .identifier(.settingsHealth)
+            if let whoop = model.serverAccount?.whoop, whoop != .notOffered {
+                NavigationLink { WhoopView() } label: {
+                    LabeledContent("WHOOP", value: whoop == .connected ? "Connected" : "Off")
+                }
+                .identifier(.settingsWhoop)
+            }
+            NavigationLink { StrapView() } label: { LabeledContent("Heart rate strap", value: strap.device?.name ?? "Off") }
+                .identifier(.settingsStrap)
+            if model.serverAccount != nil {
+                NavigationLink("Phones and apps") { ConnectedAppsView() }.identifier(.settingsApps)
+            }
+        } header: {
+            CardLabel(text: "Connections")
+        }
+    }
+
+    private var health: String {
+        guard model.healthEnabled else { return "Off" }
+        return model.healthNeedsAccess ? "More to allow" : "On"
+    }
+}
+
+/// What byobot reads from Apple Health, and where it goes.
+private struct HealthView: View {
+    @Environment(AppModel.self) var model
+
+    var body: some View {
+        SettingsPage(title: "Apple Health") {
+            Section {
+                Toggle("Read Apple Health", isOn: Binding(get: { model.healthEnabled }, set: { on in
+                    if on { Task { await model.enableHealth() } } else { model.stopHealth() }
+                }))
+                .disabled(!model.health.available)
+                .identifier(.healthRead)
+                if model.healthEnabled {
+                    LabeledContent("Last read", value: Format.ago(model.book.health.readAt))
+                        .identifier(.healthLastRead)
+                    if model.healthNeedsAccess {
+                        Button("Allow the new Apple Health data") { Task { await model.enableHealth() } }
+                            .identifier(.healthAccess)
+                    }
+                }
+            } footer: {
+                Text("Body measurements, heart, activity, mobility, vitals, sleep and workouts go to \(model.serverName), locked with your sign-in key. byobot never reads nutrition or cycle tracking.")
+                    .identifier(.healthGoes)
+            }
+        }
+    }
+}
+
+private struct WhoopView: View {
+    @Environment(AppModel.self) var model
+    @State private var page: URL?
     @State private var disconnecting = false
 
     var body: some View {
-        if let account = model.serverAccount {
+        SettingsPage(title: "WHOOP") {
             Section {
-                switch account.whoop {
-                case .notConnected:
-                    Button("Connect WHOOP") { Task { whoop = await model.whoopLink() } }
-                        .identifier(.settingsWhoop)
-                case .connected:
+                if model.serverAccount?.whoop == .connected {
                     Button("Disconnect WHOOP", role: .destructive) { disconnecting = true }
-                        .tint(Style.danger)
                         .foregroundStyle(Style.danger)
-                        .identifier(.settingsWhoopDisconnect)
+                        .identifier(.whoopDisconnect)
                         .confirmationDialog("Disconnect WHOOP?", isPresented: $disconnecting, titleVisibility: .visible) {
                             Button("Disconnect", role: .destructive) { Task { await model.disconnectWhoop() } }
-                                .identifier(.settingsWhoopDisconnectConfirm)
+                                .identifier(.whoopDisconnectConfirm)
                         } message: {
                             Text("Nothing new comes in from WHOOP. What's in your logbook stays.")
                         }
-                case .notOffered:
-                    EmptyView()
+                } else {
+                    Button("Connect WHOOP") { Task { page = await model.whoopLink() } }
+                        .identifier(.whoopConnect)
                 }
-                NavigationLink("Phones and apps") { ConnectedAppsView() }
-                    .identifier(.settingsApps)
-            } header: {
-                Text("Connections")
             }
+        }
+        .sheet(isPresented: Binding(get: { page != nil }, set: { if !$0 { page = nil } }),
+               onDismiss: { Task { await model.readAccount() } }) {
+            if let page { WebPage(url: page) { self.page = nil } }
+        }
+    }
+}
+
+/// A page of your server's, such as its WHOOP sign-in, in a browser inside the app.
+struct WebPage: UIViewControllerRepresentable {
+    let url: URL
+    let finished: @MainActor () -> Void
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let page = SFSafariViewController(url: url)
+        page.delegate = context.coordinator
+        return page
+    }
+
+    func updateUIViewController(_ page: SFSafariViewController, context: Context) {}
+
+    func makeCoordinator() -> Done { Done(finished) }
+
+    final class Done: NSObject, SFSafariViewControllerDelegate {
+        let finished: @MainActor () -> Void
+
+        init(_ finished: @escaping @MainActor () -> Void) { self.finished = finished }
+
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+            MainActor.assumeIsolated { finished() }
         }
     }
 }
 
 /// Every phone and app signed in to your account.
 private struct ConnectedAppsView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var apps: [ConnectedApp]?
     @State private var problem: String?
     @State private var removing: ConnectedApp?
 
     var body: some View {
-        List {
+        SettingsPage(title: "Phones and apps") {
             if let problem {
                 Text(problem).foregroundStyle(Style.danger).identifier(.appsProblem)
             }
@@ -72,10 +152,6 @@ private struct ConnectedAppsView: View {
         .overlay {
             if apps == nil && problem == nil { ProgressView() }
         }
-        .navigationTitle("Phones and apps")
-        .navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden)
-        .background(Style.background)
         .task { await read() }
         .refreshable { await read() }
         .confirmationDialog("Remove \(removing?.name ?? "")?",

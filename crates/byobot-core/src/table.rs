@@ -6,12 +6,14 @@ use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
+use crate::combine;
 use crate::contract::{REGISTRY, SCHEMA_VERSION, shipped_schema};
 use crate::error::{Error, Result, invalid};
 use crate::live;
+use crate::plans;
+use crate::progress;
 use crate::query;
 use crate::reads::{self, Detail};
-use crate::repeat;
 use crate::review;
 use crate::sources;
 use crate::sync;
@@ -22,18 +24,12 @@ pub use crate::reads::guide;
 pub use crate::sources::{ingest, ingest_samples, last_start, plain_text};
 /// The store a command runs on. Open one with [`open`].
 pub use crate::store::Store;
-pub use crate::sync::{Applied, BATCH, apply, request, start_over, synced, unseen, unsent};
+pub use crate::sync::{Applied, BATCH, apply, request, serve, start_over, synced, unseen, unsent};
 pub use crate::time::Moment;
 
 /// Open the store `at` a place, making it if there is none.
 pub fn open(at: impl Into<Place>) -> Result<Store> {
     Store::open(at, crate::store::Options::new()?)
-}
-
-/// Answer one exchange with a phone, its plan brought up to date first.
-pub fn serve(store: &mut Store, request: &Value, limit: usize) -> Result<Value> {
-    repeat::catch_up(store);
-    sync::serve(store, request, limit)
 }
 
 /// How long `query` and `describe` may run.
@@ -276,7 +272,6 @@ impl Command {
             return Err(Error::Forbidden(format!("{} is for people only, not agents", self.name)));
         }
         let args = self.check(args)?;
-        repeat::catch_up(store);
         (self.handler)(store, actor, &Args(args))
     }
 
@@ -355,13 +350,32 @@ fn untrusted(mut out: Value, at: &[&str]) -> Value {
     out
 }
 
-/// The planned session a `workout` command changes when it isn't the one in progress.
-fn planned_session() -> Param {
-    param(
-        "planned_session",
-        Type::Text,
-        "A planned session not started yet to change instead, by its id from `list planned_session`.",
-    )
+/// What a `workout` command changes when it isn't the workout in progress.
+fn instead() -> [Param; 3] {
+    [
+        param(
+            "planned_session",
+            Type::Text,
+            "A day not done yet to change instead, by its id from `plan now`. Only that day changes.",
+        ),
+        param("plan", Type::Text, "A plan to change instead, by its id, with `workout`. Every week changes."),
+        param("workout", Type::Text, "The plan's workout to change, by its id in the plan."),
+    ]
+}
+
+/// The params of a `workout` command that changes one: `params`, what to change and why.
+fn changing(mut params: Vec<Param>) -> Vec<Param> {
+    params.extend(instead());
+    params.push(param("reason", Type::Text, "Why, in a few words."));
+    params
+}
+
+fn which(args: &Args) -> live::Which<'_> {
+    live::Which {
+        planned_session: args.text("planned_session"),
+        plan: args.text("plan"),
+        workout: args.text("workout"),
+    }
 }
 
 /// What a write answers: each event it wrote, without the payload its writer just gave.
@@ -513,7 +527,8 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "remove",
-            "Remove a record you or your agent wrote, or an overlay such as a correction. `undo` brings it back.",
+            "Remove a record you or your agent wrote, or an overlay such as a correction. `undo` brings it back. A plan's \
+             day goes back to what the plan has.",
             vec![
                 param("kind", Text, "The record's kind.").required().choices(&TAKEN_BACK),
                 param("id", Text, "The record's id.").required(),
@@ -572,10 +587,22 @@ fn table() -> Vec<Command> {
             |store, _, args| {
                 let found =
                     store.conflicts(args.text("kind").unwrap_or_default(), args.text("id").unwrap_or_default())?;
-                let items: Vec<Value> =
-                    found.into_iter().map(|(r, v)| json!({"kind": r.kind, "id": r.id, "versions": v})).collect();
+                let mut items: Vec<Value> = vec![];
+                for (r, versions) in found {
+                    let mut item = json!({"kind": r.kind, "id": r.id, "versions": versions});
+                    if writes::PLANNED.contains(&r.kind.as_str())
+                        && let Some(notes) = combine::differing_notes(store, &r.kind, &r.id)?
+                    {
+                        item["differing_notes"] = json!(notes);
+                    }
+                    items.push(item);
+                }
                 Ok(untrusted(json!({"count": items.len(), "items": items}), &["items"]))
             },
+        )
+        .about(
+            "A planned session whose versions differ in exercises' notes alone has differing_notes, by effort id. \
+             `workout change` picks one.",
         )
         .on_server(),
         command(
@@ -738,7 +765,7 @@ fn table() -> Vec<Command> {
                     "equipment",
                     Text,
                     "Only activities loaded this way, such as dumbbell, or needing this kit, \
-                       such as bench (activity).",
+                       such as leg_press (activity).",
                 ),
                 param(
                     "detail",
@@ -785,30 +812,72 @@ fn table() -> Vec<Command> {
         )
         .on_server(),
         command(
-            "equipment list",
-            "The equipment at a location: what you set by hand, the kit the exercises planned or done there need, \
-             what you said it lacks, and what counts, which is what swaps are ranked by.",
-            vec![param(
-                "location",
-                Text,
-                "The location. Left out, your default (the equipment setting) alone.",
-            )],
-            |store, _, args| reads::equipment_list(store, args.text("location")),
+            "plan now",
+            "The plan you follow, and this week and the next laid out from it: each day's workout with its sets, reps \
+             and weights, and any day moved, skipped or changed.",
+            vec![
+                param("weeks", Integer, "How many weeks to lay out.").default(2.into()).bounds(1, 53),
+                param("from", Text, "A date in the first week. Defaults to today."),
+            ],
+            |store, _, args| {
+                let found = plans::now(store, args.text("from"), args.number("weeks"))?;
+                Ok(untrusted(found, &["plan", "followed", "days"]))
+            },
         )
         .about(
-            "by_hand is the location's equipment list, else your default. inferred names each activity that needs \
-             an item. lacks is what you said it doesn't have, which never counts. Change them with `equipment \
-             change`. equipment null means nothing is known, so every swap counts.",
+            "Weeks start on Monday. A day's id works in `workout` commands and in `edit` planned_session, which move or \
+             change that day alone. changed marks a day that differs from the plan, moved_from the date the plan has \
+             it on, and session_id the session that did it. followed lists which plan you follow from each date. A \
+             planned session outside the plan, such as a race, is among the days without a workout_id.",
+        )
+        .on_server(),
+        command(
+            "plan follow",
+            "Follow a plan from a date on. Its workouts then come up on their days each week until you follow another \
+             or stop.",
+            vec![
+                param("plan", Text, "The plan's id.").required(),
+                param("from", Text, "The first day to follow it. Defaults to today."),
+                param(
+                    "until",
+                    Text,
+                    "The last day to follow it, for a week or two of something else. What you followed before goes \
+                     on after it.",
+                ),
+            ],
+            |store, actor, args| {
+                let (from, until) = (args.text("from"), args.text("until"));
+                Ok(events(plans::follow(store, actor, args.need("plan"), from, until)?))
+            },
+        )
+        .writes()
+        .on_server(),
+        command(
+            "plan stop",
+            "Follow no plan from a date on. The plan stays, to follow again.",
+            vec![param("from", Text, "The first day without a plan. Defaults to today.")],
+            |store, actor, args| Ok(events(plans::stop(store, actor, args.text("from"))?)),
+        )
+        .writes()
+        .on_server(),
+        command(
+            "equipment list",
+            "The equipment a location has and what it's missing. Swaps are ranked by what it has.",
+            vec![param("location", Text, "The location.").required()],
+            |store, _, args| reads::equipment_list(store, args.need("location")),
+        )
+        .about(
+            "A location with no `equipment` in its record has everything. Change what it has with `equipment change`. \
+             Names are in `schema vocabulary`.",
         )
         .on_server(),
         command(
             "equipment change",
-            "Say what a location has or lacks. What it lacks stays off even where an exercise planned or done there \
-             needs it.",
+            "Say what a location has or lacks. The rest of its equipment stays as it is.",
             vec![
                 param("location", Text, "The location.").required(),
-                param("has", Json, "Load types and kit it has, such as [\"barbell\", \"bench\"].").types(&["array"]),
-                param("lacks", Json, "Load types and kit it doesn't have.").types(&["array"]),
+                param("has", Json, "Equipment it has, such as [\"barbell\", \"leg_press\"].").types(&["array"]),
+                param("lacks", Json, "Equipment it doesn't have.").types(&["array"]),
             ],
             |store, actor, args| {
                 let names = |key: &str| -> Result<Vec<String>> {
@@ -820,7 +889,10 @@ fn table() -> Vec<Command> {
                 Ok(events(vec![writes::equipment_change(store, actor, args.need("location"), &has, &lacks)?]))
             },
         )
-        .about("Names are in `schema vocabulary`. See the result with `equipment list`.")
+        .about(
+            "Names are in `schema vocabulary`. For equipment it doesn't name, make up a lowercase name with underscores, \
+             and use it in the activities that need it. See the result with `equipment list`.",
+        )
         .writes()
         .on_server(),
         command(
@@ -832,8 +904,8 @@ fn table() -> Vec<Command> {
                 param(
                     "location",
                     Text,
-                    "Rank by the equipment at this location, else your default (the equipment \
-                       setting). Without either, everything counts.",
+                    "Rank by the equipment at this location. Left out, by the equipment setting, else everything \
+                       counts.",
                 ),
                 param("limit", Integer, "At most this many.").default(8.into()).bounds(1, 1000),
             ],
@@ -858,35 +930,38 @@ fn table() -> Vec<Command> {
             "The workout in progress: its plan in order, with each exercise's sets logged so far, every change made to \
              the plan since it started, with who made it and when, and the goal and notes of the plan it's part of.",
             vec![],
-            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "plan", "planned_session", "changes"])),
+            |store, _, _| Ok(untrusted(live::now(store)?, &["session", "plan", "in_plan", "planned_session", "changes"])),
         )
         .about(
-            "An exercise swapped since the start has planned_activity_id, the activity it started as. A change's \
-             targeted lists the targets and rounds it changed, each from and to. Change the workout with `workout \
+            "An exercise swapped since the start has planned_activity_id, the activity it started as. sets_logged \
+             counts every set done for it, and sets_logged_as those done as another activity before a swap. in_plan is the \
+             workout as the plan had it when it started, which `workout keep` compares. One that two \
+             writers gave different notes at once has differing_notes until `workout change` sets its note. A change's \
+             targeted lists the targets, rounds and warmups it changed, each from and to, and noted the efforts whose note it \
+             changed. Change the workout with `workout \
              swap`, `workout change`, `workout move`, `workout add` and `workout remove`; the app shows each change as it \
              syncs.",
         )
         .on_server(),
         command(
             "workout swap",
-            "Do another activity in place of an exercise in the workout in progress or a planned one. Sets already \
+            "Do another activity in place of an exercise in the workout in progress, a day to come or a plan. Sets already \
              logged keep the activity they were done with; the rest are done as the new one.",
-            vec![
+            changing(vec![
                 param("effort", Text, "The planned effort's id, from `workout now`, or a block's to swap every \
-                       effort in it, when they are all one activity, such as warm-up sets and working sets.")
+                       effort in it, when they are all one activity, such as warmup sets and working sets.")
                 .required()
                 .positional(),
                 param("to", Text, "The activity to do instead.").required().positional(),
                 param("targets", Json, "New targets as metrics. Left out, swapping back to an activity it \
-                       had before brings back its targets, and any other swap keeps them but load.")
+                       had before brings back its targets, and any other swap keeps them but load, pace, power and incline. A note goes \
+                       with its activity either way.")
                 .types(&["object"]),
-                planned_session(),
-                param("reason", Text, "Why, in a few words."),
-            ],
+            ]),
             |store, actor, args| {
                 let (effort, to) = (args.need("effort"), args.need("to"));
                 let targets = Some(args.json("targets")).filter(|t| !t.is_null());
-                Ok(events(vec![live::swap(store, actor, args.text("planned_session"), effort, to, targets, args.text("reason"))?]))
+                Ok(events(live::swap(store, actor, which(args), effort, to, targets, args.text("reason"))?))
             },
         )
         .about("`swap list` has the swaps the app offers.")
@@ -894,10 +969,10 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout change",
-            "Change the targets of an exercise or block in the workout in progress or a planned one, such as reps, \
-             load, pace or a heart rate range, or how many rounds a block has. Sets already logged stay as they were \
-             done.",
-            vec![
+            "Change the targets of an exercise or block in the workout in progress, a day to come or a plan, such as reps, \
+             load, pace or a heart rate range, how many rounds a block has, whether it's a warmup, or an exercise's \
+             note. Sets already logged stay as they were done.",
+            changing(vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
                 param("targets", Json, "Targets to change, as metrics. Each one given replaces that target and a \
                        null removes it. The rest stay. A block's targets are per round, such as rest between rounds.")
@@ -905,53 +980,58 @@ fn table() -> Vec<Command> {
                 param("rounds", Integer, "How many rounds the block has: its sets, or the rounds of a superset or \
                        intervals. An exercise alone in its block stands for the block.")
                 .bounds(1, 1000),
-                planned_session(),
-                param("reason", Text, "Why, in a few words."),
-            ],
+                param("warmup", Boolean, "Make it a warmup, or a cooldown when it's cardio after the work, or false for \
+                       the work itself. A block's is for all of it."),
+                param("notes", Text, "The exercise's note, which the app shows on its page, such as how to do it. It \
+                       goes on each of its sets that had the same note, here and in the plan this is a day of. \
+                       Empty, it takes the note out."),
+            ]),
             |store, actor, args| {
-                let targets = args.json("targets").as_object();
-                let (id, rounds, reason) = (args.need("id"), args.whole("rounds"), args.text("reason"));
-                Ok(events(vec![live::change(store, actor, args.text("planned_session"), id, targets, rounds, reason)?]))
+                let change = live::Change {
+                    targets: args.json("targets").as_object(),
+                    rounds: args.whole("rounds"),
+                    warmup: args.json("warmup").as_bool(),
+                    notes: args.text("notes"),
+                };
+                Ok(events(live::change(store, actor, which(args), args.need("id"), change, args.text("reason"))?))
             },
         )
         .about(
             "A heart rate zone is `heart_rate` with `min` and `max`. Fewer sets or more intervals is a change to \
-             `rounds`.",
+             `rounds`. Any cardio is steady with one round and intervals with more.",
         )
         .writes()
         .on_server(),
         command(
             "workout move",
             "Move a block, with every exercise in it such as a superset, to another place in the workout in \
-             progress or a planned one; or move an exercise within its superset.",
-            vec![
+             progress, a day to come or a plan; or move an exercise within its superset.",
+            changing(vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`. An exercise alone in \
                        its block moves with it.")
                 .required()
                 .positional(),
                 param("to", Integer, "Where it goes, counting from 1.").required().positional().bounds(1, 200),
-                planned_session(),
-                param("reason", Text, "Why, in a few words."),
-            ],
+            ]),
             |store, actor, args| {
                 let moved = live::move_to(
                     store,
                     actor,
-                    args.text("planned_session"),
+                    which(args),
                     args.need("id"),
                     args.number("to"),
                     args.text("reason"),
                 )?;
-                Ok(events(vec![moved]))
+                Ok(events(moved))
             },
         )
         .writes()
         .on_server(),
         command(
             "workout add",
-            "Add an exercise to the workout in progress or a planned one, in a block of its own, or add a set to one \
-             of its blocks, such as a warm-up set or a warm-up drill.",
-            vec![
+            "Add an exercise to the workout in progress, a day to come or a plan, in a block of its own, or add a set to one \
+             of its blocks, such as a warmup set or a warmup drill.",
+            changing(vec![
                 param("activity", Text, "The activity to add.").required().positional(),
                 param("to", Text, "The block, from `workout now`, to add a set to. Left out, the activity is a new \
                        exercise in a block of its own.")
@@ -960,17 +1040,15 @@ fn table() -> Vec<Command> {
                        Left out, at the end.")
                 .bounds(1, 200),
                 param("targets", Json, "Its targets, as metrics.").types(&["object"]),
-                param("warmup", Boolean, "A warm-up, left out of training totals.").default(false.into()),
+                param("warmup", Boolean, "A warmup, left out of training totals.").default(false.into()),
                 param("rounds", Integer, "How many sets a new exercise has.").bounds(1, 1000),
-                planned_session(),
-                param("reason", Text, "Why, in a few words."),
-            ],
+            ]),
             |store, actor, args| {
                 let targets = Some(args.json("targets")).filter(|t| !t.is_null());
                 let added = live::add(
                     store,
                     actor,
-                    args.text("planned_session"),
+                    which(args),
                     args.need("activity"),
                     args.text("to"),
                     args.whole("at"),
@@ -979,26 +1057,24 @@ fn table() -> Vec<Command> {
                     args.whole("rounds"),
                     args.text("reason"),
                 )?;
-                Ok(events(vec![added]))
+                Ok(events(added))
             },
         )
         .about(
-            "A warm-up drill goes in the workout's first block when all of its efforts are warm-ups; else add it as \
+            "A warmup drill goes in the workout's first block when all of its efforts are warmups; else add it as \
              a new exercise at 1 with warmup. More sets of a whole block is `workout change` with `rounds`.",
         )
         .writes()
         .on_server(),
         command(
             "workout remove",
-            "Take an exercise, a set or a whole block out of the workout in progress or a planned one. Only what \
+            "Take an exercise, a set or a whole block out of the workout in progress, a day to come or a plan. Only what \
              isn't done yet comes out.",
-            vec![
+            changing(vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
-                planned_session(),
-                param("reason", Text, "Why, in a few words."),
-            ],
+            ]),
             |store, actor, args| {
-                Ok(events(vec![live::remove(store, actor, args.text("planned_session"), args.need("id"), args.text("reason"))?]))
+                Ok(events(live::remove(store, actor, which(args), args.need("id"), args.text("reason"))?))
             },
         )
         .about("Fewer sets of a whole block is `workout change` with `rounds`.")
@@ -1006,10 +1082,10 @@ fn table() -> Vec<Command> {
         .on_server(),
         command(
             "workout keep",
-            "Copy the workout in progress, or a planned one, as it now stands onto the later sessions of the same \
-             name in its plan, so swaps, added exercises and new targets carry on. Their own targets go.",
+            "Change the plan to do the workout in progress, or a day to come, the way it now stands, so swaps, added \
+             exercises and new targets are for every week. Weights stay out of the plan.",
             vec![
-                param("planned_session", Text, "A planned session not started yet to copy instead, by its id."),
+                param("planned_session", Text, "A day not done yet to take instead, by its id from `plan now`."),
                 param("reason", Text, "Why, in a few words."),
             ],
             |store, actor, args| {
@@ -1153,7 +1229,7 @@ fn table() -> Vec<Command> {
             "Summarize recent training: those weeks' plans with their goals and notes, workouts done, planned sessions done and missed, the last two \
              days of sets for each exercise at each location, weekly sets per muscle, daily recovery, sleep, body, \
              activity, mobility and vitals, and what is planned from today on, the next two weeks in full. Done \
-             warm-up sets are left out.",
+             warmup sets are left out.",
             vec![
                 param("weeks", Integer, "How many weeks back to look.").default(4.into()).bounds(1, 520),
                 param("until", Text, "The last day to include, as a date. Defaults to today where you are."),
@@ -1167,6 +1243,38 @@ fn table() -> Vec<Command> {
             "Sets count once for each muscle an activity works, split into main and synergist. Loads compare only \
                 within one location. Each day's value comes from one source: yours, then sources in source_priority \
                 order.",
+        )
+        .on_server(),
+        command(
+            "progress",
+            "How strength or cardio moved over a lookback, as the app's Progress page shows it.",
+            vec![
+                param("of", Text, "Which side.").required().choices(&["strength", "cardio"]),
+                param("days", Integer, "How many days back to look, today included.").default(91.into()).bounds(7, 3660),
+                param(
+                    "activity",
+                    Text,
+                    "Only this exercise, with the best set of each workout. For strength.",
+                ),
+            ],
+            |store, _, args| {
+                let (days, activity) = (args.number("days"), args.text("activity"));
+                let found = match (args.need("of"), activity) {
+                    ("cardio", Some(_)) => return Err(invalid("activity goes with strength; cardio lists every kind")),
+                    ("cardio", None) => progress::cardio(store, days)?,
+                    _ => progress::strength(store, days, activity)?,
+                };
+                Ok(untrusted(found, &["workouts", "kinds"]))
+            },
+        )
+        .about(
+            "Strength has sets_per_week by muscle (one for each a set mainly works, half for each it helps) and \
+             exercises, most done in the past year first and those not done in the last 28 days of training after them. \
+             best is the best set of the last 28 days by estimated one-rep max, at the gym you last did it. change is against \
+             the best of the 28 days up to the last time before the lookback, else the first workout in it. Cardio has \
+             each kind you do, a workout from several sources counted once: measure says whether its values are a pace in \
+             s/km, an interval's time in s or a duration in s, now averages the last 28 days and change is against the \
+             same days as for strength. Distances are in m.",
         )
         .on_server(),
     ]

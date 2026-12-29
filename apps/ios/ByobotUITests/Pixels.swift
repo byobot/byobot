@@ -4,7 +4,7 @@ import UIKit
 import XCTest
 
 /// What a part of the screen looks like now, for checks on color and margins that no element carries.
-struct Pixels {
+struct Pixels: Equatable {
     private let width: Int
     private let scale: CGFloat
     private let bytes: [UInt8]
@@ -34,10 +34,35 @@ struct Pixels {
     /// The dark mode's pink as text.
     var hasPink: Bool { has { $0 > 200 && $1 < 140 && $2 > 110 } }
 
+    /// One color all over, as before anything is drawn.
+    var isPlain: Bool { bytes.indices.allSatisfy { bytes[$0] == bytes[$0 % 4] } }
+
     /// The average of every color, from 0 to 255.
     var brightness: Double {
         let colors = bytes.indices.filter { $0 % 4 != 3 }
         return colors.reduce(0) { $0 + Double(bytes[$1]) } / Double(max(colors.count, 1))
+    }
+
+    /// The color of its first pixel, such as #18191E.
+    var color: String { "#" + bytes.prefix(3).map { String(format: "%02X", $0) }.joined() }
+
+    /// How much of it is one of `colors`, such as 0x18191E, give or take what a screenshot rounds: from 0 to 1.
+    func share(of colors: UInt32...) -> Double {
+        let shades = colors.map { color in [16, 8, 0].map { Int(color >> $0 & 0xFF) } }
+        let pixels = stride(from: 0, to: bytes.count, by: 4)
+        let hits = pixels.filter { i in
+            shades.contains { shade in shade.indices.allSatisfy { abs(shade[$0] - Int(bytes[i + $0])) <= 4 } }
+        }
+        return Double(hits.count) / Double(max(bytes.count / 4, 1))
+    }
+
+    /// The average of every color in each column, from left to right.
+    var columns: [Double] {
+        (0..<width).map { x in
+            let pixels = stride(from: x * 4, to: bytes.count, by: width * 4)
+            let sum = pixels.reduce(0) { $0 + Int(bytes[$1]) + Int(bytes[$1 + 1]) + Int(bytes[$1 + 2]) }
+            return (Double(sum) / Double(3 * max(bytes.count / (width * 4), 1))).rounded()
+        }
     }
 
     private func has(within margin: CGFloat? = nil, _ matches: (UInt8, UInt8, UInt8) -> Bool) -> Bool {

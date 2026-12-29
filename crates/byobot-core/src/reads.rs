@@ -19,20 +19,20 @@ pub fn guide() -> Result<&'static Value> {
     }
 }
 
-/// What `list` lists: (kind, table, the time column `since` and `until` bound, order). `workout` is each workout
+/// What `list` lists: (kind, table, whether `since` and `until` bound it, order). `workout` is each workout
 /// once across you and your sources.
-const LISTS: [(&str, &str, Option<&str>, &str); 11] = [
-    ("activity", "activities", None, "name, id"),
-    ("location", "locations", None, "name, id"),
-    ("setting", "settings", None, "id"),
-    ("plan", "plans", Some("starts_on"), "starts_on DESC, id"),
-    ("planned_session", "planned_sessions", Some("start_ms"), "start_ms DESC, id"),
-    ("session", "sessions", Some("start_ms"), "start_ms DESC, id"),
-    ("effort", "efforts", Some("start_ms"), "start_ms DESC, id"),
-    ("observation", "observations", Some("start_ms"), "start_ms DESC, id"),
-    ("source_record", "source_records", None, "unixepoch(revised_at, 'subsec') DESC, id"),
-    ("overlay", "overlays", None, "id"),
-    ("workout", "workouts", Some("start_ms"), "start_ms DESC, id"),
+const LISTS: [(&str, &str, bool, &str); 11] = [
+    ("activity", "activities", false, "name, id"),
+    ("location", "locations", false, "name, id"),
+    ("setting", "settings", false, "id"),
+    ("plan", "plans", false, "name, id"),
+    ("planned_session", "planned_sessions", true, "start_ms DESC, id"),
+    ("session", "sessions", true, "start_ms DESC, id"),
+    ("effort", "efforts", true, "start_ms DESC, id"),
+    ("observation", "observations", true, "start_ms DESC, id"),
+    ("source_record", "source_records", false, "unixepoch(revised_at, 'subsec') DESC, id"),
+    ("overlay", "overlays", false, "id"),
+    ("workout", "workouts", true, "start_ms DESC, id"),
 ];
 const JSON_COLUMNS: [&str; 9] =
     ["tags", "equipment", "targets", "default_metrics", "resistance_curve", "value", "raw", "fields", "reference"];
@@ -46,7 +46,7 @@ pub(crate) fn list_kinds() -> Vec<&'static str> {
 
 /// Each `list` filter and the kinds it fits.
 pub(crate) fn filters() -> Vec<(&'static str, Vec<&'static str>)> {
-    let timed: Vec<_> = LISTS.iter().filter(|l| l.2.is_some()).map(|l| l.0).chain(["event"]).collect();
+    let timed: Vec<_> = LISTS.iter().filter(|l| l.2).map(|l| l.0).chain(["event"]).collect();
     vec![
         ("id", list_kinds().into_iter().filter(|k| *k != "workout").collect()),
         ("type", vec!["event", "observation", "source_record"]),
@@ -143,14 +143,13 @@ impl Where {
     }
 
     /// `since` and `until`: a date bounds the `day` column, both ends taking the day they name; a timestamp bounds
-    /// the `instant` column if there is one, else its own date, with `until` before it.
-    fn between(&mut self, filters: &Map<String, Value>, day: &str, instant: Option<&str>) -> Result<()> {
+    /// the `instant` column, with `until` before it.
+    fn between(&mut self, filters: &Map<String, Value>, day: &str, instant: &str) -> Result<()> {
         for (name, op, on_day) in [("since", ">=", ">="), ("until", "<", "<=")] {
             let Some(at) = arg(filters, name) else { continue };
-            let (column, value, op) = match (bound(at)?, instant) {
-                (ms @ SqlValue::Integer(_), Some(column)) => (column, ms, op),
-                (SqlValue::Integer(_), None) => (day, text(&at[..10]), op),
-                (date, _) => (day, date, on_day),
+            let (column, value, op) = match bound(at)? {
+                ms @ SqlValue::Integer(_) => (instant, ms, op),
+                date => (day, date, on_day),
             };
             self.clauses.push(format!("{column} {op} ?"));
             self.args.push(value);
@@ -179,12 +178,12 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, detail: Det
         w.add("id = ?", f("id"), 1);
         // ts keeps its writer's offset
         let instant = "CAST(round((julianday(ts) - 2440587.5) * 86400000) AS INTEGER)";
-        w.between(filters, "substr(ts, 1, 10)", Some(instant))?;
+        w.between(filters, "substr(ts, 1, 10)", instant)?;
         let sql = "SELECT seq, id, kind, record_id, op, hlc, ts, device_id, actor_kind, actor_id, actor_model, batch, \
                    reverts, reason, payload FROM events";
         (sql.to_string(), "seq DESC")
     } else {
-        let &(_, table, time, order) = LISTS.iter().find(|l| l.0 == kind).ok_or_else(|| unknown(kind))?;
+        let &(_, table, timed, order) = LISTS.iter().find(|l| l.0 == kind).ok_or_else(|| unknown(kind))?;
         w.add("id = ?", f("id"), 1);
         match kind {
             "observation" => w.add("code = ?", f("type"), 1),
@@ -211,10 +210,8 @@ pub fn list(store: &Store, kind: &str, filters: &Map<String, Value>, detail: Det
             let kit = "(load_type = ? OR EXISTS (SELECT 1 FROM json_each(equipment) WHERE value = ?))";
             w.add(kit, f("equipment"), 2);
         }
-        match time {
-            Some("start_ms") => w.between(filters, "local_date", Some("start_ms"))?,
-            Some(day) => w.between(filters, day, None)?,
-            None => {}
+        if timed {
+            w.between(filters, "local_date", "start_ms")?;
         }
         (format!("SELECT * FROM {table}"), order)
     };
@@ -290,22 +287,17 @@ fn shape(
     }
     if kind == "planned_session" {
         row.insert("metrics".into(), metrics(store, kind, &id, "")?.into());
-        let sql = "SELECT id, name, rounds FROM planned_blocks WHERE planned_session_id = ? ORDER BY position";
-        let mut blocks = objects(store, sql, &[text(&id)])?;
-        for block in &mut blocks {
-            let bid = block["id"].as_str().unwrap_or_default().to_string();
-            block.insert("metrics".into(), metrics(store, kind, &id, &bid)?.into());
-            let sql = "SELECT id, activity_id, side, warmup FROM planned_efforts WHERE planned_session_id = ? AND block_id = ? \
-                       ORDER BY position";
-            let mut efforts = objects(store, sql, &[text(&id), text(&bid)])?;
-            for effort in &mut efforts {
-                let eid = effort["id"].as_str().unwrap_or_default().to_string();
-                effort.insert("metrics".into(), metrics(store, kind, &id, &eid)?.into());
-                warm_up(effort);
-            }
-            block.insert("efforts".into(), efforts.into_iter().map(Value::Object).collect());
+        row.insert("blocks".into(), blocks(store, kind, &id, None)?);
+    }
+    if kind == "plan" {
+        let sql = "SELECT id, name, days, location_id FROM plan_workouts WHERE plan_id = ? ORDER BY position";
+        let mut workouts = objects(store, sql, &[text(&id)])?;
+        for workout in &mut workouts {
+            workout["days"] = parsed(&workout["days"]);
+            let held = blocks(store, kind, &id, workout["id"].as_str())?;
+            workout.insert("blocks".into(), held);
         }
-        row.insert("blocks".into(), blocks.into_iter().map(Value::Object).collect());
+        row.insert("workouts".into(), workouts.into_iter().map(Value::Object).collect());
     }
     if kind == "workout" {
         row.remove("id");
@@ -315,8 +307,34 @@ fn shape(
     Ok(row.into())
 }
 
-/// Shows a warm-up as the record writes it, `true`, and leaves the key out otherwise.
-fn warm_up(row: &mut Map<String, Value>) {
+/// The blocks of a planned session, or of one workout of a plan, with their efforts and targets.
+fn blocks(store: &Store, kind: &str, id: &str, workout: Option<&str>) -> Result<Value> {
+    let (blocks, efforts, within) = match workout {
+        Some(_) => ("plan_blocks", "plan_efforts", "plan_id = ?1 AND workout_id = ?2"),
+        None => ("planned_blocks", "planned_efforts", "planned_session_id = ?1 AND ?2 IS NULL"),
+    };
+    let bound = workout.map_or(SqlValue::Null, text);
+    let sql = format!("SELECT id, name, rounds FROM {blocks} WHERE {within} ORDER BY position");
+    let mut found = objects(store, &sql, &[text(id), bound.clone()])?;
+    let sql = format!(
+        "SELECT id, activity_id, side, warmup FROM {efforts} WHERE {within} AND block_id = ?3 ORDER BY position"
+    );
+    for block in &mut found {
+        let block_id = block["id"].as_str().unwrap_or_default().to_string();
+        block.insert("metrics".into(), metrics(store, kind, id, &block_id)?.into());
+        let mut efforts = objects(store, &sql, &[text(id), bound.clone(), text(&block_id)])?;
+        for effort in &mut efforts {
+            let effort_id = effort["id"].as_str().unwrap_or_default().to_string();
+            effort.insert("metrics".into(), metrics(store, kind, id, &effort_id)?.into());
+            warmup(effort);
+        }
+        block.insert("efforts".into(), efforts.into_iter().map(Value::Object).collect());
+    }
+    Ok(found.into_iter().map(Value::Object).collect())
+}
+
+/// Shows a warmup as the record writes it, `true`, and leaves the key out otherwise.
+fn warmup(row: &mut Map<String, Value>) {
     if row.remove("warmup").is_some_and(|w| !w.is_null()) {
         row.insert("warmup".into(), true.into());
     }
@@ -329,83 +347,39 @@ pub(crate) fn workout_items(store: &Store, workout: &str) -> Result<Vec<Value>> 
     Ok(objects(store, sql, &[text(workout)])?.into_iter().map(Value::Object).collect())
 }
 
-/// The equipment at a location: the list you set by hand (the location's, else your default), the kit the
-/// exercises planned or done there need, each with the activities that need it, and what you said it lacks.
-pub(crate) struct Kit {
-    pub by_hand: Option<BTreeSet<String>>,
-    pub inferred: BTreeMap<String, BTreeSet<String>>,
-    pub lacks: BTreeSet<String>,
-}
-
-impl Kit {
-    /// What counts as there; None, with nothing known, means everything counts.
-    fn counted(&self, store: &Store) -> Result<Option<BTreeSet<String>>> {
-        let have: BTreeSet<String> = if self.by_hand.is_none() && self.inferred.is_empty() {
-            if self.lacks.is_empty() {
-                return Ok(None);
-            }
-            every_need(store)?
-        } else {
-            self.by_hand.iter().flatten().chain(self.inferred.keys()).cloned().collect()
-        };
-        Ok(Some(have.difference(&self.lacks).cloned().collect()))
-    }
-}
-
-/// Activities planned at `location` in a session not skipped or cancelled, or done there and not skipped.
-const DONE_OR_PLANNED_AT: &str = "SELECT id, load_type, equipment FROM activities WHERE id IN (\
-    SELECT e.activity_id FROM efforts e LEFT JOIN sessions s ON s.id = e.session_id \
-    WHERE coalesce(e.location_id, s.location_id) = ?1 AND e.status IS NOT 'skipped' \
-    UNION SELECT p.activity_id FROM planned_efforts p JOIN planned_sessions ps ON ps.id = p.planned_session_id \
-    WHERE ps.location_id = ?1 AND ps.status IS NOT 'skipped' AND ps.status IS NOT 'cancelled')";
-
-/// Each activity's id and what it needs, from rows of id, load_type and equipment.
-fn needed(rows: Vec<Map<String, Value>>) -> impl Iterator<Item = (String, Vec<String>)> {
-    rows.into_iter().map(|mut a| {
-        a["equipment"] = parsed(&a["equipment"]);
-        let id = a["id"].as_str().unwrap_or_default().to_string();
-        (id, needs(&Value::Object(a)))
-    })
-}
-
-/// Everything any activity needs.
-fn every_need(store: &Store) -> Result<BTreeSet<String>> {
-    let rows = objects(store, "SELECT id, load_type, equipment FROM activities", &[])?;
-    Ok(needed(rows).flat_map(|(_, n)| n).collect())
-}
-
 fn strings(v: &Value) -> Option<BTreeSet<String>> {
     v.as_array().map(|a| a.iter().filter_map(|e| e.as_str().map(String::from)).collect())
 }
 
-pub(crate) fn kit(store: &Store, location: Option<&str>) -> Result<Kit> {
-    let mut kit = Kit { by_hand: None, inferred: BTreeMap::new(), lacks: BTreeSet::new() };
-    if let Some(location) = location {
-        let found =
-            store.current("location", location)?.ok_or_else(|| Error::NotFound(format!("no location {location}")))?;
-        kit.by_hand = strings(&found["payload"]["equipment"]);
-        kit.lacks = strings(&found["payload"]["lacks"]).unwrap_or_default();
-        for (id, needs) in needed(objects(store, DONE_OR_PLANNED_AT, &[text(location)])?) {
-            for item in needs {
-                kit.inferred.entry(item).or_default().insert(id.clone());
-            }
-        }
-    }
-    if kit.by_hand.is_none() {
-        let rows = objects(store, "SELECT value FROM settings WHERE id = 'equipment'", &[])?;
-        kit.by_hand = rows.first().and_then(|r| strings(&parsed(&r["value"])));
-    }
-    Ok(kit)
+/// All the equipment there is: what the vocabulary names, what your own activities need and what your locations list.
+pub(crate) fn every_equipment(store: &Store) -> Result<BTreeSet<String>> {
+    let rows = objects(store, "SELECT load_type, equipment FROM activities", &[])?;
+    let needed = rows.into_iter().flat_map(|mut a| {
+        a["equipment"] = parsed(&a["equipment"]);
+        needs(&Value::Object(a))
+    });
+    let places = store.records("location")?;
+    let listed = places.iter().filter_map(|(_, place)| strings(&place["payload"]["equipment"])).flatten();
+    Ok(needed.chain(listed).chain(crate::library::equipment().iter().cloned()).collect())
 }
 
-/// The equipment at `location`, else your default: what counts, what you set by hand, what the exercises planned or
-/// done there need and what you said it lacks.
-pub fn equipment_list(store: &Store, location: Option<&str>) -> Result<Value> {
-    let kit = kit(store, location)?;
-    let inferred: Vec<Value> =
-        kit.inferred.iter().map(|(item, from)| json!({"equipment": item, "activities": from})).collect();
-    Ok(json!({"location_id": location, "equipment": kit.counted(store)?, "by_hand": kit.by_hand,
-        "inferred": inferred, "lacks": kit.lacks}))
+/// The equipment at `location`, or with none named the `equipment` setting's; None means everything.
+fn equipment_at(store: &Store, location: Option<&str>) -> Result<Option<BTreeSet<String>>> {
+    let Some(location) = location else {
+        let rows = objects(store, "SELECT value FROM settings WHERE id = 'equipment'", &[])?;
+        return Ok(rows.first().and_then(|r| strings(&parsed(&r["value"]))));
+    };
+    let found = store.current("location", location)?;
+    let found = found.ok_or_else(|| Error::NotFound(format!("no location {location}")))?;
+    Ok(strings(&found["payload"]["equipment"]))
+}
+
+/// What the location has and what it's missing out of everything there is.
+pub fn equipment_list(store: &Store, location: &str) -> Result<Value> {
+    let every = every_equipment(store)?;
+    let have = equipment_at(store, Some(location))?.unwrap_or_else(|| every.clone());
+    let missing: Vec<&String> = every.difference(&have).collect();
+    Ok(json!({"location_id": location, "equipment": have, "missing": missing}))
 }
 
 /// Swaps for `activity`, ranked by the equipment at `location`, else your default.
@@ -423,7 +397,7 @@ pub fn swap_list(store: &Store, activity: &str, location: Option<&str>, limit: u
     if !library.iter().any(|(id, _)| id == activity) {
         return Err(Error::NotFound(format!("no activity {activity}")));
     }
-    let have = kit(store, location)?.counted(store)?;
+    let have = equipment_at(store, location)?;
     let items: Vec<Value> = alternatives(activity, &library, have.as_ref(), limit)
         .into_iter()
         .map(|s| {
@@ -461,9 +435,9 @@ fn kinds(activity: &Value) -> BTreeSet<&str> {
     if kinds.is_empty() { BTreeSet::from(["strength"]) } else { kinds }
 }
 
-/// Its load type and the kit it needs; your own body you always have.
+/// The kit it needs, and its load type when that is equipment itself, such as a barbell.
 fn needs(activity: &Value) -> Vec<String> {
-    let load = activity["load_type"].as_str().filter(|l| *l != "bodyweight");
+    let load = activity["load_type"].as_str().filter(|l| crate::library::equipment().iter().any(|e| e == l));
     let kit = activity["equipment"].as_array().into_iter().flatten().filter_map(Value::as_str);
     load.into_iter().chain(kit).map(String::from).collect()
 }
@@ -515,7 +489,7 @@ pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit:
     let activity = arg(filters, "activity").unwrap_or_default();
     let location = arg(filters, "location");
     let mut w = Where { clauses: vec!["e.activity_id = ?".into()], args: vec![text(activity)] };
-    w.between(filters, "e.local_date", Some("e.start_ms"))?;
+    w.between(filters, "e.local_date", "e.start_ms")?;
     let sql = format!(
         "SELECT e.id, e.session_id, coalesce(e.location_id, s.location_id) AS location_id, e.started_at, \
          e.local_date, e.start_ms, e.side, e.warmup, e.planned_session_id, e.planned_effort_id FROM efforts e \
@@ -529,7 +503,7 @@ pub(crate) fn effort_history(store: &Store, filters: &Map<String, Value>, limit:
     for set in &mut sets {
         let id = set["id"].as_str().unwrap_or_default().to_string();
         set.insert("metrics".into(), metrics(store, "effort", &id, "")?.into());
-        warm_up(set);
+        warmup(set);
     }
     let mut elsewhere = false;
     if let Some(location) = location

@@ -4,91 +4,97 @@ import ByobotKit
 import SwiftUI
 
 /// A planned session from its overview to its last step: the list of everything in it to change before or after you
-/// start, and once you have, a page for the warm-up, each exercise, each superset and the cardio that you swipe between.
+/// start, and once you have, a page for the warmup, each exercise, each superset and the cardio that you swipe between.
 struct WorkoutView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let plannedId: String
-    @State private var now = Date()
     @State private var paging = false
-    @State private var page: String?
+    @State private var overviewOpen = false
+    @State private var selection = PagerSelection()
     @State private var swapping: Swapping?
     @State private var adding: Adding?
+    /// What you changed that the plan could keep, while it asks.
+    @State private var changes: [PlanChange] = []
     @State private var askToSave = false
-    @State private var summary: SessionSummary?
-    @State private var warmUpSkipped = false
-    private let ticker = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
+    @State private var askUnfinished = false
+    @State private var finishAnyway = false
+    @State private var warmupSkipped = false
 
     private var planned: PlannedSession? { model.book.plannedSession(plannedId) }
     private var running: Bool { model.book.activeSession?.plannedSessionId == plannedId }
+    private var workout: Workout? { planned.map { model.book.workout($0) } }
+    /// A running cardio-only workout opens on its page, unless the overview was asked for.
+    private var onPages: Bool {
+        guard running else { return false }
+        if paging { return true }
+        return workout?.onlyCardio == true && !overviewOpen
+    }
 
     var body: some View {
         Group {
             if let planned {
                 let workout = model.book.workout(planned)
                 ZStack {
-                    WorkoutOverview(workout: workout, editable: running || !model.book.isDone(planned), now: now,
-                                    warmUpSkipped: warmUpSkipped, open: open, swap: { swapping = $0 },
-                                    add: { adding = $0 }, primary: { primary(workout) })
-                    if paging && running {
-                        WorkoutPager(workout: workout, page: $page, now: now, warmUpSkipped: $warmUpSkipped,
-                                     overview: { withAnimation(Motion.change) { paging = false } },
+                    if !onPages {
+                        WorkoutOverview(workout: workout, editable: running || !model.book.isDone(planned),
+                                        warmupSkipped: warmupSkipped, open: open, swap: { swapping = $0 },
+                                        add: { adding = $0 }, primary: { primary(workout) })
+                    }
+                    if onPages {
+                        WorkoutPager(workout: workout, selection: selection, warmupSkipped: $warmupSkipped,
+                                     overview: {
+                                         overviewOpen = true
+                                         paging = false
+                                     },
                                      swap: { swapping = $0 }, finish: finish)
-                            .transition(.move(edge: .bottom))
+                            .transition(workout.onlyCardio ? .opacity : .move(edge: .bottom))
                             .zIndex(1)
                     }
                 }
-                .sheet(item: $adding) { item in
-                    AddSheet(title: item.title(workout), parts: item.parts(model.book, workout)) { picked in
-                        item.pick(picked, workout, model)
-                    }
-                }
+                .animation(running ? Motion.change : nil, value: onPages)
+                .sheet(item: $adding) { AddingSheet(adding: $0, workout: workout) }
             } else {
                 ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark")
                     .identifier(.workoutMissing)
             }
         }
         .background(Style.background)
-        .navigationTitle(paging && running ? "" : (planned?.name ?? "Workout"))
+        .navigationTitle(onPages ? "" : (planned?.name ?? "Workout"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(paging && running ? .hidden : .visible, for: .navigationBar)
+        .toolbar(onPages ? .hidden : .visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .onAppear { goToCardio() }
         .onChange(of: running) { goToCardio() }
-        .onReceive(ticker) { now = $0 }
-        .task(id: running) {
-            if running { await model.followWorkout() }
-        }
         .sheet(item: $swapping) { item in
             SwapSheet(item: item, plannedId: plannedId)
-                .environmentObject(model)
+                .environment(model)
         }
-        .saveChangesPrompt(isPresented: $askToSave, planName: planned?.name ?? "this workout",
-                           justThisTime: { end(keeping: false) }, save: { end(keeping: true) })
-        .sheet(item: $summary, onDismiss: { dismiss() }) { summary in
-            Group {
-                if let cardio = summary.cardio.first, summary.rows.isEmpty, summary.extras.isEmpty {
-                    CardioSummaryView(name: summary.name, duration: summary.duration, summary: cardio)
-                } else {
-                    NavigationStack { SummaryView(summary: summary, names: { model.book.name(of: $0) }) }
-                }
-            }
-            .byobotStyle()
+        .unfinishedPrompt(isPresented: $askUnfinished, workout: workout,
+                          keepGoing: {}, finishAnyway: { finishAnyway = true })
+        .onChange(of: askUnfinished) { _, showing in
+            guard !showing, finishAnyway else { return }
+            finishAnyway = false
+            proceed()
         }
+        .saveChangesPrompt(isPresented: $askToSave, name: planned?.name ?? "this workout", changes: changes,
+                          justToday: { end(keeping: false) }, change: { end(keeping: true) })
     }
 
     /// Open the page for `station`, or the next one to do.
     private func open(_ station: String?) {
         guard running else { return }
-        page = station ?? page
-        withAnimation(Motion.change) { paging = true }
+        if let page = station ?? selection.id { selection.show(page) }
+        overviewOpen = false
+        paging = true
     }
 
-    /// Cardio under way opens on its clock, as does a workout that starts with it.
+    /// Cardio under way opens on its clock, as does a workout of only cardio, which skips the overview on the way in.
     private func goToCardio() {
         guard running else { return }
         model.pickUpCardio(in: plannedId)
-        if let cardio = model.cardioStep?.plan.station { open(cardio.id) }
+        guard let cardio = model.cardioStep?.plan.station else { return }
+        if workout?.onlyCardio == true { selection.show(cardio.id) } else { open(cardio.id) }
     }
 
     /// The overview's big button: start, then go to where you are.
@@ -97,27 +103,27 @@ struct WorkoutView: View {
             if let planned, model.book.activeSession == nil { model.start(planned) }
             return
         }
-        let next = workout.stations.first { !$0.done && !($0.kind == .warmUp && warmUpSkipped) }
+        let next = workout.stations.first { !$0.done && !($0.kind == .warmup && warmupSkipped) }
         if let next, next.kind == .cardio, !next.started, model.cardioClock == nil { model.startCardio(next) }
         open(next?.id ?? WorkoutPager.pages(workout).last)
     }
 
     private func finish() {
-        if let planned, model.book.changed(planned) {
-            askToSave = true
+        if let planned, model.book.workout(planned).unfinished {
+            askUnfinished = true
         } else {
-            end(keeping: false)
+            proceed()
         }
     }
 
+    private func proceed() {
+        changes = planned.map(model.book.changesToPlan) ?? []
+        if changes.isEmpty { end(keeping: false) } else { askToSave = true }
+    }
+
     private func end(keeping: Bool) {
-        guard let planned else { return }
-        let workout = model.book.workout(planned)
-        let extras = model.book.activeSession.map { model.book.extras(inSession: $0.id) } ?? []
         Task {
-            guard let performed = await model.finish(keepChanges: keeping) else { return }
-            paging = false
-            summary = workout.summary(extras: extras, performed: performed)
+            if await model.finish(keepChanges: keeping) != nil { dismiss() }
         }
     }
 }

@@ -3,22 +3,69 @@
 import ByobotKit
 import SwiftUI
 
-/// What an add sheet adds: an exercise or some cardio, or a drill to the warm-up.
-enum Adding: String, Identifiable {
-    case exercise, drill
+/// What an add sheet adds: exercises or cardio, a drill to the warmup, or a part to the cardio `of` a page.
+enum Adding: Hashable, Identifiable {
+    case exercise, drill, part(of: String)
 
-    var id: String { rawValue }
+    var id: Self { self }
+}
 
-    func title(_ workout: Workout) -> String {
-        switch self {
-        case .drill: "Add drill"
-        case .exercise: workout.cardio.isEmpty ? "Add exercise" : "Add"
+/// Everything you can add to `workout`, to pick from.
+struct AddingSheet: View {
+    @Environment(AppModel.self) var model
+    let adding: Adding
+    let workout: Workout
+    @State private var kind = CardioPart.Kind.warmup
+
+    var body: some View {
+        switch adding {
+        case .exercise:
+            AddSheet(title: "Add exercise", parts: adding.parts(model.book, workout)) { $0.forEach(add) }
+        case .drill:
+            AddSheet(title: "Add drill", parts: adding.parts(model.book, workout)) { $0.forEach(add) }
+        case .part(let station):
+            let plan = workout.cardio.first { $0.station.id == station }
+            AddSheet(title: "Add to \(plan?.name ?? "cardio")", parts: [adding.cardio(model.book)]) { picked in
+                for item in picked { model.addPart(kind, of: item.id, to: station, in: workout.session.id) }
+            } top: { _ in
+                KindSwitch(kind: kind, allowed: { $0 != .warmup || allowsWarmup(plan) }) { kind = $0 }
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            }
+            .onAppear { kind = suggested(plan) }
         }
     }
 
-    /// Recent ones first, then the rest that fit the gym you're at. Cardio leads a workout that has some, with the parts
-    /// it lacks, and otherwise comes last.
-    func parts(_ book: Book, _ workout: Workout) -> [AddSheet.Part] {
+    /// A warmup only goes before work that hasn't begun.
+    private func allowsWarmup(_ plan: CardioPlan?) -> Bool {
+        let timing = workout.running ? model.cardioClock?.slotId : nil
+        return plan?.steps.contains { !$0.slot.isWarmup && ($0.slot.logged != nil || $0.id == timing) } == false
+    }
+
+    /// The first of a warmup, a cooldown and intervals that it lacks.
+    private func suggested(_ plan: CardioPlan?) -> CardioPart.Kind {
+        let has = Set(plan?.parts.map(\.kind) ?? [])
+        return [.warmup, .cooldown, .intervals].first { !has.contains($0) && ($0 != .warmup || allowsWarmup(plan)) } ?? .steady
+    }
+
+    /// An exercise of three sets or 20 minutes of cardio goes at the end, a drill in the warmup.
+    private func add(_ item: AddItem) {
+        let planned = workout.session.id
+        let activity = model.book.activity(item.id)
+        if adding == .exercise {
+            let isCardio = activity?.isCardio == true
+            model.add(item.id, targets: isCardio ? ["duration": .exact(1200, unit: "s")] : nil, rounds: isCardio ? 1 : 3, in: planned)
+            return
+        }
+        let timed = activity?.defaultMetrics?.contains("duration") == true
+        let target: Metrics = timed ? ["duration": .exact(30, unit: "s")] : ["reps": .exact(10)]
+        let warmup = workout.stations.first { $0.kind == .warmup }
+        model.add(item.id, to: warmup?.id, at: warmup == nil ? 1 : nil, targets: target, warmup: true, in: planned)
+    }
+}
+
+extension Adding {
+    /// Recent ones first, then the rest that fit the gym you're at, then cardio, which leads a workout of nothing else.
+    func parts(_ book: Book, _ workout: Workout) -> [AddPart] {
         let drill = { (a: Activity) in a.tags?.contains("mobility") == true }
         let fits = { (a: Activity) in self == .drill ? drill(a) : !drill(a) && !a.isCardio }
         let here = book.currentLocationId
@@ -26,128 +73,29 @@ enum Adding: String, Identifiable {
         for effort in book.efforts.reversed() where effort.payload.locationId == nil || effort.payload.locationId == here {
             if !recent.contains(effort.activityId) { recent.append(effort.activityId) }
         }
-        let item = { (a: Activity) -> AddSheet.Item in
-            let missing = a.needs.filter { !(book.gym?.has($0) ?? true) }
-            return AddSheet.Item(id: a.id, name: a.name,
-                                 detail: missing.isEmpty ? "" : "Needs " + missing.map(Format.words).joined(separator: ", "),
-                                 available: missing.isEmpty)
-        }
-        let recents = recent.compactMap(book.activity).filter(fits).prefix(5).map(item)
+        let recents = recent.compactMap(book.activity).filter(fits).prefix(5).map { Self.item($0, book) }
         let gym = book.location(here)?.name ?? "this gym"
-        let sorted = { (activities: [Activity]) in
-            activities.map(item).sorted { ($0.available ? 0 : 1, $0.name) < ($1.available ? 0 : 1, $1.name) }
-        }
-        let rest = sorted(book.activities.filter { fits($0) && !recent.prefix(5).contains($0.id) })
-        let lifts = [AddSheet.Part(title: "Recent at \(gym)", items: Array(recents)),
-                     AddSheet.Part(title: self == .drill ? "Drills" : "Fits \(gym)", items: rest)]
+        let rest = Self.sorted(book.activities.filter { fits($0) && !recent.prefix(5).contains($0.id) }, book)
+        let lifts = [AddPart(title: "Recent at \(gym)", items: Array(recents)),
+                     AddPart(title: self == .drill ? "Drills" : "Fits \(gym)", items: rest)]
         guard self == .exercise else { return lifts }
-        guard let plan = workout.cardio.first(where: { $0.current != nil }) else {
-            return lifts + [AddSheet.Part(title: "Cardio", items: sorted(book.activities.filter(\.isCardio)))]
-        }
-        return [AddSheet.Part(title: "Cardio", items: CardioAddition.missing(from: plan))] + lifts
+        return workout.onlyCardio ? [cardio(book)] + lifts : lifts + [cardio(book)]
     }
 
-    /// Add what you picked: an exercise of three sets or 20 minutes of cardio at the end, a drill to the warm-up, a part
-    /// to the cardio.
-    @MainActor
-    func pick(_ item: AddSheet.Item, _ workout: Workout, _ model: AppModel) {
-        let planned = workout.session.id
-        switch self {
-        case .exercise:
-            if let part = CardioAddition(rawValue: item.id), let plan = workout.cardio.first(where: { $0.current != nil }) {
-                let first = workout.session.blocks.firstIndex { $0.id == plan.station.id } ?? 0
-                model.add(part.main(plan).slot.activityId, at: first + part.position(in: plan) + 1,
-                          targets: part.targets(plan), warmup: part.isWarmUp, rounds: part.rounds, in: planned)
-            } else if model.book.activity(item.id)?.isCardio == true {
-                model.add(item.id, targets: ["duration": .exact(1200, unit: "s")], rounds: 1, in: planned)
-            } else {
-                model.add(item.id, rounds: 3, in: planned)
-            }
-        case .drill:
-            let timed = model.book.activity(item.id)?.defaultMetrics?.contains("duration") == true
-            let target: Metrics = timed ? ["duration": .exact(30, unit: "s")] : ["reps": .exact(10)]
-            if let warmUp = workout.stations.first(where: { $0.kind == .warmUp }) {
-                model.add(item.id, to: warmUp.id, targets: target, warmup: true, in: planned)
-            } else {
-                model.add(item.id, at: 1, targets: target, warmup: true, in: planned)
-            }
-        }
-    }
-}
-
-/// A part that cardio can have one of: a warm-up, intervals, a steady stretch or a cool-down.
-private enum CardioAddition: String, CaseIterable, Hashable {
-    case warmUp = "warm_up", intervals, steady, coolDown = "cool_down"
-
-    init(kind: CardioStep.Kind) {
-        switch kind {
-        case .warmUp: self = .warmUp
-        case .coolDown: self = .coolDown
-        case .steady: self = .steady
-        case .interval: self = .intervals
-        }
+    func cardio(_ book: Book) -> AddPart {
+        AddPart(title: "Cardio", items: Self.sorted(book.activities.filter(\.isCardio), book))
     }
 
-    /// The parts `plan` lacks. A warm-up only goes before anything's done.
-    static func missing(from plan: CardioPlan) -> [AddSheet.Item] {
-        let kinds = Set(plan.steps.map { CardioAddition(kind: $0.kind) })
-        return allCases.filter { !kinds.contains($0) && ($0 != .warmUp || plan.finished.isEmpty) }
-            .map { AddSheet.Item(id: $0.rawValue, name: $0.title(plan), detail: $0.detail(plan)) }
+    /// The ones you have everything for first.
+    private static func sorted(_ activities: [Activity], _ book: Book) -> [AddItem] {
+        activities.sorted { (book.missing(for: $0).isEmpty ? 0 : 1, $0.name) < (book.missing(for: $1).isEmpty ? 0 : 1, $1.name) }
+            .map { item($0, book) }
     }
 
-    /// The step its activity and targets come from.
-    func main(_ plan: CardioPlan) -> CardioStep {
-        plan.steps.first { !$0.slot.isWarmUp } ?? plan.steps[0]
-    }
-
-    /// Where it goes among the parts: the warm-up first, the cool-down last, the rest before the cool-down.
-    func position(in plan: CardioPlan) -> Int {
-        let parts = plan.parts
-        switch self {
-        case .warmUp: return 0
-        case .coolDown: return parts.count
-        case .intervals, .steady: return parts.firstIndex { $0.steps[0].kind == .coolDown && !$0.started } ?? parts.count
-        }
-    }
-
-    private func title(_ plan: CardioPlan) -> String {
-        switch self {
-        case .warmUp: "Warm-up"
-        case .intervals: "Intervals"
-        case .steady: main(plan).name
-        case .coolDown: "Cool-down"
-        }
-    }
-
-    private func detail(_ plan: CardioPlan) -> String {
-        switch self {
-        case .warmUp, .coolDown: "5:00"
-        case .intervals: main(plan).meters == nil ? "4 × 2:00 · 1:00 rest" : "4 × 400 m · 1:00 rest"
-        case .steady: "20:00"
-        }
-    }
-
-    var isWarmUp: Bool { self == .warmUp || self == .coolDown }
-    var rounds: Int { self == .intervals ? 4 : 1 }
-
-    /// A start to edit from: the main step's pace, incline and heart rate, at an easy length.
-    func targets(_ plan: CardioPlan) -> Metrics {
-        let main = self.main(plan)
-        var out = main.slot.effort.metrics?.filter { ["pace", "incline", "heart_rate"].contains($0.key) } ?? [:]
-        switch self {
-        case .warmUp, .coolDown:
-            out["duration"] = .exact(300, unit: "s")
-            out["heart_rate"] = nil
-        case .steady:
-            out["duration"] = .exact(1200, unit: "s")
-        case .intervals:
-            if main.meters == nil {
-                out["duration"] = .exact(120, unit: "s")
-            } else {
-                out["distance"] = .exact(400, unit: "m")
-            }
-            out["rest"] = .exact(60, unit: "s")
-        }
-        return out
+    private static func item(_ activity: Activity, _ book: Book) -> AddItem {
+        let missing = book.missing(for: activity)
+        return AddItem(id: activity.id, name: activity.name,
+                             detail: missing.isEmpty ? "" : "Needs " + missing.map(book.equipmentName).joined(separator: ", "),
+                             available: missing.isEmpty || activity.isCardio)
     }
 }

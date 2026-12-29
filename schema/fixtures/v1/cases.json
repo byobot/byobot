@@ -179,7 +179,7 @@
      "id": "example_gym"
     },
     "op": "put",
-    "kind_version": 1,
+    "kind_version": 3,
     "hlc": "1795100000000-000000",
     "ts": "2026-11-20T18:00:00-05:00",
     "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
@@ -201,9 +201,9 @@
    }
   },
   {
-   "name": "location/lacks",
+   "name": "location/lacks_at_version_2",
    "outcome": "accepted",
-   "description": "Kind version 2 says what you don't have there, whatever its exercises need.",
+   "description": "Kind version 2 said what you don't have there.",
    "data": {
     "id": "019aa000-0000-7000-8000-000000000009",
     "schema_version": 1,
@@ -245,6 +245,35 @@
     },
     "op": "put",
     "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Example Gym",
+     "lacks": [
+      "barbell"
+     ]
+    }
+   }
+  },
+  {
+   "name": "location/lacks",
+   "outcome": "rejected",
+   "description": "It lists what's there, not what isn't.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-00000000000b",
+    "schema_version": 1,
+    "record": {
+     "kind": "location",
+     "id": "example_gym"
+    },
+    "op": "put",
+    "kind_version": 3,
     "hlc": "1795100000000-000000",
     "ts": "2026-11-20T18:00:00-05:00",
     "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
@@ -314,9 +343,9 @@
    }
   },
   {
-   "name": "plan/put",
+   "name": "plan/version_1",
    "outcome": "accepted",
-   "description": "A plan over a span of days.",
+   "description": "Kind version 1 ran over a span of days and had no workouts.",
    "data": {
     "id": "019aa000-0000-7000-8000-000000000002",
     "schema_version": 1,
@@ -339,6 +368,213 @@
      "goal": "Build a squat base.",
      "starts_on": "2026-11-16",
      "ends_on": "2027-01-10"
+    }
+   }
+  },
+  {
+   "name": "plan/put",
+   "outcome": "accepted",
+   "description": "A plan is the workouts of a week and the days they fall on.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000070",
+    "schema_version": 1,
+    "record": {
+     "kind": "plan",
+     "id": "019aa000-0000-7000-8000-000000000101"
+    },
+    "op": "put",
+    "kind_version": 2,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Strength and track",
+     "goal": "Run a faster 5k and keep my squat.",
+     "workouts": [
+      {
+       "id": "lower",
+       "name": "Lower",
+       "days": [
+        "monday",
+        "thursday"
+       ],
+       "location_id": "example_gym",
+       "blocks": [
+        {
+         "id": "squat",
+         "rounds": 4,
+         "metrics": {
+          "rest": {
+           "value": 120,
+           "unit": "s"
+          }
+         },
+         "efforts": [
+          {
+           "id": "squat_1",
+           "activity_id": "barbell_back_squat",
+           "metrics": {
+            "reps": {
+             "min": 5,
+             "max": 8
+            },
+            "rir": {
+             "value": 2
+            }
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "long_run",
+       "name": "Long run",
+       "days": [
+        "sunday"
+       ],
+       "blocks": [
+        {
+         "id": "run",
+         "efforts": [
+          {
+           "id": "run_1",
+           "activity_id": "outdoor_run",
+           "metrics": {
+            "distance": {
+             "value": 10,
+             "unit": "km"
+            }
+           }
+          }
+         ]
+        }
+       ],
+       "notes": "Easy pace."
+      }
+     ],
+     "weights": "raise",
+     "notes": "Can train five days."
+    }
+   }
+  },
+  {
+   "name": "plan/empty",
+   "outcome": "accepted",
+   "description": "A plan starts with a name; its workouts can come later.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000071",
+    "schema_version": 1,
+    "record": {
+     "kind": "plan",
+     "id": "019aa000-0000-7000-8000-000000000101"
+    },
+    "op": "put",
+    "kind_version": 2,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Base block"
+    }
+   }
+  },
+  {
+   "name": "plan/dates_at_version_2",
+   "outcome": "rejected",
+   "description": "When you follow a plan is in the followed_plans setting.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000072",
+    "schema_version": 1,
+    "record": {
+     "kind": "plan",
+     "id": "019aa000-0000-7000-8000-000000000101"
+    },
+    "op": "put",
+    "kind_version": 2,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Base block",
+     "starts_on": "2026-11-16"
+    }
+   }
+  },
+  {
+   "name": "plan/workouts_at_version_1",
+   "outcome": "rejected",
+   "description": "Kind version 1 has no workouts.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000073",
+    "schema_version": 1,
+    "record": {
+     "kind": "plan",
+     "id": "019aa000-0000-7000-8000-000000000101"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Base block",
+     "starts_on": "2026-11-16",
+     "workouts": []
+    }
+   }
+  },
+  {
+   "name": "plan/workout_without_days",
+   "outcome": "rejected",
+   "description": "A workout falls on at least one day.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000074",
+    "schema_version": 1,
+    "record": {
+     "kind": "plan",
+     "id": "019aa000-0000-7000-8000-000000000101"
+    },
+    "op": "put",
+    "kind_version": 2,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Base block",
+     "workouts": [
+      {
+       "id": "lower",
+       "name": "Lower",
+       "days": [],
+       "blocks": []
+      }
+     ]
     }
    }
   },
@@ -628,7 +864,7 @@
   {
    "name": "effort/warmup",
    "outcome": "accepted",
-   "description": "A warm-up set before the working sets; training totals leave it out.",
+   "description": "A warmup set before the working sets; training totals leave it out.",
    "data": {
     "id": "019aa000-0000-7000-8000-0000000001b0",
     "schema_version": 1,
@@ -673,7 +909,7 @@
   {
    "name": "effort/warmup_false",
    "outcome": "rejected",
-   "description": "A set that is not a warm-up leaves the marker out; false is refused.",
+   "description": "A set that is not a warmup leaves the marker out; false is refused.",
    "data": {
     "id": "019aa000-0000-7000-8000-0000000001b0",
     "schema_version": 1,
@@ -1841,6 +2077,32 @@
    }
   },
   {
+   "name": "setting/display_name",
+   "outcome": "accepted",
+   "description": "What to call you.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000000f1",
+    "schema_version": 1,
+    "record": {
+     "kind": "setting",
+     "id": "display_name"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "value": "Sam"
+    }
+   }
+  },
+  {
    "name": "setting/equipment",
    "outcome": "accepted",
    "description": "Null means every piece of equipment.",
@@ -1889,6 +2151,74 @@
     "prev": [],
     "payload": {
      "value": "example_gym"
+    }
+   }
+  },
+  {
+   "name": "setting/followed_plans",
+   "outcome": "accepted",
+   "description": "Each entry lasts until the next; one without a plan is a break.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000075",
+    "schema_version": 1,
+    "record": {
+     "kind": "setting",
+     "id": "followed_plans"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "value": [
+      {
+       "from": "2026-11-16",
+       "plan_id": "019aa000-0000-7000-8000-000000000101"
+      },
+      {
+       "from": "2026-12-21"
+      },
+      {
+       "from": "2027-01-04",
+       "plan_id": "019aa000-0000-7000-8000-000000000101"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "setting/followed_plans_without_a_date",
+   "outcome": "rejected",
+   "description": "Every entry says when it starts.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000076",
+    "schema_version": 1,
+    "record": {
+     "kind": "setting",
+     "id": "followed_plans"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "value": [
+      {
+       "plan_id": "019aa000-0000-7000-8000-000000000101"
+      }
+     ]
     }
    }
   },
@@ -4089,6 +4419,32 @@
    }
   },
   {
+   "name": "setting/empty_display_name",
+   "outcome": "rejected",
+   "description": "A name to call you has something in it.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-0000000000f2",
+    "schema_version": 1,
+    "record": {
+     "kind": "setting",
+     "id": "display_name"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "value": ""
+    }
+   }
+  },
+  {
    "name": "rule/time_order",
    "outcome": "rejected",
    "rule": "time_order",
@@ -4235,6 +4591,130 @@
      "goal": "Build a squat base.",
      "starts_on": "2026-02-29",
      "ends_on": "2026-03-31"
+    }
+   }
+  },
+  {
+   "name": "rule/real_date_in_followed_plans",
+   "outcome": "rejected",
+   "rule": "real_date",
+   "description": "A plan can't start on a day the calendar lacks.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000077",
+    "schema_version": 1,
+    "record": {
+     "kind": "setting",
+     "id": "followed_plans"
+    },
+    "op": "put",
+    "kind_version": 1,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "value": [
+      {
+       "from": "2026-02-29"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "rule/part_ids_in_a_plan",
+   "outcome": "rejected",
+   "rule": "part_ids",
+   "description": "Two blocks of a plan share an id, in different workouts.",
+   "data": {
+    "id": "019aa000-0000-7000-8000-000000000078",
+    "schema_version": 1,
+    "record": {
+     "kind": "plan",
+     "id": "019aa000-0000-7000-8000-000000000101"
+    },
+    "op": "put",
+    "kind_version": 2,
+    "hlc": "1795100000000-000000",
+    "ts": "2026-11-20T18:00:00-05:00",
+    "device_id": "0193a0b0-0000-7000-8000-00000000aa01",
+    "actor": {
+     "kind": "human",
+     "id": "me"
+    },
+    "prev": [],
+    "payload": {
+     "name": "Strength and track",
+     "goal": "Run a faster 5k and keep my squat.",
+     "workouts": [
+      {
+       "id": "lower",
+       "name": "Lower",
+       "days": [
+        "monday",
+        "thursday"
+       ],
+       "location_id": "example_gym",
+       "blocks": [
+        {
+         "id": "squat",
+         "rounds": 4,
+         "metrics": {
+          "rest": {
+           "value": 120,
+           "unit": "s"
+          }
+         },
+         "efforts": [
+          {
+           "id": "squat_1",
+           "activity_id": "barbell_back_squat",
+           "metrics": {
+            "reps": {
+             "min": 5,
+             "max": 8
+            },
+            "rir": {
+             "value": 2
+            }
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "long_run",
+       "name": "Long run",
+       "days": [
+        "sunday"
+       ],
+       "blocks": [
+        {
+         "id": "squat",
+         "efforts": [
+          {
+           "id": "run_1",
+           "activity_id": "outdoor_run",
+           "metrics": {
+            "distance": {
+             "value": 10,
+             "unit": "km"
+            }
+           }
+          }
+         ]
+        }
+       ],
+       "notes": "Easy pace."
+      }
+     ],
+     "weights": "raise",
+     "notes": "Can train five days."
     }
    }
   },

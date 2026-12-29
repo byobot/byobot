@@ -12,8 +12,13 @@ public struct Book: Sendable {
     public var activities: [Activity]
     public var locations: [Location]
     public var settings: [String: JSONValue]
-    /// Planned sessions from a week back to two weeks ahead, by day.
+    public var plans: [Plan] = []
+    /// The plan followed from each date on, in order. One without a plan is a break.
+    public var followed: [FollowedPlan] = []
+    /// Planned sessions from last week to two weeks ahead, by day.
     public var plannedSessions: [PlannedSession]
+    /// Each one's place in its plan, by its id.
+    public var planDays: [String: PlanDay] = [:]
     /// Every session, newest first.
     public var sessions: [PerformedSession]
     /// Sets from the last month, in the order done.
@@ -21,16 +26,20 @@ public struct Book: Sendable {
     public var conflicts: [Conflict]
     /// Each planned effort of the workout in progress swapped since it started, to the activity it started with.
     public var swappedFrom: [String: String]
-    /// The workout in progress changed since it started: a swap, a move, an exercise added or taken out.
-    public var changedSinceStart = false
-    /// The blocks of each session you changed before starting it, as they were planned.
-    public var asPlanned: [String: [Block]] = [:]
+    /// What the plan had for the workout in progress when it started; nil for one outside a plan.
+    public var inPlan: [Block]?
+    /// The notes to pick between that two writers gave an exercise at once, by planned session and planned effort.
+    public var differingNotes: [String: [String: [NoteChoice]]] = [:]
+    /// The planned sessions saved to change before you start them, in no plan.
+    public var drafts: Set<String> = []
     /// The highest heart rate of your workouts in the last year, during a workout; nil with none read.
     public var highestHeartRate: Double?
     /// The last time you did each activity of the session you're in, before it started.
     public var lastTimes: [String: LastTime]
-    /// The equipment where you are; nil until you pick a gym.
-    public var gym: GymEquipment?
+    /// The equipment a gym can have, in groups.
+    public let equipment: [EquipmentGroup]
+    /// The kilograms moved in the working sets of the session you're in.
+    public var lifted = 0.0
     public var health: HealthState
     /// How many records this app couldn't read, such as one holding a number too large for it.
     public var unreadable = 0
@@ -40,7 +49,7 @@ public struct Book: Sendable {
                 settings: [String: JSONValue] = [:], plannedSessions: [PlannedSession] = [],
                 sessions: [PerformedSession] = [], efforts: [PerformedEffort] = [], conflicts: [Conflict] = [],
                 swappedFrom: [String: String] = [:], lastTimes: [String: LastTime] = [:],
-                gym: GymEquipment? = nil, health: HealthState = HealthState()) {
+                equipment: [EquipmentGroup] = [], health: HealthState = HealthState()) {
         self.generation = generation
         self.activities = activities
         self.locations = locations
@@ -53,7 +62,8 @@ public struct Book: Sendable {
         self.conflicts = conflicts
         self.swappedFrom = swappedFrom
         self.lastTimes = lastTimes
-        self.gym = gym
+        let named = activities.compactMap(\.payload.equipment) + locations.compactMap(\.payload.equipment)
+        self.equipment = Self.equipment(equipment, and: Set(named.joined()))
         self.health = health
         byId = Dictionary(activities.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -64,9 +74,6 @@ public struct Book: Sendable {
 
     /// The activity's name, else its id.
     public func name(of id: String) -> String { activity(id)?.name ?? id }
-
-    /// Every load type and piece of kit the activities need, sorted.
-    public var allEquipment: [String] { Set(activities.flatMap(\.needs)).sorted() }
 
     // MARK: Plan
 
@@ -82,9 +89,11 @@ public struct Book: Sendable {
 
     public func workout(_ planned: PlannedSession) -> Workout {
         let live = activeSession?.plannedSessionId == planned.id
-        let swapped = asPlanned[planned.id].map { Self.swapped($0, to: planned.blocks) } ?? (live ? swappedFrom : [:])
-        return Workout(session: planned, running: live, swappedFrom: swapped, logged: logged(for: planned),
-                       library: activities)
+        let day = planDays[planned.id]
+        let before: [Block]? = live ? inPlan : isDone(planned) ? nil : day?.place.flatMap(workout(at:))?.session.blocks
+        let swapped = before.map { Self.swapped($0, to: planned.blocks) } ?? (live ? swappedFrom : [:])
+        return Workout(session: planned, running: live, swappedFrom: swapped, weights: day?.weights ?? [:],
+                       logged: logged(for: planned), library: activities, usualLoadUnit: loadUnit)
     }
 
     private static func swapped(_ before: [Block], to now: [Block]) -> [String: String] {
@@ -96,10 +105,9 @@ public struct Book: Sendable {
         return out
     }
 
-    /// The session isn't what was planned any more, by a change before or after its start.
-    public func changed(_ planned: PlannedSession) -> Bool {
-        if let before = asPlanned[planned.id] { return before != planned.blocks }
-        return activeSession?.plannedSessionId == planned.id && changedSinceStart
+    /// The notes to pick between for a planned effort of a planned session; nil when it has one or none.
+    public func differingNotes(for effortId: String, in planned: String) -> [NoteChoice]? {
+        differingNotes[planned]?[effortId]
     }
 
     /// You finished its workout, so it's no longer a plan to change.
@@ -122,14 +130,23 @@ public struct Book: Sendable {
     /// The first planned session from `today` on that you haven't finished or logged in full.
     public func upNext(today: String) -> PlannedSession? {
         let finished = Set(finishedSessions.compactMap(\.plannedSessionId))
-        return plannedSessions.first { $0.day >= today && !finished.contains($0.id) && workout($0).next != nil }
+        return plannedSessions.first {
+            $0.day >= today && $0.isOn && !finished.contains($0.id) && !isUnplanned($0) && workout($0).next != nil
+        }
     }
 
-    /// "Done as planned" for a slot, starting from the round before and the last time you did it here.
+    /// "Done as planned" for a slot, with the weight it asks for.
     public func asPlanned(_ slot: Slot, in workout: Workout) -> Metrics {
         let last = lastTime(slot.activityId)
-        return Prefill.asPlanned(slot, previous: workout.previous(slot), lastTime: last.elsewhere ? nil : last.sets.last,
+        return Prefill.asPlanned(slot, next: workout.weights[slot.effort.id], previous: workout.previous(slot),
+                                 lastTime: last.elsewhere ? nil : last.sets.last,
                                  atAnotherGym: plannedElsewhere(workout.session))
+    }
+
+    /// The unit you last lifted in, else the one your region uses.
+    public var loadUnit: String {
+        efforts.last { $0.payload.metrics?["load"]?.unit != nil }?.payload.metrics?["load"]?.unit
+            ?? (Locale.current.measurementSystem == .us ? "[lb_av]" : "kg")
     }
 
     public func lastTime(_ activityId: String) -> LastTime { lastTimes[activityId] ?? LastTime() }
@@ -142,25 +159,19 @@ public struct Book: Sendable {
     /// Sessions you finished, newest first.
     public var finishedSessions: [PerformedSession] { sessions.filter { $0.endedAt != nil } }
 
+    /// How many sessions you'd started before `session`.
+    public func place(of session: PerformedSession) -> Int {
+        let start = Timestamp.micros(session.startedAt) ?? 0
+        return sessions.filter { (Timestamp.micros($0.startedAt) ?? 0) < start }.count
+    }
+
     public func efforts(inSession id: String) -> [PerformedEffort] {
         efforts.filter { $0.sessionId == id }
     }
 
-    /// The session's sets outside the plan.
-    public func extras(inSession id: String) -> [PerformedEffort] {
-        efforts(inSession: id).filter { $0.plannedEffortId == nil }
-    }
-
-    /// Working sets per muscle from `since` on: one for each muscle a set mainly works and a half for each it helps.
-    public func setsPerMuscle(since: Date) -> [String: Double] {
-        var out: [String: Double] = [:]
-        for effort in efforts where effort.isWorkingSet {
-            guard (Timestamp.date(effort.performedAt) ?? .distantPast) >= since,
-                  let targets = activity(effort.activityId)?.targets else { continue }
-            for muscle in targets.main ?? [] { out[muscle, default: 0] += 1 }
-            for muscle in targets.synergists ?? [] { out[muscle, default: 0] += 0.5 }
-        }
-        return out
+    /// What the workout in progress comes to so far.
+    public func recap(_ workout: Workout) -> Recap {
+        workout.recap(activeSession.map { efforts(inSession: $0.id) } ?? [], lifted: lifted, lastTimes: lastTimes)
     }
 
     // MARK: Where you train
@@ -168,6 +179,9 @@ public struct Book: Sendable {
     public func location(_ id: String?) -> Location? {
         id.flatMap { id in locations.first { $0.id == id } }
     }
+
+    /// What you asked to be called.
+    public var displayName: String? { settings[SettingId.displayName.rawValue]?.string }
 
     /// The last place you picked, while it is still one of your locations.
     public var pickedLocationId: String? {
@@ -188,36 +202,13 @@ public struct Book: Sendable {
 
 }
 
-/// The equipment at a gym, as `equipment list` counts it from what you said and the exercises planned or done there.
-public struct GymEquipment: Decodable, Equatable, Sendable {
-    /// What counts as there; nil means nothing is known, so everything counts.
-    public var equipment: [String]?
-    public var inferred: [Inferred]
-    public var lacks: [String]
-
-    public struct Inferred: Decodable, Equatable, Sendable {
-        public var equipment: String
-        public var activities: [String]
-    }
-
-    public func has(_ item: String) -> Bool { equipment?.contains(item) ?? true }
-
-    /// It counts because an exercise there needs it.
-    public func inferred(_ item: String) -> Bool { inferred.contains { $0.equipment == item } }
-
-    /// Every item to show: what the activities need, and what the gym has or lacks.
-    public func items(_ book: Book) -> [String] {
-        Set(book.allEquipment).union(equipment ?? []).union(lacks).sorted()
-    }
-}
-
 extension Book {
-    /// The other cardio activities, by name, with the equipment each needs that this gym lacks.
+    /// The other cardio activities, by name, with the equipment each needs that this gym doesn't have.
     public func cardioSwaps(for activityId: String) -> [Alternative] {
         activities.filter { $0.isCardio && $0.id != activityId }
             .sorted { $0.name < $1.name }
             .map { a in
-                Alternative(id: a.id, name: a.name, targets: nil, missingEquipment: a.needs.filter { !(gym?.has($0) ?? true) })
+                Alternative(id: a.id, name: a.name, targets: nil, missingEquipment: missing(for: a))
             }
     }
 }
@@ -227,7 +218,7 @@ public struct Alternative: Decodable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var targets: Targets?
-    /// Equipment it needs that you said you don't have.
+    /// The equipment it needs that this gym doesn't have.
     public var missingEquipment: [String]
 
     enum CodingKeys: String, CodingKey {

@@ -1,6 +1,9 @@
 {
   "name": "Cable Close-Grip Lat Pulldown",
   "load_type": "cable",
+  "equipment": [
+    "lat_pulldown"
+  ],
   "movement_type": "compound",
   "fatigue": 2,
   "resistance_curve": {

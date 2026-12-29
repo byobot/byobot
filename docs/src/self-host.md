@@ -72,13 +72,15 @@ alias byobot-server='sudo -u byobot BYOBOT_HOME=/var/lib/byobot byobot'
 
 ## Accounts
 
-Make your own account first:
+Make an invite for yourself first:
 
 ```bash
-byobot-server --profile alex account invite
+byobot-server account invite
 ```
 
-If you tried byobot on your computer first, you can move that logbook over. Do it before you open the link. On your computer run `byobot export byobot-export.jsonl` and copy the file to the server. The file holds your whole logbook and the key that protects it. Restore it and then delete both copies:
+It prints a link that works once and for a week. Open it on your iPhone and tap **I have the app**. The app asks for a username and shows your sign-in key. Save the key in your password manager because nobody can get it back for you. Someone without an iPhone joins on the page.
+
+If you tried byobot on your computer first, you can bring that logbook. On your computer run `byobot export byobot-export.jsonl` and copy the file to the server. The file holds your whole logbook and the key that protects it. Restore it and then delete both copies:
 
 ```bash
 sudo install -o byobot -m 0600 byobot-export.jsonl /var/lib/byobot/byobot-export.jsonl
@@ -86,7 +88,9 @@ byobot-server --profile alex restore /var/lib/byobot/byobot-export.jsonl
 sudo rm /var/lib/byobot/byobot-export.jsonl byobot-export.jsonl
 ```
 
-Now open the link. It shows your sign-in key once. Save it in your password manager because nobody can get it back for you. Your logbook is locked from then on. It opens only for you and the apps you let in, so commands such as `byobot-server --profile alex list` stop working.
+Then make the invite with `byobot-server --profile alex account invite`. It comes with that username and logbook.
+
+A logbook is locked once its person joins. It opens only for you and the apps you let in, so commands such as `byobot-server --profile alex list` stop working.
 
 Make the account the server's admin:
 
@@ -94,7 +98,7 @@ Make the account the server's admin:
 byobot-server --profile alex account admin
 ```
 
-Sign in from the iPhone app with `https://byobot.example.com`. Then use Invite someone in the app's Settings to make an account for each person. It gives you a link to send them. They get their sign-in key there and sign in from the app the same way. They add `https://byobot.example.com/mcp` to their agent as a connector. You can't open their logbook and you can't make them a new key. Someone who loses their key makes a new one with **New sign-in key** in the app's Settings on a phone that's still signed in. `byobot-server account list` shows every account. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
+Now you can use **Invite someone** in the app's Settings. It sends a link and the person who opens it picks their own username. It also shows the invites nobody used yet and you can cancel those. `byobot-server account list` shows them too. Everyone adds `https://byobot.example.com/mcp` to their agent as a connector. **Rename server** on the app's Account page or `byobot-server server name "Example home"` gives the server a name. The app then shows everyone the name in place of the address. You can't open their logbook and you can't make them a new key. Someone who loses their key makes a new one with **New sign-in key** in the app's Settings on a phone that's still signed in. `byobot-server --profile alex account remove` deletes one and its logbook. Stop the server first.
 
 A logbook on a server can grow to 1 GiB. A year of data is about 30 MB. A full one can still be read. Phones keep new entries to themselves after that.
 
@@ -108,6 +112,57 @@ sudo systemctl restart byobot
 ```
 
 Each person then connects their own WHOOP with Connect WHOOP in the app's Settings or with a link their agent gets from `connect_whoop`. The server can open a logbook only while its person or one of their apps is connected. It imports from WHOOP then and at most once an hour. An account keeps one WHOOP. To change it disconnect the first in the app's Settings.
+
+## The app's page
+
+An invite's page can offer the iPhone app before anything else. Put the app's address on TestFlight or the App Store in `/etc/byobot/host.env` and restart the server:
+
+```
+BYOBOT_APP_LINK=https://testflight.apple.com/join/example
+```
+
+The button there copies the invite and opens that address. The app finds the invite when it opens for the first time.
+
+If you build the app yourself for your own server it can also open invites by itself and save sign-in keys in the phone's password manager. Name your Apple team and the app's id here. Then set the same domain in the app as [its README](https://github.com/byobot/byobot/tree/main/apps/ios) describes:
+
+```
+BYOBOT_APP_ID=ABCDE12345.com.example.byobot
+```
+
+## Email
+
+Your server can ask people for an email address when they join. Then you can write to all of them. You need this most after a break-in. An address can't sign anyone in or get back a lost key.
+
+You need an account with a mail service that takes messages over SMTP. The service gives you a server name, a username and a password. It also gives you DNS records for your domain so your mail isn't taken for spam.
+
+Make the key that reads the addresses. Run this on your own computer and not on the server:
+
+```bash
+byobot server notice_key
+```
+
+Save the notice key in your password manager. Anyone who has it and your server's files can read every address. The notice lock only seals them, so it can sit on the server. Put it in `/etc/byobot/host.env` with what your mail service gave you:
+
+```
+BYOBOT_MAIL_SERVER=smtp.example.com
+BYOBOT_MAIL_USERNAME=example
+BYOBOT_MAIL_PASSWORD=
+BYOBOT_MAIL_FROM=byobot <hello@byobot.example.com>
+BYOBOT_NOTICE_LOCK=
+```
+
+The server uses port 465. Add another to the name if your service needs it, as in `smtp.example.com:587`. Fill in all five and restart the server. From then on everyone who joins gives an address. A code goes to it once they've joined and they type it in the app to confirm the address. Nobody has to wait for the code to use byobot. Someone who joined earlier can add an address in the app's Settings. To stop asking empty all five.
+
+To write to everyone put the message in a file on the server with the subject on its first line:
+
+```bash
+sudo install -o byobot -m 0600 notice.txt /var/lib/byobot/notice.txt
+sudo systemd-run --pty --wait --quiet -p User=byobot -p EnvironmentFile=/etc/byobot/host.env -E BYOBOT_HOME=/var/lib/byobot byobot server notice /var/lib/byobot/notice.txt
+```
+
+It asks for the notice key and shows the message and who gets it. It sends nothing until you type `send`. Each person gets a message of their own. It then lists anyone it couldn't reach. Add `--profile alex` after `byobot` to write to one person.
+
+Don't type the notice key on a server that someone else got into. Restore a backup on another computer. Make a new password at your mail service because the old one was on the server. Then run `byobot server notice` there with the same settings.
 
 ## Backups
 

@@ -6,12 +6,12 @@ import ByobotKit
 import SwiftUI
 
 struct ConflictView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let conflict: Conflict
 
     var body: some View {
-        List {
+        SettingsPage(title: Self.title(conflict)) {
             ForEach(Array(conflict.versions.enumerated()), id: \.offset) { _, version in
                 Section {
                     if case .object(let fields)? = version.payload {
@@ -33,7 +33,6 @@ struct ConflictView: View {
                 }
             }
         }
-        .navigationTitle(Self.title(conflict))
     }
 
     static func title(_ conflict: Conflict) -> String {
@@ -54,6 +53,7 @@ struct ConflictView: View {
         case .string(let s)?: return s
         case .number(let n)?: return formatNumber(n)
         case .bool(let b)?: return b ? "Yes" : "No"
+        case .array(let items)?: return items.map(text).joined(separator: ", ")
         case let other?:
             let data = (try? JSONEncoder().encode(other)) ?? Data()
             return String(decoding: data, as: UTF8.self)

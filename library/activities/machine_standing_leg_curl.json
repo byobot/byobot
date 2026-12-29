@@ -1,6 +1,12 @@
 {
   "name": "Machine Standing Leg Curl",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "machine",
+  "equipment": [
+    "standing_leg_curl_machine"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

@@ -4,6 +4,7 @@
 #![warn(clippy::panic, clippy::print_stdout, clippy::print_stderr)]
 
 pub mod canonical;
+mod combine;
 pub mod contract;
 pub mod error;
 mod hlc;
@@ -13,10 +14,12 @@ pub(crate) mod key;
 pub mod library;
 mod live;
 mod mappers;
+mod older;
+mod plans;
+mod progress;
 pub mod query;
 pub mod reads;
 mod reducers;
-mod repeat;
 pub mod review;
 #[cfg(test)]
 mod scratch;
@@ -26,5 +29,6 @@ pub mod sync;
 pub mod table;
 pub mod time;
 mod views;
+mod weights;
 mod workouts;
 pub mod writes;

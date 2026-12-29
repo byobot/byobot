@@ -74,7 +74,7 @@ jobs:
     needs: mac_needed
     if: needs.mac_needed.outputs.mac == 'true'
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -107,26 +107,31 @@ jobs:
       - name: ByobotKit tests (against the shared fixtures)
         working-directory: apps/ios/ByobotKit
         run: swift test -Xswiftc -warnings-as-errors
-      - name: The server, with today's session planned
+      - name: The server, with a plan for every day
         run: |
           cargo build --locked -p byobot
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
           export PATH="$PWD/target/debug:$PATH"
           byobot init
-          # Tomorrow too, so a run that crosses midnight still has a session on its today.
-          for n in 0 1; do
-            day=$(date -v+${n}d +%F) next=$(date -v+$((n + 1))d +%F)
-            byobot log planned_session '{"time": {"start": "'"$day"'T00:00:00", "end": "'"$next"'T00:00:00"},
-              "name": "Squat day", "blocks": [{"id": "b1",
-              "efforts": [{"id": "e1", "activity_id": "barbell_back_squat",
-              "metrics": {"reps": {"value": 5}, "load": {"value": 60, "unit": "kg"}}}]}]}'
-          done
+          plan=$(byobot log plan '{"name": "Example plan", "workouts": [{"id": "squats", "name": "Squat day",
+            "days": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], "blocks": [{"id": "b1",
+            "efforts": [{"id": "e1", "activity_id": "barbell_back_squat", "metrics": {"reps": {"value": 5}}}]},
+            {"id": "b2", "efforts": [
+            {"id": "e2", "activity_id": "machine_standing_calf_raise", "metrics": {"reps": {"value": 10}}},
+            {"id": "e3", "activity_id": "machine_standing_calf_raise", "metrics": {"reps": {"value": 8}}},
+            {"id": "e4", "activity_id": "machine_standing_calf_raise", "metrics": {"reps": {"value": 6}}}]}]}]}' \
+            | jq -r '.events[0].record.id')
+          byobot plan follow "$plan"
           # A made-up WHOOP for the app to disconnect. The proxy leads nowhere, so nothing here reaches the real one.
           saved="$BYOBOT_HOME/profiles/example/credentials"
           mkdir -p "$saved"
           echo '{"client_id": "example-client", "client_secret": "example-secret", "access_token": "a1",
             "refresh_token": "r1", "expires_at": 32503680000}' > "$saved/whoop.json"
-          BYOBOT_WHOOP_CLIENT_ID=example-client BYOBOT_WHOOP_CLIENT_SECRET=example-secret ALL_PROXY=http://127.0.0.1:9 \
+          nohup python3 apps/ios/ByobotUITests/postbox.py 8025 "$PWD/target/mail.txt" > target/postbox.log 2>&1 &
+          echo "TEST_RUNNER_BYOBOT_MAIL=$PWD/target/mail.txt" >> "$GITHUB_ENV"
+          BYOBOT_MAIL_SERVER=127.0.0.1:8025 BYOBOT_MAIL_USERNAME=example BYOBOT_MAIL_PASSWORD=example-password \
+            BYOBOT_MAIL_FROM=hello@byobot.example.com BYOBOT_NOTICE_LOCK=$(byobot server notice_key | jq -r .notice_lock) \
+            BYOBOT_WHOOP_CLIENT_ID=example-client BYOBOT_WHOOP_CLIENT_SECRET=example-secret ALL_PROXY=http://127.0.0.1:9 \
             nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
           caddy start --config apps/ios/ByobotUITests/Caddyfile
           until curl -fsS -o /dev/null http://127.0.0.1:8765/; do sleep 1; done
@@ -135,6 +140,9 @@ jobs:
           echo "::add-mask::$key"
           echo "TEST_RUNNER_BYOBOT_KEY=$key" >> "$GITHUB_ENV"
           byobot account admin
+          for invite in GUEST LATER; do
+            echo "TEST_RUNNER_BYOBOT_INVITE_$invite=https://localhost:8443/invite/$(env -u BYOBOT_PROFILE byobot account invite | jq -r '.link | split("/") | last')" >> "$GITHUB_ENV"
+          done
           # Someone whose other phone erases their gym once this one holds it, and who then deletes their account.
           leaver() { byobot --profile leaver "$@"; }
           laptop() { byobot --profile laptop "$@"; }
@@ -177,6 +185,17 @@ jobs:
       - name: Generate the Xcode project
         working-directory: apps/ios
         run: xcodegen generate
+      # The newest Xcode warns of more. The tests stay on the last one whose iOS GitHub's Macs can simulate.
+      - name: The app as it's archived, with no warnings
+        working-directory: apps/ios
+        shell: bash
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+        run: |
+          xcodebuild archive -project Byobot.xcodeproj -scheme Byobot -destination generic/platform=iOS \
+            -derivedDataPath "$RUNNER_TEMP/archive" -archivePath "$RUNNER_TEMP/Byobot" CODE_SIGNING_ALLOWED=NO |
+            tee "$RUNNER_TEMP/archive.log"
+          ! grep "warning:" "$RUNNER_TEMP/archive.log"
       # Before the simulator starts, so the two don't share the Mac's three cores.
       - name: The app and its tests
         working-directory: apps/ios
@@ -192,23 +211,42 @@ jobs:
       - name: A simulator that trusts the server
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b
-          # Password AutoFill off, so iOS never offers to save the test's key while the sign-in waits on it.
-          data="$HOME/Library/Developer/CoreSimulator/Devices/$SIMULATOR/data"
-          for settings in \
-            Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist \
-            Library/UserConfigurationProfiles/EffectiveUserSettings.plist \
-            Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist; do
-            plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$data/$settings"
-          done
           # Push and live logs, which no test uses, take a third of the Mac for as long as the simulator runs.
           for service in apsd diagnosticd; do
             xcrun simctl spawn "$SIMULATOR" launchctl disable "system/com.apple.$service"
           done
           xcrun simctl shutdown "$SIMULATOR"
+          # Password AutoFill off, so iOS never covers the app to offer to save the test's key. A simulator that's running
+          # can write its settings back.
+          data="$HOME/Library/Developer/CoreSimulator/Devices/$SIMULATOR/data"
+          settings=(
+            "$data/Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist"
+            "$data/Library/UserConfigurationProfiles/EffectiveUserSettings.plist"
+            "$data/Library/UserConfigurationProfiles/PublicInfo/PublicEffectiveUserSettings.plist"
+          )
+          for file in "${settings[@]}"; do plutil -replace restrictedBool.allowPasswordAutoFill.value -bool NO "$file"; done
           xcrun simctl bootstatus "$SIMULATOR" -b
+          for file in "${settings[@]}"; do
+            test "$(plutil -extract restrictedBool.allowPasswordAutoFill.value raw "$file")" = false
+          done
           root="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
           until [ -f "$root" ]; do sleep 1; done
           xcrun simctl keychain "$SIMULATOR" add-root-cert "$root"
+          # What a test asks to have set. An app reads Reduce Motion as it starts. iOS 27's simulator never asks whether
+          # an app may paste and takes that for a no, so the answer goes where iOS keeps it.
+          echo "TEST_RUNNER_BYOBOT_SETTING=$PWD/target/setting.txt" >> "$GITHUB_ENV"
+          TCC="$data/Library/TCC/TCC.db" nohup bash -c '
+            motion() { xcrun simctl spawn "$SIMULATOR" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$1"; }
+            paste() { sqlite3 -cmd ".timeout 5000" "$TCC" "INSERT OR REPLACE INTO access (service, client, client_type,
+              auth_value, auth_reason, auth_version, flags)
+              VALUES ('"'kTCCServicePasteboard', 'io.github.byobot.app'"', 0, $1, 4, 2, 0)"; }
+            while sleep 1; do
+              case "$(cat target/setting.txt 2>/dev/null)" in
+                reduce_motion) motion true ;; allow_motion) motion false ;;
+                allow_paste) paste 2 ;; refuse_paste) paste 0 ;;
+                *) continue ;;
+              esac && echo done > target/setting.txt
+            done' > target/setting.log 2>&1 &
           # A simulator that just started keeps every core busy for minutes, and the app stalls if the tests start then.
           until sysctl -n vm.loadavg | awk '{exit $2 > 20}'; do sleep 5; done
       - name: Use the app on the simulator
@@ -229,7 +267,7 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw Info.plist)" = io.github.byobot.app
           plutil -extract NSHealthShareUsageDescription raw Info.plist
           plutil -extract NSHealthUpdateUsageDescription raw Info.plist
-      - name: The server started its copy over from the phone, has all of it and the invited account, and deleted the other
+      - name: The server started its copy over from the phone, has all of it, let the guest join, and deleted the other
         run: |
           grep -q "started a logbook over from a phone" target/host.log
           byobot app list | jq -e '.apps | length == 1 and .[0].access == "sync"'
@@ -238,8 +276,8 @@ jobs:
           agent list '{"kind": "effort"}' | jq -e '.items | any(.planned_effort_id == "e1" and .metrics.reps.value == 3
             and .metrics.load.value == 50 and .activity_id == "barbell_front_squat")'
           agent list '{"kind": "session"}' | jq -e '.items | any(.planned_session_id != null and .ended_at != null)'
-          byobot account list | jq -e '.accounts | any(.account == "guest" and .joined == false)
-            and all(.account != "leaver")'
+          byobot account list | jq -e '(.accounts | any(.account == "sam" and .joined) and all(.account != "leaver"))
+            and (.invites | length) == 1'
           test ! -e "$BYOBOT_HOME/profiles/leaver"
       - name: Screenshots
         if: always()

@@ -1,6 +1,9 @@
 {
   "name": "Hammer Lat Pulldown",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "lat_pulldown"
+  ],
   "movement_type": "compound",
   "fatigue": 2,
   "resistance_curve": {

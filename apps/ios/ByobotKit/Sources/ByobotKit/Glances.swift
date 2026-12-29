@@ -38,7 +38,7 @@ extension Workout {
     }
 
     private func phase(after step: CardioStep, in plan: CardioPlan, from end: Date) -> Glance.Phase? {
-        guard let following = plan.remaining.first(where: { $0.id != step.id }) else { return nil }
+        guard let following = plan.following(step) else { return nil }
         if let rest = step.rest { return phase(Countdown(startedAt: end, seconds: rest), before: following.title) }
         return phase(following, on: CardioClock(slotId: following.id, startedAt: end))
     }
@@ -51,16 +51,17 @@ extension Workout {
     /// A set or a drill to do.
     private func phase(_ slot: Slot) -> Glance.Phase {
         let alike = station(of: slot.id)?.slots
-            .filter { $0.activityId == slot.activityId && $0.isWarmUp == slot.isWarmUp } ?? []
-        let number = (alike.firstIndex { $0.id == slot.id } ?? 0) + 1
+            .filter { $0.activityId == slot.activityId && $0.isWarmup == slot.isWarmup }.sets ?? []
+        let number = (alike.firstIndex { $0.contains { $0.id == slot.id } } ?? 0) + 1
         let planned = slot.effort.metrics ?? [:]
         let detail = [planned["reps"].map { "\($0.display) reps" }, planned["load"]?.display,
-                      planned["reps"] == nil ? planned["duration"]?.display : nil].compactMap { $0 }
+                      planned["reps"] == nil ? planned["duration"]?.display : nil,
+                      slot.side.map { "\($0.rawValue) side" }].compactMap { $0 }
         if let step = cardio(holding: slot.id)?.step(slot.id) {
             return .init(caption: "Next", clock: .name(step.title == step.name ? step.name : "\(step.name), \(step.title)"),
                          detail: step.amount)
         }
-        return .init(caption: slot.isWarmUp ? "Warm-up" : "Set \(number) of \(alike.count)",
+        return .init(caption: slot.isWarmup ? "Warmup" : "Set \(number) of \(alike.count)",
                      clock: .name(name(slot.activityId)), detail: detail.isEmpty ? nil : detail.joined(separator: " · "))
     }
 }

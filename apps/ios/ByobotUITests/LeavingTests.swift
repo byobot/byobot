@@ -17,27 +17,29 @@ final class LeavingTests: XCTestCase {
         driver.launch("fresh")
         try driver.signIn(as: "leaver", key: "BYOBOT_LEAVER_KEY")
         driver.openSettings(timeout: 60)
+        driver.tap("settings.account")
 
-        for _ in 0..<12 where !driver.find("erase.later").waitForExistence(timeout: 5) { driver.tap("settings.sync") }
+        for _ in 0..<12 where !driver.find("erase.later").waitForExistence(timeout: 5) { driver.tap("account.sync") }
         XCTAssertTrue(driver.find("erase.later").exists, "the app asks before it erases the gym")
         driver.shot("50 the server erased a gym")
         driver.tap("erase.later")
+        driver.back(from: "Account")
         driver.scroll(to: "settings.erasing")
         driver.shot("51 the erase waits")
         driver.tap("settings.erasing")
         driver.tap("erase.confirm")
         driver.gone("settings.erasing", timeout: 30)
 
-        driver.tap("settings.delete_account")
+        driver.tap("settings.account")
+        driver.tap("account.delete")
         let typed = driver.find("delete.name")
         XCTAssertTrue(typed.waitForExistence(timeout: 10))
         XCTAssertFalse(driver.find("delete.confirm").isEnabled, "not before the username is typed")
         typed.tap()
         typed.typeText("leaver")
         driver.shot("52 delete account")
-        driver.tap("delete.confirm")
-        driver.showFace()
-        XCTAssertTrue(driver.find("sign_in.address").waitForExistence(timeout: 60), "signed out, with nothing left here")
+        driver.showFace { driver.tap("delete.confirm") }
+        XCTAssertTrue(driver.find("welcome.sign_in").waitForExistence(timeout: 60), "signed out, with nothing left here")
         driver.shot("53 account deleted")
     }
 }

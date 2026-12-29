@@ -1,6 +1,9 @@
 {
   "name": "Hammer Seated Shoulder Press",
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "shoulder_press_machine"
+  ],
   "movement_type": "compound",
   "fatigue": 3,
   "resistance_curve": {

@@ -8,6 +8,10 @@ enum Launch: String {
     case fresh = "-byobot-fresh"
     /// The sample plan and history, in a store of their own.
     case sample = "-byobot-sample"
+    /// The sample history with no plan.
+    case unplanned = "-byobot-sample-unplanned"
+    /// The sample in a workout an agent started with no plan.
+    case started = "-byobot-sample-started"
     /// One record two writers changed, so Settings can settle it.
     case conflict = "-byobot-sample-conflict"
 

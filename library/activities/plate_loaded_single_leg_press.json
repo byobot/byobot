@@ -1,6 +1,12 @@
 {
   "name": "Single Leg Press (Plate-Loaded)",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "plate_loaded_machine",
+  "equipment": [
+    "leg_press"
+  ],
   "movement_type": "compound",
   "fatigue": 3,
   "resistance_curve": {

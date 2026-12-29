@@ -1,5 +1,9 @@
 {
   "name": "Single Leg Dumbbell Calf Raise (With Block)",
+  "tags": [
+    "one_weight",
+    "unilateral"
+  ],
   "load_type": "dumbbell",
   "movement_type": "isolation",
   "fatigue": 1,

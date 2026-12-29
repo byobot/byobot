@@ -31,19 +31,98 @@
     "plate_loaded_machine"
   ],
   "equipment": [
-    "bench",
-    "dip_bars",
-    "elliptical",
-    "exercise_bike",
-    "ez_bar",
-    "pull_up_bar",
-    "rack",
-    "rings",
-    "rower",
-    "smith_machine",
-    "stair_climber",
-    "trap_bar",
-    "treadmill"
+    {
+      "group": "Free weights and cables",
+      "items": [
+        { "id": "barbell", "name": "Barbell" },
+        { "id": "dumbbell", "name": "Dumbbells" },
+        { "id": "kettlebell", "name": "Kettlebells" },
+        { "id": "ez_bar", "name": "EZ bar" },
+        { "id": "trap_bar", "name": "Trap bar" },
+        { "id": "cable", "name": "Cable machine" }
+      ]
+    },
+    {
+      "group": "Racks and benches",
+      "items": [
+        { "id": "rack", "name": "Rack" },
+        { "id": "bench", "name": "Bench" },
+        { "id": "preacher_bench", "name": "Preacher bench" },
+        { "id": "smith_machine", "name": "Smith machine" }
+      ]
+    },
+    {
+      "group": "Leg machines",
+      "items": [
+        { "id": "leg_press", "name": "Leg press" },
+        { "id": "hack_squat_machine", "name": "Hack squat machine" },
+        { "id": "pendulum_squat_machine", "name": "Pendulum squat machine" },
+        { "id": "leg_extension_machine", "name": "Leg extension machine" },
+        { "id": "seated_leg_curl_machine", "name": "Seated leg curl machine" },
+        { "id": "lying_leg_curl_machine", "name": "Lying leg curl machine" },
+        { "id": "standing_leg_curl_machine", "name": "Standing leg curl machine" },
+        { "id": "hip_thrust_machine", "name": "Hip thrust machine" },
+        { "id": "hip_abductor_machine", "name": "Hip abductor machine" },
+        { "id": "hip_adductor_machine", "name": "Hip adductor machine" },
+        { "id": "standing_calf_raise_machine", "name": "Standing calf raise machine" },
+        { "id": "seated_calf_raise_machine", "name": "Seated calf raise machine" },
+        { "id": "calf_extension_machine", "name": "Calf extension machine" }
+      ]
+    },
+    {
+      "group": "Chest and shoulder machines",
+      "items": [
+        { "id": "chest_press_machine", "name": "Chest press machine" },
+        { "id": "incline_chest_press_machine", "name": "Incline chest press machine" },
+        { "id": "decline_chest_press_machine", "name": "Decline chest press machine" },
+        { "id": "pec_deck", "name": "Pec deck" },
+        { "id": "shoulder_press_machine", "name": "Shoulder press machine" },
+        { "id": "lateral_raise_machine", "name": "Lateral raise machine" }
+      ]
+    },
+    {
+      "group": "Back machines",
+      "items": [
+        { "id": "lat_pulldown", "name": "Lat pulldown" },
+        { "id": "row_machine", "name": "Row machine" },
+        { "id": "t_bar_row", "name": "T-bar row" },
+        { "id": "lat_pullover_machine", "name": "Lat pullover machine" },
+        { "id": "assisted_pull_up_machine", "name": "Assisted pull-up and dip machine" }
+      ]
+    },
+    {
+      "group": "Arm and ab machines",
+      "items": [
+        { "id": "preacher_curl_machine", "name": "Preacher curl machine" },
+        { "id": "triceps_extension_machine", "name": "Triceps extension machine" },
+        { "id": "ab_crunch_machine", "name": "Ab crunch machine" }
+      ]
+    },
+    {
+      "group": "Cardio",
+      "items": [
+        { "id": "treadmill", "name": "Treadmill" },
+        { "id": "exercise_bike", "name": "Exercise bike" },
+        { "id": "elliptical", "name": "Elliptical" },
+        { "id": "rower", "name": "Rower" },
+        { "id": "stair_climber", "name": "Stair climber" }
+      ]
+    },
+    {
+      "group": "Bodyweight and small gear",
+      "items": [
+        { "id": "pull_up_bar", "name": "Pull-up bar" },
+        { "id": "dip_bars", "name": "Dip bars" },
+        { "id": "rings", "name": "Rings" },
+        { "id": "captains_chair", "name": "Captain's chair" },
+        { "id": "back_extension_bench", "name": "Back extension bench" },
+        { "id": "glute_ham_bench", "name": "Glute ham bench" },
+        { "id": "sissy_squat_bench", "name": "Sissy squat bench" },
+        { "id": "band", "name": "Bands" },
+        { "id": "ab_wheel", "name": "Ab wheel" },
+        { "id": "plyo_box", "name": "Plyo box" }
+      ]
+    }
   ],
   "movement_types": [
     "compound",

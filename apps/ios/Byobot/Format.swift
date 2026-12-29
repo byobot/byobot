@@ -6,8 +6,8 @@ import ByobotKit
 import Foundation
 
 extension URL {
-    /// A server as people know it: its host.
-    var serverName: String { host() ?? absoluteString }
+    /// A server's address as you type it to sign in.
+    var address: String { String(absoluteString.trimmingPrefix("https://")) }
 }
 
 enum Format {
@@ -17,11 +17,6 @@ enum Format {
         return MetricRegistry.sorted(metrics.keys)
             .map { "\(MetricSpec.label(for: $0)) \(metrics[$0]!.display)" }
             .joined(separator: " · ")
-    }
-
-    /// `3 × Reps 5`: the planned effort, with how many sets when there are several.
-    static func plan(_ exercise: Exercise) -> String {
-        (exercise.total > 1 ? "\(exercise.total) × " : "") + metrics(exercise.effort.metrics)
     }
 
     /// `3 entries`, or `1 entry`.
@@ -58,5 +53,9 @@ enum Format {
     static func ago(_ timestamp: String?) -> String {
         guard let timestamp, let date = Timestamp.date(timestamp) else { return "Never" }
         return date.formatted(.relative(presentation: .named))
+    }
+
+    static func synced(_ timestamp: String?) -> String {
+        timestamp == nil ? "Not synced yet" : "Synced \(ago(timestamp))"
     }
 }

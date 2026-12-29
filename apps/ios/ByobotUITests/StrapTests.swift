@@ -2,7 +2,7 @@
 
 import XCTest
 
-/// A run with a heart rate strap on, in the page and in the summary: feature_map.json's strap flow.
+/// A run with a heart rate strap on, on its page and on the last one: feature_map.json's strap flow.
 final class StrapTests: XCTestCase {
     private var driver: AppDriver!
 
@@ -30,12 +30,13 @@ final class StrapTests: XCTestCase {
 
         driver.tap("cardio.pause")
         driver.tap("cardio.finish")
-        XCTAssertTrue(driver.find("cardio.summary_heading").waitForExistence(timeout: 15))
-        let average = driver.find("cardio.summary_heart_rate")
-        XCTAssertTrue(average.exists)
-        let bpm = (average.value as? String).flatMap(Int.init) ?? 0
-        XCTAssertTrue((148...152).contains(bpm), "\(bpm)")
-        driver.shot("31 summary with heart rate")
-        driver.tap("cardio.summary_done")
+        XCTAssertNotNil(driver.showing("workout.finish"))
+        let totals = driver.find("recap.totals").label
+        let bpm = totals.split(separator: " ").dropLast().last.flatMap { Int($0) } ?? 0
+        XCTAssertTrue(totals.hasSuffix(" bpm") && (148...152).contains(bpm), totals)
+        driver.shot("31 finish page with heart rate")
+        driver.tapShowing("workout.finish")
+        driver.finishAnywayIfAsked()
+        driver.gone("workout.finish")
     }
 }

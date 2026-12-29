@@ -1,6 +1,9 @@
 {
   "name": "Machine 45 Degree Calf Press",
   "load_type": "machine",
+  "equipment": [
+    "leg_press"
+  ],
   "movement_type": "isolation",
   "fatigue": 1,
   "resistance_curve": {

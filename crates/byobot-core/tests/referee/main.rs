@@ -13,6 +13,7 @@ mod scale;
 mod scenarios;
 mod world;
 
+mod combine;
 mod convergence;
 mod crash;
 mod durability;
@@ -22,7 +23,8 @@ mod library;
 mod live;
 mod machine;
 mod model;
-mod repeat;
+mod plans;
+mod progress;
 mod sources;
 mod sync;
 mod synth;

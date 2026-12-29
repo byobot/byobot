@@ -41,7 +41,7 @@ final class WorkoutTests: XCTestCase {
         for move in lower.moves(row: 0, to: 2) {
             order.insert(order.remove(at: try XCTUnwrap(order.firstIndex(of: move.id))), at: move.position - 1)
         }
-        XCTAssertEqual(order, ["b_amrap", "b_warmup", "b_main"], "a squat's warm-up sets move with it")
+        XCTAssertEqual(order, ["b_amrap", "b_warmup", "b_main"], "a squat's warmup sets move with it")
         XCTAssertTrue(lower.moves(row: 0, to: 0).isEmpty)
 
         let blocks = lower.session.blocks.map { [$0.id] }
@@ -50,7 +50,7 @@ final class WorkoutTests: XCTestCase {
         XCTAssertTrue(lower.moves(Array(blocks.prefix(2)), from: 0, to: 1).isEmpty, "every block must be there")
     }
 
-    func testASwapWithoutALoadTakesTheLastOne() throws {
+    func testAnExerciseWithoutALoadTakesTheLastRounds() throws {
         var upper = try session("sess_upper")
         upper.payload.blocks[0].efforts[0].activityId = "lat_pulldown"
         upper.payload.blocks[0].efforts[0].metrics?["load"] = nil
@@ -60,13 +60,42 @@ final class WorkoutTests: XCTestCase {
         XCTAssertEqual(slot.plannedActivityId, "pull_up")
         XCTAssertEqual(workout.exercises.first?.plannedActivityId, "pull_up")
         XCTAssertEqual(Prefill.asPlanned(slot, previous: nil, lastTime: nil), ["reps": .exact(6)])
-        XCTAssertEqual(Prefill.asPlanned(slot, previous: nil, lastTime: ["load": .exact(50, unit: "kg")]),
+        let first = PerformedEffort(id: "p", activityId: "lat_pulldown", performedAt: "2026-11-23T07:40:00Z",
+                                    metrics: ["reps": .exact(6), "load": .exact(50, unit: "kg")])
+        XCTAssertEqual(Prefill.asPlanned(slot, previous: first, lastTime: nil),
                        ["reps": .exact(6), "load": .exact(50, unit: "kg")])
+    }
+
+    func testSwapLeavesOutExercisesAlreadyInTheWorkout() {
+        let workout = Workout(session: .planned([
+            Block(id: "warm", efforts: [PlannedEffort(id: "e_goblet", activityId: "goblet_squat", warmup: true,
+                                                      metrics: ["reps": .exact(10)])]),
+            Block(id: "squat", rounds: 3, efforts: [PlannedEffort(id: "e_squat", activityId: "barbell_back_squat",
+                                                                  metrics: ["reps": .exact(5)])]),
+            Block(id: "lunge", rounds: 3, efforts: [PlannedEffort(id: "e_lunge", activityId: "walking_lunge",
+                                                                  metrics: ["reps": .exact(10)])]),
+        ]))
+        let ranked = ["barbell_back_squat", "goblet_squat", "bulgarian_split_squat", "walking_lunge",
+                      "barbell_front_squat"].map {
+            Alternative(id: $0, name: $0, targets: nil, missingEquipment: [])
+        }
+        XCTAssertEqual(workout.replacements(ranked, swapping: "walking_lunge").map(\.id),
+                       ["bulgarian_split_squat", "barbell_front_squat"])
+        XCTAssertEqual(workout.replacements(ranked, swapping: "walking_lunge", limit: 1).map(\.id),
+                       ["bulgarian_split_squat"])
+
+        let swapped = Workout(session: .planned([
+            Block(id: "squat", efforts: [PlannedEffort(id: "e_squat", activityId: "barbell_front_squat")]),
+            Block(id: "lunge", efforts: [PlannedEffort(id: "e_lunge", activityId: "walking_lunge")]),
+        ]), swappedFrom: ["e_squat": "barbell_back_squat"])
+        XCTAssertEqual(swapped.replacements(ranked, swapping: "barbell_front_squat",
+                                            plannedActivityId: "barbell_back_squat").map(\.id),
+                       ["goblet_squat", "bulgarian_split_squat"])
     }
 
     // MARK: Logged sets
 
-    func testLoggedSetsFillTheirSlotsAndTheSummary() throws {
+    func testLoggedSetsFillTheirSlots() throws {
         let upper = try session("sess_upper")
         let slots = try Fixtures.book().workout(upper).slots
         let extra = PerformedEffort(id: "extra", activityId: "face_pull", performedAt: "2026-11-26T08:30:00Z", session: "s")
@@ -81,13 +110,6 @@ final class WorkoutTests: XCTestCase {
         XCTAssertEqual(workout.next?.id, "e_dip:2")
         XCTAssertEqual(workout.slots[0].logged?.id, "p0")
 
-        let summary = workout.summary(extras: book.extras(inSession: "s"), performed: performed)
-        XCTAssertEqual(summary.rows.map(\.exercise.id), ["e_pullup", "e_dip"])
-        XCTAssertEqual(summary.rows[0].sets.map(\.round), [1, 2])
-        XCTAssertEqual(summary.done, 3)
-        XCTAssertEqual(summary.total, 8)
-        XCTAssertEqual(summary.extras.map(\.id), ["extra"])
-        XCTAssertEqual(summary.duration, 45 * 60)
         XCTAssertEqual(book.efforts(inSession: "s").map(\.id), ["p0", "p1", "p2", "extra", "other"], "in the order done")
     }
 
@@ -148,6 +170,18 @@ final class WorkoutTests: XCTestCase {
         XCTAssertEqual(another.asPlanned(squat, in: another.workout(lower))["load"], .exact(100, unit: "kg"))
     }
 
+    func testASetAsksForItsOwnRepsAndWeightFromLastTime() throws {
+        let effort = PlannedEffort(id: "e", activityId: "barbell_back_squat",
+                                   metrics: ["reps": Measure(min: 5, max: 8), "load": .exact(185, unit: "[lb_av]")])
+        let sets: [Metrics] = [8, 7].map { ["reps": .exact($0), "load": .exact(185, unit: "[lb_av]")] }
+        let next = NextWeight(why: "more_reps", sets: sets, last: LastTime(sets: sets, date: "2026-11-23"))
+        let workout = Workout(session: .planned([Block(id: "b", rounds: 3, efforts: [effort])]), weights: ["e": next])
+        let reps = workout.slots.map { Prefill.asPlanned($0, next: next, previous: nil, lastTime: nil)["reps"] }
+        XCTAssertEqual(reps, [.exact(8), .exact(7), .exact(7)], "a set more than last time takes the last one's")
+        XCTAssertFalse(workout.slots.raised(workout.weights))
+        XCTAssertEqual(workout.slots.lastTime(workout.weights), "Nov 23 · 185 lb × 8, 7")
+    }
+
     func testNudges() {
         var metrics: Metrics = ["reps": .exact(5), "load": .exact(100, unit: "kg"), "rpe": .exact(9.5), "tempo": .text("3010")]
         metrics = Nudge.apply(metrics, "reps", -1)
@@ -159,6 +193,7 @@ final class WorkoutTests: XCTestCase {
         XCTAssertEqual(Nudge.apply(["load": .exact(225, unit: "[lb_av]")], "load", 1), ["load": .exact(230, unit: "[lb_av]")])
         XCTAssertEqual(Nudge.apply(["reps": .exact(0)], "reps", -1), ["reps": .exact(0)])
         XCTAssertEqual(Nudge.apply(["duration": .exact(60, unit: "s")], "duration", 1), ["duration": .exact(65, unit: "s")])
+        XCTAssertEqual(Nudge.apply(["load": Measure(unit: "[lb_av]")], "load", 1), ["load": .exact(5, unit: "[lb_av]")], "a first weight")
     }
 
     // MARK: Where you train
@@ -181,8 +216,9 @@ final class WorkoutTests: XCTestCase {
         lower.payload.locationId = "home"
         XCTAssertTrue(book.plannedElsewhere(lower))
 
-        XCTAssertEqual(book.activity("pull_up")?.needs, ["pull_up_bar"], "your own body you always have")
-        XCTAssertEqual(book.allEquipment, ["barbell", "cable", "pull_up_bar", "rack"])
+        book = try Fixtures.book(locations: [Location(id: "home", payload: LocationPayload(name: "Home", equipment: []))],
+                                 settings: settings("home"))
+        XCTAssertEqual(book.missing(for: try XCTUnwrap(book.activity("pull_up"))), ["pull_up_bar"], "your own body you always have")
     }
 
     // MARK: Clocks

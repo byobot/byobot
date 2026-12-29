@@ -450,41 +450,10 @@
             "const": "put"
           },
           "kind_version": {
-            "const": 1
-          },
-          "record": {
-            "properties": {
-              "kind": {
-                "const": "location"
-              }
-            }
-          }
-        },
-        "required": [
-          "kind_version"
-        ],
-        "not": {
-          "required": [
-            "erased_by"
-          ]
-        }
-      },
-      "then": {
-        "properties": {
-          "payload": {
-            "$ref": "records.schema.json#/$defs/location_1"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "op": {
-            "const": "put"
-          },
-          "kind_version": {
-            "const": 2
+            "enum": [
+              1,
+              3
+            ]
           },
           "record": {
             "properties": {
@@ -518,7 +487,75 @@
             "const": "put"
           },
           "kind_version": {
+            "const": 2
+          },
+          "record": {
+            "properties": {
+              "kind": {
+                "const": "location"
+              }
+            }
+          }
+        },
+        "required": [
+          "kind_version"
+        ],
+        "not": {
+          "required": [
+            "erased_by"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "records.schema.json#/$defs/location_2"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "put"
+          },
+          "kind_version": {
             "const": 1
+          },
+          "record": {
+            "properties": {
+              "kind": {
+                "const": "plan"
+              }
+            }
+          }
+        },
+        "required": [
+          "kind_version"
+        ],
+        "not": {
+          "required": [
+            "erased_by"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "records.schema.json#/$defs/plan_1"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "put"
+          },
+          "kind_version": {
+            "const": 2
           },
           "record": {
             "properties": {
@@ -941,6 +978,88 @@
             "properties": {
               "value": {
                 "$ref": "records.schema.json#/$defs/current_location"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "put"
+          },
+          "kind_version": {
+            "const": 1
+          },
+          "record": {
+            "properties": {
+              "kind": {
+                "const": "setting"
+              },
+              "id": {
+                "const": "followed_plans"
+              }
+            }
+          }
+        },
+        "required": [
+          "kind_version"
+        ],
+        "not": {
+          "required": [
+            "erased_by"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "properties": {
+              "value": {
+                "$ref": "records.schema.json#/$defs/followed_plans"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "op": {
+            "const": "put"
+          },
+          "kind_version": {
+            "const": 1
+          },
+          "record": {
+            "properties": {
+              "kind": {
+                "const": "setting"
+              },
+              "id": {
+                "const": "display_name"
+              }
+            }
+          }
+        },
+        "required": [
+          "kind_version"
+        ],
+        "not": {
+          "required": [
+            "erased_by"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "properties": {
+              "value": {
+                "$ref": "records.schema.json#/$defs/display_name"
               }
             }
           }

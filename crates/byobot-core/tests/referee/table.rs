@@ -5,7 +5,7 @@ use byobot_core::query;
 use byobot_core::reads;
 use byobot_core::review::readable_seconds;
 use byobot_core::sources;
-use byobot_core::store::Store;
+use byobot_core::store::{Change, Store};
 use byobot_core::table::{command, command_named, commands};
 use serde_json::{Value, json};
 
@@ -103,6 +103,8 @@ fn names_are_lowercase_and_unique() {
             "exclude",
             "same_as",
             "import activities",
+            "plan follow",
+            "plan stop",
             "equipment change",
             "workout swap",
             "workout change",
@@ -205,11 +207,11 @@ fn a_planned_session_must_name_records_that_exist() {
             "blocks": [{"efforts": [{"activity_id": activity}]}], "links": {"part_of": {"kind": "plan", "id": PLAN}}})
     };
     let why = s.refused("log", json!({"kind": "planned_session", "payload": plan("back_squat")}));
-    assert!(why.contains("the planned session names records that don't exist"), "{why}");
+    assert!(why.contains("the plan names records that don't exist"), "{why}");
     assert!(why.contains("barbell_back_squat") && why.contains("example_gim") && why.contains("\"plan\""), "{why}");
 
     s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
-    let batch = json!([{"kind": "plan", "id": PLAN, "payload": {"name": "Strength", "starts_on": "2026-11-23"}},
+    let batch = json!([{"kind": "plan", "id": PLAN, "payload": {"name": "Strength"}},
         {"kind": "planned_session", "payload": plan("barbell_back_squat")}]);
     let why = s.refused("log", json!({"kind": "batch", "payload": batch}));
     assert!(why.contains("example_gim") && why.contains("example_gym") && !why.contains("\"plan\""), "{why}");
@@ -296,19 +298,6 @@ fn list_refuses_filters_that_dont_fit_and_says_when_cut_short() {
 }
 
 #[test]
-fn list_bounds_a_kind_with_only_a_date_by_that_date() {
-    let mut s = bench();
-    for day in [25, 26, 27] {
-        s.log("plan", None, json!({"name": "Block", "starts_on": format!("2026-11-{day}")}));
-    }
-    let on = |s: &mut Bench, since: &str, until: &str| {
-        s.run("list", json!({"kind": "plan", "since": since, "until": until}))["count"].clone()
-    };
-    assert_eq!(on(&mut s, "2026-11-26", "2026-11-26"), 1, "until takes the day it names");
-    assert_eq!(on(&mut s, "2026-11-25", "2026-11-26T12:00:00-05:00"), 1, "until stops before a timestamp's day");
-}
-
-#[test]
 fn list_bounds_planned_sessions_by_when_they_start() {
     let mut s = bench();
     for day in [25, 26, 27] {
@@ -350,7 +339,7 @@ fn list_activities_by_library_muscle_and_equipment() {
     }
     let brief = s.run("list", json!({"kind": "activity", "detail": "brief", "limit": 1}));
     let keys: Vec<&String> = brief["items"][0].as_object().unwrap().keys().collect();
-    assert!(keys.len() < 8 && keys.iter().any(|k| *k == "id"), "{keys:?}");
+    assert!(keys.len() < 9 && keys.iter().any(|k| *k == "id"), "{keys:?}");
     let full = s.run("list", json!({"kind": "activity", "limit": 1}));
     assert!(full["items"][0].as_object().unwrap().len() > keys.len(), "{full}");
 }
@@ -380,10 +369,9 @@ fn swap_list_uses_the_equipment_where_you_train() {
         Value::Null
     );
     s.log("setting", Some("equipment"), json!({"value": ["dumbbell"]}));
-    assert_eq!(
-        s.run("swap list", json!({"activity": "pull_up_overhand_grip", "location": "home"}))["equipment"],
-        json!(["dumbbell"])
-    );
+    assert_eq!(s.run("swap list", json!({"activity": "pull_up_overhand_grip"}))["equipment"], json!(["dumbbell"]));
+    let home = s.run("swap list", json!({"activity": "pull_up_overhand_grip", "location": "home"}));
+    assert_eq!(home["equipment"], Value::Null, "a location without a list has everything, whatever the setting says");
     assert_eq!(
         s.run("swap list", json!({"activity": "pull_up_overhand_grip", "limit": 2}))["items"].as_array().unwrap().len(),
         2
@@ -393,63 +381,125 @@ fn swap_list_uses_the_equipment_where_you_train() {
     assert!(matches!(nowhere, Err(Error::NotFound(_))));
 }
 
+fn has(list: &Value, item: &str) -> bool {
+    list.as_array().unwrap().contains(&item.into())
+}
+
 #[test]
-fn a_location_has_the_equipment_its_exercises_need() {
+fn a_location_has_everything_until_its_equipment_is_listed() {
     let mut s = bench();
     s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
-    s.log("location", Some("home"), json!({"name": "Home"}));
+    s.log("location", Some("home"), json!({"name": "Home", "equipment": ["bench", "dumbbell"]}));
+    s.log("activity", Some("x.sled_push"), json!({"name": "Sled Push", "equipment": ["sled"]}));
     let listed = |s: &mut Bench, at: &str| s.run("equipment list", json!({"location": at}));
-    assert_eq!(listed(&mut s, "example_gym")["equipment"], Value::Null, "nothing known, so everything counts");
-
-    squat(&mut s, "2026-11-18T18:00:00Z", Some("example_gym"), None, Some(100));
-    let mut skipped = json!({"activity_id": "cable_hammer_curl", "location_id": "example_gym", "status": "skipped",
-        "time": {"start": "2026-11-18T18:10:00Z"}});
-    s.log("effort", None, skipped.take());
-    let planned = json!({"time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"}, "name": "Push",
-        "location_id": "example_gym", "blocks": [{"efforts": [{"activity_id": "barbell_bench_press"},
-        {"activity_id": "dumbbell_lateral_raise"}, {"activity_id": "push_up"}]}]});
-    s.log("planned_session", None, planned.clone());
-    let mut cancelled = planned;
-    cancelled["status"] = "cancelled".into();
-    cancelled["blocks"] = json!([{"efforts": [{"activity_id": "cable_front_raise"}]}]);
-    s.log("planned_session", None, cancelled);
 
     let gym = listed(&mut s, "example_gym");
-    assert_eq!(gym["by_hand"], Value::Null);
-    assert_eq!(gym["equipment"], json!(["barbell", "bench", "dumbbell", "rack"]), "{gym}");
-    let rack = gym["inferred"].as_array().unwrap().iter().find(|i| i["equipment"] == "rack").unwrap();
-    assert_eq!(rack["activities"], json!(["barbell_back_squat", "barbell_bench_press"]));
-    assert_eq!(listed(&mut s, "home")["equipment"], Value::Null, "another location's exercises don't count");
+    assert!(has(&gym["equipment"], "leg_press") && has(&gym["equipment"], "sled"), "{gym}");
+    assert_eq!(gym["missing"], json!([]));
+    for not_kit in ["machine", "plate_loaded_machine", "bodyweight"] {
+        assert!(!has(&gym["equipment"], not_kit), "{not_kit} is how a thing is loaded, not a thing a gym has");
+    }
 
-    s.run("edit", json!({"kind": "location", "id": "example_gym", "patch": {"equipment": ["cable"]}}));
-    let gym = listed(&mut s, "example_gym");
-    assert_eq!(gym["by_hand"], json!(["cable"]));
-    assert_eq!(gym["equipment"], json!(["barbell", "bench", "cable", "dumbbell", "rack"]));
-    let swaps = s.run("swap list", json!({"activity": "barbell_back_squat", "location": "example_gym"}));
-    assert_eq!(swaps["equipment"], gym["equipment"], "swaps rank by the same equipment");
+    let home = listed(&mut s, "home");
+    assert_eq!(home["equipment"], json!(["bench", "dumbbell"]));
+    assert!(has(&home["missing"], "leg_press") && has(&home["missing"], "sled"), "{home}");
 
-    s.run("equipment change", json!({"location": "example_gym", "has": ["band"], "lacks": ["barbell", "cable"]}));
-    let gym = listed(&mut s, "example_gym");
-    assert_eq!((gym["by_hand"].clone(), gym["lacks"].clone()), (json!(["band"]), json!(["barbell", "cable"])));
-    assert_eq!(gym["equipment"], json!(["band", "bench", "dumbbell", "rack"]), "a lack stays off though planned");
-    let swaps = s.run("swap list", json!({"activity": "barbell_back_squat", "location": "example_gym"}));
-    assert_eq!(swaps["equipment"], gym["equipment"]);
-    s.run("equipment change", json!({"location": "example_gym", "has": ["barbell"]}));
-    let gym = listed(&mut s, "example_gym");
-    assert_eq!((gym["by_hand"].clone(), gym["lacks"].clone()), (json!(["band", "barbell"]), json!(["cable"])));
-    let why = s.refused("equipment change", json!({"location": "example_gym", "has": ["band"], "lacks": ["band"]}));
+    squat(&mut s, "2026-11-18T18:00:00Z", Some("home"), None, Some(100));
+    assert_eq!(listed(&mut s, "home")["equipment"], json!(["bench", "dumbbell"]), "an exercise done there adds none");
+    let swaps = s.run("swap list", json!({"activity": "machine_leg_press", "location": "home", "limit": 100}));
+    assert_eq!(swaps["equipment"], json!(["bench", "dumbbell"]));
+    let hack = swaps["items"].as_array().unwrap().iter().find(|i| i["id"] == "hack_squat").unwrap();
+    assert_eq!(hack["missing_equipment"], json!(["hack_squat_machine"]), "it names the machine");
+}
+
+#[test]
+fn equipment_change_adds_to_and_takes_from_what_a_location_has() {
+    let mut s = bench();
+    s.log("location", Some("example_gym"), json!({"name": "Example gym"}));
+    s.log("location", Some("home"), json!({"name": "Home", "equipment": ["bench"]}));
+    let mut change = |at: &str, has: Value, lacks: Value| {
+        s.run("equipment change", json!({"location": at, "has": has, "lacks": lacks}));
+        s.run("equipment list", json!({"location": at}))
+    };
+    assert_eq!(change("home", json!(["dumbbell", "band"]), json!(["bench"]))["equipment"], json!(["band", "dumbbell"]));
+    assert_eq!(change("home", json!([]), json!(["band", "dumbbell"]))["equipment"], json!([]), "it can have nothing");
+    let gym = change("example_gym", json!([]), json!(["pendulum_squat_machine"]));
+    assert_eq!(gym["missing"], json!(["pendulum_squat_machine"]), "all the rest is listed now");
+    let why = s.refused("equipment change", json!({"location": "home", "has": ["band"], "lacks": ["band"]}));
     assert_eq!(why, "band is in both has and lacks");
-
-    s.run("equipment change", json!({"location": "home", "lacks": ["barbell"]}));
-    let home = listed(&mut s, "home")["equipment"].clone();
-    let home: Vec<&str> = home.as_array().unwrap().iter().map(|i| i.as_str().unwrap()).collect();
-    assert!(!home.contains(&"barbell") && home.contains(&"dumbbell"), "everything but what it lacks: {home:?}");
-    s.run("edit", json!({"kind": "location", "id": "home", "patch": {"lacks": null}}));
-
-    s.log("setting", Some("equipment"), json!({"value": ["band"]}));
-    assert_eq!(s.run("equipment list", json!({}))["equipment"], json!(["band"]));
-    assert_eq!(listed(&mut s, "home")["by_hand"], json!(["band"]), "a location without a list uses your default");
     assert!(matches!(s.try_run("equipment list", json!({"location": "nowhere"})), Err(Error::NotFound(_))));
+}
+
+#[test]
+fn equipment_byobot_does_not_know_works_like_the_rest() {
+    let mut s = bench();
+    s.log("location", Some("example_gym"), json!({"name": "Example gym", "equipment": ["bench"]}));
+    s.log("location", Some("home"), json!({"name": "Home", "equipment": ["bench"]}));
+    s.log("location", Some("park"), json!({"name": "Park"}));
+    s.run("equipment change", json!({"location": "example_gym", "has": ["belt_squat"]}));
+    assert!(has(&s.run("equipment list", json!({"location": "home"}))["missing"], "belt_squat"));
+    assert!(has(&s.run("equipment list", json!({"location": "park"}))["equipment"], "belt_squat"));
+
+    let squat = json!({"name": "Belt Squat", "equipment": ["belt_squat"], "targets": {"main": ["quads"]}});
+    s.log("activity", Some("x.belt_squat"), squat);
+    let mut missing = |at: &str| {
+        let swaps = s.run("swap list", json!({"activity": "machine_leg_press", "location": at, "limit": 1000}));
+        let found = swaps["items"].as_array().unwrap().iter().find(|i| i["id"] == "x.belt_squat").unwrap().clone();
+        found["missing_equipment"].clone()
+    };
+    assert_eq!(missing("example_gym"), json!([]));
+    assert_eq!(missing("home"), json!(["belt_squat"]));
+}
+
+#[test]
+fn a_location_from_before_version_3_has_everything_but_what_it_lacks() {
+    let mut s = bench();
+    let me = json!({"kind": "human", "id": "me"});
+    let mut older = |id: &str, version: u64, payload: Value| {
+        let (kind, op) = ("location".into(), "put".into());
+        let change = Change {
+            kind,
+            id: id.into(),
+            op,
+            payload: Some(payload),
+            kind_version: Some(version),
+            ..Change::default()
+        };
+        s.store.write(&me, &[change]).unwrap();
+    };
+    older("home", 1, json!({"name": "Home", "equipment": ["dumbbell"]}));
+    older("example_gym", 2, json!({"name": "Example gym", "equipment": ["cable"], "lacks": ["barbell"]}));
+    older("garage", 1, json!({"name": "Garage", "equipment": ["belt_squat", "bench", "machine"]}));
+    let both = json!(["machine", "plate_loaded_machine"]);
+    older("no_machines", 2, json!({"name": "No machines", "equipment": ["belt_squat"], "lacks": both}));
+    older("no_stacks", 2, json!({"name": "No stacks", "lacks": ["machine"]}));
+    let listed = |s: &mut Bench, at: &str| s.run("equipment list", json!({"location": at}));
+    assert_eq!(listed(&mut s, "home")["missing"], json!([]));
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell", "belt_squat"]));
+    let has =
+        |s: &mut Bench, at: &str, item: &str| listed(s, at)["equipment"].as_array().unwrap().iter().any(|e| e == item);
+    assert_eq!(listed(&mut s, "garage")["missing"], json!([]));
+    assert!(has(&mut s, "garage", "belt_squat"), "one the vocabulary doesn't name is kept");
+    assert!(!has(&mut s, "garage", "machine"), "that was a kind of load, not a machine");
+    for (item, at_no_machines, at_no_stacks) in [
+        ("belt_squat", true, false),
+        ("pec_deck", false, false),
+        ("leg_press", false, true),
+        ("hack_squat_machine", false, true),
+        ("smith_machine", true, true),
+        ("lat_pulldown", true, true),
+        ("bench", true, true),
+    ] {
+        assert_eq!(has(&mut s, "no_machines", item), at_no_machines, "{item} with no machines");
+        assert_eq!(has(&mut s, "no_stacks", item), at_no_stacks, "{item} with plate-loaded ones only");
+    }
+
+    let renamed = s.run("edit", json!({"kind": "location", "id": "example_gym", "patch": {"name": "The gym"}}));
+    let written = s.store.event(renamed["events"][0]["id"].as_str().unwrap()).unwrap().unwrap();
+    assert_eq!(written["kind_version"], 3, "a change to it is written as today's");
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell", "belt_squat"]));
+    s.run("undo", json!({"event_id": renamed["events"][0]["id"]}));
+    assert_eq!(listed(&mut s, "example_gym")["missing"], json!(["barbell", "belt_squat"]));
 }
 
 fn squat(s: &mut Bench, start: &str, location: Option<&str>, session: Option<&str>, load: Option<i64>) {
@@ -510,7 +560,7 @@ fn effort_history_compares_loads_only_at_one_location() {
 }
 
 #[test]
-fn an_assisted_set_keeps_to_its_gym_and_a_warm_up_says_so() {
+fn an_assisted_set_keeps_to_its_gym_and_a_warmup_says_so() {
     let mut s = bench();
     let set = |at: &str, gym: &str, kg: i64, warmup: bool| {
         let mut p = json!({"activity_id": "assisted_pull_up", "location_id": gym, "time": {"start": at},
@@ -589,6 +639,7 @@ fn a_review_shows_what_is_in_the_next_two_weeks_of_sessions() {
     let day = |start: &str, end: &str| {
         json!({"kind": "planned_session", "payload": {"name": "Legs", "time": {"start": start, "end": end}, "blocks": [
             {"rounds": 3, "metrics": {"rest": {"value": 90, "unit": "s"}}, "efforts": [{"activity_id": "goblet_squat",
+                "notes": "Heels down",
                 "metrics": {"reps": {"min": 8, "max": 10}, "load": {"value": 25, "unit": "[lb_av]"}}}]}]}})
     };
     let sessions =
@@ -598,6 +649,7 @@ fn a_review_shows_what_is_in_the_next_two_weeks_of_sessions() {
     let block = &upcoming[0]["blocks"][0];
     assert_eq!((&block["rounds"], &block["metrics"]["rest"]), (&json!(3), &json!("1 min 30 s")));
     assert_eq!(block["efforts"][0]["metrics"], json!({"reps": "8-10", "load": "25 [lb_av]"}));
+    assert_eq!(block["efforts"][0]["notes"], "Heels down");
     assert_eq!(upcoming[1].get("blocks"), None);
 }
 
@@ -644,7 +696,7 @@ fn validate_answers_as_log_would() {
     assert!(matches!(&checked, Err(Error::Conflict(m)) if m == "location example_gym already exists"), "{checked:?}");
     assert_eq!(format!("{checked:?}"), format!("{logged:?}"));
     let checked = s.run("validate", json!({"kind": "planned_session", "document": typo}));
-    assert_eq!(checked["errors"], json!(["the planned session names records that don't exist"]));
+    assert_eq!(checked["errors"], json!(["the plan names records that don't exist"]));
     assert!(checked["details"][0]["did_you_mean"].as_array().unwrap().contains(&json!("barbell_back_squat")));
     let batch = json!([{"kind": "location", "id": "a", "payload": {"name": "A"}},
         {"kind": "location", "id": "b", "payload": {}}]);
@@ -662,7 +714,7 @@ fn validate_answers_as_log_would() {
 #[test]
 fn writes_answer_with_their_events_and_take_back() {
     let mut s = bench();
-    let out = s.log("plan", Some(PLAN), json!({"name": "Strength", "starts_on": "2026-11-23"}));
+    let out = s.log("plan", Some(PLAN), json!({"name": "Strength"}));
     let event = out["events"][0]["id"].as_str().unwrap().to_string();
     s.run("edit", json!({"kind": "plan", "id": PLAN, "patch": {"name": "Power"}}));
     let versions = s.run("versions", json!({"kind": "plan", "id": PLAN}));
@@ -683,7 +735,7 @@ fn erase_says_what_still_links_to_the_record() {
     let mut s = bench();
     let sid = rid(&s.log("session", None, json!({"time": {"start": "2026-11-20T18:00:00Z"}})));
     squat(&mut s, "2026-11-20T18:00:00Z", None, Some(&sid), None);
-    s.log("plan", Some(&sid), json!({"name": "Strength", "starts_on": "2026-11-23"}));
+    s.log("plan", Some(&sid), json!({"name": "Strength"}));
     let legs = json!({"name": "Legs", "time": {"start": "2026-11-25T00:00:00", "end": "2026-11-26T00:00:00"},
         "blocks": [{"efforts": [{"activity_id": "barbell_back_squat"}]}], "links": {"part_of": {"kind": "plan", "id": sid}}});
     s.log("planned_session", None, legs);
@@ -958,10 +1010,10 @@ fn review_summarizes_recent_training() {
     let session = json!({"kind": "session", "id": S1, "payload": {"name": "Pull", "location_id": "example_gym",
         "links": {"answers": {"kind": "planned_session", "id": MON}},
         "time": {"start": "2026-11-16T12:00:00-05:00", "end": "2026-11-16T12:45:00-05:00"}}});
-    let warm_up = json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "warmup": true,
+    let warmup = json!({"kind": "effort", "payload": {"activity_id": "x.barbell_row", "warmup": true,
         "time": {"start": "2026-11-16T11:58:00-05:00"}, "links": {"part_of": {"kind": "session", "id": S1}},
         "metrics": {"reps": {"value": 10}, "load": {"value": 40, "unit": "kg"}}}});
-    s.log("batch", None, Value::Array([session, warm_up].into_iter().chain(sets).collect()));
+    s.log("batch", None, Value::Array([session, warmup].into_iter().chain(sets).collect()));
 
     let out = s.run("review", json!({"weeks": 2, "until": "2026-11-23"}));
     assert_eq!((&out["from"], &out["to"]), (&json!("2026-11-09"), &json!("2026-11-23")));
@@ -1008,15 +1060,12 @@ fn a_write_answers_with_what_it_wrote_to_and_not_the_payload_back() {
 }
 
 #[test]
-fn review_opens_with_the_plans_running_then_and_what_their_notes_say() {
+fn review_opens_with_the_plans_and_what_their_notes_say() {
     let mut s = bench();
-    let over = json!({"name": "Autumn", "starts_on": "2026-09-01", "ends_on": "2026-10-31", "notes": "Over."});
-    let on =
-        json!({"name": "Winter", "goal": "Get stronger.", "starts_on": "2026-11-02", "notes": "No deep knee bends."});
-    s.log("plan", None, over);
-    s.log("plan", Some(PLAN), on.clone());
+    let plan = json!({"name": "Winter", "goal": "Get stronger.", "notes": "No deep knee bends."});
+    s.log("plan", Some(PLAN), plan.clone());
     let out = s.run("review", json!({"weeks": 1, "until": "2026-11-23"}));
-    let mut wanted = on;
+    let mut wanted = plan;
     wanted["id"] = PLAN.into();
     assert_eq!(out["plans"], json!([wanted]));
 }

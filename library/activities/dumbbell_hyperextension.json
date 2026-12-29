@@ -1,6 +1,12 @@
 {
   "name": "Hyperextension (With Dumbbell)",
+  "tags": [
+    "one_weight"
+  ],
   "load_type": "dumbbell",
+  "equipment": [
+    "back_extension_bench"
+  ],
   "movement_type": "isolation",
   "fatigue": 2,
   "resistance_curve": {

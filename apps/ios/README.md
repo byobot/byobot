@@ -28,12 +28,19 @@ DEVELOPMENT_TEAM = ABCDE12345
 BYOBOT_BUNDLE_ID = com.example.byobot
 ```
 
+A build for the people of one byobot server names it there too. The app then signs in to it without asking for an address, saves sign-in keys in the phone's password manager and opens its invites by itself. This needs a paid Apple developer account, and `BYOBOT_APP_ID` in that server's settings:
+
+```
+BYOBOT_SERVER = byobot.example.com
+BYOBOT_ENTITLEMENTS = Support/Hosted.entitlements
+```
+
 HealthKit works with a free or paid Apple developer account. Xcode signs the widget with the same team, under your app id with `.widgets` after it.
 
 ## TestFlight
 
 Build from a commit on main whose iPhone workflow run passed. With a paid account, pick Any iOS Device, then Product > Archive. In the Organizer, Distribute App > App Store Connect uploads it. A build uploaded as TestFlight Internal Only can never go to testers outside your team. `Byobot/PrivacyInfo.xcprivacy` declares what the app sends to your server and the system APIs it and its SQLite use. App Store Connect checks it on upload.
 
-**Look around with sample data**, on Today or in Settings, opens a sample plan and history in a store of its own, for App Review or a first look. Settings has Leave the demo.
+**Look around** on the first screen, or **Look around with sample data** in Settings, opens a sample plan and history in a store of its own, for App Review or a first look. **Leave** at the top of Settings closes it.
 
 `feature_map.json` lists each screen, how to open it and the accessibility identifiers the views share with the UI tests (`Byobot/AccessibilityId.swift`). A debug build also accepts the launch arguments in that file, so a test or an agent can open signed out (`-byobot-fresh`), on the sample (`-byobot-sample`) or on a record two writers changed (`-byobot-sample-conflict`), and can add a made-up heart rate strap (`-byobot-sample-strap`). A release build ignores them.

@@ -1,5 +1,7 @@
-// Your Apple developer team and app id, to run on a phone or upload to TestFlight.
-// Set either in Local.xcconfig beside this file, which git ignores.
+// Your Apple developer team and app id, to run on a phone or upload to TestFlight, and the byobot server that people of
+// this build join, if it has one. Set them in Local.xcconfig beside this file, which git ignores.
 DEVELOPMENT_TEAM =
 BYOBOT_BUNDLE_ID = io.github.byobot.app
+BYOBOT_SERVER =
+BYOBOT_ENTITLEMENTS = Support/Byobot.entitlements
 #include? "Local.xcconfig"

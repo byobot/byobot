@@ -38,6 +38,16 @@ final class FrameClockTests: XCTestCase {
         }
     }
 
+    func testAStoryBeginsAtItsStart() throws {
+        for holds in try sequences() {
+            let start = at(8.17e8 + 0.123)
+            XCTAssertEqual(FrameClock.index(at: start, since: start, holds: holds), 0)
+            let wake = FrameClock.nextBoundary(after: start, since: start, holds: holds)
+            XCTAssertEqual(wake.timeIntervalSince(start), holds[0], accuracy: 0.001)
+            XCTAssertEqual(FrameClock.index(at: wake, since: start, holds: holds), 1)
+        }
+    }
+
     func testWakeDrawsTheFollowingFrame() throws {
         for holds in try sequences() {
             var t = at(0)
@@ -48,6 +58,15 @@ final class FrameClockTests: XCTestCase {
                 XCTAssertEqual(FrameClock.index(at: wake, holds: holds), (shown + 1) % holds.count)
                 t = wake
             }
+        }
+    }
+
+    func testASceneFillsItsCardWithWholePixels() {
+        for (width, scale) in [(335.0, 3.0), (353, 3), (362, 3), (380, 3), (400, 3), (374, 2), (335, 2)] {
+            let cell = SceneGrid.cell(filling: width, scale: scale)
+            XCTAssertEqual(cell * scale, (cell * scale).rounded(), accuracy: 1e-9)
+            XCTAssertGreaterThanOrEqual(cell * Double(SceneGrid.columns), width)
+            XCTAssertGreaterThan(width / cell, 124, "the turtle and what it lifts stay in view")
         }
     }
 }

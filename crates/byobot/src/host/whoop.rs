@@ -282,7 +282,8 @@ mod tests {
     fn host_at(app: bool, reply: impl Fn(&str, &str, &str) -> crate::whoop::tests::Reply + Send + 'static) -> Test {
         let dir = std::env::temp_dir().join(format!("byobot-host-whoop-{}", super::super::accounts::secret().unwrap()));
         let app = app.then(|| App { client_id: "app".into(), client_secret: "secret".into() });
-        let mut host = Host::new(dir.clone(), URL, app).unwrap();
+        let mut host =
+            Host::new(dir.clone(), URL, super::super::Settings { whoop: app, ..Default::default() }).unwrap();
         let w = Arc::new(StandIn::new(reply));
         let at = w.clone();
         host.whoop_at = Box::new(move |place| whoop_at(place, &at));

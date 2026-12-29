@@ -10,7 +10,7 @@ use axum::routing::{get, post};
 use byobot_core::error::Error;
 use serde_json::{Value, json};
 
-use super::accounts::{Access, Caller, Gives, short};
+use super::accounts::{Access, Caller, Gives, short, when};
 use super::routes::{answer, blocking, body_json, refusal};
 use super::{Host, Served};
 use crate::mcp::Reach;
@@ -63,7 +63,8 @@ async fn disconnect_whoop(request: Request) -> Response {
 async fn new_key(request: Request) -> Response {
     from_phone(request, |host, caller, sent| {
         let gives = if sent["fresh"] == true { Gives::Fresh } else { Gives::Again };
-        Ok(super::link(&host.url, &caller.account, host.accounts(|a| a.key_link(caller, gives))?))
+        let (code, expires_at) = host.accounts(|a| a.key_link(caller, gives))?;
+        Ok(json!({"link": format!("{}/invite/{code}", host.url), "expires_at": when(expires_at)}))
     })
     .await
 }

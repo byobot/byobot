@@ -31,7 +31,7 @@ The iPhone app reads body measurements, heart, activity, mobility, vitals, sleep
 byobot comes with a library of exercises. Each one lists the muscles it works and how it's loaded. The app uses that to suggest swaps. Give each of your own exercises an id that starts with `x.`:
 
 ```bash
-byobot import activities '[{"id": "x.cable_fly", "name": "Cable Fly", "load_type": "cable", "movement_type": "isolation", "targets": {"main": ["chest"]}}]'
+byobot import activities '[{"id": "x.cable_fly", "name": "Cable Fly", "load_type": "cable", "movement_type": "isolation", "targets": {"main": ["pecs"]}}]'
 ```
 
 Your version replaces a library exercise for you if you use its id. `byobot schema vocabulary` lists the muscle, load type and equipment names. [The library's README](https://github.com/byobot/byobot/tree/main/library) says how to add an exercise for everyone.

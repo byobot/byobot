@@ -3,19 +3,19 @@
 import ByobotKit
 import SwiftUI
 
-/// A run, a ride or time on a machine as you do it: the step to do now on its own clock, with its targets, and the steps
-/// to come. It guides and keeps time, and shows your heart rate with a strap on: distance and pace come in afterward from
-/// Apple Health and WHOOP.
+/// A run, a ride or time on a machine as you do it, in one list: the steps done, the one to do now on its own clock, with
+/// its targets, and the steps to come. The list follows the step to do now, with the last one done above it, until its end
+/// is on screen; from there that step makes its way down. Scroll anywhere: the list returns when the next step or rest
+/// begins. It shows your heart rate with a strap on; distance and pace come in afterward from Apple Health and WHOOP.
 struct CardioPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     let plan: CardioPlan
-    let now: Date
     let resting: Bool
-    /// The lifts that follow.
+    /// What follows that isn't done.
     let after: [Station]
-    /// On to the next page.
-    let next: () -> Void
+    let swap: (Swapping) -> Void
+    let open: (Station) -> Void
     let finish: () -> Void
 
     /// The step on the clock, else the one the clock would start on.
@@ -25,34 +25,66 @@ struct CardioPage: View {
     var body: some View {
         let clock = onClock == nil ? nil : model.cardioClock
         VStack(spacing: Space.s) {
-            Text(plan.name).font(.title3.bold()).foregroundStyle(Style.text).lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .identifier(.workoutPageTitle)
-            ForEach(plan.finished.suffix(2)) { step in
-                FinishedStepRow(step: step)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            HStack(spacing: Space.m) {
+                EdgeText(plan.name, .style(.title3)).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .identifier(.workoutPageTitle)
+                if let step {
+                    NoteButton(effort: step.slot.effort, name: step.name, plannedId: workout.session.id)
+                    if let part = plan.parts.first(where: { $0.steps.contains(step) }), let swapping = Swapping.cardio(part, in: plan) {
+                        SwapPill(name: step.name) { swap(swapping) }
+                    }
+                }
             }
-            if resting, let rest = model.rest {
-                RestPill(rest: rest, now: now)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            } else if let step {
-                StepCard(step: step, elapsed: clock?.elapsed(at: now) ?? 0, paused: clock?.isPaused ?? false)
-                    .transition(.opacity)
-                HeartRateStrip(average: model.stepHeartRate(at: now),
-                               target: step.slot.effort.metrics?["heart_rate"]?.bounds("heart_rate"),
-                               highest: model.book.highestHeartRate)
-            } else {
-                DoneCard(name: after.isEmpty ? "Plan" : plan.name, elapsed: elapsed)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    steps(clock)
+                        .padding(.bottom, Space.s)
+                        .animation(Motion.change, value: plan.finished.count)
+                        .animation(Motion.change, value: resting)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .onAppear { follow(proxy) }
+                .onChange(of: plan.finished.last?.id) { Task { withAnimation(Motion.change) { follow(proxy) } } }
+                .onChange(of: resting) { Task { withAnimation(Motion.change) { follow(proxy) } } }
             }
-            UpcomingList(steps: resting ? plan.remaining : plan.remaining.filter { $0.id != step?.id },
-                         lifts: after.map { (WorkoutNames.title($0, in: workout), WorkoutNames.meta($0.working, swapped: false)) })
             if !resting { bar(clock).padding(.bottom, Space.s) }
         }
         .padding(.horizontal, Space.page)
         .padding(.top, Space.s)
         .frame(maxHeight: .infinity, alignment: .top)
-        .animation(Motion.change, value: plan.finished.count)
-        .animation(Motion.change, value: resting)
+    }
+
+    /// Scroll to the last step done, or as near as the end of the list allows.
+    private func follow(_ proxy: ScrollViewProxy) {
+        if let last = plan.finished.last { proxy.scrollTo(last.id, anchor: .top) }
+    }
+
+    private func steps(_ clock: CardioClock?) -> some View {
+        VStack(spacing: Space.s) {
+            ForEach(plan.finished) { step in
+                FinishedStepRow(step: step)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if resting, let rest = model.rest {
+                RestPill(rest: rest)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else if let step {
+                TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                    VStack(spacing: Space.s) {
+                        StepCard(step: step, elapsed: clock?.elapsed(at: context.date) ?? 0, paused: clock?.isPaused ?? false)
+                        HeartRateStrip(average: model.stepHeartRate(at: context.date),
+                                       target: step.slot.effort.metrics?["heart_rate"]?.bounds("heart_rate"),
+                                       highest: model.book.highestHeartRate)
+                    }
+                }
+                .transition(.opacity)
+            } else {
+                DoneCard(name: after.isEmpty ? "Plan" : plan.name, elapsed: elapsed)
+            }
+            UpcomingList(steps: resting ? plan.remaining : plan.remaining.filter { $0.id != step?.id })
+        }
     }
 
     @ViewBuilder
@@ -66,13 +98,15 @@ struct CardioPage: View {
                       primary: .init(title: step.endLabel, icon: "forward.end.fill", id: .cardioEnd) {
                           model.endCardioStep()
                       })
-        } else if step != nil {
-            ActionBar(primary: .init(title: "\(plan.finished.isEmpty ? "Start" : "Resume") \(plan.name)", icon: "play.fill",
-                                     id: .cardioStart) { model.startCardio(plan.station) })
-        } else if after.isEmpty {
-            ActionBar(primary: .init(title: "Finish", icon: "checkmark", id: .cardioFinish, run: finish))
+        } else if let step {
+            ActionBar(primary: .init(title: "Start \(step.buttonName)", icon: "play.fill", id: .cardioStart) {
+                model.startCardio(plan.station)
+            })
+        } else if let next = after.first {
+            ActionBar(primary: .init(title: WorkoutNames.button(next, in: workout, timing: nil), icon: "play.fill",
+                                     id: .cardioLifts) { open(next) })
         } else {
-            ActionBar(primary: .init(title: "Start lifts", icon: "play.fill", id: .cardioLifts, run: next))
+            ActionBar(primary: .init(title: "Finish", icon: "checkmark", id: .cardioFinish, run: finish))
         }
     }
 
@@ -178,39 +212,32 @@ private struct FinishedStepRow: View {
     }
 }
 
-/// Every step still to come, with the rest between intervals as a slim line, then the lifts.
+/// Every step still to come, with the rest between intervals as a slim line.
 private struct UpcomingList: View {
     let steps: [CardioStep]
-    let lifts: [(name: String, plan: String)]
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 6) {
-                ForEach(steps) { step in
-                    row(step.title, step.plan)
-                        .identifier(AccessibilityId.child(.cardioUpcoming, step.id))
-                    if let rest = step.rest {
-                        Text("\(CardioFormat.clock(rest)) rest").font(.caption).foregroundStyle(Style.tertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, Space.m)
-                    }
+        VStack(spacing: 6) {
+            ForEach(steps) { step in
+                row(step)
+                    .identifier(AccessibilityId.child(.cardioUpcoming, step.id))
+                if let rest = step.rest {
+                    Text("\(CardioFormat.clock(rest)) rest").font(.caption).foregroundStyle(Style.tertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                ForEach(lifts.indices, id: \.self) { row(lifts[$0].name, lifts[$0].plan) }
             }
-            .padding(.top, Space.xs)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
+        .padding(.top, Space.xs)
     }
 
-    private func row(_ name: String, _ plan: String) -> some View {
+    private func row(_ step: CardioStep) -> some View {
         HStack(spacing: Space.m) {
-            Text(name).font(.subheadline.weight(.medium)).foregroundStyle(Style.text).lineLimit(1)
+            Text(step.title).font(.subheadline.weight(.medium)).foregroundStyle(Style.text).lineLimit(1)
             Spacer(minLength: 0)
-            Text(plan).font(.subheadline).foregroundStyle(Style.secondary).lineLimit(1)
+            Text(step.plan).font(.subheadline).foregroundStyle(Style.secondary).lineLimit(1)
         }
         .padding(.horizontal, Space.m)
         .frame(height: 40)
-        .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).stroke(Style.raised))
+        .outlined(Radius.control)
     }
 }

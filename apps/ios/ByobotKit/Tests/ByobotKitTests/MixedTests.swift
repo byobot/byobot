@@ -28,24 +28,18 @@ final class MixedTests: XCTestCase {
     ])
 
     func workout(_ blocks: [Block], done: [String: [Int]] = [:]) -> Workout {
-        let logged = done.reduce(into: [String: [Int: PerformedEffort]]()) { out, item in
-            for round in item.value {
-                out[item.key, default: [:]][round] = PerformedEffort(
-                    id: "\(item.key)\(round)", activityId: "x", performedAt: "2026-12-22T12:00:00Z", planned: "s",
-                    part: item.key, round: round)
-            }
-        }
-        return Workout(session: .planned(blocks), logged: logged, library: library)
+        return Workout(session: .planned(blocks), logged: Fixtures.logged(done, in: blocks), library: library)
     }
 
     func testARunIsOnePageAmongTheLifts() {
         let first = workout([easy, run, squat, pair])
+        XCTAssertFalse(first.onlyCardio)
         XCTAssertEqual(first.stations.map(\.kind), [.cardio, .exercise, .superset])
         XCTAssertEqual(first.stations[0].blocks.map(\.id), ["b_easy", "b_run"])
-        XCTAssertEqual(first.rows.map(\.id), ["b_easy", "b_run", "b_squat", "b_pair"])
-        XCTAssertEqual(first.rows.map(\.number), [1, 2, 3, 4])
-        XCTAssertEqual(first.rows.map { $0.part?.name }, ["Warm-up", "4 × 2:00", nil, nil])
-        XCTAssertEqual(first.stations[2].activities.map(\.number), [4, 5])
+        XCTAssertEqual(first.rows().map(\.id), ["title/b_easy", "part/b_easy", "part/b_run", "add/b_easy", "b_squat", "b_pair"])
+        XCTAssertEqual(first.rows().map(\.number), [1, nil, nil, nil, 2, 3])
+        XCTAssertEqual(first.rows().map { $0.part?.kind }, [nil, .warmup, .intervals, nil, nil, nil])
+        XCTAssertEqual(first.stations[2].activities.map(\.number), [3, 4])
         XCTAssertEqual(workout([squat, run]).stations.map(\.kind), [.exercise, .cardio])
     }
 
@@ -60,21 +54,54 @@ final class MixedTests: XCTestCase {
 
     func testTheRunMovesWholeAmongTheLiftsUntilItBegins() throws {
         let fresh = workout([easy, run, squat, pair])
-        XCTAssertEqual(try dragged(fresh, 1, 3), ["b_squat", "b_easy", "b_run", "b_pair"])
-        XCTAssertEqual(try dragged(fresh, 3, 0), ["b_pair", "b_easy", "b_run", "b_squat"])
-        XCTAssertEqual(try dragged(fresh, 1, 0), ["b_easy", "b_run", "b_squat", "b_pair"], "within itself it stays")
-        XCTAssertEqual(try dragged(fresh, 1, 3, timing: "e_easy:1"), ["b_easy", "b_run", "b_squat", "b_pair"])
-        XCTAssertEqual(try dragged(workout([easy, run, squat], done: ["e_easy": [1]]), 0, 3), ["b_easy", "b_run", "b_squat"])
+        let planned = fresh.session.blocks.map(\.id)
+        XCTAssertEqual(try dragged(fresh, 0, 5), ["b_squat", "b_easy", "b_run", "b_pair"], "by its title")
+        XCTAssertEqual(try dragged(fresh, 0, 6), ["b_squat", "b_pair", "b_easy", "b_run"])
+        XCTAssertEqual(try dragged(fresh, 5, 0), ["b_pair", "b_easy", "b_run", "b_squat"])
+        XCTAssertEqual(try dragged(fresh, 5, 2), ["b_easy", "b_run", "b_pair", "b_squat"], "dropped in the cardio, it goes after")
+        for to in 1...4 { XCTAssertEqual(try dragged(fresh, 0, to), planned, "dropped in itself, it stays") }
+        XCTAssertEqual(try dragged(fresh, 0, 5, timing: "e_easy:1"), planned)
+        XCTAssertEqual(try dragged(workout([easy, run, squat, pair], done: ["e_easy": [1]]), 0, 5), planned)
     }
 
     func testOnItsOwnARunsPartsMoveButNotAboveOneBegun() throws {
         let cool = Block(id: "b_cool", efforts: [PlannedEffort(id: "e_cool", activityId: "treadmill_run", warmup: true)])
         let fresh = workout([easy, run, cool])
-        XCTAssertEqual(try dragged(fresh, 2, 1), ["b_easy", "b_cool", "b_run"])
+        XCTAssertEqual(try dragged(fresh, 3, 2), ["b_easy", "b_cool", "b_run"])
+        XCTAssertEqual(try dragged(fresh, 1, 4), ["b_run", "b_cool", "b_easy"])
+        XCTAssertEqual(try dragged(workout([easy, run, squat]), 1, 5), ["b_run", "b_easy", "b_squat"], "never out of its cardio")
         let begun = workout([easy, run, cool], done: ["e_easy": [1]])
-        XCTAssertEqual(try dragged(begun, 2, 0), ["b_easy", "b_run", "b_cool"])
-        XCTAssertEqual(try dragged(begun, 0, 3), ["b_easy", "b_run", "b_cool"])
-        XCTAssertEqual(try dragged(begun, 2, 1), ["b_easy", "b_cool", "b_run"])
+        XCTAssertEqual(try dragged(begun, 3, 1), ["b_easy", "b_run", "b_cool"])
+        XCTAssertEqual(try dragged(begun, 1, 4), ["b_easy", "b_run", "b_cool"])
+        XCTAssertEqual(try dragged(begun, 3, 2), ["b_easy", "b_cool", "b_run"])
+    }
+
+    func testSetsDoneBeforeASwapMoveWithTheOnesAfterIt() throws {
+        let lunges = Workout(session: .planned([squat, pair]), logged: Fixtures.logged(["e_squat": [1]], in: [squat], as: "walking_lunge"))
+        XCTAssertEqual(lunges.rows().map(\.id), ["b_squat/walking_lunge", "b_squat", "b_pair"])
+        XCTAssertEqual(try dragged(lunges, 1, 3), ["b_pair", "b_squat"])
+        XCTAssertEqual(try dragged(lunges, 0, 2), ["b_squat", "b_pair"], "dropped between the two, it stays")
+        XCTAssertEqual(try dragged(lunges, 2, 0), ["b_pair", "b_squat"])
+        XCTAssertEqual(lunges.size, "3 exercises · 7 sets")
+    }
+
+    func testThePageIsCountedByTheOverviewsNumbers() {
+        let counts = { (workout: Workout) in workout.stations.map(workout.count) }
+        XCTAssertEqual(counts(workout([easy, run, squat, pair])), ["1/4", "2/4", "3–4/4"])
+        XCTAssertEqual(counts(workout([easy, run, squat])), ["1/2", "2/2"])
+        XCTAssertEqual(counts(workout([easy, run])), [nil], "only cardio")
+        let drills = Block(id: "b_drills", efforts: [PlannedEffort(id: "e_drill", activityId: "push_up", warmup: true)])
+        XCTAssertEqual(counts(workout([drills, squat, pair])), ["0/3", "1/3", "2–3/3"])
+    }
+
+    func testAButtonNamesTheStepItStarts() throws {
+        let cool = Block(id: "b_cool", efforts: [PlannedEffort(id: "e_cool", activityId: "treadmill_run", warmup: true)])
+        let steady = Block(id: "b_steady", efforts: [PlannedEffort(id: "e_steady", activityId: "treadmill_run")])
+        let steps = try XCTUnwrap(workout([easy, run, steady, cool]).cardio.first).steps
+        XCTAssertEqual(steps.map(\.buttonName), ["warmup", "interval 1", "interval 2", "interval 3", "interval 4",
+                                                 "Treadmill Run", "cooldown"])
+        XCTAssertEqual([steps[0], steps[2], steps[5], steps[6]].map(\.endLabel),
+                       ["Skip warmup", "End interval 2", "End run", "Skip cooldown"])
     }
 
     func testAWorkoutIsCountedByWhatIsInIt() {
@@ -95,17 +122,28 @@ final class MixedTests: XCTestCase {
         XCTAssertEqual(steady.progress, "About 20 min")
 
         let mixed = workout([easy, run, squat], done: ["e_easy": [1], "e_run": [1, 2, 3, 4], "e_squat": [1]])
-        XCTAssertEqual(mixed.size, "16 min cardio · 1 exercise · 3 sets")
+        XCTAssertEqual(mixed.size, "16 min cardio · 3 sets")
         XCTAssertEqual(mixed.progress, "4 of 4 intervals · 1 of 3 sets done")
-        let summary = mixed.summary()
-        XCTAssertEqual(summary.rows.map(\.id), ["e_squat"])
-        XCTAssertEqual(summary.cardio.map(\.name), ["Treadmill Run"])
-        XCTAssertEqual([summary.done, summary.total], [1, 3])
     }
 
     func testTheClockStopsForALift() {
         let start = Date(timeIntervalSince1970: 1000)
         XCTAssertNil(workout([squat, run]).cardioUnderWay(startedAt: start, now: start), "the lifts come first")
         XCTAssertNil(workout([run, squat], done: ["e_squat": [1]]).cardioUnderWay(startedAt: start, now: start))
+    }
+
+    func testAMixedWorkoutLeavesTheRunUntilItStarts() {
+        let start = Date(timeIntervalSince1970: 1000)
+        let mixed = workout([run, squat])
+        XCTAssertFalse(mixed.onlyCardio)
+        XCTAssertNil(mixed.cardioUnderWay(startedAt: start, now: start), "lifts follow, so the run waits")
+        XCTAssertNil(mixed.workBegan(clock: nil), "warmup until the run or a set starts")
+        let clock = CardioClock(slotId: "e_run:1", startedAt: start.addingTimeInterval(90))
+        XCTAssertEqual(mixed.workBegan(clock: clock), clock.startedAt)
+        XCTAssertNil(workout([easy, run, squat]).workBegan(clock: CardioClock(slotId: "e_easy:1", startedAt: start)),
+                     "the cardio's own warmup is still warmup")
+        XCTAssertTrue(workout([easy, run]).onlyCardio)
+        XCTAssertEqual(workout([easy, run]).cardioUnderWay(startedAt: start, now: start),
+                       CardioClock(slotId: "e_easy:1", startedAt: start), "only cardio starts its clock at once")
     }
 }

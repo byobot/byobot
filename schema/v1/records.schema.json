@@ -92,7 +92,7 @@
           }
         },
         "load_type": { "$ref": "common.schema.json#/$defs/slug", "description": "How it's loaded, one of library/vocabulary.json's `load_types`: `barbell`, `dumbbell`, `kettlebell`, `cable`, `machine` (a weight stack on a fixed path), `plate_loaded_machine`, `bodyweight` (held or worn weight is its `load`) or `band`." },
-        "equipment": { "description": "Kit it needs besides its load, such as `bench` or `smith_machine`.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
+        "equipment": { "description": "Kit it needs besides its load, such as `bench` or `leg_press`.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
         "movement_type": { "$ref": "common.schema.json#/$defs/slug", "description": "`compound` or `isolation` in the library." },
         "fatigue": { "type": "integer", "minimum": 1, "maximum": 4 },
         "resistance_curve": {
@@ -117,25 +117,40 @@
       "required": ["name"],
       "properties": {
         "name": { "$ref": "common.schema.json#/$defs/name" },
-        "equipment": { "description": "Load types and kit you have here, beside what the exercises planned or done here need. Without it, the `equipment` setting counts.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
-        "lacks": { "description": "Load types and kit you don't have here, even where an exercise planned or done here needs them.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
+        "equipment": { "description": "All the equipment here, named as in library/vocabulary.json where it fits. Without it, everything.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
         "notes": { "$ref": "common.schema.json#/$defs/text" }
       },
       "unevaluatedProperties": false
     },
-    "location_1": {
-      "description": "A location as kind version 1 wrote it, without lacks.",
+    "location_2": {
+      "description": "A location as kind version 2 wrote it. Its `equipment`, like version 1's, only added to what its exercises needed, so it reads as having everything but what it `lacks`.",
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/header" }, { "$ref": "#/$defs/no_header" }],
       "required": ["name"],
       "properties": {
         "name": { "$ref": "common.schema.json#/$defs/name" },
-        "equipment": { "description": "Load types and kit you have here. Without it, the `equipment` setting counts.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
+        "equipment": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
+        "lacks": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/slug" }, "uniqueItems": true },
         "notes": { "$ref": "common.schema.json#/$defs/text" }
       },
       "unevaluatedProperties": false
     },
     "plan": {
+      "description": "What you do in a week, over and over: the workouts and the days they fall on. When you follow it is in the `followed_plans` setting. It holds no weights: those are set week to week.",
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/header" }, { "$ref": "#/$defs/no_header" }],
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "goal": { "$ref": "common.schema.json#/$defs/text" },
+        "workouts": { "description": "In the order the plan shows them.", "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/workout" } },
+        "weights": { "description": "What byobot does with next time's weight: `raise` it once it's earned, or `repeat` last time's.", "enum": ["raise", "repeat"], "default": "raise" },
+        "notes": { "$ref": "common.schema.json#/$defs/text" }
+      },
+      "unevaluatedProperties": false
+    },
+    "plan_1": {
+      "description": "A plan as kind version 1 wrote it, over a span of days and without workouts.",
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/header" }, { "$ref": "#/$defs/no_header" }],
       "required": ["name", "starts_on"],
@@ -157,7 +172,7 @@
         "id": { "$ref": "common.schema.json#/$defs/id" },
         "activity_id": { "$ref": "common.schema.json#/$defs/activity_id" },
         "side": { "$ref": "#/$defs/side" },
-        "warmup": { "const": true, "description": "A warm-up, left out of training totals." },
+        "warmup": { "const": true, "description": "A warmup, left out of training totals." },
         "metrics": { "$ref": "common.schema.json#/$defs/metrics", "description": "Targets." },
         "notes": { "$ref": "common.schema.json#/$defs/text" }
       }
@@ -176,8 +191,23 @@
         "notes": { "$ref": "common.schema.json#/$defs/text" }
       }
     },
+    "weekday": { "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] },
+    "workout": {
+      "description": "One workout of a plan, done on each of its days. One without blocks isn't put on a day yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "days", "blocks"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/id" },
+        "name": { "$ref": "common.schema.json#/$defs/name" },
+        "days": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/weekday" } },
+        "location_id": { "$ref": "common.schema.json#/$defs/slug" },
+        "blocks": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/block" } },
+        "notes": { "$ref": "common.schema.json#/$defs/text" }
+      }
+    },
     "planned_session": {
-      "description": "A session to do. `time` is when: a whole day runs from local midnight to the next, a booked class from its start. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan.",
+      "description": "A session to do. `time` is when: a whole day runs from local midnight to the next, a booked class from its start. It owns its blocks and planned efforts, which are edited with it. `links.part_of` names its plan and, as `part`, the plan's workout it is a day of.",
       "type": "object",
       "allOf": [{ "$ref": "#/$defs/header" }],
       "required": ["time", "name", "blocks"],
@@ -223,7 +253,7 @@
         "activity_id": { "$ref": "common.schema.json#/$defs/activity_id" },
         "round": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Which round of the planned block." },
         "side": { "$ref": "#/$defs/side" },
-        "warmup": { "const": true, "description": "A warm-up, left out of training totals." },
+        "warmup": { "const": true, "description": "A warmup, left out of training totals." },
         "location_id": { "$ref": "common.schema.json#/$defs/slug", "description": "Omit to take the session's." },
         "metrics": { "$ref": "common.schema.json#/$defs/metrics", "description": "What happened." },
         "notes": { "$ref": "common.schema.json#/$defs/text" },
@@ -368,6 +398,27 @@
     "current_location": {
       "description": "Where the next session starts, by location id.",
       "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/slug" }]
+    },
+    "followed_plans": {
+      "description": "The plan you follow from each date until the next one here. An entry without a plan is a break.",
+      "type": "array",
+      "maxItems": 1000,
+      "items": { "$ref": "#/$defs/followed_plan" }
+    },
+    "followed_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from"],
+      "properties": {
+        "from": { "$ref": "common.schema.json#/$defs/date" },
+        "plan_id": { "$ref": "common.schema.json#/$defs/uuid" }
+      }
+    },
+    "display_name": {
+      "description": "What to call you, such as `Sam`.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
     }
   }
 }

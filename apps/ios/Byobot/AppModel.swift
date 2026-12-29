@@ -3,58 +3,70 @@
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
-import AuthenticationServices
 import BackgroundTasks
 import ByobotGlance
 import ByobotKit
 import Foundation
+import Observation
 import SwiftUI
 import UIKit
 
-@MainActor
-final class AppModel: ObservableObject {
+@MainActor @Observable
+final class AppModel {
     /// One for the app and for the Lock Screen's buttons, which can run it with no window open.
     static let shared = AppModel()
 
-    @Published private(set) var book = Book()
-    @Published private(set) var ready = false
+    private(set) var book = Book()
+    private(set) var ready = false
     /// Sample data in a store of its own, such as for App Review.
-    @Published private(set) var demo = false
-    @Published var message: String?
+    private(set) var demo = false
+    var message: String?
     /// The rest between sets, counting down. End it with `endRest`.
-    @Published private(set) var rest: Countdown?
+    private(set) var rest: Countdown?
+    /// The timed warmup drill running down.
+    private(set) var drill: Countdown?
     /// What you typed or nudged for each set not done yet, by slot id.
-    @Published var drafts: [String: Metrics] = [:]
+    var drafts: [String: Metrics] = [:]
     /// Counts each set and drill finished, so the page can cheer it.
-    @Published private(set) var finishes = 0
+    private(set) var finishes = 0
     /// Something just taken out, with the change to take back to bring it back.
-    @Published var undoable: Undoable?
+    var undoable: Undoable?
     /// When the set you do next began: the end of the last rest or set, or when you came to its page if later.
     private var setBegan: Date?
     private var arrived: Date?
     /// An interval block or a hold running on the clock.
-    @Published var clock: RunningClock?
+    var clock: RunningClock?
     /// The cardio step on the clock.
-    @Published private(set) var cardioClock: CardioClock?
+    private(set) var cardioClock: CardioClock?
     private var clockPhase: Int?
     /// Clock slots already sent to be logged, so a tick doesn't log one twice.
     private var clockLogged: Set<String> = []
     /// Apple Health has types byobot reads that you haven't been asked about yet.
-    @Published var healthNeedsAccess = false
+    var healthNeedsAccess = false
     var healthEnabled: Bool { book.health.enabled }
     /// The server you're signed in to.
-    @Published private(set) var server: URL?
+    private(set) var server: URL?
+    /// The name your server was given.
+    private(set) var givenServerName: String?
+    /// What your server is called: the name it was given, or else its host.
+    var serverName: String { givenServerName ?? server?.host() ?? "your server" }
     /// This phone holds your server's logbook, so you can log: true from the first sync after signing in.
-    @Published private(set) var hasLogbook = false
-    @Published private(set) var syncedAt: String?
-    @Published private(set) var syncProblem: String?
+    private(set) var hasLogbook = false
+    private(set) var syncedAt: String?
+    private(set) var syncProblem: String?
+    /// An invite that was opened, for the first screen to take.
+    var opened: Invite?
+    /// The same, while you're signed in: it waits for your yes to sign out first.
+    var openedSignedIn: Invite?
+    /// Someone joining from an invite, until they go on to Today.
+    var joining: Joining?
     /// Your account as your server sees it, read after each sync.
-    @Published private(set) var serverAccount: AccountStatus?
+    private(set) var serverAccount: AccountStatus?
     var syncing: Bool { syncRun != nil }
     /// How much of what this phone holds your server erased, waiting for your yes.
-    @Published private(set) var erasing: UInt64?
+    private(set) var erasing: UInt64?
     /// Ask about it now.
-    @Published var asksToErase = false
+    var asksToErase = false
     /// How much you said yes to, for the next sync.
     private var mayErase: UInt64 = 0
 
@@ -69,7 +81,7 @@ final class AppModel: ObservableObject {
     private var readingHealth = false
     private var opening: Task<Void, Never>?
     private let signedIn: SignedIn
-    @Published private var syncRun: Task<Void, Never>?
+    private var syncRun: Task<Void, Never>?
     private var syncAgain = false
     private var syncSoon: Task<Void, Never>?
     private let origin = Origin(app: "byobot_ios", version: AppModel.version, device: UIDevice.current.name)
@@ -109,11 +121,12 @@ final class AppModel: ObservableObject {
             }
             #endif
             hasLogbook = try await store?.synced() ?? false
+            givenServerName = await store?.prefs.serverName
             if Self.demoExists { demoStore = try await Self.open(Self.demoDirectory, origin: origin) }
             demo = demoStore != nil
             #if DEBUG
             if Launch.requested().contains(.sample), !Launch.requested().contains(.conflict) {
-                await openDemo()
+                await openDemo(planned: !Launch.requested().contains(.unplanned))
             }
             #endif
             await refresh()
@@ -132,8 +145,9 @@ final class AppModel: ObservableObject {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        givenServerName = nil
         hasLogbook = false
-        UserDefaults.standard.removeObject(forKey: "serverAddress")
+        for key in ["serverAddress", Lookback.key] { UserDefaults.standard.removeObject(forKey: key) }
         for name in [Self.directory, Self.demoDirectory] {
             if let dir = Self.url(name) { try? FileManager.default.removeItem(at: dir) }
         }
@@ -171,6 +185,7 @@ final class AppModel: ObservableObject {
         }
         UIApplication.shared.isIdleTimerDisabled = book.activeSession != nil
         strap.follow(book.activeSession != nil)
+        if let planned = book.activeSession?.plannedSessionId { pickUpCardio(in: planned) }
         showOnLockScreen()
     }
 
@@ -202,10 +217,15 @@ final class AppModel: ObservableObject {
         Task { await openDemo() }
     }
 
-    private func openDemo() async {
+    private func openDemo(planned: Bool = true) async {
         do {
             let sample = try await Self.open(Self.demoDirectory, origin: origin)
-            try await sample.run("log", ["kind": "batch", "payload": Demo.records(today: LocalDate.today())])
+            try await sample.run("log", ["kind": "batch", "payload": Demo.records(today: LocalDate.today(), planned: planned)])
+            #if DEBUG
+            if Launch.requested().contains(.started) {
+                try await sample.run("log", ["kind": "batch", "payload": Demo.started()])
+            }
+            #endif
             demoStore = sample
             demo = true
             book = Book()
@@ -283,20 +303,47 @@ final class AppModel: ObservableObject {
 
     // MARK: Your server
 
-    /// Sign in at the server's page in a browser, then sync: this phone takes your server's logbook.
-    func signIn(_ address: String, through browser: (URL) async throws -> URL) async {
-        do {
-            let signIn = try await SignIn.begin(address)
-            let account = try await signIn.finish(try await browser(signIn.page))
-            try await signedIn.signIn(account)
-            server = account.server
-            syncProblem = nil
-            await sync()
-        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-            // you closed the page
-        } catch {
-            syncProblem = error.localizedDescription
+    static let spentInvite = "That invite was used or it ran out. Ask for a new one."
+
+    /// Open the invite a link holds.
+    func open(_ link: URL) {
+        guard let invite = Invite(link.absoluteString), joining == nil else { return }
+        if server != nil {
+            openedSignedIn = invite
+        } else {
+            if demo { leaveDemo() }
+            opened = invite
         }
+    }
+
+    /// What an invite is for, from its server. A link to a new sign-in key goes on in the browser.
+    func look(at invite: Invite) async -> Joining? {
+        do {
+            let standing = try await invite.standing()
+            if standing.isInvite { return Joining(invite, standing, model: self) }
+            await UIApplication.shared.open(invite.link)
+        } catch let refusal as Refusal where refusal.code == "not_found" {
+            message = Self.spentInvite
+        } catch {
+            message = error.localizedDescription
+        }
+        return nil
+    }
+
+    /// Sign in with a username and its sign-in key, then sync: this phone takes your server's logbook.
+    func signIn(_ address: String, as username: String, key: String, replaced: SignIn.Replaced? = nil) async throws {
+        let account = try await SignIn.begin(address).finish(username, key: key, replaced: replaced)
+        try await signedIn.signIn(account)
+        server = account.server
+        UserDefaults.standard.set(account.server.address == Hosted.server ? "" : account.server.address, forKey: "serverAddress")
+        syncProblem = nil
+        await sync()
+    }
+
+    /// Save what to call you. Without a name it's your username.
+    func callMe(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        write { core, _ in try await core.setDisplayName(name.isEmpty ? nil : String(name.prefix(40))) }
     }
 
     /// Sign out and remove this phone's copy of the logbook. Your server keeps its own, so anything still unsent
@@ -315,6 +362,7 @@ final class AppModel: ObservableObject {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        givenServerName = nil
         forgetErases()
         do {
             if let dir = Self.url(Self.directory) { try FileManager.default.removeItem(at: dir) }
@@ -351,7 +399,7 @@ final class AppModel: ObservableObject {
     private func syncOnce() async {
         guard let store, let account = await signedIn.account else { return }
         if let home = await store.prefs.server, home != account.server {
-            syncProblem = "This phone's logbook belongs to \(home.serverName). Sign in there, or sign out first."
+            syncProblem = "This phone's logbook belongs to \(home.address). Sign in there, or sign out first."
             await signedIn.signOut()
             server = nil
             return
@@ -408,11 +456,47 @@ final class AppModel: ObservableObject {
     /// Read your account as your server sees it again, such as after connecting WHOOP.
     func readAccount() async {
         serverAccount = try? await withServer { try await $0.account() }
+        guard let serverAccount else { return }
+        givenServerName = serverAccount.serverName
+        do {
+            try await store?.nameServer(givenServerName)
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
-    /// As your server's admin, make an account `name` for a person: the link that gives them their sign-in key.
-    func invite(_ name: String) async throws -> URL {
-        try await withServer { try await $0.invite(name) }
+    /// As your server's admin, name it. An empty name leaves it known by its address.
+    func renameServer(_ name: String) async {
+        do {
+            try await withServer { try await $0.rename(name) }
+            await readAccount()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// As your server's admin, make an invite to send someone.
+    func invite() async throws -> NewInvite {
+        try await withServer { try await $0.invite() }
+    }
+
+    func invites() async throws -> Invites {
+        try await withServer { try await $0.invites() }
+    }
+
+    func cancelInvite(_ id: String) async throws {
+        try await withServer { try await $0.cancelInvite(id) }
+    }
+
+    /// Have your server send a code to `address`, the account's or a new one.
+    func sendCode(to address: String) async throws {
+        let email = try await withServer { try await $0.sendCode(to: address) }
+        serverAccount?.email = email
+    }
+
+    func confirmEmail(_ code: String) async throws {
+        let email = try await withServer { try await $0.confirmEmail(code) }
+        serverAccount?.email = email
     }
 
     /// A link that connects your WHOOP to your account on your server.
@@ -527,20 +611,46 @@ final class AppModel: ObservableObject {
 
     // MARK: Logging
 
-    func start(_ planned: PlannedSession?, name: String? = nil) {
+    @discardableResult
+    func start(_ planned: PlannedSession) -> Task<Void, Never> {
         write { core, book in
             guard book.activeSession == nil else { return }
-            try await core.start(planned, name: name, in: book)
+            try await core.start(planned, in: book)
         }
     }
 
-    func log(activityId: String, metrics: Metrics, planned: PlannedEffort? = nil, round: Int? = nil, side: Side? = nil,
-             notes: String? = nil) {
-        write { core, book in
-            let answers = planned.flatMap { p in book.activeSession?.plannedSessionId.map { ($0, p.id) } }
-            try await core.log(activityId: activityId, metrics: metrics, planned: answers, round: round,
-                               side: side ?? planned?.side, warmup: planned?.warmup, notes: notes, in: book)
-        }
+    /// Everything you can start.
+    func workouts() async -> Workouts? {
+        try? await core?.workouts(in: book)
+    }
+
+    /// What Today offers with nothing planned.
+    func cards() async -> [StartCard]? {
+        try? await core?.cards(in: book)
+    }
+
+    /// What starting `workout` asks for.
+    func session(for workout: KnownWorkout) async -> PlannedSession? {
+        try? await core?.session(for: workout, in: book)
+    }
+
+    /// `activities` as a workout of your own.
+    func workout(of activities: [String]) async -> PlannedSession? {
+        try? await core?.workout(of: activities, in: book)
+    }
+
+    /// Save a workout in no plan, to change it before you start it. One that's saved stays as it is.
+    func saveDraft(_ workout: PlannedSession) async -> PlannedSession? {
+        guard workout.id.isEmpty else { return workout }
+        guard let draft = try? await core?.saveDraft(workout, in: book) else { return nil }
+        await refresh()
+        return draft
+    }
+
+    /// Take back the workouts you changed but didn't start.
+    func dropDrafts() {
+        guard !book.drafts.isEmpty else { return }
+        write { core, _ in try await core.dropDrafts() }
     }
 
     func edit(_ effort: PerformedEffort, metrics: Metrics, side: Side?, notes: String?, activityId: String? = nil,
@@ -549,10 +659,6 @@ final class AppModel: ObservableObject {
             try await core.edit(effort, metrics: metrics, side: side, notes: notes, activityId: activityId,
                                 performedAt: performedAt)
         }
-    }
-
-    func undo(_ effort: PerformedEffort) {
-        write { core, _ in try await core.undo(effort) }
     }
 
     /// Finish the session you're in; the session as it ended. Changes that can't be kept, as when no session of the same
@@ -585,7 +691,7 @@ final class AppModel: ObservableObject {
     // MARK: Working through a plan
 
     /// Log a planned set, timed from `began`, else from when it became the next one, to `ended`, then start the rest
-    /// that follows it: `rest` seconds if given, where 0 is none, else the slot's own. No rest follows a warm-up or the
+    /// that follows it: `rest` seconds if given, where 0 is none, else the slot's own. No rest follows a warmup or the
     /// workout's last set. With a strap on, it takes the average heart rate.
     func log(_ slot: Slot, metrics: Metrics, notes: String? = nil, in planned: PlannedSession,
              rest seconds: TimeInterval? = nil, began: Date? = nil, ended: Date = Date()) {
@@ -596,11 +702,11 @@ final class AppModel: ObservableObject {
             metrics["heart_rate"] = .exact(Double(average), unit: "/min")
         }
         logSlot(slot, metrics: metrics, notes: notes, startedAt: began, endedAt: ended, in: planned)
-        drafts[slot.id] = nil
+        drafts[slot.draftId] = nil
         finishes += 1
         setBegan = ended
         let more = book.workout(planned).slots.contains { $0.logged == nil && $0.id != slot.id }
-        let seconds = seconds ?? (slot.isWarmUp ? nil : slot.restSeconds)
+        let seconds = seconds ?? (slot.isWarmup ? nil : slot.restSeconds)
         if clock == nil, let seconds, seconds > 0, more {
             rest = Countdown(startedAt: ended, seconds: seconds, after: slot.id)
         }
@@ -650,6 +756,7 @@ final class AppModel: ObservableObject {
     /// The rest, drafts and timers of a workout, gone once it ends.
     private func clearWorkout() {
         rest = nil
+        drill = nil
         drafts = [:]
         undoable = nil
         setBegan = nil
@@ -659,35 +766,67 @@ final class AppModel: ObservableObject {
         stopClock()
     }
 
-    private func change(_ planned: String, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
+    /// Change the workout `id` names, one of a plan's or one day's. One you haven't started or named is named for what's
+    /// in it when that's `renames`.
+    private func change(_ id: String, renames: Bool = false, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
         write { core, book in
-            guard let planned = book.plannedSession(planned) else { return }
-            try await work(core, book.workout(planned))
+            guard let workout = book.workout(id) else { return }
+            try await work(core, workout)
+            if renames { try await core.rename(draft: workout.session, in: book) }
         }
     }
 
     /// Add `activityId` to `planned`: a set in `block`, else an exercise of `rounds` sets. With no targets it takes the
-    /// reps and weight of the last time you did it here.
+    /// reps of the last time you did it here.
     func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
              warmup: Bool = false, rounds: Int? = nil, in planned: String) {
         let location = book.currentLocationId
-        change(planned) { core, workout in
+        change(planned, renames: true) { core, workout in
             var targets = targets
             if targets == nil {
                 let last = try await core.lastTime(activityId, at: location, before: Timestamp.now())
-                targets = last.sets.last?.filter { $0.key == "reps" || ($0.key == "load" && !last.elsewhere) }
+                targets = last.sets.last?.filter { $0.key == "reps" }
             }
             try await core.add(activityId, to: block, at: position, targets: targets, warmup: warmup, rounds: rounds,
                                in: workout)
         }
     }
 
-    /// Take blocks, exercises or sets not done yet out of `planned`, with Undo.
+    /// Add `activityId` to the cardio of the page `station` in `planned`, as a part of `kind`.
+    func addPart(_ kind: CardioPart.Kind, of activityId: String, to station: String, in planned: String) {
+        let location = book.currentLocationId
+        change(planned, renames: true) { core, workout in
+            guard let plan = workout.cardio.first(where: { $0.station.id == station }) else { return }
+            let last = kind == .intervals ? try await core.lastTime(activityId, at: location, before: Timestamp.now()).sets : []
+            let part = workout.newPart(kind, of: activityId, in: plan, last: last)
+            try await core.add(activityId, at: part.position, targets: part.targets, warmup: part.warmup,
+                               rounds: part.rounds, in: workout)
+        }
+    }
+
+    /// Make a part of the cardio in `planned` its warmup, steady, intervals or its cooldown, `shape` long if it was that
+    /// before.
+    func turn(_ part: String, into kind: CardioPart.Kind, shape: CardioShape?, in planned: String) {
+        let location = book.currentLocationId
+        change(planned, renames: true) { core, workout in
+            guard let part = workout.cardio.flatMap(\.parts).first(where: { $0.id == part }) else { return }
+            let last = kind == .intervals && shape == nil
+                ? try await core.lastTime(part.activityId, at: location, before: Timestamp.now()).sets : []
+            let edit = workout.turn(part, into: kind, shape: shape, last: last)
+            for change in edit.changes { try await core.change(change, in: workout) }
+            for move in edit.moves { try await core.move(move.id, to: move.position, in: workout) }
+        }
+    }
+
+    /// Take blocks, exercises or sets not done yet out of `planned`, with Undo. A block keeps the rounds done before a
+    /// swap.
     func remove(_ ids: [String], in planned: String, saying message: String) {
         change(planned) { [weak self] core, workout in
             var events: [String] = []
             for id in ids {
-                let event = try await core.remove(id, in: workout)
+                let done = workout.roundsDone(in: id)
+                let event = done > 0 ? try await core.change(TargetChange(id: id, rounds: done), in: workout)
+                    : try await core.remove(id, in: workout)
                 if let event { events.append(event) }
             }
             await self?.offerUndo(message, events)
@@ -710,6 +849,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Write the note of an exercise in `planned`, with Undo when it's taken out.
+    func note(_ notes: String, on effortId: String, in planned: String) {
+        change(planned) { [weak self] core, workout in
+            let event = try await core.note(notes, on: effortId, in: workout)
+            if notes.isEmpty { await self?.offerUndo("Note removed", [event].compactMap { $0 }) }
+        }
+    }
+
     /// Several moves, one after another, as dragging an exercise over others makes.
     func move(_ moves: [(id: String, position: Int)], in planned: String) {
         change(planned) { core, workout in
@@ -717,10 +864,77 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A step on the clock keeps its time when it's swapped, unless it's now on another machine, which waits for you.
     func swap(_ effortIds: [String], to activityId: String, in planned: String) {
-        change(planned) { core, workout in
+        if let step = cardioStep?.step, effortIds.contains(step.slot.effort.id),
+           book.activity(activityId)?.payload.equipment != book.activity(step.slot.activityId)?.payload.equipment {
+            endRest()
+            cardioClock = nil
+        }
+        change(planned, renames: true) { core, workout in
             let already = workout.session.blocks.flatMap(\.efforts).filter { $0.activityId == activityId }.map(\.id)
             for id in effortIds where !already.contains(id) { try await core.swap(id, to: activityId, in: workout) }
+        }
+    }
+
+    /// Make a plan, followed from today when you follow no other; its id.
+    func addPlan(_ name: String) async -> String? {
+        let id = Box()
+        await write { core, _ in id.value = try await core.addPlan(name: name) }.value
+        return id.value
+    }
+
+    /// Edit a plan, with Undo when there's a `message`.
+    @discardableResult
+    func change(_ plan: Plan, saying message: String? = nil,
+                _ edit: @escaping @Sendable (inout PlanPayload) -> Void) -> Task<Void, Never> {
+        write { [weak self] core, book in
+            guard let now = book.plan(plan.id) else { return }
+            let event = try await core.change(now, edit)
+            if let message { await self?.offerUndo(message, [event].compactMap { $0 }) }
+        }
+    }
+
+    func duplicate(_ plan: Plan, name: String) async -> String? {
+        let id = Box()
+        await write { core, _ in id.value = try await core.duplicate(plan, name: name) }.value
+        return id.value
+    }
+
+    /// Stop following a plan and take it out, with Undo.
+    func remove(_ plan: Plan) {
+        write { [weak self] core, book in
+            let events = try await core.remove(plan, in: book)
+            await self?.offerUndo("\(plan.payload.name) deleted", events)
+        }
+    }
+
+    func follow(_ plan: Plan, from: String, until: String? = nil) {
+        write { core, _ in try await core.follow(plan.id, from: from, until: until) }
+    }
+
+    /// Do a planned day on another date, with Undo.
+    func move(_ day: PlannedSession, to date: String) {
+        write { [weak self] core, _ in
+            let event = try await core.move(day: day.id, to: date)
+            let weekday = LocalDate.date(date)?.formatted(.dateTime.weekday(.wide)) ?? date
+            await self?.offerUndo("\(day.name) moved to \(weekday)", [event].compactMap { $0 })
+        }
+    }
+
+    /// Leave a planned day out this week, with Undo.
+    func skip(_ day: PlannedSession) {
+        write { [weak self] core, _ in
+            let event = try await core.skip(day: day.id)
+            await self?.offerUndo("\(day.name) skipped", [event].compactMap { $0 })
+        }
+    }
+
+    /// Put a planned day back as its plan has it, with Undo.
+    func restore(_ day: PlannedSession) {
+        write { [weak self] core, _ in
+            let event = try await core.restore(day: day.id)
+            await self?.offerUndo("\(day.name) back to your plan", [event].compactMap { $0 })
         }
     }
 
@@ -732,9 +946,15 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Offer Undo for a few seconds, on whichever page you're on by then.
     private func offerUndo(_ message: String, _ events: [String]) {
         guard !events.isEmpty else { return }
-        undoable = Undoable(message: message, eventIds: events)
+        let item = Undoable(message: message, eventIds: events)
+        undoable = item
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if undoable?.id == item.id { withAnimation(Motion.change) { undoable = nil } }
+        }
     }
 
     func undoLast() {
@@ -745,17 +965,27 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func setEquipment(_ item: String, has: Bool) {
-        guard let here = book.location(book.currentLocationId)?.id else { return }
-        write { core, _ in try await core.setEquipment(item, has: has, at: here) }
+    @discardableResult
+    func setEquipment(_ items: Set<String>, has: Bool, at gym: String) -> Task<Void, Never> {
+        write { core, _ in try await core.setEquipment(items, has: has, at: gym) }
     }
 
     func setLocation(_ id: String?) {
         write { core, book in try await core.setLocation(id, in: book) }
     }
 
-    func addLocation(name: String) {
-        write { core, book in try await core.addLocation(name: name, in: book) }
+    func addLocation(name: String, equipment: Set<String>) {
+        write { core, book in try await core.addLocation(name: name, equipment: equipment, in: book) }
+    }
+
+    func renameLocation(_ id: String, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        write { core, _ in try await core.renameLocation(id, to: name) }
+    }
+
+    func removeLocation(_ id: String) {
+        write { core, _ in try await core.removeLocation(id) }
     }
 
     func resolve(_ conflict: Conflict, keeping version: Conflict.Version) {
@@ -766,12 +996,48 @@ final class AppModel: ObservableObject {
     func alternatives(to activityId: String) async -> [Alternative] {
         if book.activity(activityId)?.isCardio == true { return book.cardioSwaps(for: activityId) }
         let location = book.currentLocationId
-        return (try? await core?.alternatives(to: activityId, at: location)) ?? []
+        return (try? await core?.alternatives(to: activityId, at: location, limit: 1000)) ?? []
+    }
+
+    func strength(over lookback: Lookback) async -> StrengthProgress? {
+        await reading { try await $0.strength(over: lookback) }
+    }
+
+    func strength(of activityId: String, over lookback: Lookback) async -> LiftHistory? {
+        await reading { try await $0.strength(of: activityId, over: lookback) }
+    }
+
+    func cardio(over lookback: Lookback) async -> CardioProgress? {
+        await reading { try await $0.cardio(over: lookback) }
+    }
+
+    private func reading<T>(_ read: (Core) async throws -> T) async -> T? {
+        guard let core else { return nil }
+        do {
+            return try await read(core)
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+    }
+
+    func setDistance(_ distance: Double, unit: String, of effortId: String) {
+        write { core, _ in try await core.setDistance(distance, unit: unit, of: effortId) }
     }
 
     /// A session's sets, read when you open it.
     func efforts(in session: PerformedSession) async -> [PerformedEffort] {
         (try? await core?.efforts(in: session)) ?? []
+    }
+
+    /// What a session you finished came to.
+    func recap(of session: PerformedSession) async -> Recap? {
+        try? await core?.recap(of: session, library: book.activities)
+    }
+
+    /// All the weight you've ever lifted, in kilograms.
+    func liftedInAll() async -> Double {
+        (try? await core?.lifted()) ?? 0
     }
 
     /// The cardio under way and its step on the clock.
@@ -874,6 +1140,34 @@ final class AppModel: ObservableObject {
 
     // MARK: Clocks
 
+    func startDrill(_ slot: Slot, seconds: TimeInterval) {
+        arrive()
+        drill = Countdown(startedAt: Date(), seconds: seconds, after: slot.id)
+        Haptics.lift()
+    }
+
+    /// Stop the drill on the clock without logging it.
+    func dropDrill() { drill = nil }
+
+    /// Log the warmup drill `slot` as done, with the seconds it ran when it was on the clock.
+    func finishDrill(_ slot: Slot, in workout: Workout, at now: Date = Date()) {
+        var metrics = drafts[slot.draftId] ?? book.asPlanned(slot, in: workout)
+        if let drill, drill.after == slot.id {
+            metrics["duration"] = .exact(drill.elapsed(at: now).rounded(), unit: "s")
+        }
+        drill = nil
+        withAnimation(Motion.change) { log(slot, metrics: metrics, in: workout.session, ended: now) }
+    }
+
+    private func tickDrill(now: Date) {
+        guard let drill, drill.isDone(at: now) else { return }
+        guard let planned = book.plannedSession(book.activeSession?.plannedSessionId) else { return self.drill = nil }
+        let workout = book.workout(planned)
+        guard let slot = workout.slots.first(where: { $0.id == drill.after && $0.logged == nil }) else { return self.drill = nil }
+        finishDrill(slot, in: workout, at: drill.endsAt)
+        Haptics.restOver()
+    }
+
     func startClock(_ slots: [Slot], for planned: PlannedSession) {
         endRest()
         clock = RunningClock(plannedSessionId: planned.id, slotIds: slots.map(\.id), startedAt: Date())
@@ -895,12 +1189,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Move the timers on: buzz when rest ends or a phase changes, and log clock work once it's done.
+    /// Move the timers on: buzz when rest ends or a phase changes, and log a drill and clock work once done.
     func tick(now: Date = Date()) {
         if let rest, rest.isDone(at: now) {
             endRest(at: rest.endsAt)
             Haptics.restOver()
         }
+        tickDrill(now: now)
         tickCardio(now: now)
         strap.tick(now: now)
         showOnLockScreen()

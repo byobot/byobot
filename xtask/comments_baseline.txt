@@ -1,26 +1,20 @@
 # path count
 # Plain // lines and /* */ lines in Rust and Swift. A count may only fall; record the new count here.
 
-apps/ios/Byobot/AppModel.swift 13
+apps/ios/Byobot/AppModel.swift 12
 apps/ios/Byobot/ByobotApp.swift 3
 apps/ios/Byobot/ConflictView.swift 2
 apps/ios/Byobot/ConnectionsView.swift 2
 apps/ios/Byobot/DeleteAccountView.swift 2
 apps/ios/Byobot/Format.swift 2
 apps/ios/Byobot/Generated/Mascot.swift 3
-apps/ios/Byobot/GymMenu.swift 2
 apps/ios/Byobot/HealthKitReader.swift 2
 apps/ios/Byobot/Keychain.swift 3
-apps/ios/Byobot/LogEffortView.swift 3
 apps/ios/Byobot/RootView.swift 2
-apps/ios/Byobot/SessionView.swift 2
 apps/ios/Byobot/SettingsView.swift 2
 apps/ios/Byobot/Style.swift 3
-apps/ios/Byobot/SummaryView.swift 2
-apps/ios/Byobot/TodayView.swift 2
 apps/ios/Byobot/Turtle.swift 2
 apps/ios/Byobot/TurtleMoves.swift 2
-apps/ios/Byobot/WelcomeView.swift 2
 apps/ios/ByobotKit/Package.swift 3
 apps/ios/ByobotKit/Sources/ByobotKit/Book.swift 7
 apps/ios/ByobotKit/Sources/ByobotKit/Clock.swift 3
@@ -41,7 +35,6 @@ apps/ios/ByobotKit/Sources/ByobotKit/Values.swift 3
 apps/ios/ByobotKit/Sources/ByobotKit/Workout.swift 2
 apps/ios/ByobotKit/Tests/ByobotKitTests/FrameClockTests.swift 1
 apps/ios/ByobotKit/Tests/ByobotKitTests/WorkoutTests.swift 8
-apps/ios/ByobotUITests/AppDriver.swift 1
 apps/ios/ByobotUITests/FirstWorkoutTests.swift 3
 crates/byobot-core/src/contract.rs 3
 crates/byobot-core/src/index.rs 1

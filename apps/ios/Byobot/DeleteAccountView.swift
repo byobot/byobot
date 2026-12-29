@@ -6,14 +6,14 @@ import ByobotKit
 import SwiftUI
 
 struct DeleteAccountView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let account: AccountStatus
     @State private var typed = ""
     @State private var problem: String?
     @State private var deleting = false
 
     var body: some View {
-        Form {
+        SettingsPage(title: "Delete account") {
             Section {
                 TextField(account.account, text: $typed)
                     .textInputAutocapitalization(.never)
@@ -31,14 +31,10 @@ struct DeleteAccountView: View {
                 Text(footer)
             }
         }
-        .navigationTitle("Delete account")
-        .navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden)
-        .background(Style.background)
     }
 
     private var footer: String {
-        "Your logbook is deleted from \(model.server?.serverName ?? "your server") and this phone for good, and every phone and app is signed out. Export your logbook first if you want to keep it. The server's backups keep copies for a while."
+        "Your logbook is deleted from \(model.serverName) and this phone for good, and every phone and app is signed out. Export your logbook first if you want to keep it. The server's backups keep copies for a while."
             + (account.admin ? " Nobody can invite people until the server has a new admin." : "")
     }
 

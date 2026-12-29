@@ -122,13 +122,15 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(places, 0)
     }
 
-    func testALogbookRemembersItsServer() async throws {
+    func testALogbookRemembersItsServerAndItsName() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.com"))
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.settle(on: server)
+        try await core.nameServer("Example home")
         let again = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
-        let kept = await again.prefs.server
-        XCTAssertEqual(kept, server)
+        let kept = await again.prefs
+        XCTAssertEqual(kept.server, server)
+        XCTAssertEqual(kept.serverName, "Example home")
     }
 
     func testACancelledSyncStopsBeforeItsNextExchange() async throws {
@@ -164,15 +166,29 @@ final class SyncTests: XCTestCase {
         } catch {}
     }
 
-    func testASampleConflictKeepsBothNamesOfExampleGym() async throws {
+    func testTheSampleConflictsAreAGymsNamesAndAnExercisesNotes() async throws {
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.sampleConflict()
-        let book = try await core.book()
+        var book = try await core.book()
+        XCTAssertEqual(book.conflicts.count, 1, "two notes aren't one for Settings")
         let conflict = try XCTUnwrap(book.conflicts.first)
         XCTAssertEqual(conflict.kind, "location")
         XCTAssertEqual(conflict.recordId, "example_gym")
         let names = Set(conflict.versions.compactMap { $0.payload?["name"]?.string })
         XCTAssertEqual(names, ["Example Gym North", "Example Gym South"])
+
+        let planned = try XCTUnwrap(book.upNext(today: LocalDate.today()))
+        XCTAssertNotNil(book.differingNotes(for: "squat", in: planned.id), "to pick from before the start")
+        try await core.start(planned, in: book)
+        book = try await core.book()
+        let notes = try XCTUnwrap(book.differingNotes(for: "squat", in: planned.id))
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: notes.map { ($0.by.id, $0.notes) }),
+                       ["me": "Knees out", "example_ai": "Take three seconds on the way down"])
+        let workout = book.workout(try XCTUnwrap(book.plannedSession(planned.id)))
+        _ = try await core.note("Knees out", on: "squat", in: workout)
+        book = try await core.book()
+        XCTAssertNil(book.differingNotes(for: "squat", in: planned.id))
+        XCTAssertEqual(book.plannedSession(planned.id)?.blocks[0].efforts[0].notes, "Knees out")
     }
 
     func testTheExchangeIsAnAuthorizedPostToSync() async throws {
@@ -204,17 +220,42 @@ final class SyncTests: XCTestCase {
         config.protocolClasses = [Stub.self]
         let server = try Server(url: URL(string: "https://example.com")!, session: URLSession(configuration: config)) { "t0k" }
 
-        (Stub.status, Stub.body) = (200, #"{"account":"alex","admin":true,"whoop":"not_connected","sign_in_key_replaced_at":"2026-01-01T00:00:00.000Z"}"#)
+        (Stub.status, Stub.body) = (200, #"{"account":"alex","admin":true,"server_name":"Example home","whoop":"not_connected","sign_in_key_replaced_at":"2026-01-01T00:00:00.000Z"}"#)
         let account = try await server.account()
-        XCTAssertEqual(account, AccountStatus(account: "alex", admin: true, whoop: .notConnected, keyReplacedAt: "2026-01-01T00:00:00.000Z"))
+        XCTAssertEqual(account, AccountStatus(account: "alex", admin: true, whoop: .notConnected, serverName: "Example home", keyReplacedAt: "2026-01-01T00:00:00.000Z"))
         XCTAssertEqual(Stub.last?.httpMethod, "GET")
         XCTAssertEqual(Stub.last?.url?.path, "/account")
 
-        Stub.body = #"{"account":"guest","link":"https://example.com/invite/c1","expires_at":"2026-01-08T00:00:00.000Z"}"#
-        let invite = try await server.invite("guest")
-        XCTAssertEqual(invite, URL(string: "https://example.com/invite/c1"))
+        Stub.body = #"{"id":"a1","link":"https://example.com/invite/c1","expires_at":"2026-01-08T00:00:00.000Z"}"#
+        let invite = try await server.invite()
+        XCTAssertEqual(invite, NewInvite(id: "a1", link: URL(string: "https://example.com/invite/c1")!))
         XCTAssertEqual(Stub.last?.httpMethod, "POST")
         XCTAssertEqual(Stub.last?.url?.path, "/account/invite")
+
+        Stub.body = """
+            {"open":[{"id":"a1","made_at":"2026-01-01T00:00:00.000Z","expires_at":"2026-01-08T00:00:00.000Z","username":null}],
+            "joined":[{"username":"sam","joined_at":"2026-01-02T00:00:00.000Z"}]}
+            """
+        let invites = try await server.invites()
+        XCTAssertEqual(invites.open.map(\.id), ["a1"])
+        XCTAssertEqual(invites.joined.map(\.username), ["sam"])
+        XCTAssertEqual(Stub.last?.url?.path, "/account/invites")
+        try await server.cancelInvite("a1")
+        XCTAssertEqual(Stub.last?.url?.path, "/account/invites/cancel")
+
+        Stub.body = #"{"asked":true,"address":"sam@example.com","confirmed":false}"#
+        let waiting = try await server.sendCode(to: "sam@example.com")
+        XCTAssertEqual(waiting, AccountStatus.Email(asked: true, address: "sam@example.com", confirmed: false))
+        XCTAssertEqual(Stub.last?.url?.path, "/account/email")
+        Stub.body = #"{"asked":true,"address":"sam@example.com","confirmed":true}"#
+        let confirmed = try await server.confirmEmail("407218")
+        XCTAssertTrue(confirmed.confirmed)
+        XCTAssertEqual(Stub.last?.url?.path, "/account/email/confirm")
+
+        Stub.body = #"{"server_name":"Example gym"}"#
+        try await server.rename("Example gym")
+        XCTAssertEqual(Stub.last?.httpMethod, "POST")
+        XCTAssertEqual(Stub.last?.url?.path, "/server/name")
 
         Stub.body = #"{"link":"https://example.com/whoop/connect/c2","expires_at":"2026-01-01T01:00:00.000Z","connected":false}"#
         let whoop = try await server.connectWhoop()
@@ -269,9 +310,9 @@ final class SyncTests: XCTestCase {
         let further = try await core.startOver(on: server, leaving: ahead)
         XCTAssertEqual(further, ahead)
 
-        (Stub.status, Stub.body) = (409, #"{"error":"conflict","message":"guest already has a sign-in key"}"#)
-        await XCTAssertThrows(Refusal(code: "conflict", message: "guest already has a sign-in key")) {
-            _ = try await server.invite("guest")
+        (Stub.status, Stub.body) = (409, #"{"error":"conflict","message":"cancel an invite first"}"#)
+        await XCTAssertThrows(Refusal(code: "conflict", message: "cancel an invite first")) {
+            _ = try await server.invite()
         }
     }
 

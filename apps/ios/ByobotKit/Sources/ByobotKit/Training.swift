@@ -1,4 +1,4 @@
-// Done-as-planned values, +/- nudges, rest and interval clocks, and the session summary.
+// Done-as-planned values, +/- nudges, and rest and interval clocks.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -8,15 +8,19 @@ public enum Prefill {
     /// Targets you read off a sensor rather than do, so "done as planned" doesn't make them up.
     static let measured: Set<String> = ["rest", "heart_rate"]
 
-    /// What "done as planned" logs: an exact target as is, a range's bottom unless the last round already
-    /// fell inside it. A swap with no load target, and a load planned for another gym, take the last round's or
-    /// last time's load here instead.
-    public static func asPlanned(_ slot: Slot, previous: PerformedEffort?, lastTime: Metrics?,
+    /// What "done as planned" logs: what `next` asks of the set, else an exact target as is and a range's bottom unless
+    /// the last round already fell inside it. A load planned for another gym gives way to the last round's or last
+    /// time's here, and an exercise without one takes the last round's.
+    public static func asPlanned(_ slot: Slot, next: NextWeight? = nil, previous: PerformedEffort?, lastTime: Metrics?,
                                  atAnotherGym: Bool = false) -> Metrics {
         let previous = previous?.activityId == slot.activityId ? previous : nil
+        let sets = next?.sets ?? []
+        let asked = (sets.indices.contains(slot.round - 1) ? sets[slot.round - 1] : sets.last) ?? [:]
         var out: Metrics = [:]
         for (name, target) in slot.effort.metrics ?? [:] where !measured.contains(name) {
-            if let last = previous?.metrics?[name], fits(last, target) {
+            if name != "rir", let value = asked[name] {
+                out[name] = value
+            } else if let last = previous?.metrics?[name], fits(last, target) {
                 out[name] = last
             } else if let value = target.value {
                 out[name] = Measure(value: value, unit: target.unit)
@@ -24,9 +28,10 @@ public enum Prefill {
                 out[name] = Measure(value: .number(n), unit: target.unit)
             }
         }
-        let swappedWithoutLoad = slot.plannedActivityId != nil && out["load"] == nil
-        if swappedWithoutLoad || atAnotherGym, let load = previous?.metrics?["load"] ?? lastTime?["load"] {
-            out["load"] = load
+        if atAnotherGym {
+            out["load"] = previous?.metrics?["load"] ?? lastTime?["load"] ?? out["load"]
+        } else if out["load"] == nil {
+            out["load"] = previous?.metrics?["load"]
         }
         return out
     }
@@ -59,9 +64,8 @@ public enum Nudge {
 
     /// One step up (`+1`) or down (`-1`), kept within the metric's bounds.
     public static func apply(_ metrics: Metrics, _ name: String, _ direction: Int) -> Metrics {
-        guard var measure = metrics[name], let n = measure.value?.number, let step = step(name, unit: measure.unit) else {
-            return metrics
-        }
+        guard var measure = metrics[name], let step = step(name, unit: measure.unit) else { return metrics }
+        let n = measure.startingNumber ?? 0
         var next = ((n + Double(direction) * step) * 1000).rounded() / 1000
         next = max(MetricRegistry.spec(name)?.minimum ?? 0, next)
         if MetricRegistry.spec(name)?.exclusiveMinimum == true, next <= 0 { return metrics }
@@ -166,35 +170,5 @@ public struct IntervalClock: Equatable, Sendable {
             if phase.kind == .work, phase.finishesSlot { out.append(phase.slot) }
         }
         return out
-    }
-}
-
-public struct SummaryRow: Identifiable, Equatable, Sendable {
-    public var exercise: Exercise
-    public var sets: [PerformedEffort]
-    public var id: String { exercise.id }
-}
-
-public struct SessionSummary: Equatable, Sendable, Identifiable {
-    public var name: String
-    /// The lifts, with the warm-up's drills.
-    public var rows: [SummaryRow]
-    public var cardio: [CardioSummary]
-    public var extras: [PerformedEffort]
-    public var done: Int
-    public var total: Int
-    public var duration: TimeInterval?
-    public var id: String { (rows.map(\.id) + cardio.map(\.id)).joined(separator: ",") + "\(done)" }
-}
-
-extension Workout {
-    public func summary(extras: [PerformedEffort] = [], performed: PerformedSession? = nil) -> SessionSummary {
-        let runs = cardio.map { CardioSummary(plan: $0) }
-        let lifts = Set(stations.filter { $0.kind != .cardio }.flatMap(\.blocks).map(\.id))
-        let rows = exercises.filter { lifts.contains($0.block.id) }.map { exercise in
-            SummaryRow(exercise: exercise, sets: (logged[exercise.effort.id] ?? [:]).sorted { $0.key < $1.key }.map(\.value))
-        }
-        return SessionSummary(name: session.name, rows: rows, cardio: runs, extras: extras, done: sets.done,
-                              total: sets.total, duration: performed?.duration)
     }
 }

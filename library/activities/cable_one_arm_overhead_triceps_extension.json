@@ -1,5 +1,8 @@
 {
   "name": "Cable One Arm Overhead Triceps Extension",
+  "tags": [
+    "unilateral"
+  ],
   "load_type": "cable",
   "movement_type": "isolation",
   "fatigue": 1,
