@@ -95,7 +95,7 @@ extension Adding {
     private static func item(_ activity: Activity, _ book: Book) -> AddItem {
         let missing = book.missing(for: activity)
         return AddItem(id: activity.id, name: activity.name,
-                             detail: missing.isEmpty ? "" : "Needs " + missing.map(book.equipmentName).joined(separator: ", "),
+                             detail: missing.isEmpty ? "" : book.needs(missing),
                              available: missing.isEmpty || activity.isCardio)
     }
 }

@@ -21,6 +21,17 @@ public struct Equipment: Decodable, Equatable, Hashable, Sendable, Identifiable 
         let word = " machine"
         return name.hasSuffix(word) && !["cable", "smith_machine"].contains(id) ? String(name.dropLast(word.count)) : name
     }
+
+    /// Its name inside a sentence, such as `leg press`, `EZ bar` or `T-bar row`.
+    var inline: String {
+        name.dropFirst().first?.isLowercase == true ? name.prefix(1).lowercased() + name.dropFirst() : name
+    }
+
+    /// One of it, such as `a leg press`, `an EZ bar` or `dumbbells`.
+    var one: String {
+        if name.hasSuffix("s"), !name.hasSuffix("ss") { return inline }
+        return ("AEIOU".contains(name.prefix(1).uppercased()) ? "an " : "a ") + inline
+    }
 }
 
 /// Equipment found together, such as the leg machines, as the core's vocabulary has it.
@@ -87,8 +98,18 @@ extension Book {
         return needs.filter { !here.contains($0) }
     }
 
-    public func equipmentName(_ id: String) -> String {
-        equipment.lazy.flatMap(\.items).first { $0.id == id }?.name ?? id
+    private func named(_ id: String) -> Equipment {
+        equipment.lazy.flatMap(\.items).first { $0.id == id } ?? Equipment(yours: id)
+    }
+
+    /// `Needs leg press, bench`.
+    public func needs(_ missing: [String]) -> String {
+        "Needs " + missing.map { named($0).inline }.joined(separator: ", ")
+    }
+
+    /// `Add a leg press and a bench to Home Gym?`
+    public func addQuestion(_ missing: [String], to gym: Location) -> String {
+        "Add \(missing.map { named($0).one }.joined(separator: " and ")) to \(gym.name)?"
     }
 
     /// The equipment someone typed: what already goes by that name, else a new id; nil when none can be made of it.
