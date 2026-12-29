@@ -153,7 +153,7 @@ impl Source {
 
 /// How a write names what its author had seen of the record.
 enum Prior {
-    /// The current version, or every write held if there is none.
+    /// The current version, with what nobody here can read of a setting, or every write held if there is none.
     Read,
     /// Every write held.
     All,
@@ -268,6 +268,9 @@ impl Replica {
         let prior = match d.prior {
             Prior::These(ids) => ids,
             Prior::Read => match self.current(&record) {
+                Some(current) if d.kind == "setting" => {
+                    self.unread(&record).into_iter().chain([current.id.clone()]).collect()
+                }
                 Some(current) => [current.id.clone()].into(),
                 None => self.held(&record).map(|w| w.id.clone()).collect(),
             },
@@ -324,11 +327,12 @@ impl Replica {
         seen
     }
 
-    /// The record holds a version written by a newer byobot that this one doesn't read.
-    fn unread(&self, record: &str) -> bool {
+    /// The versions of the record written by a newer byobot that this one doesn't read and nothing replaced.
+    fn unread(&self, record: &str) -> Vec<String> {
         let versions: Vec<&Write> = self.held(record).filter(|w| matches!(w.op, Op::Put | Op::Retract)).collect();
         let superseded: BTreeSet<&String> = versions.iter().flat_map(|v| &v.prior).collect();
-        !self.gone.contains(record) && versions.iter().any(|v| !superseded.contains(&v.id) && !self.understands(v))
+        let unread = |v: &&&Write| !superseded.contains(&v.id) && !self.understands(v);
+        if self.gone.contains(record) { vec![] } else { versions.iter().filter(unread).map(|v| v.id.clone()).collect() }
     }
 
     pub fn current(&self, record: &str) -> Option<&Write> {
@@ -410,7 +414,7 @@ impl Replica {
     // -- the command layer ------------------------------------------------------------------------------------
 
     fn writable(&self, record: &str) -> Result<()> {
-        if self.unread(record) {
+        if !record.starts_with("setting/") && !self.unread(record).is_empty() {
             refused(format!("{record} holds a version written by a newer byobot"))
         } else {
             Ok(())

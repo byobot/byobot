@@ -70,8 +70,8 @@ struct Replay {
     names: BTreeMap<String, String>,
     /// The core's id for the model's event n, at n - 1.
     ids: Vec<String>,
-    /// A write and an erase of one effort, and a write to another that a server refuses.
-    templates: [Value; 3],
+    /// A write and an erase of one effort, then what a server refuses: a write to another, and an erase of a setting.
+    templates: [Value; 4],
     inflight: Vec<(Value, Value)>,
     backup: Vec<String>,
 }
@@ -90,13 +90,15 @@ impl Replay {
         let write = writes::log(&mut author, &me, &[effort(RECORD, 5)]).unwrap().remove(0);
         let erase = writes::erase(&mut author, &me, "effort", RECORD, false).unwrap().remove(0);
         let bad = writes::log(&mut author, &me, &[effort(OTHER, 50)]).unwrap().remove(0);
+        let mut barred = erase.clone();
+        barred["record"] = json!({"kind": "setting", "id": "home_zone"});
         let mut replay = Replay {
             dir,
             stores: BTreeMap::new(),
             opened: 0,
             names: BTreeMap::new(),
             ids: vec![],
-            templates: [write, erase, bad],
+            templates: [write, erase, bad, barred],
             inflight: vec![],
             backup: vec![],
         };
@@ -195,8 +197,8 @@ impl Replay {
         match action {
             "writeAny" => {
                 let (r, k) = (pick("r").as_str().unwrap(), pick("k").as_str().unwrap());
-                let mut event =
-                    self.templates[if pick("isBad") == true { 2 } else { usize::from(k == "erase") }].clone();
+                let which = 2 * usize::from(pick("isBad") == true) + usize::from(k == "erase");
+                let mut event = self.templates[which].clone();
                 self.ids.push(format!("0190b000-0000-7000-8000-{:012}", self.ids.len() + 1));
                 event["id"] = self.ids.last().unwrap().clone().into();
                 let (outcome, why) = self.store(r).accept(&event).unwrap();
