@@ -22,6 +22,9 @@ struct PageScroll: UIViewControllerRepresentable {
 }
 
 final class PageScrollController: UIViewController {
+    /// Between two pages, seen only as they move.
+    private static let gap: CGFloat = 32
+
     private let selection: PagerSelection
     private let scroll = PagingScrollView()
     private var pages: PageScroll?
@@ -120,7 +123,7 @@ final class PageScrollController: UIViewController {
     private func layOut() {
         laidOut = view.bounds.size
         guard laidOut.height > 1 else { return laidOut = .zero }
-        scroll.frame = view.bounds
+        scroll.frame = CGRect(x: 0, y: 0, width: laidOut.width, height: laidOut.height + Self.gap)
         scroll.contentSize = CGSize(width: laidOut.width, height: stride * CGFloat(ids.count))
         let showing = selection.id.flatMap(ids.firstIndex) ?? 0
         scroll.contentOffset = CGPoint(x: 0, y: stride * CGFloat(showing))
