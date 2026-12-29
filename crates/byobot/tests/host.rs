@@ -2267,3 +2267,25 @@ fn a_stranger_who_registers_apps_blocks_nobody_s_sign_in() {
     assert_eq!(answer.status(), 303, "the sign-in begun before them still finishes");
     assert_eq!(kept(), 1);
 }
+
+#[test]
+fn requests_a_stranger_sends_a_byte_at_a_time_block_nobody() {
+    let home = Home::new();
+    let mut server = Server::start(&home);
+    account(&home, &server, "guest");
+    let phone = sign_in(&server, "guest", "sync");
+    server.agent = ureq::Agent::config_builder().proxy(None).max_redirects(0).build().into();
+    let address = server.url.trim_start_matches("http://");
+    let _held: Vec<_> = (0..600)
+        .map(|n| {
+            let mut stream = TcpStream::connect(address).unwrap();
+            let path = ["/oauth/register", "/oauth/token", "/oauth/authorize"][n % 3];
+            let begun = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 60000\r\n\r\n{{");
+            let _ = stream.write_all(begun.as_bytes());
+            stream
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "a phone already signed in");
+    sign_in(&server, "guest", "read");
+}
