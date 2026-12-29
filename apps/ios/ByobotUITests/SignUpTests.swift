@@ -25,6 +25,7 @@ final class SignUpTests: XCTestCase {
         driver.shot("61 accepted")
 
         XCTAssertTrue(driver.find("join.username").waitForExistence(timeout: 30), "the turtle left with the invite")
+        XCTAssertTrue(driver.waitFor("join.question", label: "username"), "the username page")
         driver.shot("62 pick a username")
         driver.shotAboveKeyboard("62 pick a username, keyboard", field: "join.username", button: "join.continue")
         let username = driver.find("join.username")
@@ -66,6 +67,7 @@ final class SignUpTests: XCTestCase {
         driver.tap("join.join")
         XCTAssertTrue(driver.find("join.problem").waitForExistence(timeout: 15))
         driver.write(key, in: "join.fill")
+        driver.find("join.fill").tap()
         driver.shot("70 fill it in")
         driver.shotAboveKeyboard("70 fill it in, keyboard", field: "join.fill", button: "join.join")
         driver.tap("join.join")
@@ -155,6 +157,7 @@ final class SignUpTests: XCTestCase {
         driver.shot("85 first screen, standing still")
         driver.tap("welcome.accept")
         XCTAssertTrue(driver.find("join.username").waitForExistence(timeout: 30), "it leaves at once")
+        XCTAssertTrue(driver.waitFor("join.question", label: "username"), "the username page")
         XCTAssertTrue(try standsStill(CGRect(x: 0, y: 80, width: driver.app.frame.width, height: 240)))
         driver.shot("86 pick a username, standing still")
         driver.shotAboveKeyboard("86 pick a username, standing still, keyboard", field: "join.username",

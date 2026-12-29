@@ -210,9 +210,15 @@ final class AppDriver: NSObject {
         let answer = find(field)
         XCTAssertTrue(answer.waitForExistence(timeout: 5), field, file: file, line: line)
         let keyboard = app.keyboards.element
-        if !keyboard.exists || keyboard.frame.minY >= app.frame.maxY - 1 { answer.tap() }
+        if !keyboardDrawn(keyboard) { answer.tap() }
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "keyboard", file: file, line: line)
-        XCTAssertLessThan(keyboard.frame.minY, app.frame.maxY - 1, "keyboard on screen", file: file, line: line)
+        let deadline = Date().addingTimeInterval(5)
+        while !keyboardDrawn(keyboard), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        if !keyboardDrawn(keyboard) { answer.tap() }
+        XCTAssertTrue(keyboardDrawn(keyboard), "keyboard drawn", file: file, line: line)
         let question = find("join.question")
         let go = find(button)
         XCTAssertTrue(question.waitForExistence(timeout: 5), "join.question", file: file, line: line)
@@ -224,7 +230,13 @@ final class AppDriver: NSObject {
                                  line: line)
         XCTAssertLessThanOrEqual(answer.frame.maxY, keyboard.frame.minY + 1, "\(field) under the keyboard", file: file,
                                  line: line)
+        let keys = CGRect(x: 24, y: keyboard.frame.minY + 24, width: app.frame.width - 48, height: 72)
+        XCTAssertFalse((try? Pixels(keys).isPlain) ?? true, "keyboard keys", file: file, line: line)
         shot(name)
+    }
+
+    private func keyboardDrawn(_ keyboard: XCUIElement) -> Bool {
+        keyboard.exists && keyboard.frame.height > 200 && keyboard.frame.minY < app.frame.maxY - 1
     }
 
     /// What's on screen, for CI to print when the run fails.
