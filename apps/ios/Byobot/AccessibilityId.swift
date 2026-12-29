@@ -40,7 +40,9 @@ enum AccessibilityId: String {
     case joinedHealth = "joined.health"
     case joinedWhoop = "joined.whoop"
     case joinedToday = "joined.today"
+    case connectAiApp = "connect_ai.app"
     case connectAiCopy = "connect_ai.copy"
+    case connectAiOpen = "connect_ai.open"
     case connectAiDone = "connect_ai.done"
 
     case emailCode = "email.code"
@@ -276,6 +278,7 @@ enum AccessibilityId: String {
     case settingsGyms = "settings.gyms"
     case settingsStrap = "settings.strap"
     case settingsAccount = "settings.account"
+    case settingsAi = "settings.ai"
     case settingsHealth = "settings.health"
     case settingsUnreadable = "settings.unreadable"
     case settingsErasing = "settings.erasing"
