@@ -31,7 +31,9 @@ final class LeavingTests: XCTestCase {
         driver.shot("50 the server erased a gym")
         driver.tap("erase.later")
         driver.back(from: "Account")
-        driver.scroll(to: "settings.erasing")
+        driver.closeSettings()
+        driver.openSettings()
+        XCTAssertTrue(driver.find("settings.erasing").waitForExistence(timeout: 15), "the first thing in Settings")
         driver.shot("51 the erase waits")
         driver.showFace {
             driver.tap("settings.erasing")
