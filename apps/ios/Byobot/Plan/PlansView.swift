@@ -82,7 +82,7 @@ struct PlanView: View {
                 VStack(alignment: .leading, spacing: Space.m) {
                     VStack(alignment: .leading, spacing: 0) {
                         if let last { Text(last.period()).label().foregroundStyle(Style.accent) }
-                        ScreenTitle(plan.payload.name).identifier(.planName)
+                        NamedTitle(name: plan.payload.name, id: .planName) { renaming = true }
                         PlanSize(plan: plan)
                     }
                     PlanWeek(plan: plan, open: open)
@@ -121,7 +121,6 @@ struct PlanView: View {
 
     private func menu(_ plan: Plan) -> some View {
         Menu {
-            Button("Rename", systemImage: "pencil") { renaming = true }.identifier(.planRename)
             Button("Duplicate", systemImage: "plus.square.on.square") {
                 Task { await model.duplicate(plan, name: "\(plan.payload.name) copy") }
                 dismiss()

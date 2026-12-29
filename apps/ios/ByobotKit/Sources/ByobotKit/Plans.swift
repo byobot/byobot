@@ -52,6 +52,11 @@ extension Weekday {
     public var name: String { rawValue.capitalized }
 }
 
+extension [Weekday] {
+    /// `Monday`, or `Mon, Thu`.
+    public var short: String { count == 1 ? self[0].name : map { String($0.name.prefix(3)) }.joined(separator: ", ") }
+}
+
 /// A workout of a plan. `id` stands beside the ids of the days it's done on.
 public struct PlanPlace: Hashable, Sendable {
     public var plan: String
