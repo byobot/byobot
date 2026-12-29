@@ -35,6 +35,14 @@ final class FirstWorkoutTests: XCTestCase {
         ]
         wait(for: lightened, timeout: 60)
         driver.shot("4 workout changed by the agent")
+        let syncing = Date().addingTimeInterval(12)
+        while Date() < syncing {
+            driver.app.swipeUp(velocity: .slow)
+            driver.app.swipeDown(velocity: .slow)
+        }
+        let pages = driver.first("workout.pages").identifier
+        XCTAssertTrue(pages.hasSuffix(".0"), "pages drawn again while they moved, with a sync every 5 seconds: \(pages)")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Front Squat"))
         driver.tapShowing("workout.log_set")
         driver.tapShowing("workout.effort.solid")
         driver.shot("5 set logged")
