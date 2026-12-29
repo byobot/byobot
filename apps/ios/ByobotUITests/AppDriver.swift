@@ -209,9 +209,10 @@ final class AppDriver: NSObject {
                            line: UInt = #line) {
         let answer = find(field)
         XCTAssertTrue(answer.waitForExistence(timeout: 5), field, file: file, line: line)
-        answer.tap()
         let keyboard = app.keyboards.element
+        if !keyboard.exists || keyboard.frame.minY >= app.frame.maxY - 1 { answer.tap() }
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "keyboard", file: file, line: line)
+        XCTAssertLessThan(keyboard.frame.minY, app.frame.maxY - 1, "keyboard on screen", file: file, line: line)
         let question = find("join.question")
         let go = find(button)
         XCTAssertTrue(question.waitForExistence(timeout: 5), "join.question", file: file, line: line)
