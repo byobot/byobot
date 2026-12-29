@@ -145,8 +145,9 @@ struct TakeView: View {
         let left = source.at(0, 0)
         let right = source.at(min(1, width - 1), 0)
         var bytes = [UInt8](repeating: 0, count: width * rows * 4)
+        let period = min(8, height)
         for y in 0..<rows {
-            let sourceY = y % min(8, height)
+            let sourceY = (y + period - rows % period) % period
             for x in 0..<width {
                 let pixel = source.at(x, sourceY)
                 let color = sky(pixel, left, right) ? pixel : ((x + sourceY) % 2 == 0 ? left : right)
@@ -183,7 +184,7 @@ struct TakeView: View {
         else { return nil }
         ctx.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
         return (width, height, { x, y in
-            let i = ((height - 1 - y) * width + x) * 4
+            let i = (y * width + x) * 4
             return (bytes[i], bytes[i + 1], bytes[i + 2])
         })
     }
