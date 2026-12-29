@@ -29,6 +29,7 @@ enum Trail {
     static let arrived = 268..<269
     static let codeOut = 269..<276
     static let code = 276..<277
+    static let waiting = 277..<278
 
     /// Where a name is typed: the turtle looks up at the question, follows the letters and nods.
     struct Stop {
