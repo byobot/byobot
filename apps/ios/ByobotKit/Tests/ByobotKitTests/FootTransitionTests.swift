@@ -38,6 +38,9 @@ final class FootTransitionTests: XCTestCase {
         XCTAssertEqual(mid.next.opacity, 0)
         XCTAssertGreaterThan(mid.finish.opacity, 0)
         XCTAssertLessThan(mid.finish.opacity, 1)
+
+        XCTAssertEqual(FootTransition(progress: 0.8).finish, .init(opacity: 1, offset: 0, scale: 1),
+                       "Finish is settled before the tail of the scroll")
     }
 
     func testHandoffIsMonotonicWithoutABlankVoid() {

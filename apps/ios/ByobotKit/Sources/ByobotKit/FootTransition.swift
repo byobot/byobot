@@ -29,16 +29,16 @@ public struct FootTransition: Equatable, Sendable {
         return min(max(offset / stride - CGFloat(count - 2), 0), 1)
     }
 
-    /// The next page's name, lifting out of the way in the first half of the move.
+    /// The next page's name, lifting out of the way in the first part of the move.
     public var next: Pose {
-        let t = Self.ease(progress / 0.5)
-        return Pose(opacity: 1 - t, offset: -14 * CGFloat(t), scale: 1 - 0.06 * CGFloat(t))
+        let t = Self.ease(progress / 0.38)
+        return Pose(opacity: 1 - t, offset: -12 * CGFloat(t), scale: 1 - 0.06 * CGFloat(t))
     }
 
-    /// The Finish bar, rising into place as the last page comes in.
+    /// The Finish bar, rising into place before the page finishes settling.
     public var finish: Pose {
-        let t = Self.ease((progress - 0.2) / 0.8)
-        return Pose(opacity: t, offset: 18 * CGFloat(1 - t), scale: 0.95 + 0.05 * CGFloat(t))
+        let t = Self.ease((progress - 0.12) / 0.68)
+        return Pose(opacity: t, offset: 16 * CGFloat(1 - t), scale: 0.96 + 0.04 * CGFloat(t))
     }
 
     /// Smoothly clamped `0...1` with zero velocity at both ends.

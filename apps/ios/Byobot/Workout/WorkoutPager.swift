@@ -31,7 +31,7 @@ final class PagerSelection: ObservableObject {
             foot.landed = onFinish
             return
         }
-        if pages.move(to: id) { withAnimation(Motion.change) { self.id = id } }
+        if pages.move(to: id) { withAnimation(Motion.press) { self.id = id } }
     }
 }
 
