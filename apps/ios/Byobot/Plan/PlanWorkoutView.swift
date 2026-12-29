@@ -70,7 +70,7 @@ struct PlanWorkoutView: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { pickingDays = true } label: {
                 HStack(spacing: 5) {
-                    Text(Self.days(planned.days)).label()
+                    Text(planned.days.short).label()
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
                 }
                 .foregroundStyle(Style.accent)
@@ -80,7 +80,7 @@ struct PlanWorkoutView: View {
             .buttonStyle(.plain)
             .accessibilityHint("Changes its days")
             .identifier(.planDays)
-            ScreenTitle(planned.name).identifier(.planWorkoutName)
+            NamedTitle(name: planned.name, id: .planWorkoutName) { renaming = true }
             Text(workout.size).font(.subheadline.monospacedDigit()).foregroundStyle(Style.secondary)
                 .padding(.top, Space.xs)
                 .identifier(.workoutCounts)
@@ -88,14 +88,8 @@ struct PlanWorkoutView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// `Monday`, or `Mon, Thu`.
-    private static func days(_ days: [Weekday]) -> String {
-        days.count == 1 ? days[0].name : days.map { String($0.name.prefix(3)) }.joined(separator: ", ")
-    }
-
     private func menu(_ plan: Plan, _ planned: PlanWorkout) -> some View {
         Menu {
-            Button("Rename", systemImage: "pencil") { renaming = true }.identifier(.planRename)
             Button("Duplicate", systemImage: "plus.square.on.square") {
                 let copy = planned.copy(name: "\(planned.name) copy")
                 let written = model.change(plan) { $0.workouts?.append(copy) }
