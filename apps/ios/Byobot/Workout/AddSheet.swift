@@ -20,6 +20,7 @@ struct AddSheet<Top: View>: View {
     @State private var picked: [Activity] = []
     @State private var asking: Activity?
     @State private var answered: Activity?
+    @ScaledMetric(relativeTo: .title3) private var mark: CGFloat = 28
 
     init(title: String, groups: [ActivityGroup], several: Bool = false, onPick: @escaping ([Activity]) -> Void,
          @ViewBuilder top: @escaping (String) -> Top = { _ in EmptyView() }) {
@@ -80,19 +81,20 @@ struct AddSheet<Top: View>: View {
     private func row(_ activity: Activity) -> some View {
         let missing = model.book.missing(for: activity)
         let isPicked = picked.contains(activity)
-        return HStack {
+        return HStack(spacing: Space.l) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(activity.name).font(.body.weight(.semibold))
                 if !missing.isEmpty {
                     Text(model.book.needs(missing)).font(.footnote)
                 }
             }
+            .multilineTextAlignment(.leading)
             .foregroundStyle(missing.isEmpty ? Style.text : Style.tertiary)
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: isPicked ? "checkmark.circle.fill" : missing.isEmpty ? "plus" : "plus.square.dashed")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(isPicked || missing.isEmpty ? Style.accent : Style.tertiary)
-                .frame(width: 28)
+                .frame(width: mark)
         }
         .contentShape(Rectangle())
     }

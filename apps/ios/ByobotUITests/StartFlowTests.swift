@@ -59,6 +59,20 @@ final class StartFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 15))
     }
 
+    func testALongNameStaysClearOfItsMark() throws {
+        for large in [false, true] {
+            driver.launch("sample", dark: true, large: large)
+            driver.tap("today.else", timeout: 30)
+            driver.search("hack machine")
+            let row = driver.find("add.item.hack_machine_bulgarian_split_squat")
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            driver.shot(large ? "105 a long name, large text" : "104 a long name")
+            if large { return }
+            let gap = CGRect(x: row.frame.maxX - 28 - 14, y: row.frame.minY + 2, width: 12, height: row.frame.height - 4)
+            XCTAssertTrue(try Pixels(gap).isPlain, "\(row.frame)")
+        }
+    }
+
     func testAnExerciseYourGymLacksTheEquipmentForAsksToAddIt() {
         driver.launch("sample")
         driver.tap("today.else", timeout: 30)
