@@ -96,6 +96,7 @@ jobs:
           inheritMcp: false
           tools:
             - read_file
+            - finish
           rules: []
           skills: []
           agents: []
