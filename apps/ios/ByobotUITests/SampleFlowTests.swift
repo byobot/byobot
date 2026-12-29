@@ -46,9 +46,9 @@ final class SampleFlowTests: XCTestCase {
         driver.shot("06 rest")
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
-        let dot = driver.app.buttons["Go to Finish"].frame
-        driver.shot("06 the last page's dot, at \(Int(dot.midX)) by \(Int(dot.midY)) of \(driver.app.frame.size)")
-        driver.app.buttons["Go to Finish"].tap()
+        let dot = driver.find("workout.rail.finish")
+        driver.shot("06 the last page's dot, at \(Int(dot.frame.midX)) by \(Int(dot.frame.midY)) of \(driver.app.frame.size)")
+        dot.tap()
         XCTAssertNotNil(driver.showing("workout.finish"), "the dot at the right edge opens the last page")
         let totals = driver.find("recap.totals").label
         XCTAssertTrue(totals.contains("400 kg · 1 of 9 sets"), totals)
@@ -81,6 +81,53 @@ final class SampleFlowTests: XCTestCase {
         driver.tapShowing("workout.next")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"),
                         "the next page's name still moves the pager")
+    }
+
+    func testATapOnTheRailScrollsToItsExercise() throws {
+        continueAfterFailure = true
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        let title = "workout.page_title", squat = "Barbell Back Squat", deadlift = "Barbell Romanian Deadlift"
+        XCTAssertNotNil(driver.showing(title, label: "Warmup"))
+        driver.shot("56 the rail")
+        let marks = try ["warmup", "main", "more"].map { id in
+            let mark = driver.find("workout.rail.demo_lower_\(id)")
+            XCTAssertTrue(mark.exists, id)
+            XCTAssertGreaterThanOrEqual(mark.frame.width, 32, id)
+            XCTAssertGreaterThanOrEqual(mark.frame.height, 44, id)
+            XCTAssertEqual(mark.frame.maxX, driver.app.frame.maxX, accuracy: 1, id)
+            return try XCTUnwrap(mark.exists ? mark.frame : nil, id)
+        }
+        let tap = { [driver] (x: CGFloat, y: CGFloat) in
+            driver!.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+        }
+        tap(marks[2].minX + 3, marks[2].midY + 10)
+        let top = driver.restingTop(title, label: deadlift)
+        XCTAssertFalse(top.isNaN, "two pages on, from the edge of its strip")
+        driver.shot("57 jumped to the superset")
+        tap(marks[0].midX, marks[0].midY)
+        tap(marks[2].midX, marks[2].midY)
+        XCTAssertEqual(driver.restingTop(title, label: deadlift), top, accuracy: 1, "a tap while it still scrolls")
+        tap(marks[1].midX, marks[1].midY)
+        XCTAssertEqual(driver.restingTop(title, label: squat), top, accuracy: 1)
+        let edge = driver.app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: marks[1].midX, dy: marks[1].midY))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: 440)))
+        XCTAssertNotNil(driver.showing(title, label: "Warmup"), "a swipe that starts on the rail")
+    }
+
+    func testReduceMotionStillGoesFromPageToPage() throws {
+        try driver.set(.reduceMotion)
+        defer { try? driver.set(.allowMotion) }
+        driver.launch("sample")
+        driver.tap("today.start", timeout: 30)
+        driver.tap("workout.continue")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"))
+        driver.tapShowing("workout.next")
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Back Squat"))
+        driver.app.swipeUp()
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Barbell Romanian Deadlift"))
     }
 
     func testTheSetCardKeepsClearOfTheSetList() throws {

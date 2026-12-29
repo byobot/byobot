@@ -1,13 +1,16 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import ByobotKit
 import SwiftUI
 import UIKit
 
-/// The workout's pages one above another on the system's own paging scroll. A swipe moves one page, and `selection`
-/// scrolls past any number of them in the same short time. Pages are drawn only while none is moving: the
+/// The workout's pages one above another on the system's own paging scroll. A swipe moves one page, and `selection` or a
+/// tap on the rail scrolls past any number of them in the same short time. Pages are drawn only while none is moving: the
 /// one showing at once, and the others one by one after it, the closest first.
 struct PageScroll: UIViewControllerRepresentable {
     let ids: [String]
+    /// The pages the rail has a mark for.
+    let marked: [String]
     let selection: PagerSelection
     let page: (String) -> WorkoutPage
 
@@ -32,6 +35,10 @@ final class PageScrollController: UIViewController {
     /// Counts the scrolls to a page, so one that another took over from doesn't end it.
     private var slides = 0
     private var sliding = false
+    #if DEBUG
+    /// Counts each time a page was drawn again while a finger moved it, for the UI tests.
+    private var redrawn = 0
+    #endif
 
     private var ids: [String] { pages?.ids ?? [] }
     private var moving: Bool { sliding || scroll.isDragging || scroll.isDecelerating }
@@ -56,7 +63,11 @@ final class PageScrollController: UIViewController {
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.scrollsToTop = false
         scroll.delegate = self
+        scroll.accessibilityIdentifier = AccessibilityId.child(.workoutPages, "0")
         view.addSubview(scroll)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapRail))
+        tap.delegate = self
+        view.addGestureRecognizer(tap)
     }
 
     override func viewDidLayoutSubviews() {
@@ -168,6 +179,13 @@ final class PageScrollController: UIViewController {
         CGRect(x: 0, y: stride * CGFloat(place), width: laidOut.width, height: laidOut.height)
     }
 
+    #if DEBUG
+    func drew() {
+        guard scroll.isDragging || scroll.isDecelerating else { return }
+        redrawn += 1
+        scroll.accessibilityIdentifier = AccessibilityId.child(.workoutPages, "\(redrawn)")
+    }
+    #endif
 }
 
 extension PageScrollController: UIScrollViewDelegate {
@@ -194,6 +212,28 @@ extension PageScrollController: UIScrollViewDelegate {
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { rest() }
+}
+
+/// The rail's taps.
+extension PageScrollController: UIGestureRecognizerDelegate {
+    private func mark(at point: CGPoint) -> String? {
+        guard let marked = pages?.marked, point.x >= view.bounds.width - Rail.width else { return nil }
+        return Rail(count: marked.count, height: view.bounds.height).mark(at: point.y).map { marked[$0] }
+    }
+
+    @objc private func tapRail(_ tap: UITapGestureRecognizer) {
+        if let id = mark(at: tap.location(in: view)) { selection.show(id) }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        mark(at: touch.location(in: view)) != nil
+    }
+
+    /// A tap on the rail isn't one on the page under it. A drag there still moves the page.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        !(other is UIPanGestureRecognizer)
+    }
 }
 
 /// Takes a drag up or down unless what's under the finger can still scroll that way, which then keeps the whole drag.

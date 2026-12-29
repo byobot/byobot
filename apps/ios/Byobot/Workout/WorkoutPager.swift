@@ -40,13 +40,13 @@ struct WorkoutPager: View {
         let ids = Self.pages(workout)
         VStack(spacing: 0) {
             PagerTopBar(workout: workout, selection: selection, overview: overview)
-            PageScroll(ids: ids, selection: selection) { id in
+            PageScroll(ids: ids, marked: PagerRail.marks(workout), selection: selection) { id in
                 WorkoutPage(id: id, model: model, workout: workout, selection: selection, warmupSkipped: $warmupSkipped,
                             swap: swap, next: { go(after: id) })
             }
+            .overlay(alignment: .trailing) { PagerRail(workout: workout, selection: selection) }
             PagerFoot(workout: workout, selection: selection, finish: finish)
         }
-        .overlay(alignment: .trailing) { PagerRail(workout: workout, selection: selection) }
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, 120) }
         .finishCheck(on: model.finishes)
         .background(Style.background)
@@ -161,30 +161,38 @@ private struct PagerFoot: View {
     }
 }
 
-/// A bar for each page the button at the top counts and a dot for the last page, to tap.
+/// A bar for each page the button at the top counts and a dot for the last page, down the right edge. The pages take the
+/// taps on it, so a swipe can start there too.
 private struct PagerRail: View {
     let workout: Workout
     @ObservedObject var selection: PagerSelection
 
+    /// The pages with a mark.
+    static func marks(_ workout: Workout) -> [String] { workout.onlyCardio ? [] : WorkoutPager.pages(workout) }
+
     var body: some View {
-        if !workout.onlyCardio {
-            let pages = WorkoutPager.pages(workout)
-            let done = Set(workout.stations.filter(\.done).map(\.id))
-            VStack(spacing: 6) {
+        let pages = Self.marks(workout)
+        let done = Set(workout.stations.filter(\.done).map(\.id))
+        GeometryReader { box in
+            let step = Rail(count: pages.count, height: box.size.height).step
+            VStack(spacing: 0) {
                 ForEach(pages, id: \.self) { page in
                     let on = page == selection.id ?? pages[0]
-                    Button {
-                        selection.show(page)
-                    } label: {
-                        mark(page, on: on, done: done.contains(page)).frame(width: 16, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Go to \(pagerName(page, in: workout))")
+                    mark(page, on: on, done: done.contains(page))
+                        .frame(width: 24)
+                        .frame(width: Rail.width, height: step, alignment: .trailing)
+                        .accessibilityElement()
+                        .contentShape(.accessibility, Rectangle())
+                        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityLabel("Go to \(pagerName(page, in: workout))")
+                        .accessibilityAction { selection.show(page) }
+                        .identifier(AccessibilityId.child(.workoutRail, page))
                 }
             }
-            .padding(.trailing, 4)
+            .frame(maxHeight: .infinity)
         }
+        .frame(width: Rail.width)
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -215,6 +223,9 @@ struct WorkoutPage: View {
     let next: () -> Void
 
     var body: some View {
+        #if DEBUG
+        let _ = selection.pages?.drew()
+        #endif
         VStack(spacing: 0) {
             page
             bars
