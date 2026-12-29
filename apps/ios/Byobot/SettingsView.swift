@@ -1,4 +1,4 @@
-// Settings: where you train, how the app looks, what's connected and your account, each with a page of its own.
+// Settings: your gyms, how the app looks, what's connected and your account.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
