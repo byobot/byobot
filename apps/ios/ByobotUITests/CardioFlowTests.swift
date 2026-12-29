@@ -182,8 +182,19 @@ final class CardioFlowTests: XCTestCase {
 
         let last = driver.find("cardio.upcoming.demo_track_jog_1")
         let bar = driver.find("cardio.end").frame.minY
-        var before = place
-        for interval in 5...12 {
+        var drags = 0
+        while last.frame.maxY > bar, drags < 8 {
+            XCTAssertNotNil(driver.showing("workout.page_title", label: "Outdoor Run", timeout: 1), "a drag in the list moves only it")
+            driver.app.swipeUp()
+            drags += 1
+        }
+        XCTAssertGreaterThan(drags, 0)
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Outdoor Run"), "still the run, at its last step")
+        driver.shot("82 the end of the list")
+        endInterval()
+        var before = captionTop(interval: 5)
+        XCTAssertGreaterThanOrEqual(before, place - 1, "the next step brings the list back again")
+        for interval in 6...12 {
             let ended = last.frame.maxY <= bar
             endInterval()
             let now = captionTop(interval: interval)
