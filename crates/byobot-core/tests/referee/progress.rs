@@ -284,6 +284,7 @@ fn intervals_average_against_their_target() {
     b.log(track(60, [240.0; 6]));
     b.log(track(2, [228.0, 226.0, 229.0, 227.0, 230.0, 221.0]));
     let progress = b.cardio(28);
+    assert_eq!(progress["kinds"].as_array().unwrap().len(), 1, "a distance done again isn't also a time: {progress}");
     let k = kind(&progress, "outdoor_run", "interval");
     assert_eq!(k["distance"], json!({"value": 800.0, "unit": "m"}));
     assert_eq!((&k["now"], &k["change"]), (&json!(227.0), &json!(-13.0)));
