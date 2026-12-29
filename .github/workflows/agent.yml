@@ -1,8 +1,8 @@
 name: Agent
 
-# A real agent answers the eval questions about a fixed store through `byobot mcp`, as a person's agent would, and
-# each answer must hold the values the eval's SQL gives. It runs on the smallest Claude model, as the floor for the
-# agents people bring, by hand from the Actions tab.
+# Real agents answer the eval questions about a fixed store through `byobot mcp`, as a person's agent would, and
+# each answer must hold the values the eval's SQL gives. It runs on Claude Haiku and Gemini Helium, as the floor for
+# the agents people bring, by hand from the Actions tab.
 on:
   workflow_dispatch:
 
@@ -13,9 +13,14 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  ASK: >-
+    You are the agent of a person asking about their own health and training; answer directly with the byobot tools,
+    in a sentence or two without extra breakdown, with dates as YYYY-MM-DD.
+
 jobs:
-  evals:
-    name: An agent answers the eval questions
+  claude:
+    name: Claude Haiku answers the eval questions
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -39,13 +44,11 @@ jobs:
         run: |
           mcp=$(jq -n --arg bin "$PWD/target/debug/byobot" --arg home "$BYOBOT_EVALS_HOME" \
             '{mcpServers: {byobot: {command: $bin, args: ["mcp", "--home", $home, "--profile", "example"]}}}')
-          ask="You are the agent of a person asking about their own health and training; answer with the byobot tools,
-          in a sentence or two, with dates as YYYY-MM-DD."
           cd "$RUNNER_TEMP"
           jq -r '.[].question' "$GITHUB_WORKSPACE/crates/byobot-core/tests/evals/cases.json" | while read -r question; do
             claude -p "$question" \
               --model "$MODEL" \
-              --append-system-prompt "$ask" \
+              --append-system-prompt "$ASK" \
               --tools "" \
               --mcp-config "$mcp" \
               --strict-mcp-config \
@@ -69,5 +72,117 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: agent-answers
+          name: agent-answers-claude
+          path: target/answers.json
+
+  gemini:
+    name: Gemini Helium answers the eval questions
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BYOBOT_EVALS_HOME: ${{ github.workspace }}/target/evals
+      BYOBOT_EVALS_ANSWERS: ${{ github.workspace }}/target/answers.json
+      AGY_VERSION: 1.6.5
+      AGY_SHA256: 308f1921e3148e6bd0a3414c033b2e131eca530016c633bb3a0283c7c2d5130b
+      MODEL: gemini-helium-high
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: byobot and the store
+        run: |
+          cargo build --locked -p byobot
+          cargo test --locked -p byobot-core --test evals -- --ignored the_store_agents_are_asked_about
+      - name: Antigravity CLI
+        run: |
+          archive="$RUNNER_TEMP/agy.tar.gz"
+          curl -fsSL "https://github.com/google-antigravity/antigravity-cli/releases/download/${AGY_VERSION}/agy_cli_linux_x64.tar.gz" \
+            -o "$archive"
+          echo "${AGY_SHA256}  ${archive}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" antigravity
+          mv "$RUNNER_TEMP/bin/antigravity" "$RUNNER_TEMP/bin/agy"
+          rm -f "$archive"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # Only byobot's tools (plus read_file for its cached MCP tool schemas), from an empty folder with no settings, so
+      # the answers come from the store.
+      - name: Ask every question
+        env:
+          AGY_OAUTH_TOKEN: ${{ secrets.AGY_OAUTH_TOKEN }}
+          AGY_CLI_DISABLE_AUTO_UPDATE: "true"
+          AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1"
+          DBUS_SESSION_BUS_ADDRESS: ""
+        run: |
+          test -n "$AGY_OAUTH_TOKEN" || { echo "::error::No AGY_OAUTH_TOKEN secret."; exit 1; }
+          mkdir -p "$HOME/.gemini/antigravity-cli" "$HOME/.gemini/config/agents"
+          chmod 700 "$HOME/.gemini" "$HOME/.gemini/antigravity-cli"
+          token_file="$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+          trap 'rm -f "$token_file"' EXIT
+          printf '%s' "$AGY_OAUTH_TOKEN" > "$token_file"
+          chmod 600 "$token_file"
+          unset AGY_OAUTH_TOKEN
+          : > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified-session"
+          : > "$HOME/.gemini/antigravity-unified-session"
+          agy --no-server login --status > /dev/null
+          jq -n --arg bin "$PWD/target/debug/byobot" --arg home "$BYOBOT_EVALS_HOME" \
+            '{mcpServers: {byobot: {command: $bin, args: ["mcp", "--home", $home, "--profile", "example"]}}}' \
+            > "$HOME/.gemini/config/mcp_config.json"
+          {
+            cat <<'EOF'
+          ---
+          name: eval
+          description: Agent eval runner
+          mainAgent: true
+          subagent: false
+          inheritMcp: true
+          tools:
+            - read_file
+          rules: []
+          skills: []
+          agents: []
+          ---
+          EOF
+            printf '%s\n' "$ASK"
+          } > "$HOME/.gemini/config/agents/eval.md"
+          mcp_cache="$HOME/.gemini/antigravity-cli/mcp"
+          settings=$(jq -n --arg cache "$mcp_cache" --arg ws "$GITHUB_WORKSPACE" --arg token "$token_file" '{
+            agentMode: "",
+            permissions: {
+              allow: ["mcp(byobot/*)", "read_file(\($cache))"],
+              deny: ["command(*)", "write_file(*)", "read_file(\($ws))", "read_file(\($token))",
+                "read_url(*)", "execute_url(*)", "download_url(*)"]
+            }
+          }')
+          eval_dir=$(mktemp -d "$RUNNER_TEMP/eval.XXXXXX")
+          cd "$eval_dir"
+          jq -r '.[].question' "$GITHUB_WORKSPACE/crates/byobot-core/tests/evals/cases.json" | while read -r question; do
+            out=$(agy --no-server \
+              --agent eval \
+              --model "$MODEL" \
+              --disable-slash-commands \
+              --settings "$settings" \
+              --print-timeout 5m \
+              --output-format json \
+              -p "$question" < /dev/null || true)
+            printf '%s\n' "$out" | jq -e --arg q "$question" \
+              '{question: $q} + (if .status == "SUCCESS" then {answer: .response} else {error: (.error // .status // "failed")} end)
+                + {tokens: (.usage | {input: .input_tokens, cache_read: .cache_read_tokens,
+                  thinking: .thinking_tokens, output: .output_tokens, total: .total_tokens} | map_values(. // 0))}' \
+              || jq -n --arg q "$question" '{question: $q, error: "no json output",
+                  tokens: {input: 0, cache_read: 0, thinking: 0, output: 0, total: 0}}'
+          done | jq -s . > "$BYOBOT_EVALS_ANSWERS"
+      - name: Tokens used
+        run: |
+          jq -r --arg model "$MODEL" '
+            (reduce (.[].tokens // {} | to_entries[]) as $e ({}; .[$e.key] += $e.value)) as $t
+            | "\($model), over \(length) questions\n\n| Tokens | Count |\n| --- | ---: |",
+              "| Input | \($t.input // 0) |", "| Cache read | \($t.cache_read // 0) |",
+              "| Thinking | \($t.thinking // 0) |", "| Output | \($t.output // 0) |",
+              "| Total | \($t.total // 0) |"' "$BYOBOT_EVALS_ANSWERS" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Every answer holds its values
+        run: cargo test --locked -p byobot-core --test evals -- --ignored an_agent_answers_every_question
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: agent-answers-gemini
           path: target/answers.json
