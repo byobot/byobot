@@ -37,7 +37,17 @@
     {
       "id": "join",
       "entry": "An invite that was accepted, pasted or opened from its link: a username, a name you can skip, an email address if the server asks for one, the sign-in key to save or copy, and once copied to fill in. Then the page that says you're in, with what to set up. An invite opened while signed in asks first, with invited.sign_out.",
-      "identifiers": ["join.back", "join.question", "join.server", "join.username", "join.free", "join.taken", "join.use_like", "join.name", "join.skip", "join.email", "join.key", "join.copy", "join.save", "join.fill", "join.join", "join.continue", "join.problem", "joined.email", "joined.ai", "joined.health", "joined.whoop", "joined.today", "connect_ai.copy", "connect_ai.done", "invited.sign_out"]
+      "identifiers": ["join.back", "join.question", "join.server", "join.username", "join.free", "join.taken", "join.use_like", "join.name", "join.skip", "join.email", "join.key", "join.copy", "join.save", "join.fill", "join.join", "join.continue", "join.problem", "joined.email", "joined.ai", "joined.health", "joined.whoop", "joined.plan", "joined.later", "invited.sign_out"]
+    },
+    {
+      "id": "connect_ai",
+      "entry": "joined.ai once you're in, settings.ai in Settings, or make.connect while making a plan. connect_ai.app.<name> opens that AI's steps with your server's address to copy, and connect_ai.open opens Claude's own page with it filled in.",
+      "identifiers": ["connect_ai.app", "connect_ai.copy", "connect_ai.open", "connect_ai.done"]
+    },
+    {
+      "id": "make_plan",
+      "entry": "joined.plan once you're in, today.make_plan while there's no plan, plan.new, or plans.new for another. make.question is what it asks. With an AI connected that's whether to make it with that one: make.with_ai hands it the message, make.copy copies it, and the plan it writes opens by itself. make.myself, or no AI, asks for the days you train on days.day.<weekday>, then a workout for each day in turn: make.workout.<name> is one tap and make.build opens an empty one to fill until make.done. After the last day the plan opens as on the Plan tab, with plan.start.",
+      "identifiers": ["make.question", "make.back", "make.with_ai", "make.myself", "make.copy", "make.open_ai", "make.connect", "make.continue", "make.workout", "make.build", "make.done", "plan.start"]
     },
     {
       "id": "email",
@@ -46,9 +56,9 @@
     },
     {
       "id": "today",
-      "entry": "The Today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan. With nothing planned, as with sample and unplanned, it holds a card for each workout you did lately, longest ago first, or starters before your first. Swipe a card left for the next. today.start starts the one in front.",
+      "entry": "The Today tab, once this phone holds a logbook or the sample. Debug launch sample opens it on the sample plan. With nothing planned, as with sample and unplanned, it holds a card for each workout you did lately, longest ago first, or starters before your first. Swipe a card left for the next. today.start starts the one in front. Until there's a plan today.make_plan leads to making one.",
       "tab": "today",
-      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "workout.change", "today.continue", "today.card", "today.else", "today.sample"]
+      "identifiers": ["today.session_name", "today.progress", "today.next", "today.start", "workout.change", "today.continue", "today.card", "today.else", "today.sample", "today.make_plan"]
     },
     {
       "id": "workout",
@@ -99,13 +109,13 @@
     },
     {
       "id": "plan_workout",
-      "entry": "A day on the Plan tab: the workout as every week has it, with its exercises to change as in the workout's overview but without weights, then the body with its sets. plan.days picks its days and plan.more has Rename, Duplicate and Delete workout. plan.add_workout on the tab asks for a new one's name and days.",
+      "entry": "A day on the Plan tab: the workout as every week has it, with its exercises to change as in the workout's overview but without weights, then the body with its sets. plan.days picks its days, plan.rename beside its name changes that and plan.more has Duplicate and Delete workout. plan.add_workout on the tab asks for a new one's name and days.",
       "identifiers": ["plan.days", "plan.workout_name", "plan.more", "plan.rename", "plan.duplicate", "plan.delete", "days.done", "new_workout.name", "new_workout.add"]
     },
     {
       "id": "plans",
-      "entry": "plan.plans on the Plan tab: the plan you follow, the rest, and plans.add. A plan opens its own page, where plan.follow asks from when and plan.more has Rename, Duplicate, Raise weights and Delete plan.",
-      "identifiers": ["plans.add", "plan.name", "plan.follow", "plan.raise", "follow.today", "follow.monday", "follow.week", "follow.confirm", "name.field", "name.save"]
+      "entry": "plan.plans on the Plan tab: the plan you follow, the one that comes next, the rest, and plans.new. A plan opens its own page, where plan.start asks when if you follow another, plan.rename beside its name changes that and plan.more has Duplicate, Raise weights and Delete plan.",
+      "identifiers": ["plans.new", "plan.name", "plan.rename", "plan.start", "plan.raise", "follow.today", "follow.monday", "follow.week", "follow.confirm", "name.field", "name.save"]
     },
     {
       "id": "progress",
@@ -115,8 +125,8 @@
     },
     {
       "id": "settings",
-      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. The gym you train at is a card near the top that opens Gyms. Appearance, Body map and Effort are picked in place. Connections has a page each for Apple Health, WHOOP if the server offers it, the heart rate strap, and Phones and apps. The server's row opens Account. On the sample, settings.leave_demo is at the top and Connections and Account are gone. Conflicts, an erase that waits and a replaced sign-in key show above the gym.",
-      "identifiers": ["settings.open", "settings.gyms", "settings.appearance", "settings.figure", "settings.effort_scale", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.erasing", "settings.key_replaced", "settings.health", "settings.whoop", "settings.strap", "settings.apps", "settings.account", "settings.privacy"]
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. The gym you train at is a card near the top that opens Gyms. Appearance, Body map and Effort are picked in place. Connections has a page each for Apple Health, WHOOP if the server offers it, your AI, the heart rate strap, and Phones and apps. The server's row opens Account. On the sample, settings.leave_demo is at the top and Connections and Account are gone. Conflicts, an erase that waits and a replaced sign-in key show above the gym.",
+      "identifiers": ["settings.open", "settings.gyms", "settings.appearance", "settings.figure", "settings.effort_scale", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.erasing", "settings.key_replaced", "settings.health", "settings.whoop", "settings.ai", "settings.strap", "settings.apps", "settings.account", "settings.privacy"]
     },
     {
       "id": "gyms",
@@ -183,6 +193,8 @@
     {"prefix": "plan.workout", "suffix": "the workout's name and its weekday, lowercase, other characters as underscores"},
     {"prefix": "plans.plan", "suffix": "the plan's name, lowercase, other characters as underscores"},
     {"prefix": "days.day", "suffix": "the weekday"},
+    {"prefix": "make.workout", "suffix": "the workout's name, lowercase, other characters as underscores"},
+    {"prefix": "connect_ai.app", "suffix": "the AI's name, lowercase, other characters as underscores"},
     {"prefix": "week.move", "suffix": "the date"},
     {"prefix": "save_changes.item", "suffix": "the exercise's name, lowercase, other characters as underscores"},
     {"prefix": "workout.last", "suffix": "the exercise's first block id"},
@@ -413,11 +425,22 @@
       "id": "follow",
       "summary": "Make a plan and follow it for next week alone.",
       "steps": [
-        "Launch sample, open the Plan tab and tap plan.plans, then plans.add.",
-        "Type a name and tap Create.",
-        "Tap plan.follow, follow.week and follow.confirm."
+        "Launch sample, open the Plan tab and tap plan.plans, then plans.new.",
+        "Tap days.day.tuesday and make.continue, then make.workout.lower_body: the plan opens.",
+        "Tap plan.start, follow.week and follow.confirm: the plan is under Next."
       ],
-      "identifiers": ["plan.plans", "plans.add", "plan.follow", "follow.week", "follow.confirm"]
+      "identifiers": ["plan.plans", "plans.new", "days.day", "make.continue", "make.workout", "plan.start", "follow.week", "follow.confirm"]
+    },
+    {
+      "id": "first_plan",
+      "summary": "Make a first plan and start it today.",
+      "steps": [
+        "Launch sample and unplanned, and tap today.make_plan.",
+        "Tap days.day.monday, days.day.wednesday and make.continue.",
+        "Tap a make.workout for Monday. make.question moves on to Wednesday; tap one again.",
+        "The plan opens as 2-day plan. Tap plan.start: Today shows the first of its workouts."
+      ],
+      "identifiers": ["today.make_plan", "days.day", "make.continue", "make.workout", "make.question", "plan.start", "today.start"]
     },
     {
       "id": "skip_a_day",
@@ -510,9 +533,9 @@
         "Type a name into join.name, or tap join.skip.",
         "Type an address into join.email and tap join.continue.",
         "Tap join.save, which copies the key where the app can't save it, then join.continue, fill it into join.fill and tap join.join.",
-        "Tap joined.email and type the code from the mail into email.code. Tap joined.today."
+        "Tap joined.email and type the code from the mail into email.code. Tap joined.later, or joined.plan to make your plan."
       ],
-      "identifiers": ["welcome.accept", "join.username", "join.free", "join.continue", "join.name", "join.skip", "join.email", "join.save", "join.fill", "join.join", "joined.email", "email.code", "joined.today"]
+      "identifiers": ["welcome.accept", "join.username", "join.free", "join.continue", "join.name", "join.skip", "join.email", "join.save", "join.fill", "join.join", "joined.email", "email.code", "joined.later", "joined.plan"]
     }
   ]
 }

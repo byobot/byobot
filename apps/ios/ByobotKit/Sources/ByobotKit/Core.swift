@@ -541,14 +541,29 @@ public actor Core {
         try run("workout keep")
     }
 
-    /// A new plan, followed from `today` when no other is; its id.
-    public func addPlan(name: String, today: String = LocalDate.today()) throws -> String {
-        let id = UUID().uuidString.lowercased()
-        try run("log", ["kind": "plan", "id": .string(id), "payload": .object(["name": .string(name)])])
-        let now = try JSONDecoder().decode(PlanNow.self, from: run("plan now", ["weeks": .number(1)]))
-        if now.plan == nil, !now.followed.contains(where: { $0.from > today && $0.planId != nil }) {
-            try follow(id, from: today)
+    /// What a day of a new plan can have, with ids of their own and no days: the workouts of the plan you follow and those
+    /// you did lately, or a few to begin with.
+    public func choices(in book: Book, today: String = LocalDate.today()) throws -> [PlanWorkout] {
+        var choices = book.following(on: today)?.plan.workouts ?? []
+        var names = Set(choices.map { $0.name.lowercased() })
+        let planned = !choices.isEmpty
+        for known in try workouts(in: book, today: today).cards {
+            if case .starter = known.kind, planned { continue }
+            guard names.insert(known.name.lowercased()).inserted else { continue }
+            choices.append(PlanWorkout(id: known.id, name: known.name, days: [],
+                                       blocks: try session(for: known, in: book).blocks.map(\.unweighted)))
         }
+        return choices.map { choice in
+            var choice = choice.copy(name: choice.name)
+            choice.days = []
+            return choice
+        }
+    }
+
+    /// A new plan, not followed yet; its id.
+    public func addPlan(_ plan: PlanPayload) throws -> String {
+        let id = UUID().uuidString.lowercased()
+        try run("log", ["kind": "plan", "id": .string(id), "payload": try .of(plan)])
         return id
     }
 

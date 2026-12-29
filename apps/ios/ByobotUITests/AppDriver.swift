@@ -65,11 +65,13 @@ final class AppDriver: NSObject {
         field.typeText(text)
     }
 
-    /// What a person sets on their iPhone and a test can't. iOS 27's simulator never asks whether an app may paste, so
-    /// the answer is one of them.
+    /// What a person sets on their iPhone or has their agent do, and a test can't. iOS 27's simulator never asks whether
+    /// an app may paste, so the answer is one of them.
     enum Setting: String {
         case reduceMotion = "reduce_motion", allowMotion = "allow_motion"
         case allowPaste = "allow_paste", refusePaste = "refuse_paste"
+        /// The agent writes a plan, as when you asked it to.
+        case agentPlans = "agent_plans"
     }
 
     /// Have CI set it, for what's launched after: it does what the file asks and answers there.
@@ -212,8 +214,8 @@ final class AppDriver: NSObject {
         test.add(tree)
     }
 
-    /// The element with `id` on screen, once its middle is, since a page still coming in has nowhere to tap. A workout's
-    /// pages each hold their own, and only one page shows at a time.
+    /// The element with `id` on screen, once its middle is and it holds still, since a page still coming in has nowhere to
+    /// tap. A workout's pages each hold their own, and only one page shows at a time.
     func showing(_ id: String, label: String? = nil, timeout: TimeInterval = 15) -> XCUIElement? {
         let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
         let deadline = Date().addingTimeInterval(timeout)
@@ -221,7 +223,9 @@ final class AppDriver: NSObject {
             let hit = query.allElementsBoundByIndex.first { element in
                 guard element.exists else { return false }
                 let frame = element.frame
-                return app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) && element.isHittable
+                guard app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+                return element.exists && element.frame == frame && element.isHittable
                     && (label.map { element.label == $0 } ?? true)
             }
             if let hit { return hit }

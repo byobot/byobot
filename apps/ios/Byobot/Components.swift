@@ -92,6 +92,32 @@ struct ScreenTitle: View {
     }
 }
 
+/// A title you can change, with a pencil beside it.
+struct NamedTitle: View {
+    let name: String
+    let id: AccessibilityId
+    let rename: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Space.m) {
+            ScreenTitle(name).identifier(id)
+            Button(action: rename) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Style.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(Style.surface, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, -6)
+            .accessibilityLabel("Rename")
+            .identifier(.planRename)
+        }
+    }
+}
+
 extension ScreenHeader where Trailing == EmptyView {
     init(eyebrow: String, title: String, subtitle: String? = nil, turtle: Bool = false) {
         self.init(eyebrow: eyebrow, title: title, subtitle: subtitle, turtle: turtle) { EmptyView() }

@@ -10,6 +10,7 @@ struct RootView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
+        @Bindable var model = model
         Group {
             if !model.ready {
                 LoadingView()
@@ -18,16 +19,22 @@ struct RootView: View {
             } else if !model.demo && !model.hasLogbook {
                 if model.server == nil { FirstScreen() } else { WaitingForLogbook() }
             } else {
-                TabView {
+                TabView(selection: $model.tab) {
                     WorkoutStack { TodayView() }
                         .tabItem { AppTab.today.label }
+                        .tag(AppTab.today)
                     WorkoutStack { WeekView() }
                         .tabItem { AppTab.week.label }
+                        .tag(AppTab.week)
                     PlanTab()
                         .tabItem { AppTab.plan.label }
+                        .tag(AppTab.plan)
                     NavigationStack { ProgressScreen() }
                         .tabItem { AppTab.progress.label }
+                        .tag(AppTab.progress)
                 }
+                .fullScreenCover(item: $model.maker) { MakePlanView(maker: $0).byobotStyle() }
+                .readsAssistant()
             }
         }
         .background(Style.background)
@@ -55,7 +62,7 @@ private struct WorkoutUnderWay: View {
         Color.clear
             .task(id: session) { await model.keepTime() }
             .task(id: phase == .active && session != nil) {
-                if phase == .active, session != nil { await model.followWorkout() }
+                if phase == .active, session != nil { await model.followAgent() }
             }
     }
 }
@@ -101,7 +108,7 @@ private struct EraseAlert: View {
     }
 }
 
-private enum AppTab: String {
+enum AppTab: String {
     case today, week, plan, progress
 
     var label: some View { Label(title, systemImage: symbol) }

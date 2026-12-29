@@ -57,7 +57,10 @@ final class FirstWorkoutTests: XCTestCase {
         XCTAssertTrue(driver.find("settings.open").waitForExistence(timeout: 10), "back on Today")
         driver.shot("7 finished")
 
+        try planWithTheAgent()
+
         driver.openSettings()
+        XCTAssertTrue(driver.waitFor("settings.ai", label: "Example coach"), driver.find("settings.ai").label)
         driver.shot("8 settings")
         driver.tap("settings.health")
         let goes = driver.scroll(to: "health.goes")
@@ -132,6 +135,28 @@ final class FirstWorkoutTests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
         driver.shot("18 new sign-in key")
+    }
+
+    /// The message goes to the agent, and the plan it writes shows up by itself.
+    private func planWithTheAgent() throws {
+        driver.openTab("plan")
+        driver.tap("plan.plans")
+        driver.tap("plans.new")
+        XCTAssertTrue(driver.waitFor("make.question", label: "with Example coach"), driver.find("make.question").label)
+        driver.shot("7 make a plan with your AI")
+        driver.tap("make.myself")
+        XCTAssertTrue(driver.waitFor("make.with_ai", label: "Make it with Example coach instead"))
+        driver.tap("make.with_ai")
+        XCTAssertTrue(driver.waitFor("make.question", label: "Paste it in Example coach"))
+        driver.shot("7 waiting for the plan")
+        try driver.set(.agentPlans)
+        XCTAssertTrue(driver.waitFor("plan.name", label: "Coached plan", timeout: 60))
+        XCTAssertTrue(driver.find("plan.start").exists)
+        driver.shot("7 the plan arrives")
+        driver.tap("make.back")
+        XCTAssertTrue(driver.find("plans.plan.coached_plan").waitForExistence(timeout: 15), "it stays in your plans")
+        driver.app.navigationBars.buttons.firstMatch.tap()
+        driver.openTab("today")
     }
 
     /// CI made two invites already. One that's copied waits with them until it's cancelled, and one that's never sent
