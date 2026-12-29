@@ -4,6 +4,7 @@
 //! machine; HTTPS comes from what sits in front of it, such as Caddy or Tailscale.
 
 pub mod accounts;
+pub mod apps;
 mod confirm;
 mod connections;
 mod deletion;
@@ -505,9 +506,8 @@ pub mod tests {
         let verifier = "a-verifier-of-at-least-forty-three-characters-long";
         let challenge = data_encoding::BASE64URL_NOPAD.encode(&<sha2::Sha256 as sha2::Digest>::digest(verifier));
         let back = "http://127.0.0.1:9/cb";
-        let app = accounts::App { name: "Example coach".into(), redirect_uris: vec![back.into()], confidential: false };
+        let (_, id, _) = apps::App::register("Example coach", &[back.into()], false).unwrap();
         host.accounts(|a| {
-            let (id, _) = a.register(&app)?;
             let code = a.approve(account, KEY, &id, access, &challenge, back)?;
             let token = a.exchange(&code, &id, verifier, None)?["access_token"].as_str().unwrap().to_string();
             Ok((a.caller(&token)?.unwrap(), token))
