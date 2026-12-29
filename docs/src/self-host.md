@@ -238,6 +238,17 @@ To decide yourself what your server installs, sign releases of your own fork. Ma
 ssh-keygen -t ed25519 -f ~/.ssh/byobot-release
 ```
 
+On a Mac with Touch ID you can keep the key in the Mac's security chip instead. Nobody can copy it and each release asks for your fingerprint. If a command asks for a PIN press Enter:
+
+```bash
+sc_auth create-ctk-identity -l byobot-release -k p-256-ne -t bio
+cd ~/.ssh && ssh-keygen -w /usr/lib/ssh-keychain.dylib -K -N ""
+mv id_ecdsa_sk_rk_byobot-release byobot-release
+mv id_ecdsa_sk_rk_byobot-release.pub byobot-release.pub
+```
+
+`-t bio` is what makes the Mac ask for the fingerprint. A server can only check that your key signed a release. It can't tell where the key is kept or whether someone gave a fingerprint.
+
 Print the line that tells a server to trust it:
 
 ```bash
