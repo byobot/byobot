@@ -206,7 +206,8 @@ struct TrailPage<Content: View, Buttons: View>: View {
                 VStack(alignment: .leading, spacing: 0) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Space.page)
-                    .padding(.vertical, Screens.small ? Space.m : Space.l)
+                    .padding(.top, Space.m)
+                    .padding(.bottom, Screens.small ? Space.m : Space.l)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
