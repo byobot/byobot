@@ -93,7 +93,7 @@ final class CardioFlowTests: XCTestCase {
                                              object: driver.find("cardio.part.demo_track_cool"))
         wait(for: [walk], timeout: 15)
         driver.shot("15 a part added, the cooldown swapped")
-        steady.swipeLeft()
+        driver.swipeRowLeft(at: steady)
         driver.tap("workout.delete")
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 3"), object: parts)], timeout: 15)
         XCTAssertTrue(driver.find("workout.undo").waitForExistence(timeout: 5))
