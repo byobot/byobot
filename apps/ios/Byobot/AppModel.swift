@@ -385,6 +385,7 @@ final class AppModel {
         foundAssistant = nil
         givenServerName = nil
         forgetErases()
+        serverAhead = nil
         do {
             if let dir = Self.url(Self.directory) { try FileManager.default.removeItem(at: dir) }
             store = try await Self.open(Self.directory, origin: origin)
