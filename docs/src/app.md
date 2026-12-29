@@ -12,7 +12,17 @@ Pick a username. A green check means it's yours. Then tell the app what to call 
 
 Then you get your sign-in key. **Save key** puts it in your password manager. Where the app can't do that you copy the key and fill it back in, which shows that you have it. You need it to sign in on a new phone. Nobody can look it up for you.
 
-The last page has what to set up first: the code from your email, your AI, Apple Health and WHOOP. Each is also in Settings.
+The last page has what to set up first: your AI, the code from your email, Apple Health and WHOOP. Each is also in Settings. **Make your plan** goes on to [your first plan](#make-a-plan). **Later** goes to Today.
+
+## Make a plan
+
+**Make your plan** is on Today and on the Plan tab until you have a plan. **New plan** in the list of your plans makes another one the same way.
+
+With [your AI connected](agents.md#through-your-server) the app first asks if you want to make the plan with it. **Make it with Claude** opens Claude with a message ready to send. The button names the AI you use. For an AI that the app can't hand a message to it copies the message for you to paste. Your AI asks what it needs to know and writes the plan. The plan opens in byobot by itself.
+
+To make it yourself tap the days you train. Then tap a workout for each day. The app moves on to the next day by itself. It offers the workouts of the plan you follow and the ones you did lately. Before you have any there are a few simple ones. **Build your own** opens an empty workout to fill with exercises and cardio. The same workout can go on several days. Your AI stays one tap away at the bottom.
+
+The plan then opens on its own page. The pencil beside its name renames it. **Start this plan** starts a first plan today. When you already follow a plan it asks when to start: today, next Monday or for next week alone.
 
 ## Sign in
 
@@ -28,7 +38,7 @@ To try the app before you sign in, tap **Look around**. It opens a sample plan a
 
 **Plan** shows the plan you follow and each day of its week. You do the same week [again and again](how-it-works.md#your-plan) until you change the plan or follow another one. Under it is the body with its sets per week. Tap a workout to change its exercises, sets, reps, effort and rest. There are no weights here because those change from week to week. Tap the days above its name to move it to others.
 
-Tap the plan's name to see all your plans. A plan opens on its own page, where you can change it before you follow it. **Follow** starts it today, next Monday, or for next week alone. After that week you're back on the plan you had.
+Tap the plan's name to see all your plans: the one you follow, the one that comes next and the rest. A plan opens on its own page, where you can change it before you start it. A plan you start for next week alone gives way to the one you had after that week.
 
 **Progress** has a switch for strength and cardio. The line above the title picks how far back to look: 4 weeks, 3 months, 6 months or 1 year. Every number and chart on the page follows it.
 
@@ -132,6 +142,7 @@ The phone's backups don't include the app's copy of your logbook. The copy that 
 **Connections** in Settings shows what your account is connected to. Apple Health and the heart rate strap are there too.
 
 - **WHOOP** is there if your server is set up for it. **Connect WHOOP** links your WHOOP account. Your server then imports from WHOOP when you or one of your agents connects and at most once an hour. **Disconnect WHOOP** ends that. What was imported stays in your logbook.
+- **Your AI** shows the AI that reaches your logbook. It has the steps to connect Claude, ChatGPT, Gemini or another one.
 - **Phones and apps** lists every phone and AI app signed in to your account. **Remove** signs one out. A phone you remove gets nothing new but the copy of your logbook on it stays there.
 
 **Privacy policy** at the bottom of Settings opens [byobot's privacy page](privacy.md).
