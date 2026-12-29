@@ -541,6 +541,25 @@ public actor Core {
         try run("workout keep")
     }
 
+    /// What a day of a new plan can have, with ids of their own and no days: the workouts of the plan you follow and those
+    /// you did lately, or a few to begin with.
+    public func choices(in book: Book, today: String = LocalDate.today()) throws -> [PlanWorkout] {
+        var choices = book.following(on: today)?.plan.workouts ?? []
+        var names = Set(choices.map { $0.name.lowercased() })
+        let planned = !choices.isEmpty
+        for known in try workouts(in: book, today: today).cards {
+            if case .starter = known.kind, planned { continue }
+            guard names.insert(known.name.lowercased()).inserted else { continue }
+            choices.append(PlanWorkout(id: known.id, name: known.name, days: [],
+                                       blocks: try session(for: known, in: book).blocks.map(\.unweighted)))
+        }
+        return choices.map { choice in
+            var choice = choice.copy(name: choice.name)
+            choice.days = []
+            return choice
+        }
+    }
+
     /// A new plan, followed from `today` when no other is; its id.
     public func addPlan(name: String, today: String = LocalDate.today()) throws -> String {
         let id = UUID().uuidString.lowercased()
