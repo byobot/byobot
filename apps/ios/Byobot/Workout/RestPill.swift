@@ -33,10 +33,8 @@ extension View {
     /// On a pill whose `color` empties from the right as `left` goes from 1 to 0, in an outline that stays.
     func draining(_ left: Double, _ color: Color = Style.drain, radius: CGFloat = Radius.card) -> some View {
         background(alignment: .leading) {
-            GeometryReader { box in
-                Rectangle().fill(color).frame(width: box.size.width * left)
-                    .animation(.linear(duration: 0.25), value: left)
-            }
+            Rectangle().fill(color).scaleEffect(x: left, anchor: .leading)
+                .animation(.linear(duration: 0.25), value: left)
         }
         .background(Style.surface)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
