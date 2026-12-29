@@ -229,7 +229,14 @@ struct JoinView: View {
                 .disabled(filled.isEmpty)
                 .identifier(.joinJoin)
         case .door: EmptyView()
-        case .joined: Button("Go to Today") { joining.done() }.buttonStyle(.primary).identifier(.joinedToday)
+        case .joined:
+            Button("Make your plan") {
+                joining.done()
+                model.makePlan()
+            }
+            .buttonStyle(.primary)
+            .identifier(.joinedPlan)
+            Button("Later") { joining.done() }.buttonStyle(.quiet).identifier(.joinedLater)
         }
     }
 

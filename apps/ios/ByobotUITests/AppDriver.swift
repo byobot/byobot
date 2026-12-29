@@ -65,11 +65,13 @@ final class AppDriver: NSObject {
         field.typeText(text)
     }
 
-    /// What a person sets on their iPhone and a test can't. iOS 27's simulator never asks whether an app may paste, so
-    /// the answer is one of them.
+    /// What a person sets on their iPhone or has their agent do, and a test can't. iOS 27's simulator never asks whether
+    /// an app may paste, so the answer is one of them.
     enum Setting: String {
         case reduceMotion = "reduce_motion", allowMotion = "allow_motion"
         case allowPaste = "allow_paste", refusePaste = "refuse_paste"
+        /// The agent writes a plan, as when you asked it to.
+        case agentPlans = "agent_plans"
     }
 
     /// Have CI set it, for what's launched after: it does what the file asks and answers there.
