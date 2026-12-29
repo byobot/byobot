@@ -25,6 +25,7 @@ struct TodayView: View {
                 }
                 StartElse(.todayElse)
             } else if deck.front != nil {
+                if model.book.plans.isEmpty { MakePlanRow() }
                 DeckCards(deck: deck)
                 StartElse(.todayElse)
                 if !model.demo && model.book.sessions.isEmpty {

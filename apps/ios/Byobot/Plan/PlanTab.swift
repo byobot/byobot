@@ -171,7 +171,6 @@ private struct PlanDayRow: View {
 /// The tab before a first plan.
 private struct NoPlan: View {
     @Environment(AppModel.self) var model
-    @State private var naming = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -180,12 +179,10 @@ private struct NoPlan: View {
             } title: {
                 ScreenTitle("Plan")
             }
-            VStack(spacing: Space.s) {
+            VStack(spacing: Space.xl) {
                 Loop(frames: Mascot.doze, cell: 6)
-                Text("No plan yet").font(.title3.bold()).foregroundStyle(Style.text).padding(.top, Space.l)
+                Text("No plan yet").font(.title3.bold()).foregroundStyle(Style.text)
                     .identifier(.planEmpty)
-                Text("Make one here or ask your AI for one.").foregroundStyle(Style.secondary)
-                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -194,11 +191,8 @@ private struct NoPlan: View {
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
             BottomAction(aboveTabBar: true) {
-                Button("New plan") { naming = true }.buttonStyle(.primary).identifier(.planNew)
+                Button("Make your plan") { model.makePlan() }.buttonStyle(.primary).identifier(.planNew)
             }
-        }
-        .nameAlert("New plan", isPresented: $naming, action: "Create") { name in
-            Task { await model.addPlan(name) }
         }
     }
 }
