@@ -27,8 +27,8 @@ permissions:
 
 jobs:
   # Linux decides whether a Mac is needed, so a pull request that changes nothing the app or its server is built from
-  # never waits for one. Nor does main when those exact files already passed on a Mac, as a merged pull request's did.
-  # Every other run uses a Mac, and so does any doubt.
+  # never waits for one. Nor does a pull request or main when those exact files already passed on a Mac in a run of a
+  # branch here: a fork's run can give an artifact any name. Every other run uses a Mac, and so does any doubt.
   mac_needed:
     name: Whether a Mac must test the app
     runs-on: ubuntu-latest
@@ -56,11 +56,11 @@ jobs:
           app=$(git ls-tree HEAD "${paths[@]}" | git hash-object --stdin)
           echo "app=$app" >> "$GITHUB_OUTPUT"
           passed() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=iphone-passed-$app" --jq .total_count |
-              grep -qx '[1-9][0-9]*'
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100&name=iphone-passed-$app" --jq "any(
+              .artifacts[]; .expired == false and .workflow_run.head_repository_id == $GITHUB_REPOSITORY_ID)" | grep -qx true
           }
           case $GITHUB_EVENT_NAME in
-            pull_request) unchanged ;;
+            pull_request) unchanged || passed ;;
             push) passed ;;
             *) false ;;
           esac || echo "mac=true" >> "$GITHUB_OUTPUT"
