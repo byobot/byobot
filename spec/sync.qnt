@@ -64,6 +64,9 @@ module sync {
 
   pure def written(st: State): Set[int] = st.kind.keys()
 
+  // An erase that takes effect. One the server refuses is of a record no command erases, which it leaves as it was.
+  pure def wipes(st: State, e: int): bool = st.kind.get(e) == "erase" and (not(st.bad.contains(e)) or BUG == "refuse")
+
   // What an erase blanks. A write the server refuses is to another record, so an erase never blanks it.
   pure def writes(st: State, ids: Set[int]): Set[int] = ids.filter(e => st.kind.get(e) == "write" and not(st.bad.contains(e)))
 
@@ -74,7 +77,7 @@ module sync {
   // of an event it lacks is taken only with an erase, so nothing can be blanked without one.
   pure def take(st: State, r: str, e: int, blank: bool): State =
     val had = st.held.get(r).contains(e)
-    val erased = st.held.get(r).exists(x => st.kind.get(x) == "erase") or st.kind.get(e) == "erase"
+    val erased = st.held.get(r).exists(x => wipes(st, x)) or wipes(st, e)
     if (blank and not(had) and not(erased)) st
     else
       val held = st.held.get(r).union(Set(e))
@@ -92,9 +95,9 @@ module sync {
   // What a replica sends of some of its events: each once, as it holds it, and its erases first when any is blank.
   pure def outgoing(st: State, r: str, events: List[int]): List[(int, bool)] =
     val copies = events.foldl(List(), (acc, e) => acc.append(sent(st, r, e)))
-    val erases = st.log.get(r).select(x => st.kind.get(x) == "erase").foldl(List(), (acc, e) => acc.append((e, false)))
+    val erases = st.log.get(r).select(x => wipes(st, x)).foldl(List(), (acc, e) => acc.append((e, false)))
     if (BUG != "orphan" and copies.foldl(false, (seen, c) => seen or c._2))
-      erases.concat(copies.select(c => st.kind.get(c._1) != "erase"))
+      erases.concat(copies.select(c => not(wipes(st, c._1))))
     else copies
 
   // Whether the server's log still starts with the head the phone last saw.
@@ -107,6 +110,10 @@ module sync {
   // A server that can't take an exchange, as when its disk or its share of it is full, takes none of it and sends no
   // answer, so nothing changes. A phone's place moves only with an answer, so it asks the same again.
   //
+  // What the server turns away and names in its answer.
+  pure def refuses(st: State, e: int): bool =
+    st.bad.contains(e) and not(BUG == "freeze" and st.kind.get(e) == "erase")
+
   // The server answers one exchange: a phone of another store is told so; otherwise check the head, take up to a
   // batch, refuse what fails its checks, then send back what comes after what the phone has pulled. `taken` below the
   // batch size is a busy store cutting the push short, or, at 0, a phone sending nothing until this server has answered
@@ -125,8 +132,8 @@ module sync {
       val mine = st.log.get(p)
       val batch = mine.slice(pushed, min(pushed + BATCH, mine.length()))
       val offered = batch.slice(0, min(taken, batch.length()))
-      val refused = offered.foldl(Set(), (acc, e) => if (st.bad.contains(e)) acc.union(Set(e)) else acc)
-      val after = outgoing(st, p, offered).foldl(st, (acc, ev) => if (st.bad.contains(ev._1)) acc else take(acc, SERVER, ev._1, ev._2))
+      val refused = offered.foldl(Set(), (acc, e) => if (refuses(st, e)) acc.union(Set(e)) else acc)
+      val after = outgoing(st, p, offered).foldl(st, (acc, ev) => if (refuses(st, ev._1)) acc else take(acc, SERVER, ev._1, ev._2))
       val log = after.log.get(SERVER)
       val due = log.slice(pulled, min(pulled + BATCH, log.length()))
       val out = due.slice(0, min(given, due.length()))
@@ -210,9 +217,10 @@ module sync {
     not(s.settled),
     written(s).size() < EVENTS,
     r == SERVER or s.store.get(r) != NEW,
-    k == "write" or written(s).forall(e => s.kind.get(e) != "erase"),
-    // The server refuses only writes: it takes every well-formed erase from its own store.
-    not(isBad) or (r != SERVER and s.bad.size() == 0 and (k == "write" or BUG == "refuse")),
+    k == "write" or isBad or written(s).forall(e => not(wipes(s, e))),
+    // Of erases, the server refuses only one that no command writes, such as of a setting. It takes every other
+    // well-formed erase from its own store.
+    not(isBad) or (r != SERVER and s.bad.size() == 0),
     val e = written(s).size() + 1
     val st = { ...s, kind: s.kind.put(e, k), author: s.author.put(e, r), origin: s.origin.put(e, s.store.get(r)),
                bad: if (isBad) s.bad.union(Set(e)) else s.bad }
@@ -326,7 +334,7 @@ module sync {
 
   // Erase stays erased: a replica holding an erase holds no payload.
   val eraseStays = replicas(s).forall(r =>
-    s.held.get(r).exists(e => s.kind.get(e) == "erase") implies writes(s, s.held.get(r)).subseteq(s.blank.get(r)))
+    s.held.get(r).exists(e => wipes(s, e)) implies writes(s, s.held.get(r)).subseteq(s.blank.get(r)))
 
   // Yes comes first: an answer the person hasn't said yes to blanks nothing on the phone.
   val yesFirst = s.inflight.forall(a => erases(s, a) implies wait(s, a).blank == s.blank)
