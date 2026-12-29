@@ -103,7 +103,13 @@ final class PageScrollController: UIViewController {
         scroll.setContentOffset(scroll.contentOffset, animated: false)
         let slide = slides
         let end = CGPoint(x: 0, y: CGFloat(place) * stride)
-        if UIAccessibility.isReduceMotionEnabled {
+        let target = FootTransition.progress(offset: end.y, stride: stride, count: ids.count)
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        if target < 1 || !selection.foot.landed { selection.foot.landed = false }
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0)) {
+            selection.foot.progress = target
+        }
+        if reduceMotion {
             UIView.transition(with: scroll, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction],
                               animations: { self.scroll.contentOffset = end }, completion: { _ in self.arrive(slide) })
         } else {
@@ -127,6 +133,7 @@ final class PageScrollController: UIViewController {
         scroll.contentSize = CGSize(width: laidOut.width, height: stride * CGFloat(ids.count))
         let showing = selection.id.flatMap(ids.firstIndex) ?? 0
         scroll.contentOffset = CGPoint(x: 0, y: stride * CGFloat(showing))
+        syncFoot(landed: !moving)
         draw(showing)
         for place in ids.indices { hosts[ids[place]]?.view.frame = frame(place) }
         settle()
@@ -135,12 +142,28 @@ final class PageScrollController: UIViewController {
     private func rest() {
         guard !moving, stride > 0, !ids.isEmpty else { return }
         let place = min(max(Int((scroll.contentOffset.y / stride).rounded()), 0), ids.count - 1)
-        if selection.id != ids[place] { selection.id = ids[place] }
+        syncFoot(landed: true)
+        if selection.id != ids[place] {
+            withAnimation(Motion.change) { selection.id = ids[place] }
+        }
         if let waiting {
             self.waiting = nil
             show(waiting, Transaction())
         } else {
             settle()
+        }
+    }
+
+    /// Keep the bottom bar in step with the scroll without adding an animation on top of a finger's drag.
+    private func syncFoot(landed: Bool) {
+        let next = FootTransition.progress(offset: scroll.contentOffset.y, stride: stride, count: ids.count)
+        let onFinish = landed && next >= 0.999
+        guard selection.foot.progress != next || selection.foot.landed != onFinish else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if selection.foot.progress != next { selection.foot.progress = next }
+            if selection.foot.landed != onFinish { selection.foot.landed = onFinish }
         }
     }
 
@@ -194,17 +217,20 @@ final class PageScrollController: UIViewController {
 extension PageScrollController: UIScrollViewDelegate {
     /// A finger takes over from a scroll to a page where it has come to.
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if selection.foot.landed { selection.foot.landed = false }
         guard sliding else { return }
         slides += 1
         sliding = false
         let now = scroll.layer.presentation()?.bounds.origin ?? scroll.contentOffset
         scroll.layer.removeAllAnimations()
         scroll.contentOffset = now
+        syncFoot(landed: false)
     }
 
     /// A swipe can run ahead of the pages drawn at rest.
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !sliding, moving, stride > 0 else { return }
+        syncFoot(landed: false)
         let first = Int((scroll.contentOffset.y / stride).rounded(.down))
         draw(first)
         draw(first + 1)

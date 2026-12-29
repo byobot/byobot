@@ -28,34 +28,22 @@ struct FinishPage: View {
     }
 }
 
-/// Finish, and with something left the way back to it. It waits for the page to land, so a second tap on the last
-/// page's name isn't one on Finish.
+/// Finish, and with something left the way back to it.
 struct FinishBar: View {
     let workout: Workout
     let show: (String) -> Void
     let finish: () -> Void
-    @State private var landed = false
 
     var body: some View {
-        ZStack {
-            Color.clear
-            if landed {
-                Group {
-                    if let left {
-                        ActionBar(secondary: .init(title: "Finish", id: .workoutFinish, run: finish),
-                                  primary: .init(title: WorkoutNames.title(left, in: workout), id: .recapNext) { show(left.id) })
-                    } else {
-                        ActionBar(primary: .init(title: "Finish", icon: "checkmark", id: .workoutFinish, run: finish))
-                    }
-                }
-                .transition(.opacity)
+        Group {
+            if let left {
+                ActionBar(secondary: .init(title: "Finish", id: .workoutFinish, run: finish),
+                          primary: .init(title: WorkoutNames.title(left, in: workout), id: .recapNext) { show(left.id) })
+            } else {
+                ActionBar(primary: .init(title: "Finish", icon: "checkmark", id: .workoutFinish, run: finish))
             }
         }
         .padding(.horizontal, Space.page)
-        .task {
-            try? await Task.sleep(for: .milliseconds(350))
-            withAnimation(Motion.change) { landed = true }
-        }
     }
 
     /// The first page with a working set or a cardio step still to do.

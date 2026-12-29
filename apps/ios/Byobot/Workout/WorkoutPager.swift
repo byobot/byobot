@@ -1,19 +1,36 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import ByobotKit
+import Observation
 import SwiftUI
+
+/// Where the bottom bar stands between the next page's name (`0`) and Finish (`1`), kept apart from `PagerSelection`
+/// so a swipe redraws only the bar at the bottom.
+@MainActor @Observable
+final class FootMotion {
+    var progress: CGFloat = 0
+    /// True once the Finish page has come to rest, so a second tap on the last page's name isn't one on Finish.
+    var landed = false
+}
 
 /// Which workout page is showing, or being scrolled to. A swipe changes it once the page has come to rest. Held as a
 /// class so a swipe redraws only what names the page.
 @MainActor
 final class PagerSelection: ObservableObject {
     @Published var id: String?
+    let foot = FootMotion()
     /// The pages to scroll, while they are on screen.
     weak var pages: PageScrollController?
 
     /// Go to the page `id`, as a tap on the next name or the rail does.
     func show(_ id: String?) {
-        guard let id, let pages else { return self.id = id }
+        guard let id, let pages else {
+            self.id = id
+            let onFinish = id == WorkoutPager.finishPage
+            foot.progress = onFinish ? 1 : 0
+            foot.landed = onFinish
+            return
+        }
         if pages.move(to: id) { withAnimation(Motion.change) { self.id = id } }
     }
 }
@@ -130,34 +147,79 @@ private struct PagerTopBar: View {
     private var start: Date? { model.book.activeSession.flatMap { Timestamp.date($0.startedAt) } }
 }
 
-/// The next page's name, to tap, and on the last page Finish.
+/// The next page's name, to tap, giving way to Finish as the last page comes in.
 private struct PagerFoot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let workout: Workout
     @ObservedObject var selection: PagerSelection
     let finish: () -> Void
+    /// The next page's name held while it lifts away during a jump straight from an earlier page to Finish.
+    @State private var departing: String?
 
     var body: some View {
         let ids = WorkoutPager.pages(workout)
         let current = selection.id.flatMap { id in ids.firstIndex(of: id) } ?? 0
-        if current + 1 < ids.count {
-            let next = ids[current + 1]
-            Button {
-                selection.show(next)
-            } label: {
-                Label(pagerName(next, in: workout), systemImage: "arrow.up")
-                    .font(.subheadline)
-                    .foregroundStyle(Style.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
-                    .contentShape(Rectangle())
+        let next = current + 1 < ids.count ? ids[current + 1] : nil
+        let nextName = next.map { pagerName($0, in: workout) }
+        let label = nextName ?? departing ?? "Finish"
+        let progress = selection.foot.progress
+        let landed = selection.foot.landed
+        ZStack {
+            if ids.count > 1 {
+                Button {
+                    if let next { selection.show(next) }
+                } label: {
+                    Label(label, systemImage: "arrow.up")
+                        .font(.subheadline)
+                        .foregroundStyle(Style.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .contentTransition(.opacity)
+                        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, Space.page)
+                .identifier(.workoutNext)
+                .modifier(FootPose(progress: progress, role: .next, reduceMotion: reduceMotion))
+                .allowsHitTesting(next != nil && progress < 0.01)
+                .accessibilityHidden(next == nil || progress >= 0.5)
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, Space.page)
-            .identifier(.workoutNext)
-        } else {
-            FinishBar(workout: workout, show: { selection.show($0) }, finish: finish).frame(height: 56)
+            FinishBar(workout: workout, show: { selection.show($0) }, finish: finish)
+                .modifier(FootPose(progress: progress, role: .finish, reduceMotion: reduceMotion))
+                .allowsHitTesting(landed)
+                .accessibilityHidden(!landed)
         }
+        .frame(height: 56)
+        .onChange(of: nextName, initial: true) { _, new in
+            if let new { departing = new }
+        }
+        .onChange(of: landed) {
+            if landed { departing = nil }
+        }
+    }
+}
+
+/// Places the next page's name or Finish along the move to the last page, animating smoothly on a tap too.
+private struct FootPose: ViewModifier, Animatable {
+    enum Role { case next, finish }
+
+    var progress: CGFloat
+    let role: Role
+    let reduceMotion: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let transition = FootTransition(progress: progress)
+        let pose = role == .next ? transition.next : transition.finish
+        content
+            .opacity(pose.opacity)
+            .scaleEffect(reduceMotion ? 1 : pose.scale)
+            .offset(y: reduceMotion ? 0 : pose.offset)
     }
 }
 
