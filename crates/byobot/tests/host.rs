@@ -2244,3 +2244,48 @@ fn a_server_with_half_its_mail_settings_doesnt_start() {
     let refused = support::refusal(&out.unwrap());
     assert!(refused["message"].as_str().unwrap().contains("isn't set"), "{refused}");
 }
+
+#[test]
+fn a_stranger_who_registers_apps_blocks_nobody_s_sign_in() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let kept = || {
+        let db = rusqlite::Connection::open(home.0.join("host.db")).unwrap();
+        db.query_row("SELECT count(*) FROM apps", [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    let id = register(&server, RETURN);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| (0..100).for_each(|_| drop(register(&server, RETURN))));
+        }
+    });
+    assert_eq!(kept(), 0, "registering leaves nothing on the server");
+    let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+    let body = approval(&id, "guest", &server.key("guest"));
+    let answer = request.content_type("application/x-www-form-urlencoded").send(body).unwrap();
+    assert_eq!(answer.status(), 303, "the sign-in begun before them still finishes");
+    assert_eq!(kept(), 1);
+}
+
+#[test]
+fn requests_a_stranger_sends_a_byte_at_a_time_block_nobody() {
+    let home = Home::new();
+    let mut server = Server::start(&home);
+    account(&home, &server, "guest");
+    let phone = sign_in(&server, "guest", "sync");
+    server.agent = ureq::Agent::config_builder().proxy(None).max_redirects(0).build().into();
+    let address = server.url.trim_start_matches("http://");
+    let _held: Vec<_> = (0..600)
+        .map(|n| {
+            let mut stream = TcpStream::connect(address).unwrap();
+            let path = ["/oauth/register", "/oauth/token", "/oauth/authorize"][n % 3];
+            let begun = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 60000\r\n\r\n{{");
+            let _ = stream.write_all(begun.as_bytes());
+            stream
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "a phone already signed in");
+    sign_in(&server, "guest", "read");
+}

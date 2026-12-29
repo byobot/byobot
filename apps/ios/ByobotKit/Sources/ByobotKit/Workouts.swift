@@ -2,14 +2,15 @@
 
 import Foundation
 
-/// A workout you can start: your plan's, one you finished, or one you haven't done yet.
+/// A workout you can start: your plan's, one you finished, or a simple one to begin with.
 public struct KnownWorkout: Equatable, Hashable, Identifiable, Sendable {
     public enum Kind: Hashable, Sendable {
         /// The planned session it is.
         case planned(String)
         /// The session you did.
         case done(String)
-        case new
+        /// The starter with this id.
+        case starter(String)
     }
 
     public var kind: Kind
@@ -18,14 +19,12 @@ public struct KnownWorkout: Equatable, Hashable, Identifiable, Sendable {
     public var detail: String
     /// What you do in it after the warmup, in order.
     public var activityIds: [String]
-    public var isCardio: Bool
     /// The day it is planned for, or the day you did it.
-    public var day: String
+    public var day: String?
 
     public var id: String {
         switch kind {
-        case .planned(let id), .done(let id): id
-        case .new: activityIds.joined(separator: " ")
+        case .planned(let id), .done(let id), .starter(let id): id
         }
     }
 
@@ -34,21 +33,40 @@ public struct KnownWorkout: Equatable, Hashable, Identifiable, Sendable {
         return false
     }
 
-    /// `Tomorrow`, `Tuesday`, `Last done Wednesday` or `Last done Dec 15`. Nil for one you haven't done.
+    /// `Tomorrow`, `Tuesday`, `Last done Wednesday` or `Last done Dec 15`. Nil for a starter.
     public func label(today: String = LocalDate.today()) -> String? {
-        guard kind != .new, let date = LocalDate.date(day), let now = LocalDate.date(today) else { return nil }
-        let days = Calendar.contract.dateComponents([.day], from: now, to: date).day ?? 0
-        let named: String
-        switch days {
-        case 0: named = "today"
-        case 1: named = "tomorrow"
-        case -1: named = "yesterday"
-        case -6...6: named = date.formatted(.dateTime.weekday(.wide))
+        isPlanned ? when(today: today) : named(today).map { "Last done \($0)" }
+    }
+
+    /// `Tomorrow`, `Yesterday`, `Wednesday` or `Dec 15`. Nil for a starter.
+    public func when(today: String = LocalDate.today()) -> String? {
+        named(today).map { $0.prefix(1).uppercased() + $0.dropFirst() }
+    }
+
+    private func named(_ today: String) -> String? {
+        guard let day, let date = LocalDate.date(day), let now = LocalDate.date(today) else { return nil }
+        switch Calendar.contract.dateComponents([.day], from: now, to: date).day ?? 0 {
+        case 0: return "today"
+        case 1: return "tomorrow"
+        case -1: return "yesterday"
+        case -6...6: return date.formatted(.dateTime.weekday(.wide))
         default:
             let sameYear = day.prefix(4) == today.prefix(4)
-            named = date.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+            return date.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
         }
-        return isPlanned ? named.prefix(1).uppercased() + named.dropFirst() : "Last done \(named)"
+    }
+}
+
+/// A workout to start as it is, and what starting it asks for.
+public struct StartCard: Equatable, Identifiable, Sendable {
+    public var workout: KnownWorkout
+    public var session: PlannedSession
+
+    public var id: String { workout.id }
+
+    public init(workout: KnownWorkout, session: PlannedSession) {
+        self.workout = workout
+        self.session = session
     }
 }
 
@@ -74,13 +92,11 @@ public struct DoneActivity: Decodable, Equatable, Sendable {
 
 /// Each workout you can start, once.
 public struct Workouts: Equatable, Sendable {
-    /// Your plan's in the week ahead by day, then those you did, newest first, then the kinds of cardio you haven't done.
-    /// With no strength among them yet, a few lifts to begin with end the list.
-    public private(set) var all: [KnownWorkout] = []
-
-    static let firstLifts = ["barbell_back_squat", "barbell_bench_press", "cable_wide_grip_lat_pulldown",
-                             "barbell_romanian_deadlift", "dumbbell_standing_overhead_press",
-                             "barbell_bent_over_row"]
+    /// Your plan's in the week ahead, by day.
+    public private(set) var coming: [KnownWorkout] = []
+    /// Those you did, newest first.
+    public private(set) var done: [KnownWorkout] = []
+    private var starters: [KnownWorkout] = []
 
     /// `done` is what every finished session came to, in the order done.
     public init(_ book: Book, done: [DoneActivity], today: String) {
@@ -92,8 +108,9 @@ public struct Workouts: Equatable, Sendable {
             let key = [name.lowercased()], exact = key + ids.sorted()
             guard !seen.contains(plan == nil ? exact : key) else { return }
             seen.formUnion(plan == nil ? [exact] : [key, exact])
-            all.append(KnownWorkout(kind: kind, name: name, detail: detail ?? ids.map(book.name(of:)).joined(separator: ", "),
-                                    activityIds: ids, isCardio: book.isCardio(ids), day: day))
+            let workout = KnownWorkout(kind: kind, name: name, detail: detail ?? ids.map(book.name(of:)).joined(separator: ", "),
+                                       activityIds: ids, day: day)
+            if workout.isPlanned { coming.append(workout) } else { self.done.append(workout) }
         }
         let week = LocalDate.adding(days: 6, to: LocalDate.date(today) ?? Date())
         for session in book.plannedSessions
@@ -113,22 +130,36 @@ public struct Workouts: Equatable, Sendable {
             add(.done(session.id), session.name, plan: session.planId, rows.map(\.activity),
                 day: String(session.startedAt.prefix(10)), detail: cardio ? rows[0].amount : nil)
         }
-        let known = Set(all.filter(\.isCardio).flatMap(\.activityIds))
-        let lifts = all.contains { !$0.isCardio } ? [] : Self.firstLifts.filter { book.activity($0) != nil }
-        for id in book.activities.filter({ $0.isCardio && !known.contains($0.id) }).map(\.id) + lifts {
-            add(.new, nil, plan: nil, [id], day: "", detail: "")
+        let names = Set(self.done.map { $0.name.lowercased() })
+        starters = Starter.all.filter { starter in
+            !names.contains(starter.name.lowercased()) && starter.blocks.flatMap(\.efforts).allSatisfy { book.activity($0.activityId) != nil }
+        }.map { starter in
+            let ids = starter.blocks.flatMap(\.efforts).filter { $0.warmup != true }.map(\.activityId).uniqued
+            return KnownWorkout(kind: .starter(starter.id), name: starter.name,
+                                detail: ids.map(book.name(of:)).joined(separator: ", "), activityIds: ids)
         }
     }
 
-    /// Those with every word of `text` in their name or an exercise's, in the same order. With nothing typed, only the
-    /// strength or the cardio ones.
-    public func find(_ text: String, cardio: Bool, in book: Book) -> [KnownWorkout] {
+    /// What Today offers with nothing planned: the workouts of your last four weeks of training, the one you did longest
+    /// ago first. Starters come after them until there are three, and alone before your first.
+    public var cards: [KnownWorkout] {
+        guard let newest = done.first?.day.flatMap({ LocalDate.date($0) }) else { return starters }
+        let from = LocalDate.adding(days: -28, to: newest)
+        let recent = done.filter { ($0.day ?? "") >= from }.prefix(6)
+        return recent.reversed() + starters.prefix(max(0, 3 - recent.count))
+    }
+
+    /// Those with every word of `text` in their name or an exercise's. With nothing typed, all of them.
+    public func find(_ text: String, in book: Book) -> Workouts {
         let words = text.split(whereSeparator: \.isWhitespace)
-        if words.isEmpty { return all.filter { $0.isCardio == cardio } }
-        return all.filter { workout in
+        let holds = { (workout: KnownWorkout) in
             let names = ([workout.name] + workout.activityIds.map(book.name(of:))).joined(separator: "\n")
             return words.allSatisfy { names.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         }
+        var found = self
+        found.coming = coming.filter(holds)
+        found.done = done.filter(holds)
+        return found
     }
 }
 
@@ -162,6 +193,9 @@ extension Book {
         case (false, false): return muscles.isEmpty ? "Workout" : "Core"
         }
     }
+
+    /// `planned` as it's saved now, or as it is while it isn't saved.
+    public func current(_ planned: PlannedSession) -> PlannedSession { plannedSession(planned.id) ?? planned }
 
     /// It's not in your plan: you're about to start it, or did and its session has its id.
     public func isUnplanned(_ planned: PlannedSession) -> Bool {

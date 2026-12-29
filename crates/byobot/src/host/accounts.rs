@@ -12,6 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::apps::App;
 use super::email::{self, Address, NoticeKey, NoticeLock, Own, Sealed};
 use super::locks::{lock, typed, unlock};
 
@@ -54,11 +55,6 @@ pub const ACCESS_SECONDS: i64 = 3600;
 const REFRESH_SECONDS: i64 = 90 * 24 * 3600;
 /// How long a spent refresh token may get a new pair again, for an app whose answer was lost.
 const LOST_SECONDS: i64 = 24 * 3600;
-/// Apps that registered but were never approved are forgotten after this long.
-const UNAPPROVED_SECONDS: i64 = 3600;
-/// At most this many apps wait unapproved at once, so registering can't fill the disk; a new one pushes out the
-/// oldest.
-const UNAPPROVED: i64 = 500;
 
 /// Take what still signs someone in out of the copy of `host.db` at `path`, so whoever reads a backup can't use it with
 /// a token they caught. Answers each account and its file.
@@ -73,20 +69,6 @@ pub fn for_backup(path: &Path) -> Result<Vec<(String, String)>, Error> {
 
 pub struct Accounts {
     conn: Connection,
-}
-
-/// An app as it registered.
-pub struct App {
-    pub name: String,
-    pub redirect_uris: Vec<String>,
-    pub confidential: bool,
-}
-
-impl App {
-    /// Whether it returns only to its own scheme, as an app on a phone does, never to a web address.
-    pub fn native(&self) -> bool {
-        self.redirect_uris.iter().all(|u| !u.starts_with("https:") && !u.starts_with("http:"))
-    }
 }
 
 /// How far an approval reaches: reading, making changes too, or keeping a whole copy of the logbook and adding
@@ -514,45 +496,20 @@ impl Accounts {
         Ok(self.conn.execute(sql, [file, account, before])? == 1)
     }
 
-    /// Register an app (RFC 7591); its id, and a secret if it asked to be confidential.
-    pub fn register(&self, app: &App) -> Result<(String, Option<String>), Error> {
-        self.prune()?;
-        self.conn.execute(
-            "DELETE FROM apps WHERE rowid IN (SELECT rowid FROM apps \
-             WHERE NOT EXISTS (SELECT 1 FROM grants WHERE app = apps.id) ORDER BY created_at DESC, rowid DESC \
-             LIMIT -1 OFFSET ?)",
-            [UNAPPROVED - 1],
-        )?;
-        let id = secret()?;
-        let secret = if app.confidential { Some(secret()?) } else { None };
-        let uris = serde_json::to_string(&app.redirect_uris)
-            .map_err(|e| Error::Store(format!("can't write the redirect URIs: {e}")))?;
-        self.conn.execute(
-            "INSERT INTO apps VALUES (?, ?, ?, ?, ?)",
-            params![id, app.name, uris, secret.as_deref().map(hash), now()],
-        )?;
-        Ok((id, secret))
-    }
-
+    /// The app with this id: as it was approved, or as it registered.
     pub fn app(&self, id: &str) -> Result<Option<App>, Error> {
-        let sql = "SELECT name, redirect_uris, secret IS NOT NULL FROM apps WHERE id = ?";
-        let row: Option<(String, String, bool)> =
+        let sql = "SELECT name, redirect_uris, secret FROM apps WHERE id = ?";
+        let row: Option<(String, String, Option<Vec<u8>>)> =
             self.conn.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
-        Ok(row.map(|(name, uris, confidential)| App {
-            name,
-            redirect_uris: serde_json::from_str(&uris).unwrap_or_default(),
-            confidential,
-        }))
+        Ok(match row {
+            Some((name, uris, secret)) => {
+                Some(App { name, redirect_uris: serde_json::from_str(&uris).unwrap_or_default(), secret })
+            }
+            None => App::from_id(id),
+        })
     }
 
-    /// Whether `secret` is the confidential app's own.
-    pub fn app_secret_is(&self, id: &str, secret: &str) -> Result<bool, Error> {
-        let sql = "SELECT secret FROM apps WHERE id = ?";
-        let kept: Option<Option<Vec<u8>>> = self.conn.query_row(sql, [id], |r| r.get(0)).optional()?;
-        Ok(kept.flatten().is_some_and(|k| k == hash(secret)))
-    }
-
-    /// The holder of `account`'s sign-in key approved the app: a grant, and the one-time code the app trades for its
+    /// The holder of `account`'s sign-in key approved the app, which the server keeps from now on: a grant, and the one-time code the app trades for its
     /// tokens.
     pub fn approve(
         &mut self,
@@ -566,9 +523,16 @@ impl Accounts {
         let Some((opens, _)) = self.sign_in(account, sign_in_key)? else {
             return Err(Error::Forbidden("that username or sign-in key isn't right".into()));
         };
+        let registered = self.app(app)?.ok_or_else(|| Error::NotFound("the app isn't known".into()))?;
+        let uris = serde_json::to_string(&registered.redirect_uris)
+            .map_err(|e| Error::Store(format!("can't write the redirect URIs: {e}")))?;
         let (grant, code) = (grant_id()?, secret()?);
         let locked = lock(&opens.key, &code, &code_about(&grant))?;
         let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO apps VALUES (?, ?, ?, ?, ?)",
+            params![app, registered.name, uris, registered.secret, now()],
+        )?;
         tx.execute(
             "INSERT INTO grants VALUES (?, ?, ?, ?, ?, NULL)",
             params![grant, account, app, access.name(), now()],
@@ -732,7 +696,7 @@ impl Accounts {
         Ok(n == 1)
     }
 
-    /// Forget what has expired, locks nothing can open any more, approvals nothing can use and apps nobody approved.
+    /// Forget what has expired, locks nothing can open any more, approvals nothing can use and apps with none.
     pub fn prune(&self) -> Result<(), Error> {
         let t = now();
         self.conn.execute("DELETE FROM codes WHERE expires_at <= ?", [t])?;
@@ -749,10 +713,7 @@ impl Accounts {
              AND NOT EXISTS (SELECT 1 FROM tokens WHERE grant_id = grants.id)",
             [],
         )?;
-        self.conn.execute(
-            "DELETE FROM apps WHERE created_at <= ? AND NOT EXISTS (SELECT 1 FROM grants WHERE app = apps.id)",
-            [t - UNAPPROVED_SECONDS],
-        )?;
+        self.conn.execute("DELETE FROM apps WHERE NOT EXISTS (SELECT 1 FROM grants WHERE app = apps.id)", [])?;
         Ok(())
     }
 
@@ -861,7 +822,7 @@ fn grant_id() -> Result<String, Error> {
     Ok(HEXLOWER.encode(&bytes))
 }
 
-fn hash(secret: &str) -> Vec<u8> {
+pub fn hash(secret: &str) -> Vec<u8> {
     Sha256::digest(secret.as_bytes()).to_vec()
 }
 
@@ -907,12 +868,7 @@ pub mod tests {
         let dir = std::env::temp_dir().join(format!("byobot-accounts-{}", secret().unwrap()));
         let mut db = Accounts::open(&dir.join("host.db")).unwrap();
         join(&mut db, "guest", KEY);
-        let app = App {
-            name: "Example coach".into(),
-            redirect_uris: vec!["http://127.0.0.1:9/cb".into()],
-            confidential: false,
-        };
-        let (id, _) = db.register(&app).unwrap();
+        let (_, id, _) = App::register("Example coach", &["http://127.0.0.1:9/cb".into()], false).unwrap();
         db.approve("guest", KEY, &id, Access::Read, "challenge", "http://127.0.0.1:9/cb").unwrap();
         db.prune().unwrap();
         assert_eq!(db.grants("guest").unwrap().len(), 1, "its code still works");
@@ -927,8 +883,7 @@ pub mod tests {
         let path = std::env::temp_dir().join(format!("byobot-host-{}.db", secret().unwrap()));
         let mut accounts = Accounts::open(&path).unwrap();
         join(&mut accounts, "guest", KEY);
-        let app = App { name: "Example agent".into(), redirect_uris: vec![], confidential: false };
-        let (app, _) = accounts.register(&app).unwrap();
+        let (_, app, _) = App::register("Example agent", &["http://127.0.0.1/cb".into()], false).unwrap();
         let verifier = "v".repeat(43);
         let challenge = BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
         let code = accounts.approve("guest", KEY, &app, Access::Read, &challenge, "http://127.0.0.1/cb").unwrap();
@@ -963,8 +918,8 @@ pub mod tests {
         Db(db, dir)
     }
 
-    fn app(db: &Accounts, confidential: bool) -> (String, Option<String>) {
-        db.register(&App { name: "Example coach".into(), redirect_uris: vec![BACK.into()], confidential }).unwrap()
+    fn app() -> String {
+        App::register("Example coach", &[BACK.into()], false).unwrap().1
     }
 
     fn challenge() -> String {
@@ -973,7 +928,7 @@ pub mod tests {
 
     /// An approved app's tokens.
     fn signed_in(db: &mut Accounts, access: Access) -> (String, Value) {
-        let (id, _) = app(db, false);
+        let id = app();
         let code = db.approve("guest", KEY, &id, access, &challenge(), BACK).unwrap();
         (id.clone(), db.exchange(&code, &id, VERIFIER, Some(BACK)).unwrap())
     }
@@ -989,8 +944,8 @@ pub mod tests {
     fn a_code_works_once_for_its_app_verifier_and_redirect() {
         let mut kept = db();
         let db = &mut kept.0;
-        let (id, _) = app(db, false);
-        let (other, _) = app(db, false);
+        let id = app();
+        let other = app();
         let approve = |db: &mut Accounts| db.approve("guest", KEY, &id, Access::Read, &challenge(), BACK).unwrap();
 
         let code = approve(db);
@@ -1014,7 +969,7 @@ pub mod tests {
     fn a_code_presented_again_ends_what_it_got() {
         let mut kept = db();
         let db = &mut kept.0;
-        let (id, _) = app(db, false);
+        let id = app();
         let code = db.approve("guest", KEY, &id, Access::Read, &challenge(), BACK).unwrap();
         let tokens = db.exchange(&code, &id, VERIFIER, None).unwrap();
         assert!(refused(db.exchange(&code, &id, VERIFIER, None)).contains("signed out"));
@@ -1073,7 +1028,7 @@ pub mod tests {
         let (id, first) = signed_in(db, Access::Sync);
         assert_eq!(first["scope"], "read write sync");
         let token = first["refresh_token"].as_str().unwrap();
-        let (other, _) = app(db, false);
+        let other = app();
         assert!(refused(db.refresh(token, &other)).contains("another app"));
         let second = db.refresh(token, &id).unwrap();
         assert_ne!(second["access_token"], first["access_token"]);
@@ -1157,41 +1112,38 @@ pub mod tests {
     }
 
     #[test]
-    fn a_confidential_app_has_a_secret_and_a_public_one_none() {
-        let kept = db();
-        let db = &kept.0;
-        let (id, secret) = app(db, true);
-        let secret = secret.unwrap();
-        assert!(db.app(&id).unwrap().unwrap().confidential);
-        assert!(db.app_secret_is(&id, &secret).unwrap());
-        assert!(!db.app_secret_is(&id, "wrong").unwrap());
-        let (public, none) = app(db, false);
-        assert_eq!(none, None);
-        assert!(!db.app(&public).unwrap().unwrap().confidential);
-        assert!(!db.app_secret_is(&public, "").unwrap());
+    fn an_app_is_kept_only_while_an_account_approves_it() {
+        let mut kept = db();
+        let db = &mut kept.0;
+        let apps = |db: &Accounts| db.conn.query_row("SELECT count(*) FROM apps", [], |r| r.get::<_, i64>(0)).unwrap();
+        let waiting = app();
+        assert!(db.app(&waiting).unwrap().is_some() && apps(db) == 0, "registering leaves nothing");
+        let (id, _) = signed_in(db, Access::Read);
+        db.approve("guest", KEY, &id, Access::Write, &challenge(), BACK).unwrap();
+        db.prune().unwrap();
+        assert_eq!(apps(db), 1);
+        db.conn.execute("DELETE FROM grants", []).unwrap();
+        db.prune().unwrap();
+        assert_eq!(apps(db), 0);
         assert!(db.app("no such app").unwrap().is_none());
+        assert!(matches!(
+            db.approve("guest", KEY, "no such app", Access::Read, &challenge(), BACK),
+            Err(Error::NotFound(_))
+        ));
     }
 
     #[test]
-    fn apps_nobody_approves_are_capped_and_forgotten() {
+    fn an_app_approved_under_an_id_that_says_nothing_stays() {
         let mut kept = db();
         let db = &mut kept.0;
-        let (approved, _) = signed_in(db, Access::Read);
-        let (oldest, _) = app(db, false);
-        for _ in 1..UNAPPROVED {
-            app(db, false);
-        }
-        let (newest, _) = app(db, false);
-        assert!(db.app(&oldest).unwrap().is_none(), "the oldest waiting app makes room");
-        assert!(db.app(&newest).unwrap().is_some());
-        let left = |db: &Accounts, age: i64| {
-            db.conn.execute("UPDATE apps SET created_at = ?", [now() - age]).unwrap();
-            db.prune().unwrap();
-            db.conn.query_row("SELECT count(*) FROM apps", [], |r| r.get::<_, i64>(0)).unwrap()
-        };
-        assert_eq!(left(db, 3600 - 60), UNAPPROVED + 1, "kept for an hour");
-        assert_eq!(left(db, 3600), 1);
-        assert!(db.app(&approved).unwrap().is_some());
+        let uris = json!([BACK]).to_string();
+        let sql = "INSERT INTO apps VALUES ('random-id', 'Example coach', ?, NULL, 0)";
+        db.conn.execute(sql, [uris]).unwrap();
+        let code = db.approve("guest", KEY, "random-id", Access::Read, &challenge(), BACK).unwrap();
+        let tokens = db.exchange(&code, "random-id", VERIFIER, None).unwrap();
+        db.prune().unwrap();
+        assert_eq!(db.app("random-id").unwrap().unwrap().name, "Example coach");
+        assert!(db.refresh(tokens["refresh_token"].as_str().unwrap(), "random-id").is_ok());
     }
 
     /// A link the caller's phone makes, opened.
@@ -1202,7 +1154,7 @@ pub mod tests {
     }
 
     fn phone(db: &mut Accounts, account: &str, key: &str) -> Caller {
-        let (id, _) = app(db, false);
+        let id = app();
         let code = db.approve(account, key, &id, Access::Sync, &challenge(), BACK).unwrap();
         let tokens = db.exchange(&code, &id, VERIFIER, None).unwrap();
         db.caller(tokens["access_token"].as_str().unwrap()).unwrap().unwrap()
@@ -1302,7 +1254,7 @@ pub mod tests {
     fn a_wrong_or_old_sign_in_key_approves_nothing() {
         let mut kept = db();
         let db = &mut kept.0;
-        let (id, _) = app(db, false);
+        let id = app();
         for (account, key) in [("guest", "wrong"), ("nobody", KEY), ("guest", "")] {
             let approved = db.approve(account, key, &id, Access::Read, &challenge(), BACK);
             assert!(matches!(approved, Err(Error::Forbidden(_))));

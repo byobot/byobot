@@ -15,7 +15,8 @@ use data_encoding::BASE64;
 use serde_json::{Value, json};
 
 use super::Host;
-use super::accounts::{Access, App};
+use super::accounts::Access;
+use super::apps::{App, redirect_allowed};
 use super::keys::{brought, carried};
 use super::pages::{escape, hidden, message, page};
 use super::routes::refusal;
@@ -66,7 +67,7 @@ pub async fn server(State(host): State<Arc<Host>>) -> Json<Value> {
 }
 
 /// An app registers itself: its name, where to send people back, and whether it keeps a secret.
-pub async fn register(State(host): State<Arc<Host>>, body: Bytes) -> Response {
+pub async fn register(body: Bytes) -> Response {
     let refuse = |code: &str, why: &str| oauth_error(StatusCode::BAD_REQUEST, code, why);
     let Ok(Value::Object(asked)) = serde_json::from_slice::<Value>(&body) else {
         return refuse("invalid_client_metadata", "send the app's metadata as a JSON object");
@@ -104,15 +105,13 @@ pub async fn register(State(host): State<Arc<Host>>, body: Bytes) -> Response {
             );
         }
     };
-    let name = asked.get("client_name").and_then(Value::as_str).map(|n| plain_text(n, 100)).unwrap_or_default();
-    let name = if name.is_empty() { "an app".to_string() } else { name };
-    let app = App { name: name.clone(), redirect_uris: uris.clone(), confidential };
-    match host.accounts(|a| a.register(&app)) {
-        Ok((id, secret)) => {
+    let name = asked.get("client_name").and_then(Value::as_str).unwrap_or_default();
+    match App::register(name, &uris, confidential) {
+        Ok((app, id, secret)) => {
             let mut out = json!({
                 "client_id": id,
                 "client_id_issued_at": super::accounts::now(),
-                "client_name": name,
+                "client_name": app.name,
                 "redirect_uris": uris,
                 "grant_types": ["authorization_code", "refresh_token"],
                 "response_types": ["code"],
@@ -514,42 +513,10 @@ fn client(host: &Host, headers: &HeaderMap, given: &HashMap<String, String>) -> 
         Ok(None) => return Err(unknown()),
         Err(e) => return Err(refusal(&e)),
     };
-    if app.confidential {
-        let Some(secret) = secret else { return Err(unknown()) };
-        match host.accounts(|a| a.app_secret_is(&id, &secret)) {
-            Ok(true) => {}
-            Ok(false) => return Err(unknown()),
-            Err(e) => return Err(refusal(&e)),
-        }
+    if !app.proved(secret.as_deref()) {
+        return Err(unknown());
     }
     Ok(id)
-}
-
-/// A redirect URI an app may register: https, http to this machine, or the app's own scheme (RFC 8252).
-fn redirect_allowed(uri: &str) -> bool {
-    if uri.len() > 2000 || uri.chars().any(|c| c.is_control() || c.is_whitespace() || c == '#') {
-        return false;
-    }
-    let Some((scheme, rest)) = uri.split_once(':') else { return false };
-    let scheme_ok = scheme.starts_with(|c: char| c.is_ascii_lowercase())
-        && scheme.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "+.-".contains(c));
-    if !scheme_ok || rest.is_empty() {
-        return false;
-    }
-    match scheme {
-        "https" | "http" => {
-            let Ok(parsed) = uri.parse::<axum::http::Uri>() else { return false };
-            let Some(host) = parsed.host().filter(|h| !h.is_empty()) else { return false };
-            let ip_ok = !host.starts_with('[') || host.trim_matches(['[', ']']).parse::<std::net::Ipv6Addr>().is_ok();
-            let authority = parsed.authority().map_or("", |a| a.as_str());
-            let port_ok = authority.rsplit_once(':').is_none_or(|(_, p)| p.contains(']') || p.parse::<u16>().is_ok());
-            !authority.contains('@')
-                && ip_ok
-                && port_ok
-                && (scheme == "https" || ["localhost", "127.0.0.1", "[::1]", "::1"].contains(&host))
-        }
-        _ => scheme.contains('.'),
-    }
 }
 
 fn ours(host: &Host, resource: &str) -> bool {
@@ -627,8 +594,8 @@ mod tests {
         (status, serde_json::from_str(&text).unwrap())
     }
 
-    async fn register_app(host: &Arc<Host>, metadata: Value) -> (StatusCode, Value) {
-        json_of(register(State(host.clone()), Bytes::from(metadata.to_string())).await).await
+    async fn register_app(metadata: Value) -> (StatusCode, Value) {
+        json_of(register(Bytes::from(metadata.to_string())).await).await
     }
 
     fn challenge() -> String {
@@ -665,15 +632,14 @@ mod tests {
 
     #[tokio::test]
     async fn registration_takes_only_what_the_server_supports() {
-        let Test(host, _dir) = &host();
-        let (status, app) = register_app(host, json!({"redirect_uris": [BACK]})).await;
+        let (status, app) = register_app(json!({"redirect_uris": [BACK]})).await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(app["client_name"], "an app");
         assert_eq!(app["token_endpoint_auth_method"], "client_secret_basic");
         assert!(app["client_secret"].is_string());
         let asked = json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none",
             "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"]});
-        let (status, public) = register_app(host, asked).await;
+        let (status, public) = register_app(asked).await;
         assert_eq!(status, StatusCode::CREATED);
         assert!(public.get("client_secret").is_none());
 
@@ -693,7 +659,7 @@ mod tests {
                 "invalid_client_metadata",
             ),
         ] {
-            let (status, refused) = register_app(host, metadata.clone()).await;
+            let (status, refused) = register_app(metadata.clone()).await;
             assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some(error)), "{metadata}");
         }
     }
@@ -701,7 +667,7 @@ mod tests {
     #[tokio::test]
     async fn a_mistaken_authorization_request_goes_back_to_the_app_only_once_answered() {
         let Test(host, _dir) = &host();
-        let (_, app) = register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
+        let (_, app) = register_app(json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
         let id = app["client_id"].as_str().unwrap();
         let ask = |changes: &[(&str, &str)]| ask(State(host.clone()), RawQuery(Some(query(id, changes))));
 
@@ -742,7 +708,7 @@ mod tests {
             assert!(headers.get(header::LOCATION).is_none());
         }
         let two = json!({"redirect_uris": [BACK, format!("{BACK}2")], "token_endpoint_auth_method": "none"});
-        let (_, two) = register_app(host, two).await;
+        let (_, two) = register_app(two).await;
         let guess = query(two["client_id"].as_str().unwrap(), &[("redirect_uri", "")]);
         let (status, _, _) = read(super::ask(State(host.clone()), RawQuery(Some(guess))).await).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "no default between two addresses");
@@ -758,7 +724,7 @@ mod tests {
             [(vec![phone], true), (vec![BACK], false), (vec![phone, "https://assistant.example.com/cb"], false)]
         {
             let metadata = json!({"redirect_uris": uris, "token_endpoint_auth_method": "none"});
-            let (_, app) = register_app(host, metadata).await;
+            let (_, app) = register_app(metadata).await;
             let asked = query(app["client_id"].as_str().unwrap(), &[("redirect_uri", uris[0]), ("scope", "sync")]);
             let (status, headers, page) = read(ask(State(host.clone()), RawQuery(Some(asked.clone()))).await).await;
             if allowed {
@@ -794,7 +760,7 @@ mod tests {
     #[tokio::test]
     async fn a_wrong_key_keeps_what_the_person_ticked() {
         let Test(host, _dir) = &host();
-        let (_, app) = register_app(host, json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
+        let (_, app) = register_app(json!({"redirect_uris": [BACK], "token_endpoint_auth_method": "none"})).await;
         let asked = query(app["client_id"].as_str().unwrap(), &[]);
         for (changes, ticked) in [("&changes=on", true), ("", false)] {
             let body = format!("{asked}&account=guest&password=wrong&decision=allow{changes}");
@@ -808,7 +774,7 @@ mod tests {
     async fn a_confidential_app_proves_its_secret_and_a_code_needs_its_verifier() {
         let Test(host, _dir) = &host();
         host.accounts(|a| Ok(join(a, "guest", KEY))).unwrap();
-        let (_, app) = register_app(host, json!({"redirect_uris": [BACK]})).await;
+        let (_, app) = register_app(json!({"redirect_uris": [BACK]})).await;
         let (id, secret) = (app["client_id"].as_str().unwrap(), app["client_secret"].as_str().unwrap());
         let allow = |extra: &[(&str, &str)]| {
             let mut body = format!("{}&account=guest&password={KEY}", query(id, &[]));
@@ -869,40 +835,6 @@ mod tests {
         let code = location(&headers)["code"].clone();
         let grant = [("grant_type", "authorization_code"), ("code", code.as_str()), ("code_verifier", VERIFIER)];
         assert_eq!(json_of(trade(basic, &grant).await).await.1["scope"], "read write");
-    }
-
-    #[test]
-    fn apps_return_to_https_this_machine_or_their_own_scheme() {
-        for ok in [
-            "https://assistant.example.com/callback",
-            "http://localhost:33418/callback",
-            "http://127.0.0.1/cb",
-            "http://[::1]:9/cb",
-            "com.example.app:/oauth",
-        ] {
-            assert!(redirect_allowed(ok), "{ok}");
-        }
-        for bad in [
-            "http://assistant.example.com/callback",
-            "https://assistant.example.com/cb#frag",
-            "https://assistant.example.com/c b",
-            "https://assistant.example.com/c\r\nb",
-            "https://[not-an-ip]/cb",
-            "https://assistant.example.com:99999/cb",
-            "https://user:pw@assistant.example.com/cb",
-            "javascript:alert(1)",
-            "app:/oauth",
-            "https:",
-            "no scheme",
-            "1com.example.app:/oauth",
-            "com_example.app:/oauth",
-            "com.example.app:/o\u{7f}auth",
-            "com.example.app:",
-            &format!("https://assistant.example.com/{}", "a".repeat(1971)),
-        ] {
-            assert!(!redirect_allowed(bad), "{bad}");
-        }
-        assert!(redirect_allowed(&format!("https://assistant.example.com/{}", "a".repeat(1970))), "2000 characters");
     }
 
     #[test]
