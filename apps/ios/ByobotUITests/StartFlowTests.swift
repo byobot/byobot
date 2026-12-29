@@ -41,7 +41,7 @@ final class StartFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 15), "straight back on Today, with no changes to keep")
     }
 
-    func testAWorkoutIsBuiltFromTheAddListAndStarted() {
+    func testAWorkoutIsBuiltFromTheListAndStarted() {
         driver.launch("sample", dark: true)
         driver.tap("today.else", timeout: 30)
         XCTAssertTrue(driver.scroll(to: "add.item.barbell_shrug").exists, "listed with no search")
@@ -50,7 +50,7 @@ final class StartFlowTests: XCTestCase {
         driver.search("hamstrings")
         driver.tap("add.item.barbell_romanian_deadlift")
         XCTAssertEqual(driver.find("add.picked").label, "Add 2 exercises")
-        driver.shot("94 build your own")
+        driver.shot("94 two picked")
         driver.tap("add.picked")
         XCTAssertNotNil(driver.showing("start.name", label: "Lower body"), "named by what it works")
         XCTAssertNotNil(driver.showing("today.plan_line.barbell_romanian_deadlift"))

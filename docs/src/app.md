@@ -66,7 +66,7 @@ Tap a workout to see what's in it. **Start** opens it just like a planned sessio
 
 A workout your agent starts opens the same way, with the sets it has logged already in it.
 
-**Build your own** lists only the exercises. Pick the ones you want and byobot names the workout by the muscles it works. The clock waits until you tap **Start**.
+To build your own, pick the exercises you want. byobot names the workout by the muscles it works. The clock waits until you tap **Start**.
 
 ## Lifting
 

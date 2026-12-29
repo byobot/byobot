@@ -75,7 +75,6 @@ enum AccessibilityId: String {
     case todayPlanLine = "today.plan_line"
 
     case startWorkout = "start.workout"
-    case startBuild = "start.build"
     case startName = "start.name"
     case startStart = "start.start"
 
