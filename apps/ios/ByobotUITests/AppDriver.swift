@@ -212,13 +212,16 @@ final class AppDriver: NSObject {
         test.add(tree)
     }
 
-    /// The element with `id` on screen. A workout's pages each hold their own, and only one page shows at a time.
+    /// The element with `id` on screen, once its middle is, since a page still coming in has nowhere to tap. A workout's
+    /// pages each hold their own, and only one page shows at a time.
     func showing(_ id: String, label: String? = nil, timeout: TimeInterval = 15) -> XCUIElement? {
         let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             let hit = query.allElementsBoundByIndex.first { element in
-                element.exists && app.frame.intersects(element.frame) && element.isHittable
+                guard element.exists else { return false }
+                let frame = element.frame
+                return app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) && element.isHittable
                     && (label.map { element.label == $0 } ?? true)
             }
             if let hit { return hit }
