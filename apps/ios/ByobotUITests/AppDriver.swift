@@ -97,6 +97,13 @@ final class AppDriver: NSObject {
         scroll(to: id, timeout: timeout, file: file, line: line).tap()
     }
 
+    /// Swipe the row that holds `element` to its actions, across the screen however narrow the element is.
+    func swipeRowLeft(at element: XCUIElement) {
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.width * 0.75, dy: element.frame.midY))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -app.frame.width / 2, dy: 0)))
+    }
+
     /// The first element whose identifier starts with `prefix`, as when the rest is a weekday.
     func first(_ prefix: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
