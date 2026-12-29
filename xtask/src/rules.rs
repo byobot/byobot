@@ -14,8 +14,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-/// Services' public addresses, such as in a commit's trailers.
-const PUBLIC: [&str; 2] = ["support@github.com", "noreply@anthropic.com"];
+/// Services' public addresses, such as in a commit's trailers, and a kind of SSH key that reads like one.
+const PUBLIC: [&str; 3] = ["support@github.com", "noreply@anthropic.com", "sk-ecdsa-sha2-nistp256@openssh.com"];
 
 /// This file, whose tests plant the mistakes it catches; the rest of it is checked.
 const PLANTED: &str = "xtask/src/rules.rs";
@@ -599,7 +599,8 @@ mod tests {
     fn example_data_passes() {
         let text = "Example iPhone at 192.0.2.10, example-laptop.local, you@example.com, ops@mail.example.org, \
             127.0.0.1:8080, 0.0.0.0, 1+octo@users.noreply.github.com, noreply@github.com, /home/runner/work, \
-            /Users/example/code, 555-0100, claude.ai/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb";
+            /Users/example/code, 555-0100, claude.ai/code, version 1.2.3, self.local[r], https://user:pw@assistant.example.com/cb, \
+            sk-ecdsa-sha2-nistp256@openssh.com AAAA";
         assert_eq!(personal(text).unwrap(), Vec::<String>::new());
     }
 
