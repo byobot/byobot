@@ -103,6 +103,11 @@ final class PageScrollController: UIViewController {
     func move(to id: String) -> Bool {
         guard laidOut != .zero, let place = ids.firstIndex(of: id) else { return true }
         guard !scroll.isDragging else { return false }
+        if !moving, abs(scroll.contentOffset.y - CGFloat(place) * stride) < 0.5 {
+            committed = place
+            syncFoot(landed: true)
+            return true
+        }
         slide(to: place, velocity: 0, dissolve: UIAccessibility.isReduceMotionEnabled)
         return true
     }
@@ -146,14 +151,20 @@ final class PageScrollController: UIViewController {
     private func layOut() {
         laidOut = view.bounds.size
         guard laidOut.height > 1 else { return laidOut = .zero }
-        scroll.frame = CGRect(x: 0, y: 0, width: laidOut.width, height: laidOut.height + Self.gap)
-        scroll.contentSize = CGSize(width: laidOut.width, height: stride * CGFloat(ids.count))
         let showing = selection.id.flatMap(ids.firstIndex) ?? 0
         committed = showing
-        scroll.contentOffset = CGPoint(x: 0, y: stride * CGFloat(showing))
-        syncFoot(landed: !moving)
+        UIView.performWithoutAnimation {
+            scroll.frame = CGRect(x: 0, y: 0, width: laidOut.width, height: laidOut.height + Self.gap)
+            scroll.contentSize = CGSize(width: laidOut.width, height: stride * CGFloat(ids.count))
+            scroll.contentOffset = CGPoint(x: 0, y: stride * CGFloat(showing))
+            for place in ids.indices {
+                guard let host = hosts[ids[place]] else { continue }
+                host.view.frame = frame(place)
+                host.view.layoutIfNeeded()
+            }
+        }
         draw(showing)
-        for place in ids.indices { hosts[ids[place]]?.view.frame = frame(place) }
+        syncFoot(landed: !moving)
         settle()
     }
 
@@ -209,15 +220,22 @@ final class PageScrollController: UIViewController {
     private func draw(_ place: Int) {
         guard let pages, ids.indices.contains(place), stale.remove(ids[place]) != nil else { return }
         if let host = hosts[ids[place]] { return host.rootView = pages.page(ids[place]) }
-        let host = UIHostingController(rootView: pages.page(ids[place]))
-        host.safeAreaRegions = []
-        host.view.backgroundColor = .clear
-        host.view.frame = frame(place)
-        host.view.accessibilityElementsHidden = true
-        hosts[ids[place]] = host
-        addChild(host)
-        scroll.addSubview(host.view)
-        host.didMove(toParent: self)
+        var plain = Transaction()
+        plain.disablesAnimations = true
+        withTransaction(plain) {
+            UIView.performWithoutAnimation {
+                let host = UIHostingController(rootView: pages.page(ids[place]))
+                host.safeAreaRegions = []
+                host.view.backgroundColor = .clear
+                host.view.frame = frame(place)
+                host.view.accessibilityElementsHidden = true
+                hosts[ids[place]] = host
+                addChild(host)
+                scroll.addSubview(host.view)
+                host.didMove(toParent: self)
+                host.view.layoutIfNeeded()
+            }
+        }
     }
 
     private func frame(_ place: Int) -> CGRect {
