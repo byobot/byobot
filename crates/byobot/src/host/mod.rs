@@ -5,6 +5,7 @@
 
 pub mod accounts;
 pub mod apps;
+mod arrivals;
 mod confirm;
 mod connections;
 mod deletion;
@@ -44,6 +45,7 @@ use crate::home::{Home, tilde};
 use crate::owner::Owner;
 use crate::whoop::{App, SignIn, Whoop};
 use accounts::{Access, Accounts, Caller};
+use arrivals::Arrivals;
 use confirm::Confirming;
 use links::{AppId, AppLink};
 use mail::Asks;
@@ -71,6 +73,7 @@ pub struct Host {
     /// How the server asks people for an email address, once its owner set that up.
     asks: Option<Asks>,
     confirming: Confirming,
+    arrivals: Arrivals,
     /// Usernames tried on each invite, so one can't be used to list who's here.
     picks: Tries,
     /// Where the byobot app comes from, which an invite's page offers first.
@@ -168,6 +171,7 @@ impl Host {
             forms: Zeroizing::new(accounts::secret()?),
             asks,
             confirming: Confirming::new(),
+            arrivals: Arrivals::default(),
             picks: Tries::new("usernames tried on an invite", 100, 15),
             app,
             app_id,
