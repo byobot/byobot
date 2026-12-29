@@ -79,6 +79,8 @@ says() {
 	echo "ok: $3"
 }
 
+says "$(ssh-keygen -Y match-principals -I byobot -f "$here/signers")" byobot "deploy/signers holds a key a server can read"
+
 echo "byobot namespaces=\"git\" $(cat "$tmp/owner.pub")" >/etc/byobot/signers
 
 merge first
