@@ -13,6 +13,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  ASK: >-
+    You are the agent of a person asking about their own health and training; answer directly with the byobot tools,
+    in a sentence or two without extra breakdown, with dates as YYYY-MM-DD.
+
 jobs:
   claude:
     name: Claude Haiku answers the eval questions
@@ -39,13 +44,11 @@ jobs:
         run: |
           mcp=$(jq -n --arg bin "$PWD/target/debug/byobot" --arg home "$BYOBOT_EVALS_HOME" \
             '{mcpServers: {byobot: {command: $bin, args: ["mcp", "--home", $home, "--profile", "example"]}}}')
-          ask="You are the agent of a person asking about their own health and training; answer with the byobot tools,
-          in a sentence or two, with dates as YYYY-MM-DD."
           cd "$RUNNER_TEMP"
           jq -r '.[].question' "$GITHUB_WORKSPACE/crates/byobot-core/tests/evals/cases.json" | while read -r question; do
             claude -p "$question" \
               --model "$MODEL" \
-              --append-system-prompt "$ask" \
+              --append-system-prompt "$ASK" \
               --tools "" \
               --mcp-config "$mcp" \
               --strict-mcp-config \
@@ -124,7 +127,8 @@ jobs:
           jq -n --arg bin "$PWD/target/debug/byobot" --arg home "$BYOBOT_EVALS_HOME" \
             '{mcpServers: {byobot: {command: $bin, args: ["mcp", "--home", $home, "--profile", "example"]}}}' \
             > "$HOME/.gemini/config/mcp_config.json"
-          cat <<'EOF' > "$HOME/.gemini/config/agents/eval.md"
+          {
+            cat <<'EOF'
           ---
           name: eval
           description: Agent eval runner
@@ -137,9 +141,9 @@ jobs:
           skills: []
           agents: []
           ---
-          You are the agent of a person asking about their own health and training; answer with the byobot tools,
-          in a sentence or two, with dates as YYYY-MM-DD.
           EOF
+            printf '%s\n' "$ASK"
+          } > "$HOME/.gemini/config/agents/eval.md"
           mcp_cache="$HOME/.gemini/antigravity-cli/mcp"
           settings=$(jq -n --arg cache "$mcp_cache" --arg ws "$GITHUB_WORKSPACE" --arg token "$token_file" '{
             agentMode: "",
