@@ -104,11 +104,12 @@ jobs:
           EOF
             cat "$REVIEW/instructions.md"
           } > "$HOME/.gemini/config/agents/reviewer.md"
-          settings=$(jq -n --arg review "$REVIEW" --arg ws "$GITHUB_WORKSPACE" '{
+          settings=$(jq -n --arg review "$REVIEW" --arg ws "$GITHUB_WORKSPACE" --arg gemini "$HOME/.gemini" '{
             agentMode: "",
             permissions: {
               allow: ["read_file(\($review))", "read_file(\($ws))"],
-              deny: ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"]
+              deny: ["command(*)", "write_file(*)", "read_file(\($gemini))",
+                "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"]
             }
           }')
           schema='{"type":"object","additionalProperties":false,"required":["verdict","findings"],"properties":{
