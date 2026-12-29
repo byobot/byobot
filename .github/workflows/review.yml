@@ -85,7 +85,7 @@ jobs:
           unset AGY_OAUTH_TOKEN
           : > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified-session"
           : > "$HOME/.gemini/antigravity-unified-session"
-          agy --no-server login --status
+          agy --no-server login --status > /dev/null
           {
             cat <<'EOF'
           ---
@@ -111,11 +111,11 @@ jobs:
             }
           }')
           schema='{"type":"object","additionalProperties":false,"required":["verdict","findings"],"properties":{
-            "verdict":{"enum":["pass","block"]},
+            "verdict":{"type":"string","enum":["pass","block"]},
             "findings":{"type":"array","items":{"type":"object","additionalProperties":false,
               "required":["file","severity","text"],"properties":{
                 "file":{"type":"string"},"line":{"type":"integer"},
-                "severity":{"enum":["blocking","note"]},"text":{"type":"string"}}}}}}'
+                "severity":{"type":"string","enum":["blocking","note"]},"text":{"type":"string"}}}}}}'
           cd "$REVIEW"
           if ! agy --no-server \
             --agent reviewer \
@@ -133,8 +133,11 @@ jobs:
       - name: Verdict
         if: env.NO_TOKEN != 'true'
         run: |
-          jq -e '.status == "SUCCESS" and (.structured_output.verdict | . == "pass" or . == "block")' "$REVIEW/answer.json" > /dev/null \
-            || { echo "::error::The review gave no verdict."; jq -r '.error // empty' "$REVIEW/answer.json" >&2; exit 1; }
+          if ! jq -e '.status == "SUCCESS" and (.structured_output.verdict | . == "pass" or . == "block")' "$REVIEW/answer.json" > /dev/null; then
+            echo "::error::The review gave no verdict."
+            jq '{status, finished_reason, error, num_turns, duration_seconds, usage, structured_output, response: (.response // "" | .[0:500])}' "$REVIEW/answer.json" >&2 || head -c 500 "$REVIEW/answer.json" >&2
+            exit 1
+          fi
           esc='gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A")'
           prop="$esc | gsub(\":\"; \"%3A\") | gsub(\",\"; \"%2C\")"
           jq -r ".structured_output.findings[] |
