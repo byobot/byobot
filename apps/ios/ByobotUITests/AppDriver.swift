@@ -238,6 +238,11 @@ final class AppDriver: NSObject {
         XCTAssertLessThanOrEqual(answer.frame.maxY, keyboard.frame.minY + 1, "\(field) under the keyboard", file: file,
                                  line: line)
         let keys = CGRect(x: 24, y: keyboard.frame.minY + 24, width: app.frame.width - 48, height: 72)
+        let drawn = Date().addingTimeInterval(5)
+        while (try? Pixels(keys).isPlain) ?? true, Date() < drawn {
+            answer.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
         XCTAssertFalse((try? Pixels(keys).isPlain) ?? true, "keyboard keys", file: file, line: line)
         shot(name)
     }

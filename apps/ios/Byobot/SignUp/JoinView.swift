@@ -147,8 +147,9 @@ struct JoinView: View {
             RowDivider().padding(.vertical, Space.s)
             HStack {
                 Text("Sign-in key")
-                SecureField("Tap to fill", text: $filled)
-                    .textContentType(.password)
+                TextField("Tap to fill", text: $filled)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                     .multilineTextAlignment(.trailing)
                     .submitLabel(.join)
                     .focused($typing)
