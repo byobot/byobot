@@ -164,8 +164,7 @@ public struct Workouts: Equatable, Sendable {
 }
 
 extension Book {
-    private static let lower: Set<String> = ["quads", "hamstrings", "glutes", "calves", "adductors", "abductors", "hip_flexors"]
-    private static let core: Set<String> = ["abs", "obliques", "erector_spinae"]
+    private static let lower = [MuscleGroup.quads, .hamstrings, .glutes, .calves].reduce(into: Set()) { $0.formUnion($1.muscles) }
 
     func isCardio(_ activityIds: [String]) -> Bool {
         !activityIds.isEmpty && activityIds.allSatisfy { activity($0)?.isCardio == true }
@@ -185,7 +184,7 @@ extension Book {
     private func liftsName(_ ids: [String]) -> String {
         let muscles = Set(ids.flatMap { activity($0)?.targets?.main ?? [] })
         let legs = !muscles.isDisjoint(with: Self.lower)
-        let upper = !muscles.subtracting(Self.lower).subtracting(Self.core).isEmpty
+        let upper = !muscles.subtracting(Self.lower).subtracting(MuscleGroup.core.muscles).isEmpty
         switch (legs, upper) {
         case (true, true): return "Full body"
         case (true, false): return "Lower body"
