@@ -3,27 +3,24 @@
 import ByobotKit
 import SwiftUI
 
-/// Which workout page is showing. Held as a class so a swipe can change it without rebuilding the overview behind.
-/// `id` is the page chrome names; it changes once that page has come to rest.
+/// Which workout page is showing, or being scrolled to. A swipe changes it once the page has come to rest. Held as a
+/// class so a swipe redraws only what names the page.
+@MainActor
 final class PagerSelection: ObservableObject {
     @Published var id: String?
-    /// The page a tap or an automatic move asked for, until that page rests.
-    var movingTo: String?
-    /// The page filling the pager, or nil between two.
-    var resting: String?
-    /// The pages as they were laid out when it last landed on one.
-    var pages: [String] = []
+    /// The pages to scroll, while they are on screen.
+    weak var pages: PageScrollController?
 
-    /// Ask the pager to show `id`, as a tap on the next name or the rail does.
+    /// Go to the page `id`, as a tap on the next name or the rail does.
     func show(_ id: String?) {
-        movingTo = id == resting ? nil : id
-        self.id = id
+        guard let id, let pages else { return self.id = id }
+        if pages.move(to: id) { withAnimation(Motion.change) { self.id = id } }
     }
 }
 
 /// The workout one page at a time: swipe up for the next exercise or run, down for the one before, the overview a tap
 /// away at the top, and the next page's name at the bottom. A page is as tall as the space between those two, which never
-/// changes, so it always comes to rest filling it. Opening a later page waits until that space has a height. Bars that come and go, like the rest's, are part of their page.
+/// changes. Bars that come and go, like the rest's, are part of their page.
 struct WorkoutPager: View {
     static let finishPage = "finish"
 
@@ -40,21 +37,23 @@ struct WorkoutPager: View {
 
     var body: some View {
         let stations = workout.stations
+        let ids = Self.pages(workout)
         VStack(spacing: 0) {
             PagerTopBar(workout: workout, selection: selection, overview: overview)
-            GeometryReader { box in
-                if box.size.height > 1 {
-                    WorkoutPageStack(workout: workout, selection: selection, height: box.size.height,
-                                     warmupSkipped: $warmupSkipped, swap: swap, go: { go(after: $0) }, show: show)
-                }
+            PageScroll(ids: ids, selection: selection) { id in
+                WorkoutPage(id: id, model: model, workout: workout, selection: selection, warmupSkipped: $warmupSkipped,
+                            swap: swap, next: { go(after: id) })
             }
-            PagerFoot(workout: workout, selection: selection, show: show, finish: finish)
+            PagerFoot(workout: workout, selection: selection, finish: finish)
         }
         .overlay(alignment: .trailing) { PagerRail(workout: workout, selection: selection) }
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, 120) }
         .finishCheck(on: model.finishes)
         .background(Style.background)
         .onAppear { model.arrive() }
+        .onChange(of: ids, initial: true) {
+            if !ids.contains(where: { $0 == selection.id }) { selection.show(ids.first) }
+        }
         .onChange(of: stations.filter { $0.done && ($0.kind != .cardio || $0.id == stations.last?.id) }.map(\.id)) { before, after in
             guard let page = selection.id, !before.contains(page), after.contains(page) else { return }
             Task {
@@ -67,11 +66,7 @@ struct WorkoutPager: View {
     private func go(after id: String) {
         let ids = Self.pages(workout)
         guard let i = ids.firstIndex(of: id), i + 1 < ids.count else { return }
-        show(ids[i + 1])
-    }
-
-    private func show(_ id: String) {
-        withAnimation(Motion.change) { selection.show(id) }
+        selection.show(ids[i + 1])
     }
 }
 
@@ -139,7 +134,6 @@ private struct PagerTopBar: View {
 private struct PagerFoot: View {
     let workout: Workout
     @ObservedObject var selection: PagerSelection
-    let show: (String) -> Void
     let finish: () -> Void
 
     var body: some View {
@@ -148,7 +142,7 @@ private struct PagerFoot: View {
         if current + 1 < ids.count {
             let next = ids[current + 1]
             Button {
-                show(next)
+                selection.show(next)
             } label: {
                 Label(pagerName(next, in: workout), systemImage: "arrow.up")
                     .font(.subheadline)
@@ -162,7 +156,7 @@ private struct PagerFoot: View {
             .padding(.horizontal, Space.page)
             .identifier(.workoutNext)
         } else {
-            FinishBar(workout: workout, show: show, finish: finish).frame(height: 56)
+            FinishBar(workout: workout, show: { selection.show($0) }, finish: finish).frame(height: 56)
         }
     }
 }
@@ -180,7 +174,7 @@ private struct PagerRail: View {
                 ForEach(pages, id: \.self) { page in
                     let on = page == selection.id ?? pages[0]
                     Button {
-                        withAnimation(Motion.change) { selection.show(page) }
+                        selection.show(page)
                     } label: {
                         mark(page, on: on, done: done.contains(page)).frame(width: 16, height: 22)
                             .contentShape(Rectangle())
@@ -210,98 +204,42 @@ private func pagerName(_ id: String, in workout: Workout) -> String {
     return WorkoutNames.title(station, in: workout)
 }
 
-/// The paging scroll itself. Scroll position stays local so a swipe does not rewrite the chrome until the page rests.
-private struct WorkoutPageStack: View {
-    @Environment(AppModel.self) var model
+/// One page with its bars under it.
+struct WorkoutPage: View {
+    let id: String
+    let model: AppModel
     let workout: Workout
-    @ObservedObject var selection: PagerSelection
-    let height: CGFloat
+    let selection: PagerSelection
     @Binding var warmupSkipped: Bool
     let swap: (Swapping) -> Void
-    let go: (String) -> Void
-    let show: (String) -> Void
-    @State private var scrollID: String?
+    let next: () -> Void
 
     var body: some View {
-        let stations = workout.stations
-        let ids = WorkoutPager.pages(workout)
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
-                        filling(station.id) {
-                            stationPage(station, after: Array(stations.dropFirst(index + 1)))
-                        }
-                    }
-                    filling(WorkoutPager.finishPage) {
-                        FinishPage(workout: workout, showing: selection.id == WorkoutPager.finishPage)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .coordinateSpace(name: "workoutPager")
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $scrollID, anchor: .top)
-            .scrollIndicators(.hidden)
-            .onAppear { land(proxy, ids: ids) }
-            .onChange(of: height) { land(proxy, ids: ids) }
-            .onPreferenceChange(PageTops.self) { tops in
-                selection.resting = tops.first { abs($0.value) < 1.5 }?.key
-                let pages = tops.sorted { $0.value < $1.value }.map(\.key)
-                guard pages == selection.pages || pages.isEmpty else {
-                    selection.pages = pages
-                    selection.movingTo = selection.id
-                    scrollID = nil
-                    Task { @MainActor in land(proxy, ids: pages) }
-                    return
-                }
-                guard let id = selection.resting else { return }
-                if let movingTo = selection.movingTo {
-                    if id == movingTo { selection.movingTo = nil }
-                    return
-                }
-                if selection.id != id { selection.id = id }
-            }
-        }
-        .onChange(of: selection.id) {
-            guard let id = selection.id, scrollID != id else { return }
-            withAnimation(Motion.change) { scrollID = id }
-        }
-    }
-
-    /// Put the chosen page, else the first, at the top of the pager at once.
-    private func land(_ proxy: ScrollViewProxy, ids: [String]) {
-        selection.pages = ids
-        selection.show(selection.id.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first)
-        scrollID = selection.id
-        if let id = selection.id { proxy.scrollTo(id, anchor: .top) }
-    }
-
-    /// The page `id` with its bars under it, `height` tall whichever of them show.
-    private func filling<Page: View>(_ id: String, @ViewBuilder page: () -> Page) -> some View {
         VStack(spacing: 0) {
-            page()
-            bars(on: id)
+            page
+            bars
         }
-        .frame(height: height)
-        .background {
-            GeometryReader { box in
-                Color.clear.preference(key: PageTops.self,
-                                       value: [id: box.frame(in: .named("workoutPager")).minY])
-            }
-        }
-        .id(id)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(model)
+        .environmentObject(model.strap)
+        .byobotStyle()
     }
 
     @ViewBuilder
-    private func stationPage(_ station: Station, after: [Station]) -> some View {
-        if let plan = CardioPlan(station, in: workout) {
-            CardioPage(workout: workout, plan: plan, resting: restPage == station.id,
-                       after: after.filter { !$0.done }, swap: swap, open: { show($0.id) },
-                       finish: { show(WorkoutPager.finishPage) })
+    private var page: some View {
+        let stations = workout.stations
+        if let place = stations.firstIndex(where: { $0.id == id }) {
+            let station = stations[place]
+            if let plan = CardioPlan(station, in: workout) {
+                CardioPage(workout: workout, plan: plan, resting: restPage == id,
+                           after: stations.dropFirst(place + 1).filter { !$0.done }, swap: swap,
+                           open: { selection.show($0.id) }, finish: { selection.show(WorkoutPager.finishPage) })
+            } else {
+                StationPage(workout: workout, station: station, resting: restPage == id, warmupSkipped: $warmupSkipped,
+                            swap: swap, skip: next)
+            }
         } else {
-            StationPage(workout: workout, station: station, resting: restPage == station.id,
-                        warmupSkipped: $warmupSkipped, swap: swap, skip: { go(station.id) })
+            FinishPage(workout: workout, selection: selection)
         }
     }
 
@@ -313,20 +251,20 @@ private struct WorkoutPageStack: View {
     }
 
     /// A lift's page has the rest's buttons in its own footer.
-    private func restsInBars(on id: String) -> Bool {
+    private var restsInBars: Bool {
         guard restPage == id, let station = workout.stations.first(where: { $0.id == id }) else { return false }
         return station.kind == .cardio || station.kind == .warmup
     }
 
-    /// At the foot of the page `id`: the cardio under way on another, and its rest's buttons.
-    private func bars(on id: String) -> some View {
+    /// The cardio under way on another page, and the rest's buttons.
+    private var bars: some View {
         VStack(spacing: 0) {
             if let (plan, step) = model.cardioStep, plan.station.id != id, id != WorkoutPager.finishPage {
-                CardioBar(plan: plan, step: step) { show(plan.station.id) }
+                CardioBar(plan: plan, step: step) { selection.show(plan.station.id) }
                     .padding(.top, Space.s)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if restsInBars(on: id) {
+            if restsInBars {
                 RestBar(onAdd: { model.addRest() }, onSkip: { withAnimation(Motion.change) { model.endRest() } })
                     .padding(.top, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -334,14 +272,6 @@ private struct WorkoutPageStack: View {
         }
         .padding(.horizontal, Space.page)
         .animation(Motion.change, value: model.rest != nil)
-    }
-}
-
-/// Where each page's top sits in the pager, so chrome can wait until one of them fills it.
-private struct PageTops: PreferenceKey {
-    static var defaultValue: [String: CGFloat] = [:]
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { $1 })
     }
 }
 
