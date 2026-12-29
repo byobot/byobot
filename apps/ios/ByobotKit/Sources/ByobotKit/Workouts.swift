@@ -149,12 +149,13 @@ public struct Workouts: Equatable, Sendable {
         return recent.reversed() + starters.prefix(max(0, 3 - recent.count))
     }
 
-    /// Those with every word of `text` in their name or an exercise's. With nothing typed, your plan's and
-    /// the last 10 you did.
+    /// Those with every word of `text` in their name or an exercise's, or only in their name when it names muscles, which
+    /// list their exercises. With nothing typed, your plan's and the last 10 you did.
     public func find(_ text: String, in book: Book) -> Workouts {
         let words = text.split(whereSeparator: \.isWhitespace)
+        let muscles = MuscleGroup.allCases.contains { $0.isNamed(words.joined(separator: " ")) }
         let holds = { (workout: KnownWorkout) in
-            let names = ([workout.name] + workout.activityIds.map(book.name(of:))).joined(separator: "\n")
+            let names = ([workout.name] + (muscles ? [] : workout.activityIds.map(book.name(of:)))).joined(separator: "\n")
             return words.allSatisfy { names.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         }
         var found = self

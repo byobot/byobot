@@ -126,6 +126,13 @@ final class WorkoutsTests: XCTestCase {
         XCTAssertEqual(known.find("bench", in: book).done.count, 12)
     }
 
+    func testMusclesFindTheWorkoutsNamedAfterThem() {
+        let (known, book) = workouts([Item(name: "Full body", days: -1, activities: ["back_squat"]),
+                                      Item(name: "Back day", days: -2, activities: ["barbell_row"])])
+        XCTAssertEqual(known.find("back", in: book).done.map(\.name), ["Back day"])
+        XCTAssertEqual(known.find("back squat", in: book).done.map(\.name), ["Full body"])
+    }
+
     func testCardioSaysHowFarAndHowLong() {
         let run = { (cardio: DoneActivity) in
             self.workouts([Item(name: "Run", days: -1, activities: ["outdoor_run"], cardio: cardio)]).known.done[0].detail
