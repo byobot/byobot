@@ -244,9 +244,9 @@ enum Screens {
         return (need / cell).rounded(.up) * cell
     }
 
-    @MainActor private static var keyboard: CGFloat { small ? 280 : 360 }
+    @MainActor private static var keyboard: CGFloat { small ? 260 : 336 }
 
-    @MainActor private static var chrome: CGFloat { small ? 220 : 240 }
+    @MainActor private static var chrome: CGFloat { small ? 236 : 260 }
 
     @MainActor private static var topInset: CGFloat {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -261,7 +261,7 @@ struct Question: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        EdgeText(text, .style(.title1))
+        EdgeText(text, .style(Screens.small ? .title2 : .title1))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             .identifier(.joinQuestion)
