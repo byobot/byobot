@@ -113,6 +113,7 @@ git push --quiet origin "refs/tags/$first:refs/tags/2099-01-01"
 update
 runs third "an old release under a newer name is passed over"
 
+git push --quiet origin "refs/tags/$third:refs/tags/2099-01-03"
 merge fourth
 git push --quiet origin HEAD:refs/tags/2099-01-02
 update
@@ -142,4 +143,4 @@ runs third "a release that didn't come up isn't tried again"
 merge seventh
 release >/dev/null
 update
-runs seventh "a newer release is tried after one that didn't come up"
+runs seventh "a newer release is tried after one that didn't come up, even with the last one under a newer name"
