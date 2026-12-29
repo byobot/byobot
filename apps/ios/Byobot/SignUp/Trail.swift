@@ -198,14 +198,14 @@ struct TrailPage<Content: View, Buttons: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TakeView(reel: "trail", take: take, cell: Screens.small ? 4 : 6, skip: Screens.small ? 0 : 8,
-                     sky: Screens.sky(cell: Screens.small ? 4 : 6))
+            TakeView(reel: "trail", take: take, cell: Screens.trailCell, skip: Screens.trailSkip,
+                     sky: Screens.sky(cell: Screens.trailCell))
                 .layoutPriority(1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Space.page)
-                    .padding(.vertical, Screens.small ? 10 : Space.l)
+                    .padding(.vertical, Screens.small ? Space.m : Space.l)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -223,6 +223,19 @@ enum Screens {
     /// The smallest iPhone, with less room above its keyboard.
     @MainActor static var small: Bool { UIScreen.main.bounds.height < 700 }
 
+    /// Whole pixels, sized so a keyboard-up step still holds the title, the field and Continue.
+    @MainActor static var trailCell: CGFloat {
+        let preferred: CGFloat = small ? 4 : 6
+        let room = UIScreen.main.bounds.height - keyboard - chrome
+        var cell = preferred
+        while cell > 3, sky(cell: cell) + TakeView.rows * cell > room { cell -= 1 }
+        return cell
+    }
+
+    @MainActor static var trailSkip: CGFloat {
+        CGFloat(102) * trailCell > UIScreen.main.bounds.width ? 8 : 0
+    }
+
     /// Sky that fills the status bar and one more cell, on the reel's grid.
     @MainActor static func sky(cell: CGFloat) -> CGFloat {
         let inset = topInset
@@ -230,6 +243,10 @@ enum Screens {
         let need = top + cell
         return (need / cell).rounded(.up) * cell
     }
+
+    @MainActor private static var keyboard: CGFloat { small ? 280 : 360 }
+
+    @MainActor private static var chrome: CGFloat { small ? 220 : 240 }
 
     @MainActor private static var topInset: CGFloat {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -244,7 +261,7 @@ struct Question: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(Screens.small ? .title.bold() : .screenTitle).foregroundStyle(Style.text)
+        Text(text).font(.title.bold()).foregroundStyle(Style.text)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             .identifier(.joinQuestion)
