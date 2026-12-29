@@ -43,6 +43,9 @@ struct Pixels: Equatable {
         return colors.reduce(0) { $0 + Double(bytes[$1]) } / Double(max(colors.count, 1))
     }
 
+    /// The color of its first pixel, such as #18191E.
+    var color: String { "#" + bytes.prefix(3).map { String(format: "%02X", $0) }.joined() }
+
     /// How much of it is one of `colors`, such as 0x18191E, give or take what a screenshot rounds: from 0 to 1.
     func share(of colors: UInt32...) -> Double {
         let shades = colors.map { color in [16, 8, 0].map { Int(color >> $0 & 0xFF) } }
