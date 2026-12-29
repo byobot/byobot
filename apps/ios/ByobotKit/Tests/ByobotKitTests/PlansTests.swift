@@ -18,9 +18,9 @@ final class PlansTests: XCTestCase {
 
     private func open() throws -> Core { try Core(directory: directory, origin: Origin(app: "byobot_ios")) }
 
-    private func demo() async throws -> Core {
+    private func demo(planned: Bool = true) async throws -> Core {
         let core = try open()
-        try await core.run("log", ["kind": "batch", "payload": Demo.records(today: today)])
+        try await core.run("log", ["kind": "batch", "payload": Demo.records(today: today, planned: planned)])
         return core
     }
 
@@ -93,8 +93,12 @@ final class PlansTests: XCTestCase {
 
     func testAPlanIsMadeCopiedFollowedForAWeekAndTakenOut() async throws {
         let core = try open()
-        let first = try await core.addPlan(name: "Example A", today: today)
+        let first = try await core.addPlan(PlanPayload(name: "Example A"))
         var book = try await core.book(today: today)
+        XCTAssertNil(book.following(on: today), "not until you start it")
+        XCTAssertNil(book.next(after: today))
+        try await core.follow(first, from: today)
+        book = try await core.book(today: today)
         XCTAssertEqual(book.following(on: today), Following(plan: try XCTUnwrap(book.plan(first)), from: today))
         XCTAssertEqual(book.week(of: try XCTUnwrap(book.plan(first))).size, "")
 
@@ -113,6 +117,8 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(book.week(of: try XCTUnwrap(book.plan(copied))).size, "2 days · 6 sets")
         XCTAssertEqual(book.following(on: monday[2])?.plan.id, copied)
         XCTAssertEqual(book.following(on: monday[2])?.until, monday[6])
+        XCTAssertEqual(book.next(after: today)?.plan.id, copied)
+        XCTAssertEqual(book.next(after: monday[0])?.plan.id, first)
         XCTAssertEqual(book.following(on: LocalDate.adding(days: 21))?.plan.id, first, "then back to yours")
 
         let gone = try await core.remove(try XCTUnwrap(book.plan(copied)), in: book, today: today)
@@ -139,6 +145,63 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(period("2027-01-04", nil), "from Jan 4")
         XCTAssertEqual(period("2027-01-04", "2027-01-10"), "Jan 4 – 10")
         XCTAssertEqual(period("2026-12-28", "2027-01-03"), "Dec 28 – Jan 3")
+        XCTAssertEqual(period("2026-11-02", "2027-01-03"), "until Jan 3")
+        XCTAssertEqual(period("2026-10-12", "2026-10-18"), "Oct 12 – 18")
+    }
+
+    func testANewPlanTakesAWorkoutForEachDay() {
+        let full = PlanWorkout(id: "full", name: "Full body", days: [], blocks: []), run = PlanWorkout(id: "run", name: "Easy run", days: [], blocks: [])
+        var plan = PlanPayload(name: "3-day plan")
+        let week = { plan.workouts?.map { "\($0.name): \($0.days.short)" } }
+        plan.put(full, on: .wednesday)
+        plan.put(full, on: .monday)
+        plan.put(run, on: .saturday)
+        XCTAssertEqual(week(), ["Full body: Mon, Wed", "Easy run: Saturday"], "the same one on two days is one workout")
+        plan.change("full") { $0.name = "All of it" }
+        plan.put(full, on: .monday)
+        XCTAssertEqual(week(), ["All of it: Mon, Wed", "Easy run: Saturday"], "picked again, it keeps your changes")
+        plan.put(run, on: .wednesday)
+        XCTAssertEqual(week(), ["All of it: Monday", "Easy run: Wed, Sat"])
+        plan.keep([.wednesday, .friday])
+        XCTAssertEqual(week(), ["Easy run: Wednesday"])
+    }
+
+    func testANewPlansNameIsItsOwn() {
+        func named(_ names: [String]) -> Book {
+            var book = Book()
+            book.plans = names.map { Plan(id: $0, payload: PlanPayload(name: $0)) }
+            return book
+        }
+        XCTAssertEqual(named([]).planName(days: 3), "3-day plan")
+        XCTAssertEqual(named(["3-day plan", "3-day plan 2"]).planName(days: 3), "3-day plan 3")
+        XCTAssertEqual(named(["3-day plan"]).planName(days: 3, besides: "3-day plan"), "3-day plan")
+    }
+
+    func testANewPlanCanHaveYourPlansWorkoutsElseSimpleOnes() async throws {
+        var core = try open()
+        var book = try await core.book(today: today)
+        let first = try await core.choices(in: book, today: today)
+        XCTAssertEqual(first.map(\.name), Starter.all.map(\.name))
+
+        core = try await demo()
+        book = try await core.book(today: today)
+        let choices = try await core.choices(in: book, today: today)
+        XCTAssertEqual(Array(choices.map(\.name).prefix(4)), book.following(on: today)?.plan.workouts.map(\.name))
+        XCTAssertTrue(choices.allSatisfy(\.days.isEmpty))
+        XCTAssertEqual(Set(choices.map { $0.name.lowercased() }).count, choices.count)
+    }
+
+    func testANewPlanCanHaveWhatYouDidWithoutTheWeights() async throws {
+        let core = try await demo(planned: false)
+        var book = try await core.book(today: today)
+        let done = try await core.choices(in: book, today: today)
+        let asked = done.flatMap(\.blocks).flatMap(\.efforts).compactMap(\.metrics)
+        XCTAssertTrue(asked.contains { $0["reps"] != nil } && !asked.contains { $0["load"] != nil })
+        var plan = PlanPayload(name: book.planName(days: 7))
+        for (day, workout) in zip(Weekday.allCases, done) { plan.put(workout, on: day) }
+        let id = try await core.addPlan(plan)
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.plan(id)?.workouts.map(\.name), done.map(\.name), "the core takes them all")
     }
 
     func testAPlansWorkoutsAreEditedByTheirIds() {

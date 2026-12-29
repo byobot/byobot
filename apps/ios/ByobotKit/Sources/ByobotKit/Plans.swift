@@ -16,6 +16,26 @@ extension PlanPayload {
         guard let i = workouts?.firstIndex(where: { $0.id == id }) else { return }
         edit(&workouts![i])
     }
+
+    /// Have `workout` on `day` in place of what's there. One it already has is then on both days.
+    public mutating func put(_ workout: PlanWorkout, on day: Weekday) {
+        var all = workouts ?? []
+        for i in all.indices { all[i].days.removeAll { $0 == day } }
+        if let i = all.firstIndex(where: { $0.id == workout.id }) {
+            all[i].days = Set(all[i].days + [day]).inOrder
+        } else {
+            var new = workout
+            new.days = [day]
+            all.append(new)
+        }
+        workouts = all.filter { !$0.days.isEmpty }
+    }
+
+    /// Only train on `days`: a workout with none of them goes.
+    public mutating func keep(_ days: Set<Weekday>) {
+        for i in (workouts ?? []).indices { workouts![i].days.removeAll { !days.contains($0) } }
+        workouts?.removeAll { $0.days.isEmpty }
+    }
 }
 
 extension PlanWorkout {
@@ -39,6 +59,20 @@ extension PlanWorkout {
     }
 }
 
+extension Block {
+    /// What a plan leaves to the week it's done in.
+    private static let weights: Set<String> = ["load", "assistance", "pct_of_1rm"]
+
+    var unweighted: Block {
+        var block = self
+        for i in block.efforts.indices {
+            let asks = (block.efforts[i].metrics ?? [:]).filter { !Self.weights.contains($0.key) }
+            block.efforts[i].metrics = asks.isEmpty ? nil : asks
+        }
+        return block
+    }
+}
+
 extension Set<Weekday> {
     /// Monday first.
     public var inOrder: [Weekday] { sorted { $0.number < $1.number } }
@@ -50,6 +84,11 @@ extension Weekday {
 
     /// `Monday`.
     public var name: String { rawValue.capitalized }
+}
+
+extension [Weekday] {
+    /// `Monday`, or `Mon, Thu`.
+    public var short: String { count == 1 ? self[0].name : map { String($0.name.prefix(3)) }.joined(separator: ", ") }
 }
 
 /// A workout of a plan. `id` stands beside the ids of the days it's done on.
@@ -188,9 +227,11 @@ public struct Following: Equatable, Sendable {
     public var from: String
     public var until: String?
 
-    /// `since Nov 2`, `Jan 4 – 10`, or `from Jan 4` while it's still to come.
+    /// `since Nov 2`, `until Jan 3` or `from Jan 4`, or `Jan 4 – 10` for a while that's past or to come.
     public func period(today: String = LocalDate.today()) -> String {
-        if let until { return LocalDate.range(from, until) }
+        if let until {
+            return from <= today && until >= today ? "until \(PastDay.short(until, today: today))" : LocalDate.range(from, until)
+        }
         return "\(from > today ? "from" : "since") \(PastDay.short(from, today: today))"
     }
 }
@@ -212,6 +253,20 @@ extension Book {
         followed.lastIndex { $0.planId == plan }.flatMap(following(at:))
     }
 
+    /// What you follow after what you follow on `date`.
+    public func next(after date: String) -> Following? {
+        let now = max(date, following(on: date)?.from ?? date)
+        return followed.indices.first { followed[$0].from > now && plan(followed[$0].planId) != nil }.flatMap(following(at:))
+    }
+
+    /// What to call a plan of so many days before you name it: `3-day plan`, or `3-day plan 2` with one already there.
+    public func planName(days: Int, besides id: String? = nil) -> String {
+        let name = "\(days)-day plan"
+        let taken = Set(plans.filter { $0.id != id }.map(\.payload.name))
+        guard taken.contains(name) else { return name }
+        return (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name
+    }
+
     private func following(at index: Int) -> Following? {
         guard let plan = plan(followed[index].planId) else { return nil }
         let after = followed.indices.contains(index + 1) ? LocalDate.date(followed[index + 1].from) : nil
@@ -220,7 +275,12 @@ extension Book {
 
     /// The workout as `place`'s plan has it, for every week.
     public func workout(at place: PlanPlace) -> Workout? {
-        guard let workout = plan(place.plan)?.workouts.first(where: { $0.id == place.workout }) else { return nil }
+        plan(place.plan)?.workouts.first { $0.id == place.workout }.map { workout($0, in: place.plan) }
+    }
+
+    /// A workout of `plan`, or of one that isn't made yet.
+    public func workout(_ workout: PlanWorkout, in plan: String = "") -> Workout {
+        let place = PlanPlace(plan: plan, workout: workout.id)
         let session = PlannedSessionPayload(time: RecordTime(start: ""), name: workout.name, locationId: workout.locationId,
                                             blocks: workout.blocks)
         return Workout(session: PlannedSession(id: place.id, payload: session), place: place, library: activities)

@@ -62,6 +62,13 @@ final class AppModel {
     var joining: Joining?
     /// Your account as your server sees it, read after each sync.
     private(set) var serverAccount: AccountStatus?
+    private var foundAssistant: Assistant?
+    /// The AI that reaches your logbook, which never sees the sample.
+    var assistant: Assistant? { demo ? nil : foundAssistant }
+    var canConnectAssistant: Bool { !demo && server != nil }
+    /// A plan being made, on top of the tabs.
+    var maker: PlanMaker?
+    var tab = AppTab.today
     var syncing: Bool { syncRun != nil }
     /// How much of what this phone holds your server erased, waiting for your yes.
     private(set) var erasing: UInt64?
@@ -145,6 +152,7 @@ final class AppModel {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        foundAssistant = nil
         givenServerName = nil
         hasLogbook = false
         for key in ["serverAddress", Lookback.key] { UserDefaults.standard.removeObject(forKey: key) }
@@ -362,6 +370,7 @@ final class AppModel {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        foundAssistant = nil
         givenServerName = nil
         forgetErases()
         do {
@@ -554,6 +563,12 @@ final class AppModel {
         try await withServer { try await $0.apps() }
     }
 
+    /// See which AI reaches your logbook.
+    func readAssistant() async {
+        guard canConnectAssistant, let apps = try? await connectedApps() else { return }
+        foundAssistant = Assistant(of: apps)
+    }
+
     func remove(_ app: ConnectedApp) async throws {
         try await withServer { try await $0.remove(app: app.id) }
     }
@@ -564,9 +579,9 @@ final class AppModel {
         await signOut()
     }
 
-    /// While a workout is on screen, take in what your agent changed in it every few seconds, until cancelled. Each
-    /// sync runs on its own, so cancelling this never cuts one short.
-    func followWorkout() async {
+    /// Take in what your agent does every few seconds, as in the workout you're in, until cancelled. Each sync runs on its
+    /// own, so cancelling this never cuts one short.
+    func followAgent() async {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, server != nil else { continue }
@@ -877,10 +892,17 @@ final class AppModel {
         }
     }
 
-    /// Make a plan, followed from today when you follow no other; its id.
-    func addPlan(_ name: String) async -> String? {
+    func makePlan() { maker = PlanMaker(self) }
+
+    /// What a day of a new plan can have.
+    func choices() async -> [PlanWorkout] {
+        (try? await core?.choices(in: book)) ?? []
+    }
+
+    /// Keep a new plan, not followed yet; its id.
+    func addPlan(_ plan: PlanPayload) async -> String? {
         let id = Box()
-        await write { core, _ in id.value = try await core.addPlan(name: name) }.value
+        await write { core, _ in id.value = try await core.addPlan(plan) }.value
         return id.value
     }
 
@@ -902,10 +924,10 @@ final class AppModel {
     }
 
     /// Stop following a plan and take it out, with Undo.
-    func remove(_ plan: Plan) {
+    func remove(_ plan: Plan, undoable: Bool = true) {
         write { [weak self] core, book in
             let events = try await core.remove(plan, in: book)
-            await self?.offerUndo("\(plan.payload.name) deleted", events)
+            if undoable { await self?.offerUndo("\(plan.payload.name) deleted", events) }
         }
     }
 
