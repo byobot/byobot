@@ -93,8 +93,12 @@ final class PlansTests: XCTestCase {
 
     func testAPlanIsMadeCopiedFollowedForAWeekAndTakenOut() async throws {
         let core = try open()
-        let first = try await core.addPlan(name: "Example A", today: today)
+        let first = try await core.addPlan(PlanPayload(name: "Example A"))
         var book = try await core.book(today: today)
+        XCTAssertNil(book.following(on: today), "not until you start it")
+        XCTAssertNil(book.next(after: today))
+        try await core.follow(first, from: today)
+        book = try await core.book(today: today)
         XCTAssertEqual(book.following(on: today), Following(plan: try XCTUnwrap(book.plan(first)), from: today))
         XCTAssertEqual(book.week(of: try XCTUnwrap(book.plan(first))).size, "")
 
@@ -189,10 +193,15 @@ final class PlansTests: XCTestCase {
 
     func testANewPlanCanHaveWhatYouDidWithoutTheWeights() async throws {
         let core = try await demo(planned: false)
-        let book = try await core.book(today: today)
+        var book = try await core.book(today: today)
         let done = try await core.choices(in: book, today: today)
         let asked = done.flatMap(\.blocks).flatMap(\.efforts).compactMap(\.metrics)
         XCTAssertTrue(asked.contains { $0["reps"] != nil } && !asked.contains { $0["load"] != nil })
+        var plan = PlanPayload(name: book.planName(days: 7))
+        for (day, workout) in zip(Weekday.allCases, done) { plan.put(workout, on: day) }
+        let id = try await core.addPlan(plan)
+        book = try await core.book(today: today)
+        XCTAssertEqual(book.plan(id)?.workouts.map(\.name), done.map(\.name), "the core takes them all")
     }
 
     func testAPlansWorkoutsAreEditedByTheirIds() {

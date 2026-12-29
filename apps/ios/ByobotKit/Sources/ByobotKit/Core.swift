@@ -560,14 +560,10 @@ public actor Core {
         }
     }
 
-    /// A new plan, followed from `today` when no other is; its id.
-    public func addPlan(name: String, today: String = LocalDate.today()) throws -> String {
+    /// A new plan, not followed yet; its id.
+    public func addPlan(_ plan: PlanPayload) throws -> String {
         let id = UUID().uuidString.lowercased()
-        try run("log", ["kind": "plan", "id": .string(id), "payload": .object(["name": .string(name)])])
-        let now = try JSONDecoder().decode(PlanNow.self, from: run("plan now", ["weeks": .number(1)]))
-        if now.plan == nil, !now.followed.contains(where: { $0.from > today && $0.planId != nil }) {
-            try follow(id, from: today)
-        }
+        try run("log", ["kind": "plan", "id": .string(id), "payload": try .of(plan)])
         return id
     }
 

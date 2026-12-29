@@ -10,6 +10,8 @@ struct PlanWorkoutView: View {
     let place: PlanPlace
     /// Shows a copy just made in its place.
     let show: (PlanPlace) -> Void
+    /// Goes on with the plan it's built for, once there's something in it.
+    var done: (() -> Void)?
     @State private var changing: String?
     @State private var typing: TargetField?
     @State private var swapping: Swapping?
@@ -59,6 +61,15 @@ struct PlanWorkoutView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menu(plan, planned) }
+            .safeAreaInset(edge: .bottom) {
+                if let done {
+                    let empty = planned.blocks.isEmpty
+                    BottomAction {
+                        Button("Done", action: done).buttonStyle(.primary).opacity(empty ? 0.5 : 1).disabled(empty)
+                            .identifier(.makeDone)
+                    }
+                }
+            }
         } else {
             ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark")
                 .background(Style.background)

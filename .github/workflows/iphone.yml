@@ -165,6 +165,7 @@ jobs:
           AGENT=$(connect example "$key")
           echo "::add-mask::$AGENT"
           export AGENT
+          echo "AGENT=$AGENT" >> "$GITHUB_ENV"
           # An agent that swaps the squat once the workout starts, then lightens it, as someone asking their AI
           # mid-session would.
           nohup bash -c '. apps/ios/ByobotUITests/account.sh
@@ -236,6 +237,7 @@ jobs:
           # an app may paste and takes that for a no, so the answer goes where iOS keeps it.
           echo "TEST_RUNNER_BYOBOT_SETTING=$PWD/target/setting.txt" >> "$GITHUB_ENV"
           TCC="$data/Library/TCC/TCC.db" nohup bash -c '
+            . apps/ios/ByobotUITests/account.sh
             motion() { xcrun simctl spawn "$SIMULATOR" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$1"; }
             paste() { sqlite3 -cmd ".timeout 5000" "$TCC" "INSERT OR REPLACE INTO access (service, client, client_type,
               auth_value, auth_reason, auth_version, flags)
@@ -244,6 +246,9 @@ jobs:
               case "$(cat target/setting.txt 2>/dev/null)" in
                 reduce_motion) motion true ;; allow_motion) motion false ;;
                 allow_paste) paste 2 ;; refuse_paste) paste 0 ;;
+                agent_plans) agent log "{\"kind\": \"plan\", \"payload\": {\"name\": \"Coached plan\", \"workouts\": [{
+                  \"name\": \"Lower\", \"days\": [\"monday\"], \"blocks\": [{\"rounds\": 3, \"efforts\": [
+                  {\"activity_id\": \"goblet_squat\", \"metrics\": {\"reps\": {\"value\": 10}}}]}]}]}}" ;;
                 *) continue ;;
               esac && echo done > target/setting.txt
             done' > target/setting.log 2>&1 &

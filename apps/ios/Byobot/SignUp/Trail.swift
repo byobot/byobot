@@ -166,14 +166,18 @@ enum Screens {
 /// A page's question, in the turtle's voice.
 struct Question: View {
     let text: String
+    let id: AccessibilityId
 
-    init(_ text: String) { self.text = text }
+    init(_ text: String, id: AccessibilityId = .joinQuestion) {
+        self.text = text
+        self.id = id
+    }
 
     var body: some View {
         EdgeText(text, .style(Screens.small ? .title1 : .largeTitle))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-            .identifier(.joinQuestion)
+            .identifier(id)
     }
 }
 

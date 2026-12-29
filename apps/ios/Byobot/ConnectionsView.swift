@@ -23,7 +23,6 @@ struct ConnectionsSection: View {
             if model.canConnectAssistant {
                 NavigationLink { ConnectAIView() } label: { LabeledContent("Your AI", value: model.assistant?.name ?? "Off") }
                     .identifier(.settingsAi)
-                    .readsAssistant()
             }
             NavigationLink { StrapView() } label: { LabeledContent("Heart rate strap", value: strap.device?.name ?? "Off") }
                 .identifier(.settingsStrap)
