@@ -207,8 +207,9 @@ final class AppDriver: NSObject {
     }
 
     /// The keyboard is up, and the question, the field and the button sit above it.
-    func shotAboveKeyboard(_ name: String, field: String, button: String, file: StaticString = #filePath,
-                           line: UInt = #line) {
+    /// A secure field leaves the keyboard out of screenshots, so `secure` skips the key pixels.
+    func shotAboveKeyboard(_ name: String, field: String, button: String, secure: Bool = false,
+                           file: StaticString = #filePath, line: UInt = #line) {
         let answer = find(field)
         XCTAssertTrue(answer.waitForExistence(timeout: 5), field, file: file, line: line)
         let keyboard = app.keyboards.element
@@ -237,13 +238,15 @@ final class AppDriver: NSObject {
                                  line: line)
         XCTAssertLessThanOrEqual(answer.frame.maxY, keyboard.frame.minY + 1, "\(field) under the keyboard", file: file,
                                  line: line)
-        let keys = CGRect(x: 24, y: keyboard.frame.minY + 24, width: app.frame.width - 48, height: 72)
-        let drawn = Date().addingTimeInterval(5)
-        while (try? Pixels(keys).isPlain) ?? true, Date() < drawn {
-            answer.tap()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        if !secure {
+            let keys = CGRect(x: 24, y: keyboard.frame.minY + 24, width: app.frame.width - 48, height: 72)
+            let drawn = Date().addingTimeInterval(5)
+            while (try? Pixels(keys).isPlain) ?? true, Date() < drawn {
+                answer.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            }
+            XCTAssertFalse((try? Pixels(keys).isPlain) ?? true, "keyboard keys", file: file, line: line)
         }
-        XCTAssertFalse((try? Pixels(keys).isPlain) ?? true, "keyboard keys", file: file, line: line)
         shot(name)
     }
 

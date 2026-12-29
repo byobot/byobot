@@ -69,7 +69,7 @@ final class SignUpTests: XCTestCase {
         driver.write(key, in: "join.fill")
         driver.find("join.fill").tap()
         driver.shot("70 fill it in")
-        driver.shotAboveKeyboard("70 fill it in, keyboard", field: "join.fill", button: "join.join")
+        driver.shotAboveKeyboard("70 fill it in, keyboard", field: "join.fill", button: "join.join", secure: true)
         driver.tap("join.join")
 
         XCTAssertTrue(driver.find("joined.plan").waitForExistence(timeout: 60), "in, with the logbook")
