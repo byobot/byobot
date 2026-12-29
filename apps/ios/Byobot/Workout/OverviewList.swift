@@ -7,7 +7,7 @@ extension View {
     /// A List row drawn as part of a card on the page: the card's corners round at its first and last row, and a
     /// hairline under the row starts at the name column, or at the card's edge when it's `wide`.
     func cardRow(top: Bool, bottom: Bool, divider: Bool = false, wide: Bool = false) -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: Space.page + 14, bottom: 0, trailing: Space.page + 4))
+        listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 4))
             .listRowSeparator(.hidden)
             .listRowBackground(
                 UnevenRoundedRectangle(topLeadingRadius: top ? Radius.card : 0,
@@ -21,14 +21,15 @@ extension View {
                             Rectangle().fill(Style.line).frame(height: 1).padding(.leading, wide ? 0 : 56)
                         }
                     }
-                    .padding(.horizontal, Space.page)
             )
     }
 
-    /// The page behind an overview List.
+    /// The page behind an overview List, inset to the page margins so swipe actions stay with the rows.
     func overviewList() -> some View {
         listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
+            .padding(.horizontal, Space.page)
             .background(Style.background)
             .environment(\.defaultMinListRowHeight, 0)
     }
@@ -234,7 +235,7 @@ struct OverviewHeader: View {
         .foregroundStyle(Style.tertiary)
         .padding(.top, Space.xl)
         .padding(.bottom, Space.s)
-        .listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page))
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
     }

@@ -28,7 +28,7 @@ struct PlanWorkoutView: View {
             let sets = workout.setsPerMuscle
             List {
                 header(planned, workout)
-                    .listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: Space.l, trailing: Space.page))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.l, trailing: 0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 WorkoutSections(workout: workout, editable: true, swap: { swapping = $0 }, add: { adding = $0 },
@@ -40,7 +40,7 @@ struct PlanWorkoutView: View {
                             BodyMap(sets: sets, steps: Self.steps).identifier(.planBodyMap)
                         }
                     }
-                    .listRowInsets(EdgeInsets(top: Space.m, leading: Space.page, bottom: Space.xl, trailing: Space.page))
+                    .listRowInsets(EdgeInsets(top: Space.m, leading: 0, bottom: Space.xl, trailing: 0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }

@@ -237,6 +237,7 @@ private struct ExercisePage: View {
                 .plainRow()
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) { delete(slot) } label: { Text("Delete") }
+                        .tint(Style.dangerFill)
                 }
                 .identifier(AccessibilityId.child(.workoutSetRow, slot.id))
         case .round(let slots):
@@ -253,6 +254,7 @@ private struct ExercisePage: View {
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if slots.allSatisfy({ $0.logged == nil }), let slot = slots.first {
                     Button(role: .destructive) { delete(slot) } label: { Text("Delete") }
+                        .tint(Style.dangerFill)
                 }
             }
         case .folded(let count):
@@ -719,17 +721,16 @@ private struct BeatArrow: View {
 }
 
 private extension View {
-    /// A List row that draws only itself, at the page's margins.
+    /// A List row that draws only itself, filling the page's padded list.
     func plainRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page))
+        listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
 
     /// A card in the page's list, with `Space.m` from the set rows beside it.
     func cardRow(afterRows: Bool) -> some View {
-        listRowInsets(EdgeInsets(top: afterRows ? Space.m : 0, leading: Space.page,
-                                 bottom: Space.m, trailing: Space.page))
+        listRowInsets(EdgeInsets(top: afterRows ? Space.m : 0, leading: 0, bottom: Space.m, trailing: 0))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }

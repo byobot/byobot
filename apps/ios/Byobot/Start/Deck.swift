@@ -101,7 +101,7 @@ private struct DeckDots: View {
                 Capsule().fill(on ? Style.text : Style.past).frame(width: on ? 18 : 7, height: 7)
             }
         }
-        .animation(Motion.change, value: deck.showing)
+        .animation(Motion.press, value: deck.showing)
         .accessibilityHidden(true)
     }
 }

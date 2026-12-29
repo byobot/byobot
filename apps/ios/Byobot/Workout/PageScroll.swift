@@ -334,7 +334,7 @@ private final class PagingScrollView: UIScrollView, UIGestureRecognizerDelegate 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === panGestureRecognizer else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         let drag = panGestureRecognizer.translation(in: self), now = panGestureRecognizer.location(in: self)
-        guard abs(drag.y) > abs(drag.x) else { return false }
+        guard abs(drag.y) > abs(drag.x) * 1.2 else { return false }
         var under = hitTest(CGPoint(x: now.x - drag.x, y: now.y - drag.y), with: nil)
         while let view = under, view !== self {
             if let list = view as? UIScrollView, list.canScroll(drag.y) { return false }
@@ -345,7 +345,8 @@ private final class PagingScrollView: UIScrollView, UIGestureRecognizerDelegate 
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        gestureRecognizer === panGestureRecognizer && other is UIPanGestureRecognizer && other.view !== self
+        gestureRecognizer === panGestureRecognizer && other.view !== self
+            && (other.view as? UIScrollView)?.panGestureRecognizer === other
             && other.view?.isDescendant(of: self) == true
     }
 }

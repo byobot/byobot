@@ -24,7 +24,7 @@ struct WorkoutOverview: View {
     var body: some View {
         List {
             WorkoutClock(workout: workout)
-                .listRowInsets(EdgeInsets(top: Space.s, leading: Space.page, bottom: 0, trailing: Space.page))
+                .listRowInsets(EdgeInsets(top: Space.s, leading: 0, bottom: 0, trailing: 0))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             WorkoutSections(workout: workout, editable: editable, warmupSkipped: warmupSkipped, open: open, swap: swap,
