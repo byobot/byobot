@@ -41,7 +41,7 @@
     },
     {
       "id": "connect_ai",
-      "entry": "joined.ai once you're in, settings.ai in Settings, or make.connect while making a plan. connect_ai.app.<name> opens that AI's steps with your server's address to copy, and connect_ai.open opens Claude's own page with it filled in.",
+      "entry": "joined.ai once you're in, settings.ai in Settings, or make.connect while making a plan. connect_ai.app.<name> opens that AI's steps with your server's address to copy, the one place in Settings that shows it, and connect_ai.open opens Claude's own page with it filled in.",
       "identifiers": ["connect_ai.app", "connect_ai.copy", "connect_ai.open", "connect_ai.done"]
     },
     {
