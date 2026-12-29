@@ -92,7 +92,7 @@
     },
     {
       "id": "start",
-      "entry": "today.else or week.else, Start something else. A sheet with your plan's coming workouts by day, then those you've done, newest first, then cardio and every exercise by its muscles. Its search field finds a workout by its name or an exercise in it, and an exercise by its name or its muscles. Pick any with add.item and tap add.picked for a workout of them. An exercise your gym lacks the equipment for is gray, and picking it opens equipment.sheet: equipment.add gives the gym what it needs, equipment.skip doesn't, and both pick it. Tapping a workout opens it on a page like Today's card with start.start and workout.change. Start opens the workout as for a planned one.",
+      "entry": "today.else or week.else, Start something else. A sheet with your plan's coming workouts by day, then those you've done, newest first and at most 10, then cardio and every exercise by its muscles. Its search field finds a workout by its name or an exercise in it, and an exercise by its name or its muscles. Pick any with add.item and tap add.picked for a workout of them. An exercise your gym lacks the equipment for is gray, and picking it opens equipment.sheet: equipment.add gives the gym what it needs, equipment.skip doesn't, and both pick it. Tapping a workout opens it on a page like Today's card with start.start and workout.change. Start opens the workout as for a planned one.",
       "identifiers": ["start.name", "start.start", "workout.change", "add.picked", "add.cancel", "equipment.sheet", "equipment.question", "equipment.add", "equipment.skip"]
     },
     {

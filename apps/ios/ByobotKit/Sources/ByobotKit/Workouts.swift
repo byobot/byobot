@@ -149,7 +149,8 @@ public struct Workouts: Equatable, Sendable {
         return recent.reversed() + starters.prefix(max(0, 3 - recent.count))
     }
 
-    /// Those with every word of `text` in their name or an exercise's. With nothing typed, all of them.
+    /// Those with every word of `text` in their name or an exercise's. With nothing typed, your plan's and
+    /// the last 10 you did.
     public func find(_ text: String, in book: Book) -> Workouts {
         let words = text.split(whereSeparator: \.isWhitespace)
         let holds = { (workout: KnownWorkout) in
@@ -158,7 +159,7 @@ public struct Workouts: Equatable, Sendable {
         }
         var found = self
         found.coming = coming.filter(holds)
-        found.done = done.filter(holds)
+        found.done = words.isEmpty ? Array(done.prefix(10)) : done.filter(holds)
         return found
     }
 }
