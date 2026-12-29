@@ -33,6 +33,7 @@ struct EmailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task {
             let email = model.serverAccount?.email
             sentTo = email?.address
@@ -113,7 +114,7 @@ private struct CodeField: View {
     let typing: FocusState<Bool>.Binding
 
     var body: some View {
-        TextField("Code", text: Binding(get: { code }, set: { code = String($0.filter(\.isNumber).prefix(Self.digits)) }))
+        TextField("", text: Binding(get: { code }, set: { code = String($0.filter(\.isNumber).prefix(Self.digits)) }))
             .keyboardType(.numberPad)
             .textContentType(.oneTimeCode)
             .focused(typing)
@@ -121,6 +122,7 @@ private struct CodeField: View {
             .tint(.clear)
             .frame(maxWidth: .infinity, minHeight: 58)
             .background(boxes)
+            .accessibilityLabel("Code")
             .identifier(.emailCode)
     }
 
