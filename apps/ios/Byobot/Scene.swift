@@ -14,7 +14,7 @@ struct Reel: @unchecked Sendable {
         frames[FrameClock.index(at: FrameClock.epoch + seconds, holds: holds)]
     }
 
-    /// Read off the main thread, for a long one.
+    /// Read off the main thread, so a page can move meanwhile.
     nonisolated static func read(_ name: String) async -> Reel? { Reel(name) }
 
     init?(_ name: String) {
@@ -59,7 +59,7 @@ struct SceneCard: View {
         .outlined(Radius.card)
         .accessibilityHidden(true)
         .task(id: name) {
-            reel = Reel(name)
+            reel = await Reel.read(name)
             start = Date()
         }
         .onChange(of: playing) { start = Date() }
