@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A workout you finished, as its last page showed it, with its sets to correct.
 struct PastWorkoutView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let session: PerformedSession
     @State private var recap: Recap?
     @State private var editing = false
@@ -33,7 +33,7 @@ struct PastWorkoutView: View {
         }
         .task(id: model.book.generation) { recap = await model.recap(of: session) }
         .sheet(isPresented: $editing) {
-            SetsSheet(session: session).environmentObject(model).byobotStyle()
+            SetsSheet(session: session).environment(model).byobotStyle()
         }
     }
 
@@ -44,7 +44,7 @@ struct PastWorkoutView: View {
 
 /// Each set of a workout, to correct with a tap.
 private struct SetsSheet: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let session: PerformedSession
     @State private var efforts: [PerformedEffort] = []
@@ -74,7 +74,7 @@ private struct SetsSheet: View {
         .task(id: model.book.generation) { efforts = await model.efforts(in: session) }
         .sheet(item: $editing) { effort in
             NavigationStack { EditSetView(effort: effort) }
-                .environmentObject(model)
+                .environment(model)
                 .byobotStyle()
         }
     }

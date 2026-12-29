@@ -42,7 +42,7 @@ Settings opens from the gear at the top right of each tab. The card near the top
 
 ## The overview
 
-Tap a workout to open its overview. The warmup drills come first, then each exercise and each part of the cardio. Each exercise shows the weight to use. byobot works it out from [last time](how-it-works.md#your-plan), and an arrow marks one that goes up. Tap an exercise before you start to see its numbers and what you did last time. Tap a number to type a new one. The exercise's note is under its numbers. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Exercise** and **Drill** add more. All of this works before you start and during the workout.
+Tap a workout to open its overview. The warmup drills come first, then each exercise and the cardio. Each exercise shows the weight to use. byobot works it out from [last time](how-it-works.md#your-plan), and an arrow marks one that goes up. Tap an exercise before you start to see its numbers and what you did last time. Tap a number to type a new one. The exercise's note is under its numbers. Drag an exercise to move it or swipe it to delete it. The arrows beside it swap it for another. **Exercise** and **Drill** add more. All of this works before you start and during the workout.
 
 **Start** begins the workout. The clock at the top starts with the warmup. A session of only cardio goes straight to its first step. A cardio-only session started from Today opens on that step, and the overview stays a tap away. The workout clock sits at the right of the top bar.
 
@@ -60,7 +60,7 @@ A workout your agent starts opens the same way, with the sets it has logged alre
 
 ## Lifting
 
-**Continue** opens a page for each exercise. Swipe up for the next one and down for the one before. The grid button at the top goes back to the overview. A superset shares one page with a row for each round.
+**Continue** opens a page for each exercise. Swipe up for the next one and down for the one before. Tap the marks at the right edge to jump to one. The grid button at the top goes back to the overview. A superset shares one page with a row for each round.
 
 The set to do sits on a card. Tap the weight or the reps to type them, or use the buttons under them. A change carries to the sets after it. **Log set** then asks how the set felt: **Easy**, **Solid** or **Failure**. These save reps in reserve. Settings can switch them to RIR or RPE numbers. The rest starts by itself on that card, and **+30s** and **Skip rest** take the place of the effort choices. The app saves the rest you actually took.
 
@@ -76,13 +76,15 @@ The last page shows what the workout came to. It comes by itself after the last 
 
 ## Cardio
 
-A run, a ride, a row or time on a machine has one page. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The steps you've done leave at the top until the last one to come is on screen. The step you're on then moves down to it. Scroll back to see any of them. The list returns when the next step or rest begins. The button beside the name opens the note for that step. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom. You can swipe to another page while the clock runs. A bar at the bottom shows the time and takes you back. **Start lifts** moves on once the cardio is done. Pause and **Finish** goes to the last page.
+A run, a ride, a row or time on a machine has one page. Each step runs on a clock. A timed step counts down and ends by itself. A distance interval counts up until you tap **End interval**, and the app says whether you came in on target. The targets to hold sit under the clock. The steps you've done leave at the top until the last one to come is on screen. The step you're on then moves down to it. Scroll back to see any of them. The list returns when the next step or rest begins. The button beside the name opens the note for that step. The rest between intervals drains like a lifting rest, with **+30s** and **Skip rest** at the bottom. You can swipe to another page while the clock runs. A bar at the bottom shows the time and takes you back. Once the cardio is done, the button starts the next exercise. Pause and **Finish** goes to the last page.
 
 The step also shows on your Lock Screen and in the Dynamic Island. You can pause, end an interval or skip a rest there without unlocking the phone. Lifting shows the set to do and the rest timer.
 
 The app guides you and keeps time. It doesn't track distance or pace by GPS. Those come in afterward from Apple Health and WHOOP. The rest you take is saved as the time you actually rested.
 
-The overview can swap the steps still to come to another cardio machine. **Add** lists every kind of cardio beside the exercises. It also has the warmup, intervals or cooldown that the cardio still to do lacks.
+A cardio is one exercise in the overview, with its warmup, its work and its cooldown under it. Tap a part for its numbers. A switch over them makes it a warmup, steady, intervals or a cooldown. Its length can be a time or a distance. **Part** adds another, which can be another activity, such as a walk before a run. Drag a part to move it within the cardio or swipe it to delete it.
+
+**Swap** on the page or in the overview changes the part to another activity, or all the cardio left. The new one keeps the length but not the pace. If it's on another machine the clock waits for you to tap **Start**.
 
 ## Heart rate strap
 

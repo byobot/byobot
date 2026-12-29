@@ -8,23 +8,13 @@ struct PlansView: View {
     let open: (String) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.m) {
-                PlansList(open: open)
-            }
-            .padding(.horizontal, Space.page)
-            .padding(.bottom, Space.xl)
-        }
-        .background(Style.background)
-        .navigationTitle("Plans")
-        .navigationBarTitleDisplayMode(.large)
-        .undoToast()
+        TitledPage(title: "Plans") { PlansList(open: open) }.undoToast()
     }
 }
 
 /// The plan you follow, then the rest, and one to add.
 struct PlansList: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let open: (String) -> Void
     @State private var naming = false
 
@@ -78,7 +68,7 @@ struct PlansList: View {
 
 /// One plan: its week, what you can do with it, and following it.
 struct PlanView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let id: String
     let open: (PlanPlace) -> Void
@@ -160,7 +150,7 @@ struct PlanView: View {
 private struct FollowSheet: View {
     private enum Start: Hashable { case today, monday, week }
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let plan: Plan
     @State private var start = Start.today
@@ -186,8 +176,6 @@ private struct FollowSheet: View {
         }
         .padding(.horizontal, Space.page)
         .fittedSheet()
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Style.surface)
         .byobotStyle()
     }
 

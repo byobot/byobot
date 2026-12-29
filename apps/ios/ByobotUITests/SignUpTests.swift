@@ -27,7 +27,9 @@ final class SignUpTests: XCTestCase {
         XCTAssertTrue(driver.find("join.username").waitForExistence(timeout: 30), "the turtle left with the invite")
         driver.shot("62 pick a username")
         driver.shotAboveKeyboard("62 pick a username, keyboard", field: "join.username", button: "join.continue")
-        driver.write("Example", in: "join.username")
+        let username = driver.find("join.username")
+        username.tap()
+        for letter in "Example" { username.typeText(String(letter)) }
         XCTAssertTrue(driver.find("join.taken").waitForExistence(timeout: 15), "who runs the server has that one")
         XCTAssertFalse(driver.find("join.continue").isEnabled)
         driver.shot("63 taken")

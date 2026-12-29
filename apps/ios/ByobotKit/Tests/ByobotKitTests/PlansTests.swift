@@ -38,11 +38,11 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(lower.day, LocalDate.weekday())
         XCTAssertEqual([lower.workout.amount, lower.workout.contents],
                        ["10 sets", "Barbell Back Squat, Barbell Romanian Deadlift, Walking Lunge"])
-        XCTAssertEqual(track.workout.contents, "Warmup, 6 × 800 m, Cooldown")
+        XCTAssertEqual(track.workout.contents, "Outdoor Run 6 × 800 m")
         XCTAssertTrue(track.workout.setsPerMuscle.isEmpty)
         XCTAssertGreaterThanOrEqual(lower.workout.setsPerMuscle["quads"] ?? 0, 6)
         XCTAssertNil(lower.workout.weights["demo_lower_squat"], "a plan has no weights")
-        let squat = try XCTUnwrap(lower.workout.rows.first)
+        let squat = try XCTUnwrap(lower.workout.rows().first)
         XCTAssertEqual(lower.workout.targets(of: squat)[0].fields.map(\.kind), [.sets, .reps, .effort, .rest])
     }
 
@@ -178,6 +178,13 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(
             PlanChange.between(run, [run[0], run[1], block("3", "outdoor_walk", rounds: 1)]) { $0 }.map { [$0.name, $0.detail] },
             [["outdoor_run", "8 → 7 sets"], ["outdoor_walk", "added"]], "part of an exercise swapped lists it once")
+        let steady = [block("1", "outdoor_run", rounds: 1, ["duration": .exact(1200, unit: "s")])]
+        var walk = block("2", "outdoor_run", rounds: 1, ["duration": .exact(300, unit: "s")])
+        walk.efforts[0].warmup = true
+        let repeats = block("1", "outdoor_run", rounds: 6, ["duration": .exact(120, unit: "s")])
+        let cardio = { (after: [Block]) in PlanChange.between(steady, after) { $0 } isCardio: { _ in true }.map(\.detail) }
+        XCTAssertEqual(cardio([repeats]), ["20:00 → 6 × 2:00"])
+        XCTAssertEqual(cardio([walk] + steady), ["5:00 warmup added"])
         let heavy: Metrics = ["reps": Measure(min: 3, max: 5), "load": .exact(100, unit: "kg")]
         XCTAssertEqual(changes([block("1", "back_squat", rounds: 4, heavy), hinge]), [["Barbell Back Squat", "5–8 → 3–5 reps"]],
                        "a weight isn't a change to the plan")

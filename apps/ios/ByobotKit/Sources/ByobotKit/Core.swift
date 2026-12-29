@@ -312,6 +312,16 @@ public actor Core {
         return draft
     }
 
+    /// Name a draft for what's in it now, if it had the name of what was in it as `was`.
+    public func rename(draft was: PlannedSession, in book: Book) throws {
+        guard book.drafts.contains(was.id), was.name == book.workoutName(was.payload.work) else { return }
+        let found: [PlannedSession] = try list("planned_session", ["id": .string(was.id)])
+        guard var now = found.first?.payload else { return }
+        let old = now
+        now.name = book.workoutName(now.work)
+        if now.name != old.name { try update("planned_session", was.id, from: old, to: now) }
+    }
+
     /// Take back the drafts you never started.
     public func dropDrafts() throws {
         guard let drafts = prefs.drafts, !drafts.isEmpty else { return }
@@ -488,11 +498,12 @@ public actor Core {
         try change(workout, "remove", ["id": .string(id)])
     }
 
-    /// Change the targets or rounds of a block or a planned effort. The event that did it, to undo.
+    /// Change the targets or rounds of a block or a planned effort, or whether it's a warmup. The event that did it, to undo.
     @discardableResult
     public func change(_ part: TargetChange, in workout: Workout) throws -> String? {
         var args: [String: JSONValue] = ["id": .string(part.id)]
         if let rounds = part.rounds { args["rounds"] = .number(Double(rounds)) }
+        if let warmup = part.warmup { args["warmup"] = .bool(warmup) }
         if !part.targets.isEmpty {
             args["targets"] = .object(try part.targets.mapValues { try $0.map { try JSONValue.of($0) } ?? .null })
         }

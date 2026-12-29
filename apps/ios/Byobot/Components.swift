@@ -61,13 +61,32 @@ struct HeaderRows<Top: View, Title: View>: View {
     }
 }
 
+/// A page of cards that a tab opens, under a title that scrolls with them.
+struct TitledPage<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.m) {
+                ScreenTitle(title)
+                content
+            }
+            .padding(.horizontal, Space.page)
+            .padding(.bottom, Space.xl)
+        }
+        .background(Style.background)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 struct ScreenTitle: View {
     let text: String
 
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.screenTitle).foregroundStyle(Style.text)
+        EdgeText(text, .style(.largeTitle))
             .padding(.top, Space.xs)
             .accessibilityAddTraits(.isHeader)
     }
@@ -152,6 +171,13 @@ struct StatTile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// A thin line around it, as on what's still to come.
+    func outlined(_ radius: CGFloat) -> some View {
+        overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Style.raised))
     }
 }
 
@@ -275,6 +301,65 @@ struct Switcher<Value: Hashable>: View {
     }
 }
 
+/// A choice of a few as wide as the card it's on, such as what a part of the cardio is.
+struct SegmentRow<Value: Hashable>: View {
+    let options: [(value: Value, title: String)]
+    let selection: Value
+    var allowed: (Value) -> Bool = { _ in true }
+    let pick: (Value) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                let on = option.value == selection
+                Button {
+                    if !on { withAnimation(Motion.change) { pick(option.value) } }
+                } label: {
+                    Text(option.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(on ? Style.text : allowed(option.value) ? Style.secondary : Style.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, Space.xs)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Style.surface)
+                                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!allowed(option.value))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Style.raised, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+}
+
+/// The pill on a page that swaps what it's about.
+struct SwapPill: View {
+    let name: String
+    let swap: () -> Void
+
+    var body: some View {
+        Button(action: swap) {
+            Label("Swap", systemImage: "arrow.left.arrow.right")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Style.text)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(Style.raised, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Swap \(name)")
+        .identifier(.workoutSwap)
+    }
+}
+
 /// The small capitals over the cards that follow.
 struct SectionLabel: View {
     let text: String
@@ -321,7 +406,7 @@ struct Chevron: View {
 
 /// One exercise in a list: its number, name, sets and load. In a superset the numbers sit on a pink wash.
 struct PlanRow: View {
-    let number: Int
+    let number: Int?
     let name: String
     var sets: String = ""
     var load: String = ""
@@ -331,7 +416,7 @@ struct PlanRow: View {
 
     var body: some View {
         HStack(spacing: Space.m) {
-            Text(String(format: "%02d", number))
+            Text(number.map { String(format: "%02d", $0) } ?? "")
                 .font(.caption.weight(grouped ? .semibold : .regular).monospacedDigit())
                 .foregroundStyle(grouped ? Style.accent : Style.tertiary)
                 .frame(width: 30)

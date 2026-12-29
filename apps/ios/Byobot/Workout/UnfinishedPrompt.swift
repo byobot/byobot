@@ -10,7 +10,6 @@ extension View {
         sheet(isPresented: isPresented) {
             UnfinishedSheet(message: workout.map(UnfinishedCopy.line) ?? "", keepGoing: keepGoing,
                             finishAnyway: finishAnyway)
-                .presentationBackground(Style.surface)
                 .byobotStyle()
         }
     }

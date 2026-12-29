@@ -7,63 +7,66 @@ import BackgroundTasks
 import ByobotGlance
 import ByobotKit
 import Foundation
+import Observation
 import SwiftUI
 import UIKit
 
-@MainActor
-final class AppModel: ObservableObject {
+@MainActor @Observable
+final class AppModel {
     /// One for the app and for the Lock Screen's buttons, which can run it with no window open.
     static let shared = AppModel()
 
-    @Published private(set) var book = Book()
-    @Published private(set) var ready = false
+    private(set) var book = Book()
+    private(set) var ready = false
     /// Sample data in a store of its own, such as for App Review.
-    @Published private(set) var demo = false
-    @Published var message: String?
+    private(set) var demo = false
+    var message: String?
     /// The rest between sets, counting down. End it with `endRest`.
-    @Published private(set) var rest: Countdown?
+    private(set) var rest: Countdown?
+    /// The timed warmup drill running down.
+    private(set) var drill: Countdown?
     /// What you typed or nudged for each set not done yet, by slot id.
-    @Published var drafts: [String: Metrics] = [:]
+    var drafts: [String: Metrics] = [:]
     /// Counts each set and drill finished, so the page can cheer it.
-    @Published private(set) var finishes = 0
+    private(set) var finishes = 0
     /// Something just taken out, with the change to take back to bring it back.
-    @Published var undoable: Undoable?
+    var undoable: Undoable?
     /// When the set you do next began: the end of the last rest or set, or when you came to its page if later.
     private var setBegan: Date?
     private var arrived: Date?
     /// An interval block or a hold running on the clock.
-    @Published var clock: RunningClock?
+    var clock: RunningClock?
     /// The cardio step on the clock.
-    @Published private(set) var cardioClock: CardioClock?
+    private(set) var cardioClock: CardioClock?
     private var clockPhase: Int?
     /// Clock slots already sent to be logged, so a tick doesn't log one twice.
     private var clockLogged: Set<String> = []
     /// Apple Health has types byobot reads that you haven't been asked about yet.
-    @Published var healthNeedsAccess = false
+    var healthNeedsAccess = false
     var healthEnabled: Bool { book.health.enabled }
     /// The server you're signed in to.
-    @Published private(set) var server: URL?
+    private(set) var server: URL?
     /// The name your server was given.
-    @Published private(set) var givenServerName: String?
+    private(set) var givenServerName: String?
     /// What your server is called: the name it was given, or else its host.
     var serverName: String { givenServerName ?? server?.host() ?? "your server" }
     /// This phone holds your server's logbook, so you can log: true from the first sync after signing in.
-    @Published private(set) var hasLogbook = false
-    @Published private(set) var syncedAt: String?
-    @Published private(set) var syncProblem: String?
+    private(set) var hasLogbook = false
+    private(set) var syncedAt: String?
+    private(set) var syncProblem: String?
     /// An invite that was opened, for the first screen to take.
-    @Published var opened: Invite?
+    var opened: Invite?
     /// The same, while you're signed in: it waits for your yes to sign out first.
-    @Published var openedSignedIn: Invite?
+    var openedSignedIn: Invite?
     /// Someone joining from an invite, until they go on to Today.
-    @Published var joining: Joining?
+    var joining: Joining?
     /// Your account as your server sees it, read after each sync.
-    @Published private(set) var serverAccount: AccountStatus?
+    private(set) var serverAccount: AccountStatus?
     var syncing: Bool { syncRun != nil }
     /// How much of what this phone holds your server erased, waiting for your yes.
-    @Published private(set) var erasing: UInt64?
+    private(set) var erasing: UInt64?
     /// Ask about it now.
-    @Published var asksToErase = false
+    var asksToErase = false
     /// How much you said yes to, for the next sync.
     private var mayErase: UInt64 = 0
 
@@ -78,7 +81,7 @@ final class AppModel: ObservableObject {
     private var readingHealth = false
     private var opening: Task<Void, Never>?
     private let signedIn: SignedIn
-    @Published private var syncRun: Task<Void, Never>?
+    private var syncRun: Task<Void, Never>?
     private var syncAgain = false
     private var syncSoon: Task<Void, Never>?
     private let origin = Origin(app: "byobot_ios", version: AppModel.version, device: UIDevice.current.name)
@@ -747,6 +750,7 @@ final class AppModel: ObservableObject {
     /// The rest, drafts and timers of a workout, gone once it ends.
     private func clearWorkout() {
         rest = nil
+        drill = nil
         drafts = [:]
         undoable = nil
         setBegan = nil
@@ -756,11 +760,13 @@ final class AppModel: ObservableObject {
         stopClock()
     }
 
-    /// Change the workout `id` names, one of a plan's or one day's.
-    private func change(_ id: String, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
+    /// Change the workout `id` names, one of a plan's or one day's. One you haven't started or named is named for what's
+    /// in it when that's `renames`.
+    private func change(_ id: String, renames: Bool = false, _ work: @escaping @Sendable (Core, Workout) async throws -> Void) {
         write { core, book in
             guard let workout = book.workout(id) else { return }
             try await work(core, workout)
+            if renames { try await core.rename(draft: workout.session, in: book) }
         }
     }
 
@@ -769,7 +775,7 @@ final class AppModel: ObservableObject {
     func add(_ activityId: String, to block: String? = nil, at position: Int? = nil, targets: Metrics? = nil,
              warmup: Bool = false, rounds: Int? = nil, in planned: String) {
         let location = book.currentLocationId
-        change(planned) { core, workout in
+        change(planned, renames: true) { core, workout in
             var targets = targets
             if targets == nil {
                 let last = try await core.lastTime(activityId, at: location, before: Timestamp.now())
@@ -777,6 +783,32 @@ final class AppModel: ObservableObject {
             }
             try await core.add(activityId, to: block, at: position, targets: targets, warmup: warmup, rounds: rounds,
                                in: workout)
+        }
+    }
+
+    /// Add `activityId` to the cardio of the page `station` in `planned`, as a part of `kind`.
+    func addPart(_ kind: CardioPart.Kind, of activityId: String, to station: String, in planned: String) {
+        let location = book.currentLocationId
+        change(planned, renames: true) { core, workout in
+            guard let plan = workout.cardio.first(where: { $0.station.id == station }) else { return }
+            let last = kind == .intervals ? try await core.lastTime(activityId, at: location, before: Timestamp.now()).sets : []
+            let part = workout.newPart(kind, of: activityId, in: plan, last: last)
+            try await core.add(activityId, at: part.position, targets: part.targets, warmup: part.warmup,
+                               rounds: part.rounds, in: workout)
+        }
+    }
+
+    /// Make a part of the cardio in `planned` its warmup, steady, intervals or its cooldown, `shape` long if it was that
+    /// before.
+    func turn(_ part: String, into kind: CardioPart.Kind, shape: CardioShape?, in planned: String) {
+        let location = book.currentLocationId
+        change(planned, renames: true) { core, workout in
+            guard let part = workout.cardio.flatMap(\.parts).first(where: { $0.id == part }) else { return }
+            let last = kind == .intervals && shape == nil
+                ? try await core.lastTime(part.activityId, at: location, before: Timestamp.now()).sets : []
+            let edit = workout.turn(part, into: kind, shape: shape, last: last)
+            for change in edit.changes { try await core.change(change, in: workout) }
+            for move in edit.moves { try await core.move(move.id, to: move.position, in: workout) }
         }
     }
 
@@ -826,8 +858,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A step on the clock keeps its time when it's swapped, unless it's now on another machine, which waits for you.
     func swap(_ effortIds: [String], to activityId: String, in planned: String) {
-        change(planned) { core, workout in
+        if let step = cardioStep?.step, effortIds.contains(step.slot.effort.id),
+           book.activity(activityId)?.payload.equipment != book.activity(step.slot.activityId)?.payload.equipment {
+            endRest()
+            cardioClock = nil
+        }
+        change(planned, renames: true) { core, workout in
             let already = workout.session.blocks.flatMap(\.efforts).filter { $0.activityId == activityId }.map(\.id)
             for id in effortIds where !already.contains(id) { try await core.swap(id, to: activityId, in: workout) }
         }
@@ -1096,6 +1134,34 @@ final class AppModel: ObservableObject {
 
     // MARK: Clocks
 
+    func startDrill(_ slot: Slot, seconds: TimeInterval) {
+        arrive()
+        drill = Countdown(startedAt: Date(), seconds: seconds, after: slot.id)
+        Haptics.lift()
+    }
+
+    /// Stop the drill on the clock without logging it.
+    func dropDrill() { drill = nil }
+
+    /// Log the warmup drill `slot` as done, with the seconds it ran when it was on the clock.
+    func finishDrill(_ slot: Slot, in workout: Workout, at now: Date = Date()) {
+        var metrics = drafts[slot.draftId] ?? book.asPlanned(slot, in: workout)
+        if let drill, drill.after == slot.id {
+            metrics["duration"] = .exact(drill.elapsed(at: now).rounded(), unit: "s")
+        }
+        drill = nil
+        withAnimation(Motion.change) { log(slot, metrics: metrics, in: workout.session, ended: now) }
+    }
+
+    private func tickDrill(now: Date) {
+        guard let drill, drill.isDone(at: now) else { return }
+        guard let planned = book.plannedSession(book.activeSession?.plannedSessionId) else { return self.drill = nil }
+        let workout = book.workout(planned)
+        guard let slot = workout.slots.first(where: { $0.id == drill.after && $0.logged == nil }) else { return self.drill = nil }
+        finishDrill(slot, in: workout, at: drill.endsAt)
+        Haptics.restOver()
+    }
+
     func startClock(_ slots: [Slot], for planned: PlannedSession) {
         endRest()
         clock = RunningClock(plannedSessionId: planned.id, slotIds: slots.map(\.id), startedAt: Date())
@@ -1117,12 +1183,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Move the timers on: buzz when rest ends or a phase changes, and log clock work once it's done.
+    /// Move the timers on: buzz when rest ends or a phase changes, and log a drill and clock work once done.
     func tick(now: Date = Date()) {
         if let rest, rest.isDone(at: now) {
             endRest(at: rest.endsAt)
             Haptics.restOver()
         }
+        tickDrill(now: now)
         tickCardio(now: now)
         strap.tick(now: now)
         showOnLockScreen()

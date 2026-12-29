@@ -29,7 +29,7 @@ extension Workout {
         cardio.reduce(TimeInterval?(0)) { sum, plan in sum.flatMap { sum in plan.estimate.map { sum + $0 } } }
     }
 
-    /// `5 exercises · 16 sets`, `6 intervals · about 52 min`, or `15 min cardio · 2 exercises · 6 sets`.
+    /// `5 exercises · 16 sets`, `6 intervals · about 52 min`, or `15 min cardio · 6 sets`.
     public var size: String {
         let sets = self.sets.total
         let cardio = self.cardio
@@ -41,8 +41,8 @@ extension Workout {
             return bits.isEmpty ? cardio.map(\.name).joined(separator: " + ") : bits.joined(separator: " · ")
         }
         let lifts = Set(stations.filter { $0.kind != .cardio }.flatMap(\.blocks).flatMap(\.efforts).map(\.id)).count
-        let lifting = ["\(lifts) exercise\(lifts == 1 ? "" : "s")", "\(sets) set\(sets == 1 ? "" : "s")"]
-        return ((cardio.isEmpty ? [] : [time.map { "\($0) cardio" } ?? "Cardio"]) + lifting).joined(separator: " · ")
+        let first = cardio.isEmpty ? "\(lifts) exercise\(lifts == 1 ? "" : "s")" : time.map { "\($0) cardio" } ?? "Cardio"
+        return "\(first) · \(sets) set\(sets == 1 ? "" : "s")"
     }
 
     /// `3 of 16 sets done`, `2 of 6 intervals done`, or both; its size until there's something to count.
@@ -60,6 +60,13 @@ extension Workout {
         }
         if sets.total > 0 { bits.append("\(sets.done) of \(sets.total) sets") }
         return bits.isEmpty ? size : bits.joined(separator: " · ") + " done"
+    }
+
+    /// `2/4`, or `2–3/5` on a superset: which of the overview's numbers `station` has, of how many. Nil with one or none.
+    public func count(on station: Station) -> String? {
+        guard let last = stations.last?.activities.last?.number, last > 1,
+              let from = station.activities.first?.number, let to = station.activities.last?.number else { return nil }
+        return (from == to ? "\(from)" : "\(from)–\(to)") + "/\(last)"
     }
 
     /// `Interval 3`, `Cooldown` or the exercise's name: what to do next.

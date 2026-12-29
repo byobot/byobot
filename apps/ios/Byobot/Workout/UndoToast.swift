@@ -11,7 +11,7 @@ extension View {
 
 /// The bar that says what was just taken out, with Undo, for a few seconds.
 struct UndoToast: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         if let item = model.undoable {

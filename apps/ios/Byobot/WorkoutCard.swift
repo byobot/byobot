@@ -4,7 +4,7 @@ import ByobotKit
 import SwiftUI
 
 /// A workout before you start it: when and what it's called unless the page says so above it, how big it is, a way to
-/// change it, and each exercise with supersets grouped, or part of the cardio.
+/// change it, and each exercise and cardio, with supersets grouped.
 struct WorkoutCard: View {
     let workout: Workout
     var title: (when: String, name: String)?
@@ -30,11 +30,11 @@ struct WorkoutCard: View {
                 }
             }
             RowDivider().padding(.top, Space.m)
-            ForEach(Array(numbered(workout.groups, workout.cardio.flatMap(\.parts)).enumerated()), id: \.offset) { _, run in
-                if let only = run.first, let part = only.part {
-                    PlanRow(number: only.number, name: part.title, sets: part.amount,
-                            load: part.steps[0].targets.first?.value ?? "", grouped: false)
-                        .identifier(AccessibilityId.child(.todayPlanLine, part.id))
+            ForEach(Array(numbered(workout.groups).enumerated()), id: \.offset) { _, run in
+                if let only = run.first, let plan = only.plan {
+                    PlanRow(number: only.number, name: plan.name, sets: plan.amount,
+                            load: plan.main.steps.first?.targets.first?.value ?? "", grouped: false)
+                        .identifier(AccessibilityId.child(.todayPlanLine, plan.station.id))
                 } else if run.count > 1 {
                     SupersetGroup {
                         ForEach(run) { row($0, grouped: true) }
@@ -63,13 +63,13 @@ struct WorkoutCard: View {
             .identifier(AccessibilityId.child(.todayPlanLine, line.slots[0].activityId))
     }
 
-    /// The groups with each exercise, and each of the cardio's `parts`, numbered from 1 in order.
-    private func numbered(_ groups: [[[Slot]]], _ parts: [CardioPart]) -> [[Numbered]] {
+    /// The groups with each exercise and cardio numbered from 1 in order.
+    private func numbered(_ groups: [[[Slot]]]) -> [[Numbered]] {
         var next = 0
         return groups.map { group in
             group.map { slots in
                 next += 1
-                return Numbered(slots: slots, number: next, part: parts.first { $0.id == slots[0].block.id })
+                return Numbered(slots: slots, number: next, plan: workout.cardio(holding: slots[0].id))
             }
         }
     }
@@ -78,6 +78,6 @@ struct WorkoutCard: View {
 private struct Numbered: Identifiable {
     let slots: [Slot]
     let number: Int
-    let part: CardioPart?
-    var id: Int { number }
+    let plan: CardioPlan?
+    var id: String { slots[0].id }
 }

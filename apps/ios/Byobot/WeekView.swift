@@ -5,7 +5,7 @@ import SwiftUI
 
 /// This week from Monday: how far along you are, then each day with what's planned and what's done.
 struct WeekView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.navigate) private var navigate
 
     var body: some View {
@@ -55,7 +55,7 @@ struct WeekView: View {
 
 /// One day: its name and date, its sessions, and whether they're done, today or still to come.
 private struct DayRow: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let date: String
     let sessions: [PlannedSession]
     let start: (PlannedSession) -> Void

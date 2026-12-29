@@ -8,7 +8,7 @@ import SwiftUI
 struct InviteView: View {
     static let title = "You’re invited to byobot"
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var take = Take([InviteCard.idle, InviteCard.out, InviteCard.ready])
     @State private var invites: Invites?
     /// On the share sheet now, then the one that was, and whether it went.

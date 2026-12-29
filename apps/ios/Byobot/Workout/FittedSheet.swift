@@ -3,7 +3,7 @@
 import SwiftUI
 
 extension View {
-    /// A sheet as tall as its content, with the same space above it as below.
+    /// A sheet as tall as its content on a card's color, with the same space above it as below.
     func fittedSheet() -> some View { modifier(FittedSheet()) }
 }
 
@@ -22,6 +22,8 @@ private struct FittedSheet: ViewModifier {
             .onPreferenceChange(ContentHeight.self) { if $0 > 0 { height = $0 } }
             .ignoresSafeArea(.container, edges: .bottom)
             .presentationDetents([.height(height)])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Style.surface)
     }
 }
 
