@@ -62,6 +62,10 @@ final class AppModel {
     var joining: Joining?
     /// Your account as your server sees it, read after each sync.
     private(set) var serverAccount: AccountStatus?
+    private var foundAssistant: Assistant?
+    /// The AI that reaches your logbook, which never sees the sample.
+    var assistant: Assistant? { demo ? nil : foundAssistant }
+    var canConnectAssistant: Bool { !demo && server != nil }
     var syncing: Bool { syncRun != nil }
     /// How much of what this phone holds your server erased, waiting for your yes.
     private(set) var erasing: UInt64?
@@ -145,6 +149,7 @@ final class AppModel {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        foundAssistant = nil
         givenServerName = nil
         hasLogbook = false
         for key in ["serverAddress", Lookback.key] { UserDefaults.standard.removeObject(forKey: key) }
@@ -362,6 +367,7 @@ final class AppModel {
         syncedAt = nil
         syncProblem = nil
         serverAccount = nil
+        foundAssistant = nil
         givenServerName = nil
         forgetErases()
         do {
@@ -552,6 +558,12 @@ final class AppModel {
     /// The phones and apps signed in to your account.
     func connectedApps() async throws -> [ConnectedApp] {
         try await withServer { try await $0.apps() }
+    }
+
+    /// See which AI reaches your logbook.
+    func readAssistant() async {
+        guard canConnectAssistant, let apps = try? await connectedApps() else { return }
+        foundAssistant = Assistant(of: apps)
     }
 
     func remove(_ app: ConnectedApp) async throws {
