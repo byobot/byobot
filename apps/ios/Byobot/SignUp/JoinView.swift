@@ -43,6 +43,7 @@ struct JoinView: View {
                         EmailView(sent: true)
                             .toolbar { SheetButton("Later", .cancellationAction, id: .emailLater) { self.sheet = nil } }
                     }
+                    .toolbarBackground(.hidden, for: .navigationBar)
                 case .ai: NavigationStack { ConnectAIView() }
                 case .whoop:
                     if let whoop { WebPage(url: whoop) { self.sheet = nil } }
@@ -81,10 +82,6 @@ struct JoinView: View {
     }
 
     @ViewBuilder private var username: some View {
-        if let elsewhere = joining.elsewhere {
-            Text(elsewhere).font(.subheadline).foregroundStyle(Style.secondary).padding(.bottom, Space.xs)
-                .identifier(.joinServer)
-        }
         Question("Pick a username")
         AnswerField(prompt: "sam", text: Binding(get: { joining.username }, set: { joining.enter(username: $0) }),
                     kind: .username, id: .joinUsername, next: joining.next) {
