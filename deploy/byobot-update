@@ -20,12 +20,12 @@ fetch() {
 	cd "$state/source"
 	git fetch --quiet --tags --force "$repo"
 	deployed=$(saved deployed)
-	for tag in $(git tag --list --sort=-version:refname); do
+	for tag in $(git tag --list --sort=-taggerdate); do
 		git -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/$tag" 2>/dev/null || continue
 		sha=$(git rev-parse "refs/tags/$tag^{commit}")
-		[ "$sha" != "$deployed" ] || continue
-		[ "$sha" != "$(saved failed)" ] || exit 0
-		# Only forward: an old release under a newer name is passed over.
+		if [ "$sha" = "$deployed" ] || [ "$sha" = "$(saved failed)" ]; then
+			exit 0
+		fi
 		[ -z "$deployed" ] || git merge-base --is-ancestor "$deployed" "$sha" || continue
 		echo "building $tag"
 		install -d -o "$builder" "$state/build"

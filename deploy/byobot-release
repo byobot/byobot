@@ -14,7 +14,7 @@ echo "byobot $(cat "$key.pub")" >"$signers"
 git fetch --quiet --tags --force origin main
 head=$(git rev-parse FETCH_HEAD)
 last=
-for tag in $(git tag --list --merged "$head" --sort=-version:refname); do
+for tag in $(git tag --list --merged "$head" --sort=-taggerdate); do
 	if git -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/$tag" 2>/dev/null; then
 		last=$tag
 		break

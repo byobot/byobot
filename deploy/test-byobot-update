@@ -55,7 +55,8 @@ merge() {
 	chmod +x program build-it
 	git add . && git commit --quiet -m "$1" && git push --quiet origin HEAD:main
 }
-release() { BYOBOT_RELEASE_KEY="$tmp/${1:-owner}" "$here/byobot-release"; }
+# A second apart, since the newest release is the one signed last.
+release() { sleep 1 && BYOBOT_RELEASE_KEY="$tmp/${1:-owner}" "$here/byobot-release"; }
 update() { systemctl start byobot-update; }
 update_fails() {
 	if update 2>/dev/null; then
@@ -112,8 +113,12 @@ says "$(systemctl show byobot -P ActiveEnterTimestampMonotonic)" "$started" "the
 git push --quiet origin "refs/tags/$first:refs/tags/2099-01-01"
 update
 runs third "an old release under a newer name is passed over"
+rm -r /var/lib/byobot-update/source
+git push --quiet origin ":refs/tags/$third"
+update
+runs third "a server never goes back when its release is gone from GitHub"
+git push --quiet origin "refs/tags/$third"
 
-git push --quiet origin "refs/tags/$third:refs/tags/2099-01-03"
 merge fourth
 git push --quiet origin HEAD:refs/tags/2099-01-02
 update
@@ -121,6 +126,7 @@ runs third "a tag nobody signed is passed over"
 release stranger >/dev/null
 update
 runs third "a tag signed with another key is passed over"
+running=$(git rev-parse "refs/tags/$third")
 git push --quiet --force origin "HEAD:refs/tags/$third"
 update
 runs third "a release's tag moved to another commit is passed over"
@@ -140,7 +146,8 @@ says "$(systemctl is-active byobot) $(cat "$data/host.db") $(stat -c %U "$data")
 update
 runs third "a release that didn't come up isn't tried again"
 
+git push --quiet origin "$running:refs/tags/2099-01-03"
 merge seventh
 release >/dev/null
 update
-runs seventh "a newer release is tried after one that didn't come up, even with the last one under a newer name"
+runs seventh "a newer release is tried after one that didn't come up, past the last one under a newer name"
