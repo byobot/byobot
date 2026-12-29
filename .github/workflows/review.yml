@@ -1,6 +1,6 @@
 name: Review
 
-# A fresh Claude reviews every pull request with only read access to it, and its verdict is the check. Its
+# A fresh Gemini Neon reviews every pull request with only read access to it, and its verdict is the check. Its
 # instructions come from main, so a pull request can't change what its review looks for; this workflow itself runs as
 # the pull request has it. A draft isn't reviewed until it's marked ready. Pull requests from forks and Dependabot get
 # no secrets, so they pass with a note and a maintainer reviews them by hand.
@@ -23,6 +23,9 @@ jobs:
     timeout-minutes: 30
     env:
       NO_TOKEN: ${{ github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]' }}
+      AGY_VERSION: 1.6.5
+      AGY_SHA256: 308f1921e3148e6bd0a3414c033b2e131eca530016c633bb3a0283c7c2d5130b
+      MODEL: gemini-4-neon-high
     steps:
       - name: A pull request with no review token
         if: env.NO_TOKEN == 'true'
@@ -46,41 +49,97 @@ jobs:
           dir="$RUNNER_TEMP/review"
           mkdir -p "$dir"
           git diff "$BASE...HEAD" > "$dir/diff.patch"
+          git ls-files > "$dir/files.txt"
           printf '# %s\n\n%s\n' "$TITLE" "$BODY" > "$dir/pr.md"
           git show "$BASE:.github/review.md" > "$dir/instructions.md"
           echo "REVIEW=$dir" >> "$GITHUB_ENV"
-      - name: Claude Code
+      - name: Antigravity CLI
         if: env.NO_TOKEN != 'true'
-        run: npm install -g @anthropic-ai/claude-code@2.1.332
-      # Read-only tools, no network tools and no commands. It runs from the review folder, so none of the repository's
-      # settings, hooks, MCP servers or CLAUDE.md files load.
+        run: |
+          archive="$RUNNER_TEMP/agy.tar.gz"
+          curl -fsSL "https://github.com/google-antigravity/antigravity-cli/releases/download/${AGY_VERSION}/agy_cli_linux_x64.tar.gz" \
+            -o "$archive"
+          echo "${AGY_SHA256}  ${archive}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" antigravity
+          mv "$RUNNER_TEMP/bin/antigravity" "$RUNNER_TEMP/bin/agy"
+          rm -f "$archive"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # Read-only tools, no network tools and no commands. It runs from the review folder without adding the repository
+      # as a workspace dir, so none of the repository's settings, hooks, MCP servers, skills or AGENTS.md files load.
       - name: Review
         if: env.NO_TOKEN != 'true'
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          AGY_OAUTH_TOKEN: ${{ secrets.AGY_OAUTH_TOKEN }}
+          AGY_CLI_DISABLE_AUTO_UPDATE: "true"
+          AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1"
+          DBUS_SESSION_BUS_ADDRESS: ""
         run: |
-          test -n "$CLAUDE_CODE_OAUTH_TOKEN" || { echo "::error::No CLAUDE_CODE_OAUTH_TOKEN secret."; exit 1; }
+          test -n "$AGY_OAUTH_TOKEN" || { echo "::error::No AGY_OAUTH_TOKEN secret."; exit 1; }
+          mkdir -p "$HOME/.gemini/antigravity-cli" "$HOME/.gemini/config/agents"
+          chmod 700 "$HOME/.gemini" "$HOME/.gemini/antigravity-cli"
+          token_file="$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified"
+          trap 'rm -f "$token_file"' EXIT
+          printf '%s' "$AGY_OAUTH_TOKEN" > "$token_file"
+          chmod 600 "$token_file"
+          unset AGY_OAUTH_TOKEN
+          : > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified-session"
+          : > "$HOME/.gemini/antigravity-unified-session"
+          agy --no-server login --status > /dev/null
+          {
+            cat <<'EOF'
+          ---
+          name: reviewer
+          description: Fresh pull request reviewer
+          mainAgent: true
+          subagent: false
+          inheritMcp: false
+          tools:
+            - read_file
+            - finish
+          rules: []
+          skills: []
+          agents: []
+          ---
+          EOF
+            cat "$REVIEW/instructions.md"
+          } > "$HOME/.gemini/config/agents/reviewer.md"
+          settings=$(jq -n --arg review "$REVIEW" --arg ws "$GITHUB_WORKSPACE" --arg gemini "$HOME/.gemini" '{
+            agentMode: "",
+            permissions: {
+              allow: ["read_file(\($review))", "read_file(\($ws))"],
+              deny: ["command(*)", "write_file(*)", "read_file(\($gemini))",
+                "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"]
+            }
+          }')
           schema='{"type":"object","additionalProperties":false,"required":["verdict","findings"],"properties":{
-            "verdict":{"enum":["pass","block"]},
+            "verdict":{"type":"string","enum":["pass","block"]},
             "findings":{"type":"array","items":{"type":"object","additionalProperties":false,
               "required":["file","severity","text"],"properties":{
                 "file":{"type":"string"},"line":{"type":"integer"},
-                "severity":{"enum":["blocking","note"]},"text":{"type":"string"}}}}}}'
+                "severity":{"type":"string","enum":["blocking","note"]},"text":{"type":"string"}}}}}}'
           cd "$REVIEW"
-          claude -p "Review the pull request. The review folder is $REVIEW and the repository, at the pull request's head, is $GITHUB_WORKSPACE." \
-            --append-system-prompt "$(cat instructions.md)" \
-            --tools Read,Grep,Glob \
-            --add-dir "$GITHUB_WORKSPACE" \
-            --setting-sources user \
-            --strict-mcp-config \
-            --max-turns 60 \
+          if ! agy --no-server \
+            --agent reviewer \
+            --model "$MODEL" \
+            --disable-slash-commands \
+            --settings "$settings" \
+            --print-timeout 25m \
             --output-format json \
             --json-schema "$schema" \
-            > answer.json
+            -p "Review the pull request. The review folder is $REVIEW (with diff.patch, pr.md, and files.txt listing the repository's tracked files) and the repository, at the pull request's head, is $GITHUB_WORKSPACE." \
+            > answer.json; then
+            jq -r '.error // empty' answer.json >&2 || true
+            exit 1
+          fi
       - name: Verdict
         if: env.NO_TOKEN != 'true'
         run: |
-          jq -e '.structured_output.verdict' "$REVIEW/answer.json" > /dev/null || { echo "::error::The review gave no verdict."; exit 1; }
+          if ! jq -e '.status == "SUCCESS" and (.structured_output.verdict | . == "pass" or . == "block")' "$REVIEW/answer.json" > /dev/null; then
+            echo "::error::The review gave no verdict."
+            jq '{status, finished_reason, error, num_turns, duration_seconds, usage, structured_output, response: (.response // "" | .[0:500])}' "$REVIEW/answer.json" >&2 || head -c 500 "$REVIEW/answer.json" >&2
+            exit 1
+          fi
           esc='gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A")'
           prop="$esc | gsub(\":\"; \"%3A\") | gsub(\",\"; \"%2C\")"
           jq -r ".structured_output.findings[] |
@@ -88,9 +147,9 @@ jobs:
             "$REVIEW/answer.json"
           jq -r '.structured_output | "## Fresh review: \(.verdict)\n\n" + ([.findings[] | "- **\(.severity)** `\(.file)`\(if .line then ":\(.line)" else "" end): \(.text)"] | join("\n"))' \
             "$REVIEW/answer.json" >> "$GITHUB_STEP_SUMMARY"
-          jq -r '"\n\(.modelUsage // {} | keys | join(", "))\n\n| Tokens | Count |\n| --- | ---: |",
-            (.usage | "| Input | \(.input_tokens // 0) |", "| Cache write | \(.cache_creation_input_tokens // 0) |",
-              "| Cache read | \(.cache_read_input_tokens // 0) |", "| Output | \(.output_tokens // 0) |",
-              "| Total | \([.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens, .output_tokens] | map(. // 0) | add) |")' \
+          jq -r --arg model "$MODEL" '"\n\($model)\n\n| Tokens | Count |\n| --- | ---: |",
+            (.usage | "| Input | \(.input_tokens // 0) |", "| Cache read | \(.cache_read_tokens // 0) |",
+              "| Thinking | \(.thinking_tokens // 0) |", "| Output | \(.output_tokens // 0) |",
+              "| Total | \(.total_tokens // 0) |")' \
             "$REVIEW/answer.json" >> "$GITHUB_STEP_SUMMARY"
           test "$(jq -r '.structured_output.verdict' "$REVIEW/answer.json")" = pass
