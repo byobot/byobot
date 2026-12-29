@@ -2,6 +2,7 @@
 
 import ByobotKit
 import SwiftUI
+import UIKit
 
 /// The turtle's way through sign-up, as clips of the reel `trail`: a stop for each question, and the walks between.
 enum Trail {
@@ -101,6 +102,8 @@ struct TakeView: View {
     let cell: CGFloat
     /// Cells of the reel left off the screen's left edge, or nil to center it.
     var skip: CGFloat?
+    /// Extra sky above the reel, so the landscape sits below the status bar.
+    var sky: CGFloat = 0
     static let rows: CGFloat = 40
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -108,8 +111,8 @@ struct TakeView: View {
 
     var body: some View {
         Color.clear
-            .frame(height: Self.rows * cell)
-            .overlay(alignment: skip == nil ? .top : .topLeading) {
+            .frame(height: sky + Self.rows * cell)
+            .overlay(alignment: skip == nil ? .bottom : .bottomLeading) {
                 if let shown {
                     TimelineView(.explicit(reduceMotion ? [take.began] : take.ticks)) { timeline in
                         picture(shown, at: reduceMotion ? .distantFuture : timeline.date)
@@ -124,9 +127,66 @@ struct TakeView: View {
 
     private func picture(_ reel: Reel, at date: Date) -> some View {
         let frame = reel.frame(at: TimeInterval(take.frame(at: date)) * Take.tick)
-        return Image(decorative: frame, scale: 1).interpolation(.none).resizable()
-            .frame(width: CGFloat(frame.width) * cell, height: CGFloat(frame.height) * cell)
-            .offset(x: -(skip ?? 0) * cell)
+        return VStack(spacing: 0) {
+            if sky > 0, let skyImage = Self.sky(above: frame, rows: Int((sky / cell).rounded())) {
+                Image(decorative: skyImage, scale: 1).interpolation(.none).resizable()
+                    .frame(width: CGFloat(frame.width) * cell, height: sky)
+            }
+            Image(decorative: frame, scale: 1).interpolation(.none).resizable()
+                .frame(width: CGFloat(frame.width) * cell, height: CGFloat(frame.height) * cell)
+        }
+        .offset(x: -(skip ?? 0) * cell)
+    }
+
+    /// Sky rows that continue the reel's dither, with the sun and the turtle left out.
+    private static func sky(above frame: CGImage, rows: Int) -> CGImage? {
+        guard rows > 0, let source = pixels(of: frame) else { return nil }
+        let width = source.width
+        let height = source.height
+        let left = source.at(0, 0)
+        let right = source.at(min(1, width - 1), 0)
+        var bytes = [UInt8](repeating: 0, count: width * rows * 4)
+        for y in 0..<rows {
+            let sourceY = y % min(8, height)
+            for x in 0..<width {
+                let pixel = source.at(x, sourceY)
+                let color = sky(pixel, left, right) ? pixel : ((x + sourceY) % 2 == 0 ? left : right)
+                let i = (y * width + x) * 4
+                bytes[i] = color.0
+                bytes[i + 1] = color.1
+                bytes[i + 2] = color.2
+                bytes[i + 3] = 255
+            }
+        }
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: &bytes, width: width, height: rows, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        return ctx.makeImage()
+    }
+
+    private static func sky(_ pixel: (UInt8, UInt8, UInt8), _ left: (UInt8, UInt8, UInt8),
+                            _ right: (UInt8, UInt8, UInt8)) -> Bool {
+        near(pixel, left) || near(pixel, right)
+    }
+
+    private static func near(_ a: (UInt8, UInt8, UInt8), _ b: (UInt8, UInt8, UInt8)) -> Bool {
+        abs(Int(a.0) - Int(b.0)) < 12 && abs(Int(a.1) - Int(b.1)) < 12 && abs(Int(a.2) - Int(b.2)) < 12
+    }
+
+    private static func pixels(of frame: CGImage) -> (width: Int, height: Int, at: (Int, Int) -> (UInt8, UInt8, UInt8))? {
+        let width = frame.width
+        let height = frame.height
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        ctx.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return (width, height, { x, y in
+            let i = ((height - 1 - y) * width + x) * 4
+            return (bytes[i], bytes[i + 1], bytes[i + 2])
+        })
     }
 }
 
@@ -138,7 +198,9 @@ struct TrailPage<Content: View, Buttons: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TakeView(reel: "trail", take: take, cell: Screens.small ? 4 : 6, skip: Screens.small ? 0 : 8)
+            TakeView(reel: "trail", take: take, cell: Screens.small ? 4 : 6, skip: Screens.small ? 0 : 8,
+                     sky: Screens.sky(cell: Screens.small ? 4 : 6))
+                .layoutPriority(1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -160,6 +222,19 @@ struct TrailPage<Content: View, Buttons: View>: View {
 enum Screens {
     /// The smallest iPhone, with less room above its keyboard.
     @MainActor static var small: Bool { UIScreen.main.bounds.height < 700 }
+
+    /// Sky that fills the status bar and one more cell, on the reel's grid.
+    @MainActor static func sky(cell: CGFloat) -> CGFloat {
+        let inset = topInset
+        let top = inset > 0 ? inset : (small ? 20 : 59)
+        let need = top + cell
+        return (need / cell).rounded(.up) * cell
+    }
+
+    @MainActor private static var topInset: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.safeAreaInsets.top ?? 0
+    }
 }
 
 /// A page's question, in the turtle's voice.

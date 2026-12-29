@@ -197,6 +197,26 @@ final class AppDriver: NSObject {
         test.add(shot)
     }
 
+    /// The keyboard is up, and the question, the field and the button sit above it.
+    func shotAboveKeyboard(_ name: String, field: String, button: String, file: StaticString = #filePath,
+                           line: UInt = #line) {
+        let keyboard = app.keyboards.element
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "keyboard", file: file, line: line)
+        let question = find("join.question")
+        let answer = find(field)
+        let go = find(button)
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "join.question", file: file, line: line)
+        XCTAssertTrue(answer.waitForExistence(timeout: 5), field, file: file, line: line)
+        XCTAssertTrue(go.waitForExistence(timeout: 5), button, file: file, line: line)
+        XCTAssertTrue(go.isHittable, "\(button) is hittable", file: file, line: line)
+        XCTAssertGreaterThan(question.frame.minY, 44, "\(name) question under the status bar", file: file, line: line)
+        XCTAssertLessThanOrEqual(go.frame.maxY, keyboard.frame.minY + 1, "\(button) under the keyboard", file: file,
+                                 line: line)
+        XCTAssertLessThanOrEqual(answer.frame.maxY, keyboard.frame.minY + 1, "\(field) under the keyboard", file: file,
+                                 line: line)
+        shot(name)
+    }
+
     /// The element with `id` on screen. A workout's pages each hold their own, and only one page shows at a time.
     func showing(_ id: String, label: String? = nil, timeout: TimeInterval = 15) -> XCUIElement? {
         let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
