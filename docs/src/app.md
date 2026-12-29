@@ -60,7 +60,7 @@ One session can hold a run and lifts. The run is a page among the exercises. Dra
 
 ## Start something else
 
-**Start something else** on Today or This Week lists the workouts you can start. The ones your plan has in the week ahead are first, by day. Then come the ones you've done, newest first. Below them are cardio and every exercise, grouped by the muscles it works. The search finds a workout by its name or by an exercise in it. It also finds an exercise by its name. Search for **quads**, **legs** or **abs** to go to that group.
+**Start something else** on Today or This Week lists the workouts you can start. The ones your plan has in the week ahead are first, by day. **Previous** has the ones you've done, newest first. Below them are cardio and every exercise, grouped by the muscles it works. The search finds a workout by its name or by an exercise in it. It also finds an exercise by its name. Search for **quads**, **legs** or **abs** to go to that group.
 
 Tap a workout to see what's in it. **Start** opens it just like a planned session, with your last weights at that gym. Starting one of your plan's early counts for its day.
 

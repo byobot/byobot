@@ -35,7 +35,7 @@ private struct ChooseSheet: View {
         } top: { search in
             if let found = known?.find(search, in: model.book) {
                 section("Your plan", found.coming, search)
-                section("Your workouts", found.done, search)
+                section("Previous", found.done, search)
             }
         }
         .task { known = await model.workouts() }
