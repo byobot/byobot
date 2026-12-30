@@ -206,6 +206,67 @@ final class AppDriver: NSObject {
         test.add(shot)
     }
 
+    /// The keyboard is up, and the question, the field and the button sit above it.
+    /// A secure field leaves the keyboard out of screenshots, so `secure` skips the key pixels.
+    func shotAboveKeyboard(_ name: String, field: String, button: String, secure: Bool = false,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        let answer = find(field)
+        XCTAssertTrue(answer.waitForExistence(timeout: 5), field, file: file, line: line)
+        let keyboard = app.keyboards.element
+        if !keyboardDrawn(keyboard) { answer.tap() }
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "keyboard", file: file, line: line)
+        let deadline = Date().addingTimeInterval(5)
+        while !keyboardDrawn(keyboard), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        if !keyboardDrawn(keyboard) { answer.tap() }
+        XCTAssertTrue(keyboardDrawn(keyboard), "keyboard drawn", file: file, line: line)
+        let question = find("join.question")
+        let go = find(button)
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "join.question", file: file, line: line)
+        XCTAssertTrue(answer.waitForExistence(timeout: 5), field, file: file, line: line)
+        XCTAssertTrue(go.waitForExistence(timeout: 5), button, file: file, line: line)
+        XCTAssertTrue(go.isHittable, "\(button) is hittable", file: file, line: line)
+        XCTAssertGreaterThan(question.frame.minY, 44, "\(name) question under the status bar", file: file, line: line)
+        let sheet = find("email.later").exists
+        let behind: CGRect
+        if sheet {
+            let bar = find("email.later")
+            let skyX = min(bar.frame.maxX + 24, app.frame.width - 80)
+            behind = CGRect(x: skyX, y: bar.frame.midY - 8, width: 48, height: 16)
+        } else {
+            behind = CGRect(x: 120, y: 24, width: 48, height: 16)
+        }
+        XCTAssertFalse((try? Pixels(behind).isPlain) ?? true, "sky under the status bar", file: file, line: line)
+        let floor: CGFloat = sheet ? 360 : 306
+        XCTAssertGreaterThanOrEqual(question.frame.minY, floor, "question under the trail", file: file, line: line)
+        XCTAssertLessThanOrEqual(go.frame.maxY, keyboard.frame.minY + 1, "\(button) under the keyboard", file: file,
+                                 line: line)
+        XCTAssertLessThanOrEqual(answer.frame.maxY, keyboard.frame.minY + 1, "\(field) under the keyboard", file: file,
+                                 line: line)
+        if sheet {
+            for id in ["email.again", "email.change"] where find(id).exists {
+                XCTAssertLessThanOrEqual(find(id).frame.maxY, keyboard.frame.minY + 1, "\(id) under the keyboard",
+                                         file: file, line: line)
+            }
+        }
+        if !secure {
+            let keys = CGRect(x: 24, y: keyboard.frame.minY + 24, width: app.frame.width - 48, height: 72)
+            let drawn = Date().addingTimeInterval(5)
+            while (try? Pixels(keys).isPlain) ?? true, Date() < drawn {
+                answer.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            }
+            XCTAssertFalse((try? Pixels(keys).isPlain) ?? true, "keyboard keys", file: file, line: line)
+        }
+        shot(name)
+    }
+
+    private func keyboardDrawn(_ keyboard: XCUIElement) -> Bool {
+        keyboard.exists && keyboard.frame.height > 200 && keyboard.frame.minY < app.frame.maxY - 1
+    }
+
     /// What's on screen, for CI to print when the run fails.
     private func hierarchy() {
         let tree = XCTAttachment(string: app.debugDescription)

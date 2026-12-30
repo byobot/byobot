@@ -37,7 +37,7 @@
     {
       "id": "join",
       "entry": "An invite that was accepted, pasted or opened from its link: a username, a name you can skip, an email address if the server asks for one, the sign-in key to save or copy, and once copied to fill in. Then the page that says you're in, with what to set up. An invite opened while signed in asks first, with invited.sign_out.",
-      "identifiers": ["join.back", "join.question", "join.server", "join.username", "join.free", "join.taken", "join.use_like", "join.name", "join.skip", "join.email", "join.key", "join.copy", "join.save", "join.fill", "join.join", "join.continue", "join.problem", "joined.email", "joined.ai", "joined.health", "joined.whoop", "joined.plan", "joined.later", "invited.sign_out"]
+      "identifiers": ["join.back", "join.question", "join.username", "join.free", "join.taken", "join.use_like", "join.name", "join.skip", "join.email", "join.key", "join.copy", "join.save", "join.fill", "join.join", "join.continue", "join.problem", "joined.email", "joined.ai", "joined.health", "joined.whoop", "joined.plan", "joined.later", "invited.sign_out"]
     },
     {
       "id": "connect_ai",

@@ -57,12 +57,6 @@ final class Joining: ObservableObject {
     /// What to call them so far.
     var called: String { name.isEmpty ? username : name }
 
-    /// Another server than the one this build comes with, by its name if it has one, and its address.
-    var elsewhere: String? {
-        guard invite.server.address != Hosted.server else { return nil }
-        return [standing.serverName, invite.server.address].compactMap { $0 }.joined(separator: ", ")
-    }
-
     func enter(username typed: String, again: Bool = false) {
         let fits = typed.lowercased().replacingOccurrences(of: " ", with: "_").filter { letter in
             letter.isASCII && (letter.isLetter || letter.isNumber || letter == "_")

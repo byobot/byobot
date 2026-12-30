@@ -25,7 +25,9 @@ final class SignUpTests: XCTestCase {
         driver.shot("61 accepted")
 
         XCTAssertTrue(driver.find("join.username").waitForExistence(timeout: 30), "the turtle left with the invite")
+        XCTAssertTrue(driver.waitFor("join.question", label: "username"), "the username page")
         driver.shot("62 pick a username")
+        driver.shotAboveKeyboard("62 pick a username, keyboard", field: "join.username", button: "join.continue")
         let username = driver.find("join.username")
         username.tap()
         for letter in "Example" { username.typeText(String(letter)) }
@@ -41,13 +43,17 @@ final class SignUpTests: XCTestCase {
 
         XCTAssertTrue(driver.find("join.skip").waitForExistence(timeout: 15), "a name is up to you")
         driver.shot("65 what should we call you")
+        driver.shotAboveKeyboard("65 what should we call you, keyboard", field: "join.name", button: "join.skip")
         driver.write("Sam", in: "join.name")
+        driver.shotAboveKeyboard("65 name filled, keyboard", field: "join.name", button: "join.continue")
         driver.tap("join.continue")
 
         XCTAssertTrue(driver.waitFor("join.question", label: "Sam"))
         driver.shot("66 email")
+        driver.shotAboveKeyboard("66 email, keyboard", field: "join.email", button: "join.continue")
         driver.write("sam@example.com", in: "join.email")
         driver.shot("67 email filled")
+        driver.shotAboveKeyboard("67 email filled, keyboard", field: "join.email", button: "join.continue")
         driver.tap("join.continue")
 
         let shown = driver.find("join.key")
@@ -61,7 +67,9 @@ final class SignUpTests: XCTestCase {
         driver.tap("join.join")
         XCTAssertTrue(driver.find("join.problem").waitForExistence(timeout: 15))
         driver.write(key, in: "join.fill")
+        driver.find("join.fill").tap()
         driver.shot("70 fill it in")
+        driver.shotAboveKeyboard("70 fill it in, keyboard", field: "join.fill", button: "join.join", secure: true)
         driver.tap("join.join")
 
         XCTAssertTrue(driver.find("joined.plan").waitForExistence(timeout: 60), "in, with the logbook")
@@ -70,7 +78,10 @@ final class SignUpTests: XCTestCase {
         let code = try mailed(to: "sam@example.com")
         let boxes = driver.find("email.code")
         XCTAssertTrue(boxes.waitForExistence(timeout: 15))
+        XCTAssertEqual(boxes.label, "Code")
+        XCTAssertNotEqual(boxes.placeholderValue, "Code")
         driver.shot("72 check your email")
+        driver.shotAboveKeyboard("72 check your email, keyboard", field: "email.code", button: "email.later")
         boxes.tap()
         boxes.typeText(code)
         driver.gone("email.code", timeout: 30)
@@ -120,10 +131,12 @@ final class SignUpTests: XCTestCase {
         driver.write("riley", in: "join.username")
         XCTAssertTrue(driver.find("join.free").waitForExistence(timeout: 15))
         driver.shot("81 free, dark")
+        driver.shotAboveKeyboard("81 free, dark, keyboard", field: "join.username", button: "join.continue")
         driver.tap("join.continue")
         driver.tap("join.skip")
         XCTAssertTrue(driver.find("join.email").waitForExistence(timeout: 15), "with no name")
         driver.shot("82 email with no name")
+        driver.shotAboveKeyboard("82 email with no name, keyboard", field: "join.email", button: "join.continue")
         for _ in 0..<3 { driver.tap("join.back") }
         XCTAssertTrue(driver.find("welcome.sign_in").waitForExistence(timeout: 15), "nobody joined")
     }
@@ -155,8 +168,11 @@ final class SignUpTests: XCTestCase {
         driver.shot("85 first screen, standing still")
         driver.tap("welcome.accept")
         XCTAssertTrue(driver.find("join.username").waitForExistence(timeout: 30), "it leaves at once")
-        XCTAssertTrue(try standsStill(CGRect(x: 0, y: 100, width: driver.app.frame.width, height: 120)))
+        XCTAssertTrue(driver.waitFor("join.question", label: "username"), "the username page")
+        XCTAssertTrue(try standsStill(CGRect(x: 0, y: 80, width: driver.app.frame.width, height: 240)))
         driver.shot("86 pick a username, standing still")
+        driver.shotAboveKeyboard("86 pick a username, standing still, keyboard", field: "join.username",
+                                 button: "join.continue")
         driver.tap("join.back")
         XCTAssertTrue(driver.find("welcome.sign_in").waitForExistence(timeout: 15))
     }

@@ -20,7 +20,6 @@ enum AccessibilityId: String {
 
     case joinBack = "join.back"
     case joinQuestion = "join.question"
-    case joinServer = "join.server"
     case joinUsername = "join.username"
     case joinFree = "join.free"
     case joinTaken = "join.taken"
