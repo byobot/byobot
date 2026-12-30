@@ -160,10 +160,13 @@ struct TakeView: View {
             }
         }
         let space = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(data: &bytes, width: width, height: rows, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-        return ctx.makeImage()
+        return bytes.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: width, height: rows, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return nil }
+            return ctx.makeImage()
+        }
     }
 
     private static func sky(_ pixel: (UInt8, UInt8, UInt8), _ left: (UInt8, UInt8, UInt8),
@@ -180,10 +183,15 @@ struct TakeView: View {
         let height = frame.height
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         let space = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-        ctx.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let drew = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            ctx.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drew else { return nil }
         return (width, height, { x, y in
             let i = (y * width + x) * 4
             return (bytes[i], bytes[i + 1], bytes[i + 2])
@@ -230,8 +238,10 @@ enum Screens {
     @MainActor static var trailCell: CGFloat {
         let preferred: CGFloat = small ? 4 : 6
         let room = UIScreen.main.bounds.height - keyboard - chrome
+        let width = UIScreen.main.bounds.width
         var cell = preferred
         while cell > 3, sky(cell: cell) + TakeView.rows * cell > room { cell -= 1 }
+        while CGFloat(102) * cell < width { cell += 1 }
         return cell
     }
 
