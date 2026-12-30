@@ -23,17 +23,20 @@ final class TrailLayoutTests: XCTestCase {
         XCTAssertLessThan(TrailLayout.visible(width: 375, cell: 3), 375)
     }
 
-    func testAPhoneTooShortForSixPointsStepsDownWithoutLeavingAGap() {
+    func testAPhoneTooShortForSixPointsKeepsFourPointsWhenTheFullReelCoversIt() {
         let cell = TrailLayout.cell(width: 393, height: 852, topInset: 59)
-        XCTAssertEqual(cell, 5)
-        XCTAssertEqual(TrailLayout.skip(width: 393, cell: cell), 8)
+        XCTAssertEqual(cell, 4)
+        XCTAssertEqual(TrailLayout.skip(width: 393, cell: cell), 0)
         XCTAssertGreaterThanOrEqual(TrailLayout.visible(width: 393, cell: cell), 393)
-        XCTAssertLessThan(TrailLayout.visible(width: 393, cell: 4), 393)
+        XCTAssertLessThan((TrailLayout.columns - 8) * 4, 393)
+        XCTAssertLessThanOrEqual(TrailLayout.band(width: 393, height: 852, topInset: 59), 852 - 336 - 260)
     }
 
     func testANarrowPhoneKeepsTheTrailAcrossTheScreen() {
         let cell = TrailLayout.cell(width: 390, height: 844, topInset: 47)
+        XCTAssertEqual(cell, 4)
+        XCTAssertEqual(TrailLayout.skip(width: 390, cell: cell), 0)
         XCTAssertGreaterThanOrEqual(TrailLayout.visible(width: 390, cell: cell), 390)
-        XCTAssertLessThan(TrailLayout.visible(width: 390, cell: 4), 390)
+        XCTAssertLessThan((TrailLayout.columns - 8) * 4, 390)
     }
 }

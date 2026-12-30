@@ -22,7 +22,8 @@ public enum TrailLayout {
     }
 
     public static func skip(width: CGFloat, cell: CGFloat) -> CGFloat {
-        columns * cell > width ? 8 : 0
+        let cropped = (columns - 8) * cell
+        return columns * cell > width && cropped >= width ? 8 : 0
     }
 
     /// The trail's width on screen, after any columns left off the side.
