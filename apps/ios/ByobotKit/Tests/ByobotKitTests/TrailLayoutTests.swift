@@ -30,4 +30,10 @@ final class TrailLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(TrailLayout.visible(width: 393, cell: cell), 393)
         XCTAssertLessThan(TrailLayout.visible(width: 393, cell: 4), 393)
     }
+
+    func testANarrowPhoneKeepsTheTrailAcrossTheScreen() {
+        let cell = TrailLayout.cell(width: 390, height: 844, topInset: 47)
+        XCTAssertGreaterThanOrEqual(TrailLayout.visible(width: 390, cell: cell), 390)
+        XCTAssertLessThan(TrailLayout.visible(width: 390, cell: 4), 390)
+    }
 }
