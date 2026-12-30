@@ -108,6 +108,7 @@ struct TakeView: View {
     static let rows: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: Reel?
+    @State private var skies = SkyCache()
 
     var body: some View {
         Color.clear
@@ -122,13 +123,18 @@ struct TakeView: View {
             }
             .clipped()
             .accessibilityHidden(true)
-            .task(id: reel) { shown = await Reel.read(reel) }
+            .task(id: reel) {
+                skies.images = [:]
+                shown = await Reel.read(reel)
+            }
     }
 
     private func picture(_ reel: Reel, at date: Date) -> some View {
-        let frame = reel.frame(at: TimeInterval(take.frame(at: date)) * Take.tick)
+        let index = take.frame(at: date)
+        let frame = reel.frame(at: TimeInterval(index) * Take.tick)
+        let rows = Int((sky / cell).rounded())
         return VStack(spacing: 0) {
-            if sky > 0, let skyImage = Self.sky(above: frame, rows: Int((sky / cell).rounded())) {
+            if sky > 0, let skyImage = skies.image(frame: index, rows: rows, of: frame) {
                 Image(decorative: skyImage, scale: 1).interpolation(.none).resizable()
                     .frame(width: CGFloat(frame.width) * cell, height: sky)
             }
@@ -177,6 +183,8 @@ struct TakeView: View {
     private static func near(_ a: (UInt8, UInt8, UInt8), _ b: (UInt8, UInt8, UInt8)) -> Bool {
         abs(Int(a.0) - Int(b.0)) < 12 && abs(Int(a.1) - Int(b.1)) < 12 && abs(Int(a.2) - Int(b.2)) < 12
     }
+
+    fileprivate static func skyImage(above frame: CGImage, rows: Int) -> CGImage? { sky(above: frame, rows: rows) }
 
     private static func pixels(of frame: CGImage) -> (width: Int, height: Int, at: (Int, Int) -> (UInt8, UInt8, UInt8))? {
         let width = frame.width
@@ -230,36 +238,35 @@ struct TrailPage<Content: View, Buttons: View>: View {
     }
 }
 
+/// Generated sky for each reel frame, so a tick or a keystroke doesn't rebuild the bitmap.
+private final class SkyCache {
+    var images: [Int: CGImage] = [:]
+
+    func image(frame index: Int, rows: Int, of frame: CGImage) -> CGImage? {
+        if let hit = images[index] { return hit }
+        let made = TakeView.skyImage(above: frame, rows: rows)
+        images[index] = made
+        return made
+    }
+}
+
 enum Screens {
     /// The smallest iPhone, with less room above its keyboard.
-    @MainActor static var small: Bool { UIScreen.main.bounds.height < 700 }
+    @MainActor static var small: Bool { TrailLayout.small(height: UIScreen.main.bounds.height) }
 
     /// Whole pixels, sized so a keyboard-up step still holds the title, the field and Continue.
     @MainActor static var trailCell: CGFloat {
-        let preferred: CGFloat = small ? 4 : 6
-        let room = UIScreen.main.bounds.height - keyboard - chrome
-        let width = UIScreen.main.bounds.width
-        var cell = preferred
-        while cell > 3, sky(cell: cell) + TakeView.rows * cell > room { cell -= 1 }
-        while CGFloat(102) * cell < width { cell += 1 }
-        return cell
+        TrailLayout.cell(width: UIScreen.main.bounds.width, height: UIScreen.main.bounds.height, topInset: topInset)
     }
 
     @MainActor static var trailSkip: CGFloat {
-        CGFloat(102) * trailCell > UIScreen.main.bounds.width ? 8 : 0
+        TrailLayout.skip(width: UIScreen.main.bounds.width, cell: trailCell)
     }
 
     /// Sky that fills the status bar and one more cell, on the reel's grid.
     @MainActor static func sky(cell: CGFloat) -> CGFloat {
-        let inset = topInset
-        let top = inset > 0 ? inset : (small ? 20 : 59)
-        let need = top + cell
-        return (need / cell).rounded(.up) * cell
+        TrailLayout.sky(cell: cell, topInset: topInset, height: UIScreen.main.bounds.height)
     }
-
-    @MainActor private static var keyboard: CGFloat { small ? 260 : 336 }
-
-    @MainActor private static var chrome: CGFloat { small ? 236 : 260 }
 
     @MainActor private static var topInset: CGFloat {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

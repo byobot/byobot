@@ -69,6 +69,8 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Byobot
+      - package: ByobotKit
+        product: ByobotKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BYOBOT_BUNDLE_ID).uitests
