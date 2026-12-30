@@ -1,5 +1,6 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import ByobotKit
 import notify
 import UIKit
 import XCTest
@@ -234,13 +235,12 @@ final class AppDriver: NSObject {
         let skyY = bar.exists ? bar.frame.midY - 8 : 46
         let behind = CGRect(x: skyX, y: skyY, width: 48, height: 16)
         XCTAssertFalse((try? Pixels(behind).isPlain) ?? true, "sky beside the bar", file: file, line: line)
-        if !find("email.later").exists {
-            let band = CGRect(x: 120, y: 48, width: 160, height: 10)
-            let sky = try? Pixels(band)
-            let dark = (sky?.brightness ?? 255) < 80
-            let share = dark ? (sky?.share(of: 0x1B1A21, 0x2B1C29) ?? 0) : (sky?.share(of: 0xE4E2EA, 0xE8DCE6) ?? 0)
-            XCTAssertGreaterThan(share, 0.85, "sky under the status bar", file: file, line: line)
-        }
+        let inset: CGFloat = app.frame.height < 700 ? 20 : 59
+        let band = TrailLayout.band(width: app.frame.width, height: app.frame.height, topInset: inset)
+        let sky = TrailLayout.sky(cell: TrailLayout.cell(width: app.frame.width, height: app.frame.height, topInset: inset),
+                                  topInset: inset, height: app.frame.height)
+        let floor = find("email.later").exists ? band - sky : band
+        XCTAssertGreaterThanOrEqual(question.frame.minY, floor, "question under the trail", file: file, line: line)
         XCTAssertLessThanOrEqual(go.frame.maxY, keyboard.frame.minY + 1, "\(button) under the keyboard", file: file,
                                  line: line)
         XCTAssertLessThanOrEqual(answer.frame.maxY, keyboard.frame.minY + 1, "\(field) under the keyboard", file: file,
