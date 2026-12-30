@@ -1,4 +1,4 @@
-// Settings: where you train, how the app looks, what's connected and your account, each with a page of its own.
+// Settings: your gyms, how the app looks, what's connected and your account.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -14,7 +14,7 @@ struct SettingsView: View {
         SettingsPage(title: "Settings") {
             if model.demo { sample }
             NoticesSection()
-            Section { gyms }
+            GymsSection()
             PreferencesSection()
             if !model.demo {
                 ConnectionsSection()
@@ -47,30 +47,13 @@ struct SettingsView: View {
         }
     }
 
-    private var gyms: some View {
-        NavigationLink {
-            GymsView()
-        } label: {
-            if let gym = model.book.location(model.book.currentLocationId) {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text("Training at").label().foregroundStyle(Style.accent)
-                    Text(gym.name).font(.cardTitle).foregroundStyle(Style.text)
-                }
-                .padding(.vertical, Space.xs)
-            } else {
-                Text("Gyms")
-            }
-        }
-        .identifier(.settingsGyms)
-    }
-
     private var account: some View {
         Section {
             NavigationLink {
                 AccountView()
             } label: {
                 if model.server != nil {
-                    LabeledContent(model.serverName) {
+                    LabeledContent(model.username ?? "Signed in") {
                         if model.syncProblem != nil {
                             Text("Can't sync").foregroundStyle(Style.danger)
                         } else {
