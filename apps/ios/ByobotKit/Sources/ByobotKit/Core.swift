@@ -12,6 +12,8 @@ public struct Prefs: Codable, Equatable, Sendable {
     public var drafts: Set<String>?
     /// The server this logbook syncs with, from its first sync on. It never goes to another.
     public var server: URL?
+    /// Your username on it.
+    public var username: String?
     /// What that server is called, if it was given a name.
     public var serverName: String?
 
@@ -253,6 +255,11 @@ public actor Core {
         return Workouts(book, done: found.rows, today: today)
     }
 
+    /// What Today offers with nothing planned.
+    public func cards(in book: Book, today: String = LocalDate.today()) throws -> [StartCard] {
+        try workouts(in: book, today: today).cards.map { StartCard(workout: $0, session: try session(for: $0, in: book)) }
+    }
+
     /// What a session you finished came to, beside the last times before it.
     public func recap(of session: PerformedSession, library: [Activity]) throws -> Recap {
         let efforts = try self.efforts(in: session)
@@ -312,6 +319,16 @@ public actor Core {
         return draft
     }
 
+    /// Name a draft for what's in it now, if it had the name of what was in it as `was`.
+    public func rename(draft was: PlannedSession, in book: Book) throws {
+        guard book.drafts.contains(was.id), was.name == book.workoutName(was.payload.work) else { return }
+        let found: [PlannedSession] = try list("planned_session", ["id": .string(was.id)])
+        guard var now = found.first?.payload else { return }
+        let old = now
+        now.name = book.workoutName(now.work)
+        if now.name != old.name { try update("planned_session", was.id, from: old, to: now) }
+    }
+
     /// Take back the drafts you never started.
     public func dropDrafts() throws {
         guard let drafts = prefs.drafts, !drafts.isEmpty else { return }
@@ -335,12 +352,28 @@ public actor Core {
     /// What starting `workout` asks for: your plan's session as it stands, else the blocks it was planned with, else each
     /// exercise as you did it. Weights are your last ones here.
     public func session(for workout: KnownWorkout, in book: Book) throws -> PlannedSession {
-        if case .planned(let id) = workout.kind, let planned = book.plannedSession(id) { return planned }
-        guard case .done(let id) = workout.kind, let asked = book.sessions.first(where: { $0.id == id })?.plannedSessionId,
-              let planned: PlannedSession = try list("planned_session", ["id": .string(asked)]).first else {
-            return try self.workout(of: workout.activityIds, name: workout.name, in: book)
+        switch workout.kind {
+        case .planned(let id):
+            if let planned = book.plannedSession(id) { return planned }
+        case .starter(let id):
+            if let starter = Starter.all.first(where: { $0.id == id }) {
+                return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: workout.name,
+                                                                             blocks: try weighted(starter.blocks, in: book)))
+            }
+        case .done(let id):
+            if let asked = book.sessions.first(where: { $0.id == id })?.plannedSessionId,
+               let planned: PlannedSession = try list("planned_session", ["id": .string(asked)]).first {
+                return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: workout.name, metrics: planned.metrics,
+                                                                             blocks: try weighted(planned.blocks, in: book),
+                                                                             notes: planned.notes))
+            }
         }
-        var blocks = planned.blocks
+        return try self.workout(of: workout.activityIds, name: workout.name, in: book)
+    }
+
+    /// `blocks` with your last weights here.
+    private func weighted(_ blocks: [Block], in book: Book) throws -> [Block] {
+        var blocks = blocks
         for b in blocks.indices {
             for e in blocks[b].efforts.indices where blocks[b].efforts[e].warmup != true {
                 var metrics = blocks[b].efforts[e].metrics ?? [:]
@@ -348,8 +381,7 @@ public actor Core {
                 blocks[b].efforts[e].metrics = metrics
             }
         }
-        return PlannedSession(id: "", payload: PlannedSessionPayload(time: now(), name: workout.name, metrics: planned.metrics,
-                                                                     blocks: blocks, notes: planned.notes))
+        return blocks
     }
 
     /// The working sets of the last time you did `activityId` where you are.
@@ -488,11 +520,12 @@ public actor Core {
         try change(workout, "remove", ["id": .string(id)])
     }
 
-    /// Change the targets or rounds of a block or a planned effort. The event that did it, to undo.
+    /// Change the targets or rounds of a block or a planned effort, or whether it's a warmup. The event that did it, to undo.
     @discardableResult
     public func change(_ part: TargetChange, in workout: Workout) throws -> String? {
         var args: [String: JSONValue] = ["id": .string(part.id)]
         if let rounds = part.rounds { args["rounds"] = .number(Double(rounds)) }
+        if let warmup = part.warmup { args["warmup"] = .bool(warmup) }
         if !part.targets.isEmpty {
             args["targets"] = .object(try part.targets.mapValues { try $0.map { try JSONValue.of($0) } ?? .null })
         }
@@ -510,14 +543,29 @@ public actor Core {
         try run("workout keep")
     }
 
-    /// A new plan, followed from `today` when no other is; its id.
-    public func addPlan(name: String, today: String = LocalDate.today()) throws -> String {
-        let id = UUID().uuidString.lowercased()
-        try run("log", ["kind": "plan", "id": .string(id), "payload": .object(["name": .string(name)])])
-        let now = try JSONDecoder().decode(PlanNow.self, from: run("plan now", ["weeks": .number(1)]))
-        if now.plan == nil, !now.followed.contains(where: { $0.from > today && $0.planId != nil }) {
-            try follow(id, from: today)
+    /// What a day of a new plan can have, with ids of their own and no days: the workouts of the plan you follow and those
+    /// you did lately, or a few to begin with.
+    public func choices(in book: Book, today: String = LocalDate.today()) throws -> [PlanWorkout] {
+        var choices = book.following(on: today)?.plan.workouts ?? []
+        var names = Set(choices.map { $0.name.lowercased() })
+        let planned = !choices.isEmpty
+        for known in try workouts(in: book, today: today).cards {
+            if case .starter = known.kind, planned { continue }
+            guard names.insert(known.name.lowercased()).inserted else { continue }
+            choices.append(PlanWorkout(id: known.id, name: known.name, days: [],
+                                       blocks: try session(for: known, in: book).blocks.map(\.unweighted)))
         }
+        return choices.map { choice in
+            var choice = choice.copy(name: choice.name)
+            choice.days = []
+            return choice
+        }
+    }
+
+    /// A new plan, not followed yet; its id.
+    public func addPlan(_ plan: PlanPayload) throws -> String {
+        let id = UUID().uuidString.lowercased()
+        try run("log", ["kind": "plan", "id": .string(id), "payload": try .of(plan)])
         return id
     }
 
@@ -654,10 +702,10 @@ public actor Core {
         try savePrefs()
     }
 
-    /// Keep what the server is called, to show it before the next sync.
-    public func nameServer(_ name: String?) throws {
-        guard prefs.serverName != name else { return }
-        prefs.serverName = name
+    /// Keep who you are on the server and what it's called, to show before the next sync.
+    public func keep(username: String?, serverName: String?) throws {
+        guard (prefs.username, prefs.serverName) != (username, serverName) else { return }
+        (prefs.username, prefs.serverName) = (username, serverName)
         try savePrefs()
     }
 

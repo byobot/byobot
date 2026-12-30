@@ -9,7 +9,7 @@ struct FirstScreen: View {
         case openInvite, signIn, ownServer
     }
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pages: [Page] = []
@@ -124,7 +124,7 @@ private struct OpenInvite: View {
 
 /// Signed in, with the logbook still to come.
 struct WaitingForLogbook: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         TrailPage(take: Take([Trail.arrived])) {

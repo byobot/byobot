@@ -228,7 +228,7 @@ fn email_page(typed: &str, wrong: &str) -> Response {
     page(StatusCode::OK, "What's your email?", &body)
 }
 
-/// Before a fresh start: only who holds the sign-in key locks everyone out, not just anyone with the phone.
+/// Before a fresh start: only who holds the sign-in key signs out everywhere, not just anyone with the phone.
 fn whose_page(link: &Link, wrong: &str) -> Response {
     let body = format!(
         "<p>This signs out every phone and app, disconnects WHOOP and gives you a new sign-in key. Your logbook stays \
@@ -238,7 +238,7 @@ fn whose_page(link: &Link, wrong: &str) -> Response {
         wrong = wrong_line(wrong),
         username = username(link),
     );
-    page(StatusCode::OK, "Lock everyone out", &body)
+    page(StatusCode::OK, "Sign out everywhere", &body)
 }
 
 fn wrong_line(wrong: &str) -> String {
@@ -256,11 +256,11 @@ fn key_page(link: &Link, key: &str, field: &str) -> Response {
             "Save your new sign-in key",
             format!(
                 "This key opens <strong>{account}</strong>'s logbook from now on. The old one works for 7 more days, so \
-                 if someone else may have it, use Lock everyone out and start fresh instead."
+                 if someone else may have it, use Sign out everywhere instead."
             ),
         ),
         Gives::Fresh => (
-            "Lock everyone out",
+            "Sign out everywhere",
             format!(
                 "This is a new key to <strong>{account}</strong>'s logbook. Once you finish, the old key stops working, \
                  every phone and app is signed out and WHOOP is disconnected."

@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The button on an exercise's page that opens its note, or starts one.
 struct NoteButton: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let effort: PlannedEffort
     let name: String
     let plannedId: String
@@ -30,7 +30,7 @@ struct NoteButton: View {
 
 /// An exercise's note on one line under its numbers in the overview, or the way to add one.
 struct NoteLine: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let effort: PlannedEffort
     let name: String
     let plannedId: String
@@ -71,7 +71,7 @@ private extension View {
 
 /// An exercise's note to read or write, or the two to pick from when you and your agent each wrote one at once.
 private struct NoteSheet: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let effort: PlannedEffort
     let name: String

@@ -3,12 +3,14 @@
 import ByobotKit
 import SwiftUI
 
-/// Monday to Sunday as circles to turn on and off. One is always on.
+/// Monday to Sunday as circles across the full width, to turn on and off. One is always on.
 struct DayCircles: View {
     @Binding var days: Set<Weekday>
+    /// Half the space between two circles, which a press counts for too.
+    private let margin = Space.xs / 2
 
     var body: some View {
-        HStack(spacing: Space.s) {
+        HStack(spacing: 0) {
             ForEach(Weekday.allCases, id: \.self) { day in
                 let on = days.contains(day)
                 Button {
@@ -17,10 +19,10 @@ struct DayCircles: View {
                     Text(day.name.prefix(1))
                         .font(.body.weight(.semibold))
                         .foregroundStyle(on ? .white : Style.secondary)
-                        .frame(maxWidth: .infinity)
-                        .aspectRatio(1, contentMode: .fit)
-                        .background(on ? Style.accentFill : Style.raised, in: Circle())
-                        .contentShape(Circle())
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(on ? Style.accentFill : Style.raised, in: Circle().inset(by: margin))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(day.name)
@@ -28,11 +30,12 @@ struct DayCircles: View {
                 .identifier(AccessibilityId.child(.daysDay, day.rawValue))
             }
         }
+        .padding(-margin)
         .sensoryFeedback(.selection, trigger: days)
     }
 }
 
-/// A new workout of a plan: its name and the days it's on.
+/// A new workout of a plan: the days it's on and its name.
 struct NewWorkoutSheet: View {
     @Environment(\.dismiss) private var dismiss
     let add: (PlanWorkout) -> Void
@@ -50,6 +53,7 @@ struct NewWorkoutSheet: View {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(alignment: .leading, spacing: Space.l) {
             Text("New workout").font(.title3.bold()).foregroundStyle(Style.text)
+            DayCircles(days: $days)
             TextField("Name", text: $name)
                 .font(.body.weight(.medium))
                 .submitLabel(.done)
@@ -58,7 +62,6 @@ struct NewWorkoutSheet: View {
                 .frame(height: 52)
                 .background(Style.raised, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                 .identifier(.newWorkoutName)
-            DayCircles(days: $days)
             Button("Add workout") {
                 dismiss()
                 add(PlanWorkout(name: typed, days: days))
@@ -70,8 +73,6 @@ struct NewWorkoutSheet: View {
         }
         .padding(.horizontal, Space.page)
         .fittedSheet()
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Style.surface)
         .onAppear { naming = true }
         .byobotStyle()
     }
@@ -103,8 +104,6 @@ struct DaysSheet: View {
         }
         .padding(.horizontal, Space.page)
         .fittedSheet()
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Style.surface)
         .byobotStyle()
     }
 }

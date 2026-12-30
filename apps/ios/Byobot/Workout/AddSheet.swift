@@ -2,34 +2,25 @@
 
 import SwiftUI
 
-/// Adds an exercise or a warmup drill to a workout: grouped choices, the recent ones first, with a search over all.
-struct AddSheet: View {
-    struct Item: Identifiable, Equatable {
-        var id: String
-        var name: String
-        var detail = ""
-        /// Shown but not offered, such as an exercise that needs a machine this gym lacks.
-        var available = true
-    }
-
-    struct Part: Identifiable, Equatable {
-        var title: String
-        var items: [Item]
-        var id: String { title }
-    }
-
+/// Adds an exercise, a warmup drill or a part of the cardio to a workout: grouped choices, the recent ones first, with a search over all.
+struct AddSheet<Top: View>: View {
     let title: String
-    let parts: [Part]
+    let parts: [AddPart]
+    /// The parts to show before you search, if not all.
+    var unsearched: [AddPart]?
     /// Pick any number, then add them together.
     var several = false
-    let onPick: ([Item]) -> Void
+    let onPick: ([AddItem]) -> Void
+    /// What goes above the parts for what you search.
+    @ViewBuilder let top: (String) -> Top
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var picked: [Item] = []
+    @State private var picked: [AddItem] = []
 
     var body: some View {
         NavigationStack {
             List {
+                top(query.trimmingCharacters(in: .whitespaces))
                 ForEach(shown) { part in
                     Section {
                         ForEach(part.items) { item in
@@ -88,24 +79,44 @@ struct AddSheet: View {
         .byobotStyle()
     }
 
-    private func toggle(_ item: Item) {
+    private func toggle(_ item: AddItem) {
         withAnimation(Motion.change) {
             if let index = picked.firstIndex(of: item) { picked.remove(at: index) } else { picked.append(item) }
         }
     }
 
-    private func add(_ items: [Item]) {
+    private func add(_ items: [AddItem]) {
         onPick(items)
         dismiss()
     }
 
     /// The parts with only the items whose names hold the search, and none left empty.
-    private var shown: [Part] {
+    private var shown: [AddPart] {
         let words = query.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else { return parts.filter { !$0.items.isEmpty } }
+        guard !words.isEmpty else { return (unsearched ?? parts).filter { !$0.items.isEmpty } }
         return parts.compactMap { part in
             let items = part.items.filter { $0.name.localizedCaseInsensitiveContains(words) }
-            return items.isEmpty ? nil : Part(title: part.title, items: items)
+            return items.isEmpty ? nil : AddPart(title: part.title, items: items)
         }
     }
+}
+
+extension AddSheet where Top == EmptyView {
+    init(title: String, parts: [AddPart], onPick: @escaping ([AddItem]) -> Void) {
+        self.init(title: title, parts: parts, onPick: onPick) { _ in EmptyView() }
+    }
+}
+
+struct AddItem: Identifiable, Equatable {
+    var id: String
+    var name: String
+    var detail = ""
+    /// Shown but not offered, such as an exercise that needs a machine this gym lacks.
+    var available = true
+}
+
+struct AddPart: Identifiable, Equatable {
+    var title: String
+    var items: [AddItem]
+    var id: String { title }
 }

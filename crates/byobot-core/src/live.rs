@@ -247,13 +247,18 @@ fn rounds(block: &Value) -> i64 {
     block["rounds"].as_i64().unwrap_or(1)
 }
 
+fn is_warmup(effort: &Value) -> bool {
+    effort["warmup"] == true
+}
+
 /// Every block and planned effort by id.
 fn parts(payload: &Value) -> BTreeMap<String, &Value> {
     let blocks = payload["blocks"].as_array().into_iter().flatten();
     blocks.chain(efforts(payload)).map(|p| (text(&p["id"]), p)).collect()
 }
 
-/// Each block and effort in `after` whose targets or rounds differ from `before`, with each one's from and to.
+/// Each block and effort in `after` whose targets, rounds or place as a warmup differ from `before`, with each one's from
+/// and to.
 fn targeted(before: &Value, after: &Value) -> Vec<Value> {
     let was = parts(before);
     let blocks = after["blocks"].as_array().into_iter().flatten();
@@ -277,6 +282,9 @@ fn targeted(before: &Value, after: &Value) -> Vec<Value> {
         if rounds(then) != rounds(now) {
             part["rounds"] = json!({"from": rounds(then), "to": rounds(now)});
         }
+        if is_warmup(then) != is_warmup(now) {
+            part["warmup"] = json!({"from": is_warmup(then), "to": is_warmup(now)});
+        }
         if part.as_object().is_some_and(|p| p.len() > 1) {
             out.push(part);
         }
@@ -284,7 +292,7 @@ fn targeted(before: &Value, after: &Value) -> Vec<Value> {
     out
 }
 
-/// `before` with the targets and rounds of each block and effort as `after` has them.
+/// `before` with the targets, rounds and warmups of each block and effort as `after` has them.
 fn targets_taken(before: &Value, after: &Value) -> Value {
     let now = parts(after);
     let mut out = before.clone();
@@ -301,7 +309,7 @@ fn targets_taken(before: &Value, after: &Value) -> Value {
     for b in out.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten() {
         take(b, &["rounds", "metrics"]);
         for e in b.get_mut("efforts").and_then(Value::as_array_mut).into_iter().flatten() {
-            take(e, &["metrics"]);
+            take(e, &["metrics", "warmup"]);
         }
     }
     out
@@ -389,10 +397,13 @@ pub fn now(store: &Store) -> Result<Value> {
     Ok(out)
 }
 
+/// Targets that say how hard an activity is, so they mean nothing for another.
+const OF_ITS_ACTIVITY: [&str; 4] = ["load", "pace", "power", "incline"];
+
 /// Do `to` in place of the planned effort `effort`, or of every effort in the block `effort` names when they are all
 /// one activity. Sets already logged keep the activity they were done with; the rest are done as `to`. Targets are
 /// `targets` if given; else swapping back to an activity the effort had before brings back its last targets, and any
-/// other swap keeps them but load, which belongs to the activity. So does its note.
+/// other swap keeps them but those that belong to the activity. So does its note.
 pub fn swap(
     store: &mut Store,
     actor: &Value,
@@ -433,7 +444,7 @@ pub fn swap(
             (None, Some(o)) => o.get("metrics").cloned(),
             (None, None) => e.get("metrics").cloned().map(|mut m| {
                 if let Some(m) = m.as_object_mut() {
-                    m.remove("load");
+                    m.retain(|code, _| !OF_ITS_ACTIVITY.contains(&code.as_str()));
                 }
                 m
             }),
@@ -552,23 +563,31 @@ impl<'a> Note<'a> {
     }
 }
 
-/// Change the targets or the note of `id`, a block or planned effort, or its block's rounds. Each target given replaces
-/// that one, a null removes it, and the rest stay; a block's targets are per round. Rounds belong to the block: name it,
-/// or an exercise alone in it. They never go below the sets already logged. A note is the exercise's, so it goes on
-/// each of its sets that had the same one, here and in the plan this is a day of; an empty one takes it out.
-#[allow(clippy::too_many_arguments)]
+/// What to change in a block or planned effort.
+#[derive(Default)]
+pub struct Change<'a> {
+    /// Each one given replaces that target, a null removes it, and the rest stay. A block's are per round.
+    pub targets: Option<&'a Map<String, Value>>,
+    /// The block's, named by itself or by an exercise alone in it. They never go below the sets already logged.
+    pub rounds: Option<i64>,
+    /// Whether it's a warmup, on each effort of a block.
+    pub warmup: Option<bool>,
+    /// The exercise's, so it goes on each of its sets that had the same one, here and in the plan this is a day of. An
+    /// empty one takes it out.
+    pub notes: Option<&'a str>,
+}
+
+/// Change `id`, a block or planned effort.
 pub fn change(
     store: &mut Store,
     actor: &Value,
     which: Which,
     id: &str,
-    targets: Option<&Map<String, Value>>,
-    rounds: Option<i64>,
-    notes: Option<&str>,
+    Change { targets, rounds, warmup, notes }: Change,
     reason: Option<&str>,
 ) -> Result<Vec<Value>> {
-    if targets.is_none() && rounds.is_none() && notes.is_none() {
-        return Err(invalid("give targets, rounds or notes"));
+    if targets.is_none() && rounds.is_none() && warmup.is_none() && notes.is_none() {
+        return Err(invalid("give targets, rounds, warmup or notes"));
     }
     let target = target(store, which)?;
     let mut payload = target.body();
@@ -588,6 +607,11 @@ pub fn change(
             return Err(invalid(format!("{most} sets of {block_id} are done, so it needs at least {most} rounds")));
         }
         block["rounds"] = rounds.into();
+    }
+    if let Some(warmup) = warmup {
+        for effort in items_mut(block, "efforts").filter(|e| block_id == id || text(&e["id"]) == id) {
+            put_or_take(effort, "warmup", warmup.then_some(true.into()));
+        }
     }
     if notes.is_some() && block_id == id && members.len() > 1 {
         return Err(invalid(format!("{id} has several exercises or sets: give the note to one of them")));
@@ -626,7 +650,7 @@ pub fn change(
         return Err(invalid(format!("that changes nothing in {id}")));
     }
     let mut all = vec![];
-    let only_noted = targets.is_none() && rounds.is_none();
+    let only_noted = targets.is_none() && rounds.is_none() && warmup.is_none();
     let in_plan = lasting.as_ref().is_some_and(|(_, there)| noted.iter().all(|n| there.contains(n)));
     all.extend(lasting.map(|(plan, _)| plan));
     if !(unwritten && only_noted && in_plan) {

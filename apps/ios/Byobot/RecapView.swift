@@ -3,9 +3,10 @@
 import ByobotKit
 import SwiftUI
 
-/// What a workout came to: a story about its weight or distance, its totals, and each exercise beside the last time.
+/// What a workout came to: its weight or distance in things you can picture, their story, and each exercise beside the
+/// last time.
 struct RecapView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let name: String
     let recap: Recap
     /// The workout's place among yours, which picks what it's compared with.
@@ -26,31 +27,29 @@ struct RecapView: View {
         let done = finished ? recap.items : recap.items.filter { $0.left == nil }
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(name).label().foregroundStyle(Style.tertiary)
+                    EdgeText(comparison.map { finished ? $0.finished : $0.soFar } ?? "Nothing logged yet.", .points(32))
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .identifier(.recapHeadline)
+                    Text(recap.totals(after: seconds)).font(.body.monospacedDigit()).foregroundStyle(Style.secondary)
+                        .identifier(.recapTotals)
+                }
                 if let comparison {
-                    SceneView(name: comparison.scene, playing: playing)
+                    SceneCard(name: comparison.scene, playing: playing)
                 } else {
-                    Loop(frames: Mascot.doze, cell: 3).frame(maxWidth: .infinity).frame(height: SceneView.height)
+                    Card { Loop(frames: Mascot.doze, cell: 3).frame(maxWidth: .infinity).padding(.vertical, Space.xl) }
                 }
-                VStack(alignment: .leading, spacing: Space.l) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(name).label().foregroundStyle(Style.tertiary)
-                        Text(comparison.map { finished ? $0.finished : $0.soFar } ?? "Nothing logged yet.")
-                            .font(.system(size: 32, weight: .bold)).foregroundStyle(Style.text)
-                            .minimumScaleFactor(0.8)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                            .identifier(.recapHeadline)
-                        Text(recap.totals(after: seconds)).font(.body.monospacedDigit()).foregroundStyle(Style.secondary)
-                            .identifier(.recapTotals)
-                    }
-                    if let notes { Card { Text(notes).foregroundStyle(Style.text).identifier(.progressNotes) } }
-                    card(left)
-                    card(done)
-                    if !recap.asides.isEmpty { asides }
-                    if current, let all, all > 0, recap.kilograms > 0 { AllTimeCard(kilograms: all, weight: recap.weight(all)) }
-                }
-                .padding(.horizontal, Space.page)
+                if let notes { Card { Text(notes).foregroundStyle(Style.text).identifier(.progressNotes) } }
+                card(left)
+                card(done)
+                if !recap.asides.isEmpty { asides }
+                if current, let all, all > 0, recap.kilograms > 0 { AllTimeCard(kilograms: all, weight: recap.weight(all)) }
             }
+            .padding(.horizontal, Space.page)
+            .padding(.top, Space.l)
             .padding(.bottom, Space.xl)
         }
         .scrollIndicators(.hidden)
@@ -105,6 +104,9 @@ private struct RecapRow: View {
                     ForEach([item.done, skipped ? "Skipped" : item.left].compactMap { $0 }, id: \.self) { line in
                         Text(line).font(.callout.weight(.medium).monospacedDigit())
                             .foregroundStyle(skipped ? Style.tertiary : Style.text)
+                    }
+                    if let around = item.around {
+                        Text(around).font(.footnote.monospacedDigit()).foregroundStyle(Style.secondary)
                     }
                     if let last = item.last {
                         Text(last).font(.footnote.monospacedDigit()).foregroundStyle(Style.tertiary)

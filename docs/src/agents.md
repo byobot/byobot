@@ -26,7 +26,7 @@ Your agent opens your server's sign-in page the first time. Sign in with your us
 
 On a server an agent can reach only your own logbook. It can also give you a link to connect WHOOP. A few commands that only make sense on your own computer aren't available there. Importing a logbook from a file is one.
 
-**Phones and apps** in the iPhone app's Settings lists the apps you've allowed and removes any of them. On the server `byobot --profile NAME app list` and `byobot --profile NAME app remove ID` do the same. **Lock everyone out and start fresh** in the app's Settings signs them all out.
+**Phones and apps** in the iPhone app's Settings lists the apps you've allowed and removes any of them. On the server `byobot --profile NAME app list` and `byobot --profile NAME app remove ID` do the same. **Sign out everywhere** in the app's Settings signs them all out.
 
 ## Over HTTP
 
@@ -42,7 +42,7 @@ Your agent can keep what it learns about you in the plan's notes, such as your d
 
 ## During a workout
 
-You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. It changes the numbers with `workout change`: reps, load, sets, a pace, a heart rate range or how many intervals. The same command writes a note on an exercise such as how to do it. The note also goes in your plan. It adds an exercise, a set or a warmup drill with `workout add` and takes out one you haven't done with `workout remove`. When the changes should last, `workout keep` puts them in your plan. The app asks the same when you finish. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds. Swaps and moves you make in the app show up in `workout now` the same way.
+You can ask your agent to change the workout you're doing. It sees the workout with `workout now`. It swaps an exercise with `workout swap` and moves one with `workout move`. It changes the numbers with `workout change`: reps, load, sets, a pace, a heart rate range or how many intervals. That also makes a part of your cardio its warmup or cooldown. The same command writes a note on an exercise such as how to do it. The note also goes in your plan. It adds an exercise, a set or a warmup drill with `workout add` and takes out one you haven't done with `workout remove`. When the changes should last, `workout keep` puts them in your plan. The app asks the same when you finish. Sets you already did stay as you did them. While the workout is open the app picks up the change within a few seconds. Swaps and moves you make in the app show up in `workout now` the same way.
 
 The same commands change one day you haven't started when they're given its `planned_session`. Given a `plan` and a `workout` they change it for every week. `plan now` shows the plan you follow and the days it lays out.
 

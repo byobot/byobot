@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Progress for strength and cardio over the lookback you picked.
 struct ProgressScreen: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     @State private var side = Side.strength
     @State private var strength: StrengthProgress?
@@ -91,7 +91,7 @@ struct ProgressPage<Content: View>: View {
             VStack(alignment: .leading, spacing: Space.m) {
                 VStack(alignment: .leading, spacing: 0) {
                     LookbackMenu()
-                    Text(title).font(.title.bold()).foregroundStyle(Style.text)
+                    EdgeText(title, .style(.title1))
                         .accessibilityAddTraits(.isHeader)
                         .identifier(.progressTitle)
                 }
@@ -214,7 +214,7 @@ extension View {
 
 /// Opens the session `id`, where there is one.
 struct SessionLink<Label: View>: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let id: String?
     let name: String
     @ViewBuilder var label: Label

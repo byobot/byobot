@@ -291,6 +291,17 @@ fn a_note_is_for_every_week() {
 }
 
 #[test]
+fn a_note_given_with_a_change_leaves_the_change_on_its_day() {
+    let mut w = weeks();
+    let both = json!({"id": "squat_set", "notes": "Sit back", "targets": {"reps": {"value": 3}}});
+    w.on_day("12-10", "change", both);
+    let set = |day: &Value| day["blocks"][0]["efforts"][0].clone();
+    let (that, next) = (set(&w.day("12-10")), set(&w.day("12-14")));
+    assert_eq!((&that["notes"], &that["metrics"]["reps"]), (&json!("Sit back"), &json!({"value": 3})));
+    assert_eq!((&next["notes"], &next["metrics"]["reps"]), (&json!("Sit back"), &json!({"min": 5, "max": 8})));
+}
+
+#[test]
 fn a_changed_workout_is_kept_in_the_plan_without_its_weights() {
     let mut w = weeks();
     let session = w.start("12-07");

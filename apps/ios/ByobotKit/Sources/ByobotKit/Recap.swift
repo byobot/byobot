@@ -14,6 +14,8 @@ public struct Recap: Equatable, Sendable {
         public var left: String?
         /// `Dec 23 · 80 kg × 5, 5, 5`.
         public var last: String?
+        /// `Treadmill Walk · 5:00 warmup, 5:00 cooldown`: what went around it.
+        public var around: String?
         public var change: Change?
         /// How long each interval over a distance took, and the time to do it in.
         public var intervals: [Interval] = []
@@ -60,7 +62,7 @@ public struct Recap: Equatable, Sendable {
     public var meters = 0.0
     /// The average over the steps a strap was on for, by how long each took.
     public var heartRate: Int?
-    /// The cardio you did longest.
+    /// The cardio you did longest, warmups aside.
     public var cardio: String?
     /// The units most of it was logged in.
     var loadUnit: String?
@@ -68,7 +70,7 @@ public struct Recap: Equatable, Sendable {
 
     public var unfinished: [Item] { items.filter { $0.left != nil } }
     /// Something was logged.
-    public var begun: Bool { items.contains { $0.done != nil } || !asides.isEmpty }
+    public var begun: Bool { items.contains { $0.done != nil || $0.around != nil } || !asides.isEmpty }
 
     /// `6,050 kg`, in the unit you lift in.
     public func weight(_ kilograms: Double) -> String { Self.amount(kilograms, "load", in: loadUnit ?? "kg") }
@@ -125,13 +127,14 @@ extension Workout {
                 station.working.sets.forEach { lifts.add($0) }
             case .cardio:
                 guard let plan = CardioPlan(station, in: self) else { continue }
-                for part in plan.parts {
-                    if part.steps[0].slot.isWarmup {
-                        if let taken = part.steps[0].taken {
-                            out.asides.append(.init(id: part.id, title: part.title, value: CardioFormat.clock(taken)))
-                        }
-                    } else {
-                        lifts.order.append(.cardio(part))
+                let easy = plan.parts.filter { $0.kind.isWarmup && $0.steps[0].taken != nil }
+                let work = plan.parts.filter { !$0.kind.isWarmup }.flatMap(\.byActivity)
+                for (i, part) in work.enumerated() {
+                    lifts.order.append(.cardio(part, around: i == 0 ? Recap.around(easy) : nil))
+                }
+                if work.isEmpty {
+                    out.asides += easy.map {
+                        .init(id: $0.id, title: $0.kind.title, value: CardioFormat.clock($0.steps[0].taken ?? 0))
                     }
                 }
             }
@@ -143,8 +146,10 @@ extension Workout {
             case .lift(let id):
                 out.items.append(.init(lifts.done[id] ?? [], left: lifts.left[id] ?? 0, id: id, name: name(id),
                                        last: lifts.last(id, in: lastTimes)))
-            case .cardio(let part):
-                out.items.append(.init(part, last: lastTimes[part.steps[0].slot.activityId]))
+            case .cardio(let part, let around):
+                var item = Recap.Item(part, last: lastTimes[part.steps[0].slot.activityId])
+                item.around = around
+                out.items.append(item)
             }
         }
         for effort in extras where isCardio(effort.activityId) {
@@ -165,8 +170,10 @@ extension Recap {
         let far = efforts.compactMap { $0.payload.metrics?["distance"] }
         meters = far.reduce(0) { $0 + ($1.bounds("distance")?.lowerBound ?? 0) }
         distanceUnit = Self.most(far.map(\.unit))
+        let work = efforts.contains(where: \.isWorkingSet) ? efforts.filter(\.isWorkingSet) : efforts
         let timed = efforts.map { (effort: $0, seconds: $0.payload.metrics?["duration"]?.bounds("duration")?.lowerBound ?? 0) }
-        cardio = Dictionary(grouping: timed, by: \.effort.activityId)
+        let mainly = Set(work.map(\.id))
+        cardio = Dictionary(grouping: timed.filter { mainly.contains($0.effort.id) }, by: \.effort.activityId)
             .max { a, b in
                 let (x, y) = (a.value.reduce(0) { $0 + $1.seconds }, b.value.reduce(0) { $0 + $1.seconds })
                 return (x, b.key) < (y, a.key)
@@ -178,6 +185,17 @@ extension Recap {
         heartRate = seconds > 0 ? Int((read.reduce(0) { $0 + $1.bpm * $1.seconds } / seconds).rounded()) : nil
     }
 
+    /// `Treadmill Walk · 5:00 warmup, 5:00 cooldown`, naming each activity that isn't the one it's around.
+    fileprivate static func around(_ parts: [CardioPart]) -> String? {
+        let times = { (parts: [CardioPart]) in
+            parts.map { "\(CardioFormat.clock($0.steps[0].taken ?? 0)) \($0.kind.rawValue)" }.joined(separator: ", ")
+        }
+        guard !parts.isEmpty else { return nil }
+        let names = parts.map(\.other)
+        if Set(names).count == 1 { return [names[0], times(parts)].compactMap { $0 }.joined(separator: " · ") }
+        return parts.map { [$0.other, times([$0])].compactMap { $0 }.joined(separator: " · ") }.joined(separator: ", ")
+    }
+
     fileprivate static func most(_ units: [String?]) -> String? {
         Dictionary(grouping: units.compactMap { $0 }, by: { $0 }).max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
     }
@@ -187,7 +205,7 @@ extension Recap {
 private struct Lifts {
     enum Entry {
         case lift(String)
-        case cardio(CardioPart)
+        case cardio(CardioPart, around: String?)
     }
 
     var order: [Entry] = []
@@ -254,17 +272,17 @@ extension Recap.Item {
 
     fileprivate init(_ part: CardioPart, last: LastTime?) {
         let done = part.steps.compactMap { $0.slot.logged?.payload.metrics }
-        guard case .interval(_, let of) = part.steps[0].kind else {
-            self.init(steady: done.first, id: part.id, name: part.name, last: last)
+        guard part.kind == .intervals else {
+            self.init(steady: done.first, id: part.id, name: part.steps[0].name, last: last)
             if done.isEmpty { left = [part.steps[0].amount, "left"].filter { !$0.isEmpty }.joined(separator: " ") }
             return
         }
-        self.init(id: part.id, name: part.name)
-        let undone = part.steps.count - done.count
+        self.init(id: "\(part.id)/\(part.steps[0].slot.activityId)", name: part.steps[0].name)
+        let undone = part.steps.filter { $0.slot.logged == nil }.count
         if undone > 0 { left = "\(undone) interval\(undone == 1 ? "" : "s") left" }
         guard !done.isEmpty else { return }
         guard let meters = part.steps[0].meters else {
-            self.done = "\(done.count) of \(of) intervals"
+            self.done = "\(done.count) × \(Self.length(of: done))"
             return
         }
         intervals = part.steps.compactMap { step in
@@ -272,7 +290,16 @@ extension Recap.Item {
         }
         target = part.steps[0].target
         let same = last?.sets.filter { $0.meters.map { abs($0 - meters) < 1 } ?? false } ?? []
+        let amount = "\(done.count) × \(part.steps[0].amount)"
         compare(done, last: last, same)
+        self.done = [amount, self.done].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// `4:00`, or `3:20–4:00` when some were cut short.
+    private static func length(of intervals: [Metrics]) -> String {
+        let times = intervals.compactMap(\.seconds)
+        guard let low = times.min(), let high = times.max() else { return "" }
+        return CardioFormat.clock(low...high)
     }
 
     fileprivate init(steady metrics: Metrics?, id: String, name: String, last: LastTime?) {
