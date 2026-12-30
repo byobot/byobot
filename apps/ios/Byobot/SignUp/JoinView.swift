@@ -43,7 +43,6 @@ struct JoinView: View {
                         EmailView(sent: true)
                             .toolbar { SheetButton("Later", .cancellationAction, id: .emailLater) { self.sheet = nil } }
                     }
-                    .toolbarBackground(.hidden, for: .navigationBar)
                 case .ai: ConnectAISheet()
                 case .whoop:
                     if let whoop { WebPage(url: whoop) { self.sheet = nil } }
