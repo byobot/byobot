@@ -229,17 +229,28 @@ final class AppDriver: NSObject {
         XCTAssertTrue(go.waitForExistence(timeout: 5), button, file: file, line: line)
         XCTAssertTrue(go.isHittable, "\(button) is hittable", file: file, line: line)
         XCTAssertGreaterThan(question.frame.minY, 44, "\(name) question under the status bar", file: file, line: line)
-        let bar = find("email.later").exists ? find("email.later") : find("join.back")
-        let skyX = bar.exists ? min(bar.frame.maxX + 24, app.frame.width - 80) : 72
-        let skyY = bar.exists ? bar.frame.midY - 8 : 46
-        let behind = CGRect(x: skyX, y: skyY, width: 48, height: 16)
-        XCTAssertFalse((try? Pixels(behind).isPlain) ?? true, "sky beside the bar", file: file, line: line)
-        let floor = questionFloor(sheet: find("email.later").exists)
+        let sheet = find("email.later").exists
+        let behind: CGRect
+        if sheet {
+            let bar = find("email.later")
+            let skyX = min(bar.frame.maxX + 24, app.frame.width - 80)
+            behind = CGRect(x: skyX, y: bar.frame.midY - 8, width: 48, height: 16)
+        } else {
+            behind = CGRect(x: 120, y: 24, width: 48, height: 16)
+        }
+        XCTAssertFalse((try? Pixels(behind).isPlain) ?? true, "sky under the status bar", file: file, line: line)
+        let floor = questionFloor(sheet: sheet)
         XCTAssertGreaterThanOrEqual(question.frame.minY, floor, "question under the trail", file: file, line: line)
         XCTAssertLessThanOrEqual(go.frame.maxY, keyboard.frame.minY + 1, "\(button) under the keyboard", file: file,
                                  line: line)
         XCTAssertLessThanOrEqual(answer.frame.maxY, keyboard.frame.minY + 1, "\(field) under the keyboard", file: file,
                                  line: line)
+        if sheet {
+            for id in ["email.again", "email.change"] where find(id).exists {
+                XCTAssertLessThanOrEqual(find(id).frame.maxY, keyboard.frame.minY + 1, "\(id) under the keyboard",
+                                         file: file, line: line)
+            }
+        }
         if !secure {
             let keys = CGRect(x: 24, y: keyboard.frame.minY + 24, width: app.frame.width - 48, height: 72)
             let drawn = Date().addingTimeInterval(5)
@@ -269,13 +280,19 @@ final class AppDriver: NSObject {
             ((inset + cell) / cell).rounded(.up) * cell
         }
         func visible(_ cell: CGFloat) -> CGFloat {
-            (columns - (columns * cell > width ? 8 : 0)) * cell
+            let cropped = (columns - 8) * cell
+            let skip: CGFloat = columns * cell > width && cropped >= width ? 8 : 0
+            return (columns - skip) * cell
         }
         var cell = preferred
         while cell > 3, sky(cell) + rows * cell > room { cell -= 1 }
         while visible(cell) < width { cell += 1 }
         let band = sky(cell) + rows * cell
-        return sheet ? band - sky(cell) : band
+        if sheet {
+            let later = find("email.later")
+            return later.frame.maxY + rows * cell
+        }
+        return band
     }
 
     /// What's on screen, for CI to print when the run fails.
