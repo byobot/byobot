@@ -10,6 +10,7 @@ struct RootView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
+        @Bindable var model = model
         Group {
             if !model.ready {
                 LoadingView()
@@ -18,16 +19,22 @@ struct RootView: View {
             } else if !model.demo && !model.hasLogbook {
                 if model.server == nil { FirstScreen() } else { WaitingForLogbook() }
             } else {
-                TabView {
+                TabView(selection: $model.tab) {
                     WorkoutStack { TodayView() }
                         .tabItem { AppTab.today.label }
+                        .tag(AppTab.today)
                     WorkoutStack { WeekView() }
                         .tabItem { AppTab.week.label }
+                        .tag(AppTab.week)
                     PlanTab()
                         .tabItem { AppTab.plan.label }
+                        .tag(AppTab.plan)
                     NavigationStack { ProgressScreen() }
                         .tabItem { AppTab.progress.label }
+                        .tag(AppTab.progress)
                 }
+                .fullScreenCover(item: $model.maker) { MakePlanView(maker: $0).byobotStyle() }
+                .readsAssistant()
             }
         }
         .background(Style.background)
@@ -37,6 +44,7 @@ struct RootView: View {
             Text(model.message ?? "")
         }
         .background(EraseAlert())
+        .background(ServerAheadAlert())
         .background(InviteAlert())
         .background(WorkoutUnderWay())
         .onOpenURL { model.open($0) }
@@ -55,7 +63,7 @@ private struct WorkoutUnderWay: View {
         Color.clear
             .task(id: session) { await model.keepTime() }
             .task(id: phase == .active && session != nil) {
-                if phase == .active, session != nil { await model.followWorkout() }
+                if phase == .active, session != nil { await model.followAgent() }
             }
     }
 }
@@ -80,7 +88,7 @@ private struct InviteAlert: View {
                 .identifier(.invitedSignOut)
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("This signs \(model.serverAccount?.account ?? "you") out of this phone. You need your sign-in key to come back."
+                Text("This signs \(model.username ?? "you") out of this phone. You need your sign-in key to come back."
                      + (unsent > 0 ? " \(unsent) changes haven’t reached your server and go with it." : ""))
             }
     }
@@ -94,14 +102,34 @@ private struct EraseAlert: View {
         @Bindable var model = model
         Color.clear.alert("Erase \(Format.entries(model.erasing ?? 0)) from this phone?", isPresented: $model.asksToErase) {
             Button("Erase", role: .destructive) { model.eraseHere() }.identifier(.eraseConfirm)
+            Button("Restore from this phone") { model.restoreServer() }.identifier(.eraseRestore)
             Button("Not now", role: .cancel) {}.identifier(.eraseLater)
         } message: {
-            Text("Your server erased \(model.erasing == 1 ? "it" : "them") for good. If that wasn't you, choose Not now, then Restart the server's copy on the Account page in Settings.")
+            Text("Your server erased \(them) for good. If that wasn't you, Restore from this phone puts \(them) back.")
+        }
+    }
+
+    private var them: String { model.erasing == 1 ? "it" : "them" }
+}
+
+/// Restoring from this phone drops what your server has that this phone doesn't, once you say so.
+private struct ServerAheadAlert: View {
+    @Environment(AppModel.self) var model
+
+    var body: some View {
+        Color.clear.alert("Your server has changes this phone doesn't",
+                          isPresented: Binding(get: { model.serverAhead != nil }, set: { if !$0 { model.serverAhead = nil } }),
+                          presenting: model.serverAhead) { ahead in
+            Button("Restore without them", role: .destructive) { model.restoreServer(leaving: ahead) }
+                .identifier(.restoreLeaving)
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(model.erasing == nil ? "Sync first to keep them." : "What was erased comes back. Anything else only your server has goes.")
         }
     }
 }
 
-private enum AppTab: String {
+enum AppTab: String {
     case today, week, plan, progress
 
     var label: some View { Label(title, systemImage: symbol) }

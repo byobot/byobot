@@ -122,14 +122,15 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(places, 0)
     }
 
-    func testALogbookRemembersItsServerAndItsName() async throws {
+    func testALogbookRemembersItsServerAndWhoYouAreOnIt() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.com"))
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.settle(on: server)
-        try await core.nameServer("Example home")
+        try await core.keep(username: "sam", serverName: "Example home")
         let again = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         let kept = await again.prefs
         XCTAssertEqual(kept.server, server)
+        XCTAssertEqual(kept.username, "sam")
         XCTAssertEqual(kept.serverName, "Example home")
     }
 
@@ -213,6 +214,13 @@ final class SyncTests: XCTestCase {
         await XCTAssertThrows(Refusal(code: "busy", message: "the server is busy; try again")) {
             _ = try await server.exchange(Data())
         }
+        Stub.status = 500
+        for code in ["store", "internal"] {
+            Stub.body = #"{"error":"\#(code)","message":"something went wrong on the server; its log says what"}"#
+            await XCTAssertThrows(SyncError.brokenCopy) { _ = try await server.exchange(Data()) }
+        }
+        XCTAssertTrue(SyncError.brokenCopy.mendsFromPhone)
+        XCTAssertFalse(SyncError.server(status: 503).mendsFromPhone)
     }
 
     func testTheServerSaysWhoYouAreAndGivesLinks() async throws {

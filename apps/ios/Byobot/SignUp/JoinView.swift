@@ -43,7 +43,7 @@ struct JoinView: View {
                         EmailView(sent: true)
                             .toolbar { SheetButton("Later", .cancellationAction, id: .emailLater) { self.sheet = nil } }
                     }
-                case .ai: NavigationStack { ConnectAIView() }
+                case .ai: ConnectAISheet()
                 case .whoop:
                     if let whoop { WebPage(url: whoop) { self.sheet = nil } }
                 }
@@ -175,12 +175,13 @@ struct JoinView: View {
         let account = model.serverAccount
         Question("You’re in, \(joining.called)")
         Card(padding: Space.l) {
+            Offer(title: "Your AI", detail: model.assistant?.name ?? "Plans your week", action: "Connect",
+                  done: model.assistant != nil, id: .joinedAi) { sheet = .ai }
             if let email = account?.email, email.asked, let address = email.address {
+                RowDivider()
                 Offer(title: "Confirm your email", detail: address, action: "Enter code", done: email.confirmed,
                       id: .joinedEmail) { sheet = .email }
-                RowDivider()
             }
-            Offer(title: "Your AI", detail: "Plans your week", action: "Connect", done: false, id: .joinedAi) { sheet = .ai }
             if model.health.available {
                 RowDivider()
                 Offer(title: "Apple Health", detail: "Sleep, weight, heart", action: "Turn on", done: model.healthEnabled,
@@ -193,6 +194,7 @@ struct JoinView: View {
             }
         }
         .padding(.top, Space.l)
+        .readsAssistant()
     }
 
     private func connectWhoop() {
@@ -227,7 +229,14 @@ struct JoinView: View {
                 .disabled(filled.isEmpty)
                 .identifier(.joinJoin)
         case .door: EmptyView()
-        case .joined: Button("Go to Today") { joining.done() }.buttonStyle(.primary).identifier(.joinedToday)
+        case .joined:
+            Button("Make your plan") {
+                joining.done()
+                model.makePlan()
+            }
+            .buttonStyle(.primary)
+            .identifier(.joinedPlan)
+            Button("Later") { joining.done() }.buttonStyle(.quiet).identifier(.joinedLater)
         }
     }
 

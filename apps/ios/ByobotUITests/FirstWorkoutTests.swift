@@ -57,11 +57,14 @@ final class FirstWorkoutTests: XCTestCase {
         XCTAssertTrue(driver.find("settings.open").waitForExistence(timeout: 10), "back on Today")
         driver.shot("7 finished")
 
+        try planWithTheAgent()
+
         driver.openSettings()
+        XCTAssertTrue(driver.waitFor("settings.ai", label: "Example coach"), driver.find("settings.ai").label)
         driver.shot("8 settings")
         driver.tap("settings.health")
         let goes = driver.scroll(to: "health.goes")
-        XCTAssertTrue(goes.label.contains("go to localhost"), goes.label)
+        XCTAssertTrue(goes.label.contains("go to your server"), goes.label)
         driver.shot("8 where Health data goes")
         driver.back(from: "Apple Health")
         driver.tap("settings.account")
@@ -69,6 +72,8 @@ final class FirstWorkoutTests: XCTestCase {
         driver.tap("account.sync")
         let synced = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sync)
         wait(for: [synced], timeout: 60)
+        XCTAssertTrue(driver.waitFor("account.username", label: "example"))
+        noAddress()
         driver.shot("9 sent")
 
         driver.back(from: "Account")
@@ -103,22 +108,23 @@ final class FirstWorkoutTests: XCTestCase {
         name.typeText("Example home")
         driver.shot("13 rename the server")
         driver.tap("account.rename_server_confirm")
-        XCTAssertTrue(driver.find("account.address").waitForExistence(timeout: 30), "the address, once the server has a name")
-        assertNamed("account.server")
+        XCTAssertTrue(driver.waitFor("account.rename_server", label: "Example home", timeout: 30))
         driver.shot("13 server renamed")
 
-        driver.showAnotherFace(after: startOver)
-        RunLoop.current.run(until: Date().addingTimeInterval(3))
-        driver.showFace(after: startOver)
-        let refilled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: driver.find("account.start_over"))
-        wait(for: [refilled], timeout: 60)
-        driver.shot("15 sent again")
-
         driver.back(from: "Account")
-        assertNamed("settings.account")
-        driver.shot("16 settings with the server's name")
+        XCTAssertTrue(driver.waitFor("settings.account", label: "example"), "the username")
+        noAddress()
+        driver.shot("16 settings with your username")
+        driver.tap("settings.ai")
+        driver.tap("connect_ai.app.claude", timeout: 15)
+        XCTAssertTrue(driver.find("connect_ai.copy").waitForExistence(timeout: 15))
+        XCTAssertTrue(address.firstMatch.exists, "the address, where an AI needs it")
+        driver.shot("16 connect your AI")
+        driver.back(from: "Claude")
+        driver.back(from: "Which AI do you use?")
         driver.tap("settings.apps")
         XCTAssertTrue(driver.find("apps.this").waitForExistence(timeout: 30), "this iPhone, among the account's apps")
+        noAddress()
         driver.shot("16 phones and apps")
         driver.tap("apps.remove.example_coach")
         XCTAssertTrue(driver.find("apps.remove_confirm").waitForExistence(timeout: 15))
@@ -132,6 +138,28 @@ final class FirstWorkoutTests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.buttons["I saved it"].waitForExistence(timeout: 90), "the server's page with a new sign-in key")
         driver.shot("18 new sign-in key")
+    }
+
+    /// The message goes to the agent, and the plan it writes shows up by itself.
+    private func planWithTheAgent() throws {
+        driver.openTab("plan")
+        driver.tap("plan.plans")
+        driver.tap("plans.new")
+        XCTAssertTrue(driver.waitFor("make.question", label: "with Example coach"), driver.find("make.question").label)
+        driver.shot("7 make a plan with your AI")
+        driver.tap("make.myself")
+        XCTAssertTrue(driver.waitFor("make.with_ai", label: "Make it with Example coach instead"))
+        driver.tap("make.with_ai")
+        XCTAssertTrue(driver.waitFor("make.question", label: "Paste it in Example coach"))
+        driver.shot("7 waiting for the plan")
+        try driver.set(.agentPlans)
+        XCTAssertTrue(driver.waitFor("plan.name", label: "Coached plan", timeout: 60))
+        XCTAssertTrue(driver.find("plan.start").exists)
+        driver.shot("7 the plan arrives")
+        driver.tap("make.back")
+        XCTAssertTrue(driver.find("plans.plan.coached_plan").waitForExistence(timeout: 15), "it stays in your plans")
+        driver.app.navigationBars.buttons.firstMatch.tap()
+        driver.openTab("today")
     }
 
     /// CI made two invites already. One that's copied waits with them until it's cancelled, and one that's never sent
@@ -189,15 +217,11 @@ final class FirstWorkoutTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 30), .completed, "\(invites.count) wait, not \(count)", file: file, line: line)
     }
 
-    private func assertNamed(_ row: String) {
-        let named = NSPredicate(format: "identifier == %@ AND label CONTAINS 'Example home'", row)
-        XCTAssertTrue(driver.app.descendants(matching: .any).matching(named).firstMatch.waitForExistence(timeout: 15), row)
+    private var address: XCUIElementQuery {
+        driver.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'localhost'"))
     }
 
-    private func startOver() {
-        driver.tap("account.start_over")
-        XCTAssertTrue(driver.find("account.start_over_confirm").waitForExistence(timeout: 15))
-        driver.shot("14 start the server's copy again?")
-        driver.tap("account.start_over_confirm")
+    private func noAddress(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(address.firstMatch.exists, "the server's address", file: file, line: line)
     }
 }

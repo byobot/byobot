@@ -59,7 +59,7 @@ async fn disconnect_whoop(request: Request) -> Response {
     .await
 }
 
-/// A link to a new sign-in key, to open in a browser within the hour. `{"fresh": true}` also locks everyone out.
+/// A link to a new sign-in key, to open in a browser within the hour. `{"fresh": true}` also signs out everywhere.
 async fn new_key(request: Request) -> Response {
     from_phone(request, |host, caller, sent| {
         let gives = if sent["fresh"] == true { Gives::Fresh } else { Gives::Again };

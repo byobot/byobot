@@ -25,13 +25,24 @@ final class SampleFlowTests: XCTestCase {
                        "as far above the tab bar as the bar is above the bottom: \(start.frame), \(tab), \(driver.app.frame)")
     }
 
-    func testLoggingASetAndFinishingTheSession() {
+    func testLoggingASetAndFinishingTheSession() throws {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
         XCTAssertTrue(driver.find("workout.warmup").waitForExistence(timeout: 15))
         driver.shot("02 overview")
         XCTAssertTrue(driver.app.staticTexts["00"].exists, "the first warmup drill's number")
         XCTAssertTrue(driver.app.staticTexts["01"].exists, "the first exercise's number")
+        for id in ["workout.swap.demo_lower_goblet", "workout.swap.barbell_back_squat"] {
+            let swap = driver.find(id)
+            XCTAssertTrue(swap.waitForExistence(timeout: 5), id)
+            XCTAssertGreaterThanOrEqual(swap.frame.width, 44, id)
+            XCTAssertGreaterThanOrEqual(swap.frame.height, 44, id)
+            let arrows = try Pixels(swap.frame.insetBy(dx: 2, dy: 2)).inkSize
+            XCTAssertGreaterThan(arrows.width, 9, "\(id): \(arrows)")
+            XCTAssertLessThan(arrows.width, 16, "\(id): \(arrows)")
+            XCTAssertGreaterThan(arrows.height, 11, "\(id): \(arrows)")
+            XCTAssertLessThan(arrows.height, 18.5, "\(id): \(arrows)")
+        }
         driver.tap("workout.continue")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"), "the warmup comes first")
         driver.shot("03 warmup")
@@ -588,8 +599,8 @@ final class SampleFlowTests: XCTestCase {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openSettings()
-        driver.tap("settings.gyms")
         XCTAssertTrue(driver.find("gyms.here").waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.find("gyms.here").isSelected)
         driver.shot("12 gyms")
         driver.tap("gyms.gym.example_gym")
         let barbell = driver.find("gym.equipment.barbell")
@@ -630,6 +641,10 @@ final class SampleFlowTests: XCTestCase {
         driver.tap("gym.save")
         XCTAssertTrue(driver.app.staticTexts["Example Hotel"].waitForExistence(timeout: 15))
         driver.shot("18 the new gym in the list")
+        driver.tap("gyms.train.example_gym")
+        XCTAssertTrue(driver.find("gyms.train.example_hotel").waitForExistence(timeout: 15), "the check moved off the new gym")
+        XCTAssertTrue(driver.find("gyms.gym.example_gym").label.contains("Training here"))
+        driver.shot("18 back at the first gym")
 
         driver.tap("gyms.gym.example_hotel")
         waitFor("gym.equipment.belt_squat", selected: true)

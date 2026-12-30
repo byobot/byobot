@@ -12,7 +12,17 @@ Pick a username. A green check means it's yours. Then tell the app what to call 
 
 Then you get your sign-in key. **Save key** puts it in your password manager. Where the app can't do that you copy the key and fill it back in, which shows that you have it. You need it to sign in on a new phone. Nobody can look it up for you.
 
-The last page has what to set up first: the code from your email, your AI, Apple Health and WHOOP. Each is also in Settings.
+The last page has what to set up first: your AI, the code from your email, Apple Health and WHOOP. Each is also in Settings. **Make your plan** goes on to [your first plan](#make-a-plan). **Later** goes to Today.
+
+## Make a plan
+
+**Make your plan** is on Today and on the Plan tab until you have a plan. **New plan** in the list of your plans makes another one the same way.
+
+With [your AI connected](agents.md#through-your-server) the app first asks if you want to make the plan with it. **Make it with Claude** opens Claude with a message ready to send. The button names the AI you use. For an AI that the app can't hand a message to it copies the message for you to paste. Your AI asks what it needs to know and writes the plan. The plan opens in byobot by itself.
+
+To make it yourself tap the days you train. Then tap a workout for each day. The app moves on to the next day by itself. It offers the workouts of the plan you follow and the ones you did lately. Before you have any there are a few simple ones. **Build your own** opens an empty workout to fill with exercises and cardio. The same workout can go on several days. Your AI stays one tap away at the bottom.
+
+The plan then opens on its own page. The pencil beside its name renames it. **Start this plan** starts a first plan today. When you already follow a plan it asks when to start: today, next Monday or for next week alone.
 
 ## Sign in
 
@@ -28,7 +38,7 @@ To try the app before you sign in, tap **Look around**. It opens a sample plan a
 
 **Plan** shows the plan you follow and each day of its week. You do the same week [again and again](how-it-works.md#your-plan) until you change the plan or follow another one. Under it is the body with its sets per week. Tap a workout to change its exercises, sets, reps, effort and rest. There are no weights here because those change from week to week. Tap the days above its name to move it to others.
 
-Tap the plan's name to see all your plans. A plan opens on its own page, where you can change it before you follow it. **Follow** starts it today, next Monday, or for next week alone. After that week you're back on the plan you had.
+Tap the plan's name to see all your plans: the one you follow, the one that comes next and the rest. A plan opens on its own page, where you can change it before you start it. A plan you start for next week alone gives way to the one you had after that week.
 
 **Progress** has a switch for strength and cardio. The line above the title picks how far back to look: 4 weeks, 3 months, 6 months or 1 year. Every number and chart on the page follows it.
 
@@ -38,7 +48,7 @@ Cardio shows the three kinds you do most. A run, a ride or a row is one kind. So
 
 Tap a workout to see what it came to. **Edit** on its page fixes a set.
 
-Settings opens from the gear at the top right of each tab. The card near the top opens your gyms. **Appearance** picks light, dark or auto. Auto follows your phone. **Body map** picks a man's or a woman's figure. **Effort** picks how you rate a set when you log it. **Connections** and **Account** are under them.
+Settings opens from the gear at the top right of each tab. **Gyms** lists your gyms. **Appearance** picks light, dark or auto. Auto follows your phone. **Body map** picks a man's or a woman's figure. **Effort** picks how you rate a set when you log it. **Connections** and **Account** are under them.
 
 ## The overview
 
@@ -94,7 +104,7 @@ A cardio is one exercise in the overview, with its warmup, its work and its cool
 
 Once you're signed in you can log offline. The app syncs over HTTPS when you open it and a few seconds after you log something. It also syncs from time to time in the background. **Sync now** on the Account page in Settings syncs right away.
 
-The app compares a load only with sets at the same gym because the same weight can feel different on different equipment. Your gyms open from the card near the top of Settings. **Train here** picks the one you're at.
+The app compares a load only with sets at the same gym because the same weight can feel different on different equipment. Your gyms are at the top of Settings. Tap the circle beside the one you're at.
 
 Tap a gym to see its equipment. A check marks what it has. Tap a piece to check or uncheck it. A new gym starts with all the equipment byobot knows, so uncheck what yours doesn't have. **Hotel** and **Home** start with a few common items instead. Search for a piece byobot doesn't know and you can add it. **Add equipment** at the end of the list does the same. Swaps that use equipment your gym has are listed first.
 
@@ -106,22 +116,24 @@ When two devices change the same thing at once (or you and your agent do) the ap
 
 ## Your account
 
-The Account page in Settings is about your server and your sign-in key.
+The **Account** row in Settings shows your username and when the app last synced. It opens the Account page.
 
-- **What we call you** is the name the app greets you with. Clear it to go back to your username.
+- **Username** is what you sign in with.
+- **Name** is what the app calls you. Clear it to go back to your username.
 - **Email** is there if your server asks for one. Confirm it with the code the server sends you or change it.
 - **Invite someone** lets the server's admin send an invite. **Send invite** opens the share sheet. They pick their own username. The page lists the invites nobody has used and who joined. **Cancel** ends one.
-- **Rename server** lets the admin name the server. Everyone signed in to it then sees the name in place of its address. The address stays on this page. Save an empty name to go back to it.
+- **Server name** lets the admin name the server. The app then uses the name where it says "your server". Save an empty name to take it away.
 - **New sign-in key** opens a page that gives you another key. Use it if you lost yours. The old key works for 7 more days. If someone else made the new one, sign in with the old key and choose **Keep this key**.
-- **Lock everyone out and start fresh** signs out every phone and agent and gives you a new key. Use it if someone else may have your key or a phone of yours. It asks for your sign-in key first.
-- **Restart the server's copy** replaces your server's copy of your logbook with the phone's. Use it if your server's copy is damaged or something was erased there by mistake. If another phone erased it, sign that phone out first.
+- **Sign out everywhere** signs out every phone and agent and gives you a new key. Use it if someone else may have your key or a phone of yours. It asks for your sign-in key first.
 - **Export logbook** shares your whole logbook as a file. It holds the key that protects your logbook. Keep it private.
 - **Sign out** removes the phone's copy of your logbook and ends the app's access to your server. The app tells you first if some changes haven't reached the server yet.
 - **Delete account** deletes your account and its logbook from your server and this phone for good. You type your username first.
 
-New sign-in key, Lock everyone out, Restart the server's copy and Delete account each ask for Face ID or Touch ID first.
+New sign-in key, Sign out everywhere, Restore from this phone and Delete account each ask for Face ID or Touch ID first.
 
-If something is erased on your server the app asks before it erases the phone's copy too. If you didn't erase it choose **Not now**. Then **Restart the server's copy** brings it back.
+If something is erased on your server the app asks before it erases the phone's copy too. If you didn't erase it choose **Restore from this phone**. Your server then takes the phone's copy of your logbook in place of its own. If another phone erased it, sign that phone out first.
+
+**Restore from this phone** also shows on the Account page if your server's copy is damaged.
 
 A logbook stays with one server. To use another server sign out first.
 
@@ -132,6 +144,7 @@ The phone's backups don't include the app's copy of your logbook. The copy that 
 **Connections** in Settings shows what your account is connected to. Apple Health and the heart rate strap are there too.
 
 - **WHOOP** is there if your server is set up for it. **Connect WHOOP** links your WHOOP account. Your server then imports from WHOOP when you or one of your agents connects and at most once an hour. **Disconnect WHOOP** ends that. What was imported stays in your logbook.
+- **Your AI** shows the AI that reaches your logbook. It has the steps to connect Claude, ChatGPT, Gemini or another one.
 - **Phones and apps** lists every phone and AI app signed in to your account. **Remove** signs one out. A phone you remove gets nothing new but the copy of your logbook on it stays there.
 
 **Privacy policy** at the bottom of Settings opens [byobot's privacy page](privacy.md).

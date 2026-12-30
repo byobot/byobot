@@ -46,14 +46,23 @@ final class AppModel {
     var healthEnabled: Bool { book.health.enabled }
     /// The server you're signed in to.
     private(set) var server: URL?
+    /// The username you're signed in as.
+    private(set) var username: String?
     /// The name your server was given.
     private(set) var givenServerName: String?
-    /// What your server is called: the name it was given, or else its host.
-    var serverName: String { givenServerName ?? server?.host() ?? "your server" }
+    /// What your server is called in a sentence. Its address is only where you need it, to connect an AI.
+    var serverName: String { givenServerName ?? "your server" }
     /// This phone holds your server's logbook, so you can log: true from the first sync after signing in.
     private(set) var hasLogbook = false
     private(set) var syncedAt: String?
-    private(set) var syncProblem: String?
+    /// Why this phone last couldn't sync.
+    private var syncFailure: Error?
+    var syncProblem: String? { syncFailure?.localizedDescription }
+    /// Restoring your server's copy from this phone's logbook would let it sync again.
+    var needsRestore: Bool { (syncFailure as? SyncError)?.mendsFromPhone == true }
+    private(set) var restoring = false
+    /// How far your server is ahead of this phone, waiting for your yes to drop what this phone doesn't have.
+    var serverAhead: JSONValue?
     /// An invite that was opened, for the first screen to take.
     var opened: Invite?
     /// The same, while you're signed in: it waits for your yes to sign out first.
@@ -62,6 +71,13 @@ final class AppModel {
     var joining: Joining?
     /// Your account as your server sees it, read after each sync.
     private(set) var serverAccount: AccountStatus?
+    private var foundAssistant: Assistant?
+    /// The AI that reaches your logbook, which never sees the sample.
+    var assistant: Assistant? { demo ? nil : foundAssistant }
+    var canConnectAssistant: Bool { !demo && server != nil }
+    /// A plan being made, on top of the tabs.
+    var maker: PlanMaker?
+    var tab = AppTab.today
     var syncing: Bool { syncRun != nil }
     /// How much of what this phone holds your server erased, waiting for your yes.
     private(set) var erasing: UInt64?
@@ -121,6 +137,7 @@ final class AppModel {
             }
             #endif
             hasLogbook = try await store?.synced() ?? false
+            username = await store?.prefs.username
             givenServerName = await store?.prefs.serverName
             if Self.demoExists { demoStore = try await Self.open(Self.demoDirectory, origin: origin) }
             demo = demoStore != nil
@@ -143,8 +160,10 @@ final class AppModel {
         await signedIn.forget()
         server = nil
         syncedAt = nil
-        syncProblem = nil
+        syncFailure = nil
         serverAccount = nil
+        username = nil
+        foundAssistant = nil
         givenServerName = nil
         hasLogbook = false
         for key in ["serverAddress", Lookback.key] { UserDefaults.standard.removeObject(forKey: key) }
@@ -336,7 +355,7 @@ final class AppModel {
         try await signedIn.signIn(account)
         server = account.server
         UserDefaults.standard.set(account.server.address == Hosted.server ? "" : account.server.address, forKey: "serverAddress")
-        syncProblem = nil
+        syncFailure = nil
         await sync()
     }
 
@@ -360,10 +379,13 @@ final class AppModel {
         await signedIn.signOut()
         server = nil
         syncedAt = nil
-        syncProblem = nil
+        syncFailure = nil
         serverAccount = nil
+        username = nil
+        foundAssistant = nil
         givenServerName = nil
         forgetErases()
+        serverAhead = nil
         do {
             if let dir = Self.url(Self.directory) { try FileManager.default.removeItem(at: dir) }
             store = try await Self.open(Self.directory, origin: origin)
@@ -399,7 +421,7 @@ final class AppModel {
     private func syncOnce() async {
         guard let store, let account = await signedIn.account else { return }
         if let home = await store.prefs.server, home != account.server {
-            syncProblem = "This phone's logbook belongs to \(home.address). Sign in there, or sign out first."
+            syncFailure = SyncError.otherServer(home.address)
             await signedIn.signOut()
             server = nil
             return
@@ -410,15 +432,15 @@ final class AppModel {
             try await store.settle(on: account.server)
             forgetErases()
             syncedAt = Timestamp.string(Date())
-            syncProblem = nil
+            syncFailure = nil
             await readAccount()
         } catch let question as EraseQuestion {
             asksToErase = asksToErase || erasing != question.records
             erasing = question.records
             if mayErase == agreed { mayErase = 0 }
-            syncProblem = nil
+            syncFailure = nil
         } catch {
-            if !Task.isCancelled { syncProblem = error.localizedDescription }
+            if !Task.isCancelled { syncFailure = error }
         }
         hasLogbook = (try? await store.synced()) ?? false
         server = await signedIn.account?.server
@@ -457,15 +479,16 @@ final class AppModel {
     func readAccount() async {
         serverAccount = try? await withServer { try await $0.account() }
         guard let serverAccount else { return }
+        username = serverAccount.account
         givenServerName = serverAccount.serverName
         do {
-            try await store?.nameServer(givenServerName)
+            try await store?.keep(username: username, serverName: givenServerName)
         } catch {
             message = error.localizedDescription
         }
     }
 
-    /// As your server's admin, name it. An empty name leaves it known by its address.
+    /// As your server's admin, name it. An empty name takes it away.
     func renameServer(_ name: String) async {
         do {
             try await withServer { try await $0.rename(name) }
@@ -504,7 +527,7 @@ final class AppModel {
         do {
             return try await withServer { try await $0.connectWhoop() }
         } catch {
-            syncProblem = error.localizedDescription
+            syncFailure = error
             return nil
         }
     }
@@ -519,21 +542,29 @@ final class AppModel {
         }
     }
 
-    /// Have your server drop its copy of the logbook and take this phone's. When it has changes this phone doesn't it
-    /// answers how far they go, to give as `leaving` once they may be dropped.
-    func startServerOver(leaving: JSONValue? = nil) async -> JSONValue? {
-        await writing?.value
-        guard let store else { return nil }
-        do {
-            let ahead = try await withServer { try await store.startOver(on: $0, leaving: leaving) }
-            if ahead == nil {
+    /// Once it's surely you, have your server drop its copy of the logbook and take this phone's. When it has changes this
+    /// phone doesn't, `serverAhead` asks about them first, to give as `leaving` once they may be dropped.
+    func restoreServer(leaving: JSONValue? = nil) {
+        guard !restoring else { return }
+        restoring = true
+        Task {
+            defer { restoring = false }
+            do {
+                try await Owner.present(to: "Replace your server's copy of your logbook")
+            } catch {
+                message = Owner.problem(error)
+                return
+            }
+            await writing?.value
+            guard let store else { return }
+            do {
+                serverAhead = try await withServer { try await store.startOver(on: $0, leaving: leaving) }
+                guard serverAhead == nil else { return }
                 forgetErases()
                 await sync()
+            } catch {
+                message = error.localizedDescription
             }
-            return ahead
-        } catch {
-            message = error.localizedDescription
-            return nil
         }
     }
 
@@ -554,6 +585,12 @@ final class AppModel {
         try await withServer { try await $0.apps() }
     }
 
+    /// See which AI reaches your logbook.
+    func readAssistant() async {
+        guard canConnectAssistant, let apps = try? await connectedApps() else { return }
+        foundAssistant = Assistant(of: apps)
+    }
+
     func remove(_ app: ConnectedApp) async throws {
         try await withServer { try await $0.remove(app: app.id) }
     }
@@ -564,9 +601,9 @@ final class AppModel {
         await signOut()
     }
 
-    /// While a workout is on screen, take in what your agent changed in it every few seconds, until cancelled. Each
-    /// sync runs on its own, so cancelling this never cuts one short.
-    func followWorkout() async {
+    /// Take in what your agent does every few seconds, as in the workout you're in, until cancelled. Each sync runs on its
+    /// own, so cancelling this never cuts one short.
+    func followAgent() async {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, server != nil else { continue }
@@ -877,10 +914,17 @@ final class AppModel {
         }
     }
 
-    /// Make a plan, followed from today when you follow no other; its id.
-    func addPlan(_ name: String) async -> String? {
+    func makePlan() { maker = PlanMaker(self) }
+
+    /// What a day of a new plan can have.
+    func choices() async -> [PlanWorkout] {
+        (try? await core?.choices(in: book)) ?? []
+    }
+
+    /// Keep a new plan, not followed yet; its id.
+    func addPlan(_ plan: PlanPayload) async -> String? {
         let id = Box()
-        await write { core, _ in id.value = try await core.addPlan(name: name) }.value
+        await write { core, _ in id.value = try await core.addPlan(plan) }.value
         return id.value
     }
 
@@ -902,10 +946,10 @@ final class AppModel {
     }
 
     /// Stop following a plan and take it out, with Undo.
-    func remove(_ plan: Plan) {
+    func remove(_ plan: Plan, undoable: Bool = true) {
         write { [weak self] core, book in
             let events = try await core.remove(plan, in: book)
-            await self?.offerUndo("\(plan.payload.name) deleted", events)
+            if undoable { await self?.offerUndo("\(plan.payload.name) deleted", events) }
         }
     }
 

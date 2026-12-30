@@ -29,6 +29,7 @@ enum Trail {
     static let arrived = 268..<269
     static let codeOut = 269..<276
     static let code = 276..<277
+    static let waiting = 277..<278
 
     /// Where a name is typed: the turtle looks up at the question, follows the letters and nods.
     struct Stop {
@@ -165,14 +166,18 @@ enum Screens {
 /// A page's question, in the turtle's voice.
 struct Question: View {
     let text: String
+    let id: AccessibilityId
 
-    init(_ text: String) { self.text = text }
+    init(_ text: String, id: AccessibilityId = .joinQuestion) {
+        self.text = text
+        self.id = id
+    }
 
     var body: some View {
         EdgeText(text, .style(Screens.small ? .title1 : .largeTitle))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-            .identifier(.joinQuestion)
+            .identifier(id)
     }
 }
 

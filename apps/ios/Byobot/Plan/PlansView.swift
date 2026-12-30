@@ -12,35 +12,35 @@ struct PlansView: View {
     }
 }
 
-/// The plan you follow, then the rest, and one to add.
+/// The plan you follow, the one after it and the rest, and one to make.
 struct PlansList: View {
     @Environment(AppModel.self) var model
     let open: (String) -> Void
-    @State private var naming = false
 
     var body: some View {
-        let following = model.book.following(on: LocalDate.today())
-        let others = model.book.plans.filter { $0.id != following?.plan.id }
+        let today = LocalDate.today()
+        let following = model.book.following(on: today), next = model.book.next(after: today)
+        let others = model.book.plans.filter { $0.id != following?.plan.id && $0.id != next?.plan.id }
         if let following {
             SectionLabel("Following")
             Card(padding: 0) { row(following.plan, following.period()) }
-            SectionLabel("Your plans")
         }
-        Card(padding: 0) {
-            ForEach(others) { plan in
-                row(plan, model.book.lastFollowed(plan.id)?.period())
-                RowDivider().padding(.horizontal, 18)
-            }
-            AddRow(title: "Plan") { naming = true }
-                .padding(.horizontal, Space.m)
-                .accessibilityLabel("Add plan")
-                .identifier(.plansAdd)
+        if let next, next.plan.id != following?.plan.id {
+            SectionLabel("Next")
+            Card(padding: 0) { row(next.plan, next.period()) }
         }
-        .nameAlert("New plan", isPresented: $naming, action: "Create") { name in
-            Task {
-                if let id = await model.addPlan(name) { open(id) }
+        if !others.isEmpty {
+            if following != nil { SectionLabel("Your plans") }
+            Card(padding: 0) {
+                ForEach(others) { plan in
+                    if plan.id != others[0].id { RowDivider().padding(.horizontal, 18) }
+                    row(plan, model.book.lastFollowed(plan.id)?.period())
+                }
             }
         }
+        Button { model.makePlan() } label: { Label("New plan", systemImage: "plus") }
+            .buttonStyle(.secondary)
+            .identifier(.plansNew)
     }
 
     private func row(_ plan: Plan, _ period: String?) -> some View {
@@ -66,14 +66,16 @@ struct PlansList: View {
     }
 }
 
-/// One plan: its week, what you can do with it, and following it.
+/// One plan: its week, what you can do with it, and starting it.
 struct PlanView: View {
     @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let id: String
+    /// It was just made, and isn't among your plans on screen yet.
+    var maker: PlanMaker?
     let open: (PlanPlace) -> Void
     @State private var renaming = false
-    @State private var following = false
+    @State private var starting = false
 
     var body: some View {
         if let plan = model.book.plan(id) {
@@ -81,8 +83,10 @@ struct PlanView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.m) {
                     VStack(alignment: .leading, spacing: 0) {
-                        if let last { Text(last.period()).label().foregroundStyle(Style.accent) }
-                        ScreenTitle(plan.payload.name).identifier(.planName)
+                        if let over = maker?.author.map({ "From \($0)" }) ?? last?.period() {
+                            Text(over).label().foregroundStyle(Style.accent)
+                        }
+                        NamedTitle(name: plan.payload.name, id: .planName) { renaming = true }
                         PlanSize(plan: plan)
                     }
                     PlanWeek(plan: plan, open: open)
@@ -96,16 +100,18 @@ struct PlanView: View {
             .toolbar { menu(plan) }
             .safeAreaInset(edge: .bottom) {
                 if !followed(last) {
-                    BottomAction(aboveTabBar: true) {
-                        Button("Follow") { following = true }.buttonStyle(.primary).identifier(.planFollow)
+                    BottomAction(aboveTabBar: maker == nil) {
+                        Button("Start this plan") { start(plan) }.buttonStyle(.primary).identifier(.planStart)
                     }
+                } else if let maker {
+                    BottomAction { Button("Go to Today") { maker.leave(to: .today) }.buttonStyle(.primary).identifier(.planStart) }
                 }
             }
             .nameAlert("Rename plan", isPresented: $renaming, name: plan.payload.name, action: "Save") { name in
                 model.change(plan) { $0.name = name }
             }
-            .sheet(isPresented: $following) {
-                FollowSheet(plan: plan)
+            .sheet(isPresented: $starting) {
+                StartSheet(plan: plan) { today in maker?.leave(to: today ? .today : nil) }
             }
         } else {
             ContentUnavailableView("Not one of your plans any more", systemImage: "list.bullet.rectangle")
@@ -119,14 +125,26 @@ struct PlanView: View {
         return last.from <= LocalDate.today() && last.until == nil
     }
 
+    /// With no other plan to end there's nothing to ask.
+    private func start(_ plan: Plan) {
+        let today = LocalDate.today()
+        guard model.book.following(on: today) == nil else {
+            starting = true
+            return
+        }
+        model.follow(plan, from: today)
+        maker?.leave(to: .today)
+    }
+
     private func menu(_ plan: Plan) -> some View {
         Menu {
-            Button("Rename", systemImage: "pencil") { renaming = true }.identifier(.planRename)
-            Button("Duplicate", systemImage: "plus.square.on.square") {
-                Task { await model.duplicate(plan, name: "\(plan.payload.name) copy") }
-                dismiss()
+            if maker == nil {
+                Button("Duplicate", systemImage: "plus.square.on.square") {
+                    Task { await model.duplicate(plan, name: "\(plan.payload.name) copy") }
+                    dismiss()
+                }
+                .identifier(.planDuplicate)
             }
-            .identifier(.planDuplicate)
             Toggle("Raise weights", systemImage: "arrow.up", isOn: Binding {
                 plan.raisesWeights
             } set: { raise in
@@ -146,29 +164,33 @@ struct PlanView: View {
     }
 }
 
-/// When to start following a plan: today, next Monday, or for next week alone.
-private struct FollowSheet: View {
+/// When a plan starts, in place of the one you follow: today, next Monday, or for next week alone.
+private struct StartSheet: View {
     private enum Start: Hashable { case today, monday, week }
 
     @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let plan: Plan
-    @State private var start = Start.today
+    /// Told whether it starts today.
+    let started: (Bool) -> Void
+    @State private var start = Start.monday
 
     var body: some View {
         let next = LocalDate.week(containing: LocalDate.date(LocalDate.adding(days: 7)) ?? Date())
         VStack(alignment: .leading, spacing: Space.m) {
-            Text("Follow \(plan.payload.name)").font(.title3.bold()).foregroundStyle(Style.text)
-                .fixedSize(horizontal: false, vertical: true)
+            Text("When does it start?").font(.title3.bold()).foregroundStyle(Style.text)
                 .padding(.bottom, Space.xs)
-            choice(.today, "From today", "", .followToday)
-            choice(.monday, "From Monday", PastDay.short(next[0]), .followMonday)
-            if model.book.following(on: LocalDate.today()) != nil {
-                choice(.week, "Just next week", LocalDate.range(next[0], next[6]), .followWeek)
+            choice(.today, "Today", "", .followToday)
+            choice(.monday, "Monday", PastDay.short(next[0]), .followMonday)
+            choice(.week, "Just next week", LocalDate.range(next[0], next[6]), .followWeek)
+            if let other = model.book.following(on: LocalDate.today())?.plan, other.id != plan.id {
+                Text(whatHappens(to: other.payload.name, next)).font(.subheadline).foregroundStyle(Style.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Button("Follow") {
+            Button("Start this plan") {
                 model.follow(plan, from: start == .today ? LocalDate.today() : next[0], until: start == .week ? next[6] : nil)
                 dismiss()
+                started(start == .today)
             }
             .buttonStyle(.primary)
             .padding(.top, Space.s)
@@ -177,6 +199,16 @@ private struct FollowSheet: View {
         .padding(.horizontal, Space.page)
         .fittedSheet()
         .byobotStyle()
+    }
+
+    private func whatHappens(to other: String, _ next: [String]) -> String {
+        switch start {
+        case .today: return "\(other) stays in your plans."
+        case .monday: return "\(other) runs until Sunday and stays in your plans."
+        case .week:
+            let after = LocalDate.adding(days: 1, to: LocalDate.date(next[6]) ?? Date())
+            return "\(other) comes back \(PastDay.short(after))."
+        }
     }
 
     private func choice(_ value: Start, _ title: String, _ dates: String, _ id: AccessibilityId) -> some View {
