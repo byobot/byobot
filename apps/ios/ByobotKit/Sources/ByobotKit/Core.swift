@@ -12,6 +12,8 @@ public struct Prefs: Codable, Equatable, Sendable {
     public var drafts: Set<String>?
     /// The server this logbook syncs with, from its first sync on. It never goes to another.
     public var server: URL?
+    /// Your username on it.
+    public var username: String?
     /// What that server is called, if it was given a name.
     public var serverName: String?
 
@@ -700,10 +702,10 @@ public actor Core {
         try savePrefs()
     }
 
-    /// Keep what the server is called, to show it before the next sync.
-    public func nameServer(_ name: String?) throws {
-        guard prefs.serverName != name else { return }
-        prefs.serverName = name
+    /// Keep who you are on the server and what it's called, to show before the next sync.
+    public func keep(username: String?, serverName: String?) throws {
+        guard (prefs.username, prefs.serverName) != (username, serverName) else { return }
+        (prefs.username, prefs.serverName) = (username, serverName)
         try savePrefs()
     }
 

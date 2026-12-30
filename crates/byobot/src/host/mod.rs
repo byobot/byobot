@@ -389,7 +389,7 @@ pub fn name_server(home: &Home, name: &str) -> Result<Value, Error> {
     set_name(&host_db(home)?, name)
 }
 
-/// An empty name leaves the server known by its address.
+/// An empty name takes the server's away.
 fn set_name(db: &Accounts, name: &str) -> Result<Value, Error> {
     let name = plain_text(name, NAME + 1);
     if name.chars().count() > NAME {

@@ -143,7 +143,8 @@ jobs:
           for invite in GUEST LATER; do
             echo "TEST_RUNNER_BYOBOT_INVITE_$invite=https://localhost:8443/invite/$(env -u BYOBOT_PROFILE byobot account invite | jq -r '.link | split("/") | last')" >> "$GITHUB_ENV"
           done
-          # Someone whose other phone erases their gym once this one holds it, and who then deletes their account.
+          # Someone whose server's copy breaks once their phone holds their gym. The phone restores it, their other phone
+          # erases the gym, the phone puts it back and the other erases it again. Then they delete their account.
           leaver() { byobot --profile leaver "$@"; }
           laptop() { byobot --profile laptop "$@"; }
           export -f leaver
@@ -160,7 +161,17 @@ jobs:
           export LEAVER
           nohup bash -c '. apps/ios/ByobotUITests/account.sh
             until leaver app list | jq -e ".apps | any(.access == \"sync\" and .used_at != null)"; do sleep 1; done
+            AGENT=$(connect leaver "$LEAVER")
+            restored() {
+              until [ "$(grep -c "started a logbook over from a phone" target/host.log)" = "$1" ] &&
+                agent list "{\"kind\": \"location\"}" | jq -e ".items | length == 1"; do sleep 1; done
+              sleep 5
+            }
             sleep 5
+            for file in "$BYOBOT_HOME"/profiles/leaver/locked-*.db; do printf "%4096s" > "$file"; done
+            restored 1
+            push leaver "$LEAVER" target/erased.jsonl
+            restored 2
             push leaver "$LEAVER" target/erased.jsonl' > target/leaver.log 2>&1 &
           AGENT=$(connect example "$key")
           echo "::add-mask::$AGENT"
@@ -272,9 +283,8 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw Info.plist)" = io.github.byobot.app
           plutil -extract NSHealthShareUsageDescription raw Info.plist
           plutil -extract NSHealthUpdateUsageDescription raw Info.plist
-      - name: The server started its copy over from the phone, has all of it, let the guest join, and deleted the other
+      - name: The server has all of it, let the guest join, and deleted the one who left
         run: |
-          grep -q "started a logbook over from a phone" target/host.log
           byobot app list | jq -e '.apps | length == 1 and .[0].access == "sync"'
           . apps/ios/ByobotUITests/account.sh
           AGENT=$(connect example "$TEST_RUNNER_BYOBOT_KEY")
