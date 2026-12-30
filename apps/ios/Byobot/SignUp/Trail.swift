@@ -124,8 +124,12 @@ struct TakeView: View {
             .clipped()
             .accessibilityHidden(true)
             .task(id: reel) {
+                shown = nil
                 skies.images = [:]
-                shown = await Reel.read(reel)
+                let next = await Reel.read(reel)
+                guard !Task.isCancelled else { return }
+                skies.images = [:]
+                shown = next
             }
     }
 
@@ -134,7 +138,7 @@ struct TakeView: View {
         let frame = reel.frame(at: TimeInterval(index) * Take.tick)
         let rows = Int((sky / cell).rounded())
         return VStack(spacing: 0) {
-            if sky > 0, let skyImage = skies.image(frame: index, rows: rows, of: frame) {
+            if sky > 0, let skyImage = skies.image(reel: self.reel, frame: index, rows: rows, of: frame) {
                 Image(decorative: skyImage, scale: 1).interpolation(.none).resizable()
                     .frame(width: CGFloat(frame.width) * cell, height: sky)
             }
@@ -165,7 +169,7 @@ struct TakeView: View {
                 bytes[i + 3] = 255
             }
         }
-        let space = CGColorSpaceCreateDeviceRGB()
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         return bytes.withUnsafeMutableBytes { raw in
             guard let ctx = CGContext(data: raw.baseAddress, width: width, height: rows, bitsPerComponent: 8,
                                       bytesPerRow: width * 4, space: space,
@@ -190,7 +194,7 @@ struct TakeView: View {
         let width = frame.width
         let height = frame.height
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        let space = CGColorSpaceCreateDeviceRGB()
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let drew = bytes.withUnsafeMutableBytes { raw -> Bool in
             guard let ctx = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: width * 4, space: space,
@@ -239,6 +243,7 @@ struct TrailPage<Content: View, Buttons: View>: View {
 }
 
 private struct SkyKey: Hashable {
+    let reel: String
     let frame: Int
     let rows: Int
 }
@@ -247,8 +252,8 @@ private struct SkyKey: Hashable {
 private final class SkyCache {
     var images: [SkyKey: CGImage] = [:]
 
-    func image(frame index: Int, rows: Int, of frame: CGImage) -> CGImage? {
-        let key = SkyKey(frame: index, rows: rows)
+    func image(reel: String, frame index: Int, rows: Int, of frame: CGImage) -> CGImage? {
+        let key = SkyKey(reel: reel, frame: index, rows: rows)
         if let hit = images[key] { return hit }
         let made = TakeView.skyImage(above: frame, rows: rows)
         images[key] = made
