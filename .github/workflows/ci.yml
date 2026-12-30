@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   workflow_dispatch:
 
 # A new push to a pull request cancels its older run; every other run goes ahead.
@@ -88,7 +89,7 @@ jobs:
 
   states:
     name: Sync model, every state
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -103,8 +104,8 @@ jobs:
       - name: Whether the model changed
         id: changed
         env:
-          BASE: ${{ github.base_ref }}
-        run: git diff --quiet "origin/$BASE..." -- sync.qnt ../.github/workflows/ci.yml ../.github/actions/quint || echo "model=true" >> "$GITHUB_OUTPUT"
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+        run: git diff --quiet "$BASE..." -- sync.qnt ../.github/workflows/ci.yml ../.github/actions/quint || echo "model=true" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/quint
         if: steps.changed.outputs.model
       - name: The rules hold in every state of the small model
