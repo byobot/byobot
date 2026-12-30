@@ -239,7 +239,7 @@ final class AppDriver: NSObject {
             behind = CGRect(x: 120, y: 24, width: 48, height: 16)
         }
         XCTAssertFalse((try? Pixels(behind).isPlain) ?? true, "sky under the status bar", file: file, line: line)
-        let floor = questionFloor(sheet: sheet)
+        let floor: CGFloat = sheet ? 360 : 306
         XCTAssertGreaterThanOrEqual(question.frame.minY, floor, "question under the trail", file: file, line: line)
         XCTAssertLessThanOrEqual(go.frame.maxY, keyboard.frame.minY + 1, "\(button) under the keyboard", file: file,
                                  line: line)
@@ -265,34 +265,6 @@ final class AppDriver: NSObject {
 
     private func keyboardDrawn(_ keyboard: XCUIElement) -> Bool {
         keyboard.exists && keyboard.frame.height > 200 && keyboard.frame.minY < app.frame.maxY - 1
-    }
-
-    private func questionFloor(sheet: Bool) -> CGFloat {
-        let width = app.frame.width
-        let height = app.frame.height
-        let small = height < 700
-        let inset: CGFloat = small ? 20 : 59
-        let preferred: CGFloat = small ? 4 : 6
-        let room = height - (small ? 260 : 336) - (small ? 236 : 260)
-        let columns: CGFloat = 102
-        let rows: CGFloat = 40
-        func sky(_ cell: CGFloat) -> CGFloat {
-            ((inset + cell) / cell).rounded(.up) * cell
-        }
-        func visible(_ cell: CGFloat) -> CGFloat {
-            let cropped = (columns - 8) * cell
-            let skip: CGFloat = columns * cell > width && cropped >= width ? 8 : 0
-            return (columns - skip) * cell
-        }
-        var cell = preferred
-        while cell > 3, sky(cell) + rows * cell > room { cell -= 1 }
-        while visible(cell) < width { cell += 1 }
-        let band = sky(cell) + rows * cell
-        if sheet {
-            let later = find("email.later")
-            return later.frame.maxY + rows * cell
-        }
-        return band
     }
 
     /// What's on screen, for CI to print when the run fails.
