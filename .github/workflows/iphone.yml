@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   # Only a run on main saves the build cache that every Mac run starts from, and most of those are skipped.
   schedule:
     - cron: "17 7 * * 3"
@@ -26,9 +27,10 @@ permissions:
   contents: read
 
 jobs:
-  # Linux decides whether a Mac is needed, so a pull request that changes nothing the app or its server is built from
-  # never waits for one. Nor does main when those exact files already passed on a Mac, as a merged pull request's did.
-  # Every other run uses a Mac, and so does any doubt.
+  # Linux decides whether a Mac is needed, so a pull request or merge group that changes nothing the app or its server
+  # is built from never waits for one. When the target branch enforces a merge queue, pull requests defer the Mac run
+  # to merge_group so queued pull requests are tested together once. Nor does main when those exact files already passed
+  # on a Mac. Every other run uses a Mac, and so does any doubt.
   mac_needed:
     name: Whether a Mac must test the app
     runs-on: ubuntu-latest
@@ -39,6 +41,7 @@ jobs:
     outputs:
       mac: ${{ steps.decide.outputs.mac }}
       app: ${{ steps.decide.outputs.app }}
+      runner: ${{ steps.decide.outputs.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,19 +51,33 @@ jobs:
         id: decide
         env:
           BASE: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
+          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          USE_SELF_HOSTED: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         run: |
           paths=(apps/ios crates schema library brand xtask Cargo.toml Cargo.lock rust-toolchain.toml .cargo
             .github/workflows/iphone.yml)
           unchanged() { git diff --quiet "origin/$BASE..." -- "${paths[@]}"; }
+          group_unchanged() { [ -n "$BASE_SHA" ] && git diff --quiet "$BASE_SHA..HEAD" -- "${paths[@]}"; }
+          queued() {
+            [ -n "$BASE" ] && gh api "repos/$GITHUB_REPOSITORY/rules/branches/$BASE" \
+              --jq 'any(.[]; .type == "merge_queue")' | grep -qx true
+          }
           app=$(git ls-tree HEAD "${paths[@]}" | git hash-object --stdin)
           echo "app=$app" >> "$GITHUB_OUTPUT"
+          runner=xcode-27
+          if [ -n "$MAC_RUNNER" ] && [ "$USE_SELF_HOSTED" = true ]; then
+            runner=$MAC_RUNNER
+          fi
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
           passed() {
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=iphone-passed-$app" --jq .total_count |
               grep -qx '[1-9][0-9]*'
           }
           case $GITHUB_EVENT_NAME in
-            pull_request) unchanged ;;
+            pull_request) unchanged || queued ;;
+            merge_group) group_unchanged || passed ;;
             push) passed ;;
             *) false ;;
           esac || echo "mac=true" >> "$GITHUB_OUTPUT"
@@ -73,14 +90,13 @@ jobs:
     name: iPhone app tests${{ inputs.copies > 1 && format(' ({0})', matrix.copy) || '' }}
     needs: mac_needed
     if: needs.mac_needed.outputs.mac == 'true'
-    runs-on: xcode-27
+    runs-on: ${{ needs.mac_needed.outputs.runner }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         copy: ${{ fromJSON(inputs.copies == '5' && '[1, 2, 3, 4, 5]' || inputs.copies == '3' && '[1, 2, 3]' || '[1]') }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       BYOBOT_HOME: ${{ github.workspace }}/target/server
       BYOBOT_PROFILE: example
       BYOBOT_CREDENTIALS: file
@@ -88,6 +104,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Runner environment
+        run: |
+          for dir in /opt/homebrew/bin /usr/local/bin; do
+            [ -d "$dir" ] && echo "$dir" >> "$GITHUB_PATH"
+          done
+          if [ -d /Applications/Xcode_27.2.app/Contents/Developer ]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          if [ "${{ runner.environment }}" = self-hosted ]; then
+            echo "CARGO_TARGET_DIR=${RUNNER_WORKSPACE:-${GITHUB_WORKSPACE%/*}}/cargo-target" >> "$GITHUB_ENV"
+          fi
       - name: Rust, with the toolchain and targets in rust-toolchain.toml
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
@@ -95,23 +122,31 @@ jobs:
           rustup toolchain install
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.environment != 'self-hosted'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Versions
         run: xcodebuild -version && swift --version && cargo --version
       - name: Tools
-        run: brew install xcodegen caddy
+        run: |
+          missing=()
+          for tool in xcodegen caddy jq; do
+            command -v "$tool" > /dev/null || missing+=("$tool")
+          done
+          [ "${#missing[@]}" -eq 0 ] || HOMEBREW_NO_AUTO_UPDATE=1 brew install "${missing[@]}"
       # As the scheme's pre-action builds it, so Xcode finds it built.
       - name: The core for the app
-        run: env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" cargo xtask ios
+        run: env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" ${CARGO_TARGET_DIR:+"CARGO_TARGET_DIR=$CARGO_TARGET_DIR"} cargo xtask ios
       - name: ByobotKit tests (against the shared fixtures)
         working-directory: apps/ios/ByobotKit
         run: swift test -Xswiftc -warnings-as-errors
       - name: The server, with a plan for every day
         run: |
+          mkdir -p target
           cargo build --locked -p byobot
-          echo "$PWD/target/debug" >> "$GITHUB_PATH"
-          export PATH="$PWD/target/debug:$PATH"
+          bin="${CARGO_TARGET_DIR:-$PWD/target}/debug"
+          echo "$bin" >> "$GITHUB_PATH"
+          export PATH="$bin:$PATH"
           byobot init
           plan=$(byobot log plan '{"name": "Example plan", "workouts": [{"id": "squats", "name": "Squat day",
             "days": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], "blocks": [{"id": "b1",
@@ -128,13 +163,17 @@ jobs:
           echo '{"client_id": "example-client", "client_secret": "example-secret", "access_token": "a1",
             "refresh_token": "r1", "expires_at": 32503680000}' > "$saved/whoop.json"
           nohup python3 apps/ios/ByobotUITests/postbox.py 8025 "$PWD/target/mail.txt" > target/postbox.log 2>&1 &
+          echo $! >> "$RUNNER_TEMP/pids"
           echo "TEST_RUNNER_BYOBOT_MAIL=$PWD/target/mail.txt" >> "$GITHUB_ENV"
           BYOBOT_MAIL_SERVER=127.0.0.1:8025 BYOBOT_MAIL_USERNAME=example BYOBOT_MAIL_PASSWORD=example-password \
             BYOBOT_MAIL_FROM=hello@byobot.example.com BYOBOT_NOTICE_LOCK=$(byobot server notice_key | jq -r .notice_lock) \
             BYOBOT_WHOOP_CLIENT_ID=example-client BYOBOT_WHOOP_CLIENT_SECRET=example-secret ALL_PROXY=http://127.0.0.1:9 \
             nohup byobot host --url https://localhost:8443 > target/host.log 2>&1 &
-          caddy start --config apps/ios/ByobotUITests/Caddyfile
+          echo $! >> "$RUNNER_TEMP/pids"
+          nohup caddy run --config apps/ios/ByobotUITests/Caddyfile > target/caddy.log 2>&1 &
+          echo $! >> "$RUNNER_TEMP/pids"
           until curl -fsS -o /dev/null http://127.0.0.1:8765/; do sleep 1; done
+          until curl -kfsS -o /dev/null https://localhost:8443/; do sleep 1; done
           . apps/ios/ByobotUITests/account.sh
           key=$(join "$(byobot account invite | jq -r .link)")
           echo "::add-mask::$key"
@@ -173,6 +212,7 @@ jobs:
             push leaver "$LEAVER" target/erased.jsonl
             restored 2
             push leaver "$LEAVER" target/erased.jsonl' > target/leaver.log 2>&1 &
+          echo $! >> "$RUNNER_TEMP/pids"
           AGENT=$(connect example "$key")
           echo "::add-mask::$AGENT"
           export AGENT
@@ -185,14 +225,25 @@ jobs:
             agent workout_change "{\"id\": \"e1\", \"rounds\": 2, \"reason\": \"Go lighter today\",
               \"targets\": {\"reps\": {\"value\": 3}, \"load\": {\"value\": 50, \"unit\": \"kg\"}}}"' \
             > target/agent.log 2>&1 &
+          echo $! >> "$RUNNER_TEMP/pids"
       - name: The simulator's iPhone
         run: |
           # The SDK's own iOS: macOS can swap an older one's disk image out from under a running simulator.
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          runtime=$(xcrun simctl list runtimes ios --json \
-            | jq -r --arg v "$sdk" '[.runtimes[] | select(.isAvailable and .version == $v and (.buildversion | test("[a-z]$") | not))][0].identifier')
-          udid=$(xcrun simctl list devices available --json \
-            | jq -r --arg r "$runtime" '[.devices[$r][]? | select(.name | startswith("iPhone"))][0].udid')
+          runtimes=$(xcrun simctl list runtimes ios --json)
+          runtime=$(jq -r --arg v "$sdk" \
+            '([.runtimes[] | select(.isAvailable and .version == $v and (.buildversion | test("[a-z]$") | not))][0]
+              // [.runtimes[] | select(.isAvailable and .version == $v)][0]
+              // [.runtimes[] | select(.isAvailable)][-1]).identifier // empty' <<<"$runtimes")
+          test -n "$runtime"
+          device_type=$(xcrun simctl list devices available --json \
+            | jq -r --arg r "$runtime" '[.devices[$r][]? | select(.name | startswith("iPhone"))][0].deviceTypeIdentifier // empty')
+          if [ -z "$device_type" ]; then
+            device_type=$(jq -r --arg r "$runtime" \
+              '[.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.name | startswith("iPhone"))][-1].identifier // empty' <<<"$runtimes")
+          fi
+          test -n "$device_type"
+          udid=$(xcrun simctl create "byobot-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.copy }}" "$device_type" "$runtime")
           echo "SIMULATOR=$udid" >> "$GITHUB_ENV"
       - name: Generate the Xcode project
         working-directory: apps/ios
@@ -201,9 +252,10 @@ jobs:
       - name: The app as it's archived, with no warnings
         working-directory: apps/ios
         shell: bash
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
         run: |
+          if [ -d /Applications/Xcode_27.3.app/Contents/Developer ]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer
+          fi
           xcodebuild archive -project Byobot.xcodeproj -scheme Byobot -destination generic/platform=iOS \
             -derivedDataPath "$RUNNER_TEMP/archive" -archivePath "$RUNNER_TEMP/Byobot" CODE_SIGNING_ALLOWED=NO |
             tee "$RUNNER_TEMP/archive.log"
@@ -263,6 +315,7 @@ jobs:
                 *) continue ;;
               esac && echo done > target/setting.txt
             done' > target/setting.log 2>&1 &
+          echo $! >> "$RUNNER_TEMP/pids"
           # A simulator that just started keeps every core busy for minutes, and the app stalls if the tests start then.
           until sysctl -n vm.loadavg | awk '{exit $2 > 20}'; do sleep 5; done
       - name: Use the app on the simulator
@@ -323,6 +376,18 @@ jobs:
         with:
           name: iphone-passed-${{ needs.mac_needed.outputs.app }}
           path: ${{ runner.temp }}/passed
+      - name: Clean up the server and simulator
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/pids" ]; then
+            while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$RUNNER_TEMP/pids"
+            sleep 1
+            while read -r pid; do kill -9 "$pid" 2>/dev/null || true; done < "$RUNNER_TEMP/pids"
+          fi
+          if [ -n "${SIMULATOR:-}" ]; then
+            xcrun simctl shutdown "$SIMULATOR" || true
+            xcrun simctl delete "$SIMULATOR" || true
+          fi
 
   # The check the merge rules require. GitHub counts a skipped job as a pass, so this one always runs: it passes when no
   # Mac is needed, and otherwise only when every Mac run passed.
