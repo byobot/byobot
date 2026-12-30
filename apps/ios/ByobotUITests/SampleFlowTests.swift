@@ -25,13 +25,24 @@ final class SampleFlowTests: XCTestCase {
                        "as far above the tab bar as the bar is above the bottom: \(start.frame), \(tab), \(driver.app.frame)")
     }
 
-    func testLoggingASetAndFinishingTheSession() {
+    func testLoggingASetAndFinishingTheSession() throws {
         driver.launch("sample")
         driver.tap("today.start", timeout: 30)
         XCTAssertTrue(driver.find("workout.warmup").waitForExistence(timeout: 15))
         driver.shot("02 overview")
         XCTAssertTrue(driver.app.staticTexts["00"].exists, "the first warmup drill's number")
         XCTAssertTrue(driver.app.staticTexts["01"].exists, "the first exercise's number")
+        for id in ["workout.swap.demo_lower_goblet", "workout.swap.barbell_back_squat"] {
+            let swap = driver.find(id)
+            XCTAssertTrue(swap.waitForExistence(timeout: 5), id)
+            XCTAssertGreaterThanOrEqual(swap.frame.width, 44, id)
+            XCTAssertGreaterThanOrEqual(swap.frame.height, 44, id)
+            let arrows = try Pixels(swap.frame.insetBy(dx: 2, dy: 2)).inkSize
+            XCTAssertGreaterThan(arrows.width, 9, "\(id): \(arrows)")
+            XCTAssertLessThan(arrows.width, 16, "\(id): \(arrows)")
+            XCTAssertGreaterThan(arrows.height, 11, "\(id): \(arrows)")
+            XCTAssertLessThan(arrows.height, 18.5, "\(id): \(arrows)")
+        }
         driver.tap("workout.continue")
         XCTAssertNotNil(driver.showing("workout.page_title", label: "Warmup"), "the warmup comes first")
         driver.shot("03 warmup")
