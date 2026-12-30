@@ -238,14 +238,20 @@ struct TrailPage<Content: View, Buttons: View>: View {
     }
 }
 
+private struct SkyKey: Hashable {
+    let frame: Int
+    let rows: Int
+}
+
 /// Generated sky for each reel frame, so a tick or a keystroke doesn't rebuild the bitmap.
 private final class SkyCache {
-    var images: [Int: CGImage] = [:]
+    var images: [SkyKey: CGImage] = [:]
 
     func image(frame index: Int, rows: Int, of frame: CGImage) -> CGImage? {
-        if let hit = images[index] { return hit }
+        let key = SkyKey(frame: index, rows: rows)
+        if let hit = images[key] { return hit }
         let made = TakeView.skyImage(above: frame, rows: rows)
-        images[index] = made
+        images[key] = made
         return made
     }
 }

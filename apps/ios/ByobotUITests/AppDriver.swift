@@ -1,6 +1,5 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
-import ByobotKit
 import notify
 import UIKit
 import XCTest
@@ -235,11 +234,7 @@ final class AppDriver: NSObject {
         let skyY = bar.exists ? bar.frame.midY - 8 : 46
         let behind = CGRect(x: skyX, y: skyY, width: 48, height: 16)
         XCTAssertFalse((try? Pixels(behind).isPlain) ?? true, "sky beside the bar", file: file, line: line)
-        let inset: CGFloat = app.frame.height < 700 ? 20 : 59
-        let band = TrailLayout.band(width: app.frame.width, height: app.frame.height, topInset: inset)
-        let sky = TrailLayout.sky(cell: TrailLayout.cell(width: app.frame.width, height: app.frame.height, topInset: inset),
-                                  topInset: inset, height: app.frame.height)
-        let floor = find("email.later").exists ? band - sky : band
+        let floor = questionFloor(sheet: find("email.later").exists)
         XCTAssertGreaterThanOrEqual(question.frame.minY, floor, "question under the trail", file: file, line: line)
         XCTAssertLessThanOrEqual(go.frame.maxY, keyboard.frame.minY + 1, "\(button) under the keyboard", file: file,
                                  line: line)
@@ -259,6 +254,28 @@ final class AppDriver: NSObject {
 
     private func keyboardDrawn(_ keyboard: XCUIElement) -> Bool {
         keyboard.exists && keyboard.frame.height > 200 && keyboard.frame.minY < app.frame.maxY - 1
+    }
+
+    private func questionFloor(sheet: Bool) -> CGFloat {
+        let width = app.frame.width
+        let height = app.frame.height
+        let small = height < 700
+        let inset: CGFloat = small ? 20 : 59
+        let preferred: CGFloat = small ? 4 : 6
+        let room = height - (small ? 260 : 336) - (small ? 236 : 260)
+        let columns: CGFloat = 102
+        let rows: CGFloat = 40
+        func sky(_ cell: CGFloat) -> CGFloat {
+            ((inset + cell) / cell).rounded(.up) * cell
+        }
+        func visible(_ cell: CGFloat) -> CGFloat {
+            (columns - (columns * cell > width ? 8 : 0)) * cell
+        }
+        var cell = preferred
+        while cell > 3, sky(cell) + rows * cell > room { cell -= 1 }
+        while visible(cell) < width { cell += 1 }
+        let band = sky(cell) + rows * cell
+        return sheet ? band - sky(cell) : band
     }
 
     /// What's on screen, for CI to print when the run fails.

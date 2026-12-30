@@ -12,13 +12,13 @@ public enum TrailLayout {
     /// Whole pixels, sized so a keyboard-up step still holds the title, the field and Continue, and so the trail still
     /// covers the screen's width.
     public static func cell(width: CGFloat, height: CGFloat, topInset: CGFloat) -> CGFloat {
-        let small = small(height: height)
-        let preferred: CGFloat = small ? 4 : 6
-        let room = height - (small ? 260 : 336) - (small ? 236 : 260)
-        var cell = preferred
-        while cell > 3, sky(cell: cell, topInset: topInset, height: height) + rows * cell > room { cell -= 1 }
-        while visible(width: width, cell: cell) < width { cell += 1 }
-        return cell
+        let isSmall = Self.small(height: height)
+        let preferred: CGFloat = isSmall ? 4 : 6
+        let room = height - (isSmall ? 260 : 336) - (isSmall ? 236 : 260)
+        var size = preferred
+        while size > 3, sky(cell: size, topInset: topInset, height: height) + rows * size > room { size -= 1 }
+        while visible(width: width, cell: size) < width { size += 1 }
+        return size
     }
 
     public static func skip(width: CGFloat, cell: CGFloat) -> CGFloat {
@@ -32,14 +32,14 @@ public enum TrailLayout {
 
     /// Sky that fills the status bar and one more cell, on the reel's grid.
     public static func sky(cell: CGFloat, topInset: CGFloat, height: CGFloat) -> CGFloat {
-        let top = topInset > 0 ? topInset : (small(height: height) ? 20 : 59)
+        let top = topInset > 0 ? topInset : (Self.small(height: height) ? 20 : 59)
         let need = top + cell
         return (need / cell).rounded(.up) * cell
     }
 
     /// The trail band: the sky plus the reel.
     public static func band(width: CGFloat, height: CGFloat, topInset: CGFloat) -> CGFloat {
-        let cell = cell(width: width, height: height, topInset: topInset)
-        return sky(cell: cell, topInset: topInset, height: height) + rows * cell
+        let size = Self.cell(width: width, height: height, topInset: topInset)
+        return sky(cell: size, topInset: topInset, height: height) + rows * size
     }
 }
