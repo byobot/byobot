@@ -161,48 +161,63 @@ private struct PagerFoot: View {
     }
 }
 
-/// A bar for each page the button at the top counts and a dot for the last page, down the right edge. The pages take the
-/// taps on it, so a swipe can start there too.
+/// One page's entry on the right-edge rail.
+struct RailMark: Equatable {
+    let id: String
+    let kind: Rail.Mark
+}
+
+/// A pill for each exercise and a dot for the warmup and the last page, down the right edge. The pages take the taps on
+/// it, so a swipe can start there too.
 private struct PagerRail: View {
     let workout: Workout
     @ObservedObject var selection: PagerSelection
 
-    /// The pages with a mark.
-    static func marks(_ workout: Workout) -> [String] { workout.onlyCardio ? [] : WorkoutPager.pages(workout) }
+    /// The pages with a mark: dots for the warmup and finish, pills for the exercises between.
+    static func marks(_ workout: Workout) -> [RailMark] {
+        guard !workout.onlyCardio else { return [] }
+        return workout.stations.map { RailMark(id: $0.id, kind: $0.kind == .warmup ? .dot : .pill) }
+            + [RailMark(id: WorkoutPager.finishPage, kind: .dot)]
+    }
 
     var body: some View {
-        let pages = Self.marks(workout)
+        let marks = Self.marks(workout)
         let done = Set(workout.stations.filter(\.done).map(\.id))
         GeometryReader { box in
-            let step = Rail(count: pages.count, height: box.size.height).step
+            let rail = Rail(marks: marks.map(\.kind), height: box.size.height)
             VStack(spacing: 0) {
-                ForEach(pages, id: \.self) { page in
-                    let on = page == selection.id ?? pages[0]
-                    mark(page, on: on, done: done.contains(page))
-                        .frame(width: 24)
-                        .frame(width: Rail.width, height: step, alignment: .trailing)
+                ForEach(marks, id: \.id) { item in
+                    let on = item.id == selection.id ?? marks[0].id
+                    mark(item.kind, on: on, done: done.contains(item.id), scale: rail.scale)
+                        .frame(width: Space.page)
+                        .frame(width: Rail.width, height: rail.step(for: item.kind), alignment: .trailing)
                         .accessibilityElement()
                         .contentShape(.accessibility, Rectangle())
                         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityLabel("Go to \(pagerName(page, in: workout))")
-                        .accessibilityAction { selection.show(page) }
-                        .identifier(AccessibilityId.child(.workoutRail, page))
+                        .accessibilityLabel("Go to \(pagerName(item.id, in: workout))")
+                        .accessibilityAction { selection.show(item.id) }
+                        .identifier(AccessibilityId.child(.workoutRail, item.id))
                 }
             }
             .frame(maxHeight: .infinity)
+            .animation(Motion.change, value: selection.id)
+            .animation(Motion.change, value: done)
         }
         .frame(width: Rail.width)
         .allowsHitTesting(false)
     }
 
     @ViewBuilder
-    private func mark(_ page: String, on: Bool, done: Bool) -> some View {
-        if page == WorkoutPager.finishPage {
-            Circle().fill(on ? Style.accent : Style.past).frame(width: on ? 9 : 6)
-        } else {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(on ? Style.accent : (done ? Style.success : Style.raised))
-                .frame(width: on ? 6 : 4, height: on ? 18 : 10)
+    private func mark(_ kind: Rail.Mark, on: Bool, done: Bool, scale: CGFloat) -> some View {
+        let fill = on ? Style.accent : (done ? Style.success : Style.past)
+        switch kind {
+        case .dot:
+            let diameter = min(CGFloat(on ? 9 : 7), CGFloat(on ? 12 : 9) * scale)
+            Circle().fill(fill).frame(width: diameter, height: diameter)
+        case .pill:
+            let height = CGFloat(on ? 28 : 22) * scale
+            let width = min(CGFloat(on ? 8 : 6), height)
+            Capsule().fill(fill).frame(width: width, height: height)
         }
     }
 }

@@ -106,10 +106,14 @@ final class SampleFlowTests: XCTestCase {
             let mark = driver.find("workout.rail.demo_lower_\(id)")
             XCTAssertTrue(mark.exists, id)
             XCTAssertGreaterThanOrEqual(mark.frame.width, 32, id)
-            XCTAssertGreaterThanOrEqual(mark.frame.height, 44, id)
+            XCTAssertGreaterThanOrEqual(mark.frame.height, id == "warmup" ? 20 : 34, id)
             XCTAssertEqual(mark.frame.maxX, driver.app.frame.maxX, accuracy: 1, id)
             return try XCTUnwrap(mark.exists ? mark.frame : nil, id)
         }
+        let finish = driver.find("workout.rail.finish")
+        XCTAssertTrue(finish.exists, "finish")
+        XCTAssertEqual(marks[0].height, finish.frame.height, accuracy: 1, "warmup is a dot like the finish page")
+        XCTAssertLessThan(marks[0].height, marks[1].height, "dots take less room than exercise pills")
         let tap = { [driver] (x: CGFloat, y: CGFloat) in
             driver!.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
         }
