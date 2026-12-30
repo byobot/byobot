@@ -4,9 +4,9 @@ import ByobotKit
 import SwiftUI
 import UIKit
 
-/// The server this phone keeps in step with, who can open your logbook, and taking it elsewhere.
+/// Who you are to byobot, keeping this phone in step, who can open your logbook, and taking it elsewhere.
 struct AccountView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.openURL) private var openURL
     @State private var export: URL?
     @State private var leaving: UInt64?
@@ -14,25 +14,24 @@ struct AccountView: View {
     @State private var name = ""
     @State private var naming = false
     @State private var called = ""
-    @State private var lockingOut = false
-    @State private var startingOver = false
-    @State private var serverAhead: JSONValue?
+    @State private var leavingEverywhere = false
+    @State private var restoring = false
     @State private var working = false
 
     var body: some View {
         SettingsPage(title: "Account") {
-            server
-            if model.server != nil {
-                you
-                signInKey
-            }
+            if model.server != nil { you }
+            sync
+            if model.server != nil { signInKey }
             logbook
             if model.serverAccount?.admin == true {
                 Section {
                     NavigationLink("Invite someone") { InviteView() }.identifier(.accountInvite)
-                    Button("Rename server") {
+                    Button {
                         name = model.givenServerName ?? ""
                         renaming = true
+                    } label: {
+                        LabeledContent("Server name", value: model.givenServerName ?? "Add one")
                     }
                     .identifier(.accountRenameServer)
                 }
@@ -44,26 +43,26 @@ struct AccountView: View {
             if let export { ShareSheet(file: export, finished: exported) }
         }
         .alert("Rename server", isPresented: $renaming) {
-            TextField(model.server?.host() ?? "Name", text: $name).identifier(.accountServerName)
+            TextField("Name", text: $name).identifier(.accountServerName)
             Button("Save") { Task { await model.renameServer(name) } }.identifier(.accountRenameServerConfirm)
             Button("Cancel", role: .cancel) {}
         }
     }
 
-    private var server: some View {
+    private var sync: some View {
         Section {
-            if let server = model.server {
-                LabeledContent(model.serverName, value: Format.synced(model.syncedAt))
-                    .identifier(.accountServer)
-                if model.givenServerName != nil {
-                    LabeledContent("Address", value: server.address).identifier(.accountAddress)
+            if model.server != nil {
+                Button { Task { await model.sync() } } label: {
+                    LabeledContent("Sync now") {
+                        Text(Format.synced(model.syncedAt)).foregroundStyle(Style.secondary)
+                    }
                 }
-                Button("Sync now") { Task { await model.sync() } }
-                    .disabled(model.syncing)
-                    .identifier(.accountSync)
+                .disabled(model.syncing)
+                .identifier(.accountSync)
                 if let problem = model.syncProblem {
                     Text(problem).foregroundStyle(Style.danger).identifier(.accountProblem)
                 }
+                if model.needsRestore { restore }
             } else {
                 NavigationLink("Sign in") { SignInView(ownServer: SignInView.usesOwnServer) }.identifier(.accountSignIn)
                 if let problem = model.syncProblem {
@@ -75,14 +74,17 @@ struct AccountView: View {
 
     private var you: some View {
         Section {
+            if let username = model.username {
+                LabeledContent("Username", value: username).identifier(.accountUsername)
+            }
             Button {
                 called = model.book.displayName ?? ""
                 naming = true
             } label: {
-                LabeledContent("What we call you", value: model.book.displayName ?? model.serverAccount?.account ?? "")
+                LabeledContent("Name", value: model.book.displayName ?? model.username ?? "")
             }
             .identifier(.accountCalled)
-            .alert("What should we call you?", isPresented: $naming) {
+            .alert("Name", isPresented: $naming) {
                 TextField("Your name", text: $called).identifier(.accountCalledName)
                 Button("Save") { model.callMe(called) }.identifier(.accountCalledConfirm)
                 Button("Cancel", role: .cancel) {}
@@ -103,11 +105,11 @@ struct AccountView: View {
         Section {
             Button("New sign-in key") { openKeyPage(fresh: false) }
                 .identifier(.accountNewKey)
-            Button("Lock everyone out and start fresh") { lockingOut = true }
-                .identifier(.accountLockOut)
-                .confirmationDialog("Lock everyone out?", isPresented: $lockingOut, titleVisibility: .visible) {
-                    Button("Lock everyone out", role: .destructive) { openKeyPage(fresh: true) }
-                        .identifier(.accountLockOutConfirm)
+            Button("Sign out everywhere") { leavingEverywhere = true }
+                .identifier(.accountSignOutEverywhere)
+                .confirmationDialog("Sign out everywhere?", isPresented: $leavingEverywhere, titleVisibility: .visible) {
+                    Button("Sign out everywhere", role: .destructive) { openKeyPage(fresh: true) }
+                        .identifier(.accountSignOutEverywhereConfirm)
                 } message: {
                     Text("Every phone and app is signed out, this one too, and WHOOP is disconnected. You need your sign-in key, and you get a new one.")
                 }
@@ -122,7 +124,6 @@ struct AccountView: View {
         Section {
             Button("Export logbook") { Task { export = await model.exportLogbook() } }
                 .identifier(.accountExport)
-            if model.server != nil { restart.disabled(working || model.syncing) }
         } header: {
             CardLabel(text: "Your logbook")
         } footer: {
@@ -131,25 +132,14 @@ struct AccountView: View {
         .tint(Style.text)
     }
 
-    private var restart: some View {
-        Button("Restart the server's copy") { startingOver = true }
-            .identifier(.accountStartOver)
-            .confirmationDialog("Restart the server's copy?", isPresented: $startingOver, titleVisibility: .visible) {
-                Button("Restart", role: .destructive) { onceOwnerIsPresent { serverAhead = await model.startServerOver() } }
-                    .identifier(.accountStartOverConfirm)
+    private var restore: some View {
+        Button("Restore from this phone") { restoring = true }
+            .disabled(model.restoring || model.syncing)
+            .identifier(.accountRestore)
+            .confirmationDialog("Restore from this phone?", isPresented: $restoring, titleVisibility: .visible) {
+                Button("Restore", role: .destructive) { model.restoreServer() }.identifier(.accountRestoreConfirm)
             } message: {
-                Text("Your server drops its copy of your logbook and takes this phone's.")
-            }
-            .alert("Your server has changes this phone doesn't",
-                   isPresented: Binding(get: { serverAhead != nil }, set: { if !$0 { serverAhead = nil } }),
-                   presenting: serverAhead) { ahead in
-                Button("Restart without them", role: .destructive) {
-                    onceOwnerIsPresent { serverAhead = await model.startServerOver(leaving: ahead) }
-                }
-                .identifier(.accountStartOverLeaving)
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("Sync first to keep them.")
+                Text("Your server drops the logbook it holds for good and takes this phone's.")
             }
     }
 

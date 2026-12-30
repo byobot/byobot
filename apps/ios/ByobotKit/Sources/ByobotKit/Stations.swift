@@ -11,12 +11,12 @@ public struct Station: Identifiable, Equatable, Sendable {
     /// Its first block's. Sets done before a swap have a page of their own, so theirs says what they were done as too.
     public var id: String
     /// Its blocks in order. An exercise can run across several, such as its warmup sets and then its working sets, and
-    /// so can cardio, such as a warmup, intervals and a cool-down.
+    /// so can cardio: its warmup, its intervals and its cooldown.
     public var blocks: [Block]
     /// Every set in the order you do them.
     public var slots: [Slot]
-    /// Each activity in the order it first comes up, with its number in the workout: 00 for the warmup. Cardio has one
-    /// for each of its blocks.
+    /// Each activity in the order it first comes up, with its number in the workout: 00 for the warmup. Cardio has one,
+    /// for what it mainly is.
     public var activities: [Numbered]
 
     public struct Numbered: Equatable, Sendable {
@@ -63,7 +63,7 @@ extension Sequence where Element == Slot {
 
 extension Workout {
     /// The workout's pages in order. A first block of nothing but warmups is the warmup, unless it holds only the
-    /// next exercise's own warmup sets. Blocks in a row that are all cardio are one page. Blocks in a row of one same
+    /// next exercise's own warmup sets. Cardio is one page with its warmup and cooldown. Blocks in a row of one same
     /// activity are one exercise; a block of several activities is a superset. Sets done before a swap stay as they
     /// were done, on a page before the exercise they were swapped to.
     public var stations: [Station] {
@@ -89,10 +89,11 @@ extension Workout {
         while i < blocks.count {
             let block = blocks[i]
             if isCardio(block) {
-                let run = Array(blocks[i...].prefix(while: isCardio))
+                let run = oneCardio(blocks[i...])
+                let main = run.first { !isWarmup($0) } ?? run[0]
                 out.append(Station(kind: .cardio, id: block.id, blocks: run, slots: run.flatMap(slotsOf),
-                                   activities: run.enumerated().map { .init(id: $1.efforts[0].activityId, number: number + $0) }))
-                number += run.count
+                                   activities: [.init(id: main.efforts[0].activityId, number: number)]))
+                number += 1
                 i += run.count
                 continue
             }
@@ -128,6 +129,22 @@ extension Workout {
 
     private func isCardio(_ block: Block) -> Bool {
         !block.efforts.isEmpty && block.efforts.allSatisfy { activity($0.activityId)?.isCardio == true }
+    }
+
+    private func isWarmup(_ block: Block) -> Bool { block.efforts.allSatisfy { $0.warmup == true } }
+
+    /// The blocks that `blocks` begins with that are one cardio: its warmups, its work of one activity and its cooldowns.
+    /// What's between two of them cools down from the first and then warms up for the second. A single part between is
+    /// the first's cooldown, unless only the second is that activity.
+    private func oneCardio(_ blocks: ArraySlice<Block>) -> [Block] {
+        let run = Array(blocks.prefix(while: isCardio))
+        let does = { (block: Block) in Set(block.efforts.map(\.activityId)) }
+        guard let work = run.firstIndex(where: { !isWarmup($0) }) else { return run }
+        let rest = run[work...].firstIndex { isWarmup($0) || does($0) != does(run[work]) } ?? run.count
+        guard let next = run[rest...].firstIndex(where: { !isWarmup($0) }) else { return run }
+        let cooldowns = min(1, next - rest)
+        let warmsUpForNext = cooldowns == 1 && does(run[rest]) == does(run[next]) && does(run[rest]) != does(run[work])
+        return Array(run[..<(rest + (warmsUpForNext ? 0 : cooldowns))])
     }
 
     private static func inOrder(_ slots: [Slot]) -> [String] {
@@ -193,51 +210,110 @@ public enum EffortScale: String, CaseIterable, Sendable {
     }
 }
 
-/// One line of the overview's list: an exercise, a superset or one part of the cardio.
+/// One line of the overview's list.
 public struct WorkoutRow: Identifiable, Equatable, Sendable {
-    public var station: Station
-    public var part: CardioPart?
-    public var number: Int
+    public enum Role: Equatable, Sendable {
+        /// An exercise or a superset.
+        case lift
+        /// Cardio with nothing before or after it.
+        case cardio(CardioPart)
+        /// The cardio whose parts are the lines after it.
+        case title
+        case part(CardioPart)
+        /// Where to add a part.
+        case addPart
+    }
 
-    public var id: String { part?.id ?? station.id }
-    public var started: Bool { part?.started ?? station.started }
-    /// The step on the clock is in it.
-    public func isTimed(_ slotId: String?) -> Bool {
-        (part?.steps.map(\.slot) ?? station.slots).contains { $0.id == slotId }
+    public var station: Station
+    public var role: Role
+    /// Of cardio.
+    public var plan: CardioPlan?
+    /// Nil on what's under a title.
+    public var number: Int?
+
+    public var id: String {
+        switch role {
+        case .lift, .cardio: station.id
+        case .title: "title/" + station.id
+        case .part(let part): "part/" + part.id
+        case .addPart: "add/" + station.id
+        }
+    }
+
+    /// The part of the cardio it shows the numbers of.
+    public var part: CardioPart? {
+        switch role {
+        case .cardio(let part), .part(let part): part
+        case .lift, .title, .addPart: nil
+        }
+    }
+
+    public var isPart: Bool { if case .part = role { true } else { false } }
+
+    /// Some of it is logged or on the clock, as the step `timing` is.
+    public func begun(_ timing: String?) -> Bool {
+        (part?.steps.map(\.slot) ?? station.slots).contains { $0.logged != nil || $0.id == timing }
     }
 }
 
 extension Workout {
-    /// The overview's list, without the warmup drills.
-    public var rows: [WorkoutRow] {
+    /// The overview's list, without the warmup drills and with the step `timing` on the clock. Cardio of several parts is
+    /// a title and a line for each. Cardio under way opens its page, so it has a line to add a part.
+    public func rows(timing: String? = nil) -> [WorkoutRow] {
         stations.filter { $0.kind != .warmup }.flatMap { station in
-            let number = station.activities.first?.number ?? 0
+            let number = station.activities.first?.number
             guard let plan = CardioPlan(station, in: self) else {
-                return [WorkoutRow(station: station, part: nil, number: number)]
+                return [WorkoutRow(station: station, role: .lift, number: number)]
             }
-            return plan.parts.enumerated().map { WorkoutRow(station: station, part: $1, number: number + $0) }
+            let row = { (role: WorkoutRow.Role, number: Int?) in
+                WorkoutRow(station: station, role: role, plan: plan, number: number)
+            }
+            let parts = plan.parts
+            let only = parts.count == 1 ? row(.cardio(parts[0]), number) : nil
+            let more = !station.done && only?.begun(timing) != false ? [row(.addPart, nil)] : []
+            return (only.map { [$0] } ?? [row(.title, number)] + parts.map { row(.part($0), nil) }) + more
         }
     }
 
     /// The `workout move`s for the row dragged from `from` to `to`, counted as a list reports a drag, with the step
-    /// `timing` on the clock. Among lifts the cardio moves whole. On its own its parts move, never above one begun.
+    /// `timing` on the clock. A part of the cardio moves among the others, never above one begun. Anything else moves
+    /// whole, and cardio only until it begins.
     public func moves(row from: Int, to: Int, timing: String? = nil) -> [(id: String, position: Int)] {
-        let rows = self.rows
+        let rows = self.rows(timing: timing)
+        guard rows.indices.contains(from), (0...rows.count).contains(to), to != from else { return [] }
+        let row = rows[from]
         let target = to > from ? to - 1 : to
-        guard rows.indices.contains(from), rows.indices.contains(target) else { return [] }
-        let warmup = stations.filter { $0.kind == .warmup }.map { $0.blocks.map(\.id) }
-        let begun = { (row: WorkoutRow) in row.part != nil && (row.started || row.isTimed(timing)) }
-        guard rows.contains(where: { $0.part == nil }) else {
-            let locked = rows.prefix(while: begun).count
-            guard from >= locked, target >= locked else { return [] }
-            return moves(warmup + rows.map { [$0.id] }, from: warmup.count + from, to: warmup.count + target)
+        if row.isPart {
+            guard let title = rows[..<from].lastIndex(where: { $0.role == .title }) else { return [] }
+            let parts = row.station.blocks.map(\.id)
+            let begun = rows[(title + 1)...].prefix(parts.count).filter { $0.begun(timing) }.count
+            let place = min(max(target - title - 1, 0), parts.count - 1)
+            guard from - title - 1 >= begun, place >= begun else { return [] }
+            return move(parts[from - title - 1], to: parts[place])
         }
-        let moved = rows.filter { $0.station.id == rows[from].station.id }
+        guard row.role != .addPart, row.plan == nil || !row.begun(timing) else { return [] }
         let runs = self.runs
         let run = { (row: WorkoutRow) in runs.firstIndex { !$0.isDisjoint(with: row.station.blocks.map(\.id)) } }
-        guard !moved.contains(where: begun), let a = run(rows[from]), let b = run(rows[target]) else { return [] }
+        guard let a = run(rows[from]) else { return [] }
+        let above = to > 0 ? run(rows[to - 1]) : nil
+        let below = to < rows.count ? run(rows[to]) : nil
+        let within = above != nil && above == below
+        guard let b = to > from ? above.map({ within ? $0 - 1 : $0 }) : below.map({ within ? $0 + 1 : $0 }), a != b,
+              (b > a) == (to > from) else { return [] }
+        let crossed = Set(runs[min(a, b)...max(a, b)].joined())
+        guard row.plan == nil || !rows.contains(where: {
+            $0.plan != nil && $0.begun(timing) && !crossed.isDisjoint(with: $0.station.blocks.map(\.id))
+        }) else { return [] }
+        let warmup = stations.filter { $0.kind == .warmup }.map { $0.blocks.map(\.id) }
         let groups = runs.map { run in session.blocks.map(\.id).filter(run.contains) }
         return moves(warmup + groups, from: warmup.count + a, to: warmup.count + b)
+    }
+
+    /// Move the block `id` to where the block `other` is.
+    func move(_ id: String, to other: String) -> [(id: String, position: Int)] {
+        let blocks = session.blocks.map(\.id)
+        guard let from = blocks.firstIndex(of: id), let to = blocks.firstIndex(of: other) else { return [] }
+        return moves(blocks.map { [$0] }, from: from, to: to)
     }
 
     /// The blocks of each page after the warmup, those of pages that share one together: the sets done before a swap
@@ -255,7 +331,7 @@ extension Workout {
 
     /// The `workout move`s that take the run of blocks at `from` in `groups` to where the run at `to` now begins.
     /// `groups` holds every block of the session once, in order, in the runs that move together.
-    public func moves(_ groups: [[String]], from: Int, to index: Int) -> [(id: String, position: Int)] {
+    func moves(_ groups: [[String]], from: Int, to index: Int) -> [(id: String, position: Int)] {
         guard index != from, groups.indices.contains(from), groups.indices.contains(index) else { return [] }
         var order = groups
         order.insert(order.remove(at: from), at: index)

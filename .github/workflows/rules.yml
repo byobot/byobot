@@ -7,6 +7,7 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
   workflow_dispatch:
 
 concurrency:
@@ -32,7 +33,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Personal information, commits, wording, names and comments
         env:
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_BODY: ${{ github.event.pull_request.body }}

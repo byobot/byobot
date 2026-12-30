@@ -36,7 +36,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | `byobot swap list` | Show exercises that can stand in for one in the order the app ranks them. | `swap_list` |
 | `byobot workout now` | Show the workout you're doing now and what changed in it since you started. | `workout_now` |
 | `byobot workout swap` | Do another exercise in place of one in the workout you're doing now, a day to come or a plan. | `workout_swap` |
-| `byobot workout change` | Change the targets, rounds or note of an exercise in the workout you're doing now, a day to come or a plan. | `workout_change` |
+| `byobot workout change` | Change the targets, rounds, warmup or note of an exercise in the workout you're doing now, a day to come or a plan. | `workout_change` |
 | `byobot workout move` | Move an exercise or a superset to another place in the workout you're doing now, a day to come or a plan. | `workout_move` |
 | `byobot workout add` | Add an exercise, a set or a warmup drill to the workout you're doing now, a day to come or a plan. | `workout_add` |
 | `byobot workout remove` | Take an exercise or a set you haven't done out of the workout you're doing now, a day to come or a plan. | `workout_remove` |
@@ -74,7 +74,7 @@ Every command takes `--profile NAME` to use a named profile and `--home DIR` to 
 | Command | What it does | For agents |
 |---|---|---|
 | `byobot host` | Serve each named profile as an account. | — |
-| `byobot server name` | Name the server. The app shows the name in place of its address. | — |
+| `byobot server name` | Name the server. The app uses the name where it says "your server". | — |
 | `byobot server notice_key` | Make the key that reads people's email addresses and the lock that seals them. | — |
 | `byobot server notice` | Email everyone on the server, such as about a break-in. | — |
 | `byobot account invite` | Make a link that lets someone new join. | — |

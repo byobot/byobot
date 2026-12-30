@@ -23,7 +23,7 @@ struct StationPage: View {
 
 /// An exercise's sets, or a superset's rounds, with the set you're on as a card to type or nudge and log.
 private struct ExercisePage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(EffortScale.storageKey) private var scale = EffortScale.feel
     let workout: Workout
     let station: Station
@@ -118,7 +118,7 @@ private struct ExercisePage: View {
                     }
                     ForEach(rowsAfter(target)) { row($0, target: target) }
                     if !station.beforeSwap {
-                        AddRow(title: "Set", action: addSet)
+                        AddRow(title: "Set", atEdge: true, action: addSet)
                             .plainRow()
                             .identifier(.workoutAddSet)
                     }
@@ -131,7 +131,6 @@ private struct ExercisePage: View {
             footer(target)
                 .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56, alignment: .bottom)
                 .padding(.horizontal, Space.page)
-                .padding(.trailing, 14)
         }
         .padding(.top, Space.l)
         .onChange(of: station.next?.id) {
@@ -160,9 +159,7 @@ private struct ExercisePage: View {
                     Text(String(format: "%02d", number))
                         .font(.footnote.weight(superset ? .bold : .semibold).monospacedDigit())
                         .foregroundStyle(superset ? Style.accent : Style.tertiary)
-                    Text(name)
-                        .font(.system(size: size, weight: .bold))
-                        .foregroundStyle(Style.text)
+                    EdgeText(name, .points(size))
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .identifier(.workoutPageTitle)
@@ -172,19 +169,7 @@ private struct ExercisePage: View {
                     NoteButton(effort: noted, name: name, plannedId: workout.session.id)
                 }
                 if let swapping = Swapping.left(mine, in: station) {
-                    Button {
-                        swap(swapping)
-                    } label: {
-                        Label("Swap", systemImage: "arrow.left.arrow.right")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Style.text)
-                            .padding(.horizontal, 12)
-                            .frame(height: 34)
-                            .background(Style.raised, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Swap \(name)")
-                    .identifier(.workoutSwap)
+                    SwapPill(name: name) { swap(swapping) }
                 }
             }
             if !superset {
@@ -195,7 +180,6 @@ private struct ExercisePage: View {
             }
         }
         .padding(.horizontal, Space.page)
-        .padding(.trailing, 14)
     }
 
     /// `4 sets · 5 reps`, and what it stands in for once swapped.
@@ -276,17 +260,17 @@ private struct ExercisePage: View {
                 withAnimation(Motion.change) { warmupsOpen.toggle() }
             } label: {
                 HStack(spacing: 12) {
-                    Text("W").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary).frame(width: 18)
+                    Text("W").font(.footnote.weight(.semibold)).foregroundStyle(Style.tertiary)
+                        .frame(width: 18, alignment: .leading)
                     Text(count == 1 ? "1 warmup" : "\(count) warmups").font(.subheadline).foregroundStyle(Style.secondary)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Style.tertiary)
                         .rotationEffect(.degrees(warmupsOpen ? 180 : 0))
                     Spacer()
-                    RowCheck()
+                    RowCheck(atEdge: true)
                 }
                 .frame(height: 36)
-                .padding(.horizontal, 6)
                 .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1).opacity(line ? 1 : 0) }
                 .contentShape(Rectangle())
             }
@@ -294,7 +278,7 @@ private struct ExercisePage: View {
             .plainRow()
             .identifier(.workoutWarmupSets)
         case .addWarmup:
-            AddRow(title: "Warmup set", action: addWarmup)
+            AddRow(title: "Warmup set", atEdge: true, action: addWarmup)
                 .plainRow()
                 .identifier(.workoutAddWarmupSet)
         }
@@ -587,12 +571,12 @@ private struct SetRow: View {
             Text(previous ?? "").font(.subheadline).foregroundStyle(on ? Style.secondary : Style.tertiary)
                 .frame(width: 64, alignment: .trailing)
             Group {
-                if done { RowCheck() } else { Color.clear }
+                if done { RowCheck(atEdge: true) } else { Color.clear }
             }
             .frame(width: 24)
         }
         .frame(height: done ? 36 : 42)
-        .padding(.horizontal, 6)
+        .padding(.horizontal, on ? 6 : 0)
         .background {
             if on {
                 RoundedRectangle(cornerRadius: 8).fill(Style.raised)
@@ -652,7 +636,7 @@ private struct RoundRow: View {
                 .identifier(AccessibilityId.child(.workoutSetRow, cell.id))
             }
             Group {
-                if cells.allSatisfy(\.done) { RowCheck() } else { Color.clear }
+                if cells.allSatisfy(\.done) { RowCheck(atEdge: true) } else { Color.clear }
             }
             .frame(width: 24)
         }
@@ -663,7 +647,7 @@ private struct RoundRow: View {
 
 /// The rest between sets, as a row in the page's list.
 private struct RestPillRow: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         if let rest = model.rest {
@@ -696,14 +680,7 @@ private struct ClockPill: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 112)
-                .background(alignment: .leading) {
-                    GeometryReader { box in
-                        Rectangle().fill(Style.drain).frame(width: box.size.width * left)
-                            .animation(.linear(duration: 0.25), value: left)
-                    }
-                }
-                .background(Style.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .draining(left)
                 .accessibilityElement(children: .contain)
                 .identifier(.workoutClock)
             }
@@ -744,7 +721,7 @@ private struct BeatArrow: View {
 private extension View {
     /// A List row that draws only itself, at the page's margins.
     func plainRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page + 14))
+        listRowInsets(EdgeInsets(top: 0, leading: Space.page, bottom: 0, trailing: Space.page))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
@@ -752,7 +729,7 @@ private extension View {
     /// A card in the page's list, with `Space.m` from the set rows beside it.
     func cardRow(afterRows: Bool) -> some View {
         listRowInsets(EdgeInsets(top: afterRows ? Space.m : 0, leading: Space.page,
-                                 bottom: Space.m, trailing: Space.page + 14))
+                                 bottom: Space.m, trailing: Space.page))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }

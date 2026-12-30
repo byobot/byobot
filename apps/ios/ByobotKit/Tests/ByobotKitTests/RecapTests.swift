@@ -131,14 +131,15 @@ final class RecapTests: XCTestCase {
         let out = recap(track, ["warm": [time(600, bpm: 130)],
                                 "rep": [time(228, meters: 800, bpm: 160), time(224, meters: 800), time(240, meters: 800)]],
                         last: last)
-        XCTAssertEqual(out.items.map(\.name), ["3 × 800 m"])
-        XCTAssertEqual(out.items[0].done, "3:51 average")
+        XCTAssertEqual(out.items.map(\.name), ["Outdoor Run"])
+        XCTAssertEqual(out.items[0].done, "3 × 800 m · 3:51 average")
         XCTAssertEqual(out.items[0].last, "\(day(19)) · 3:53 average", "without the 400")
         XCTAssertEqual(out.items[0].change, .up("2 s faster"))
         XCTAssertEqual(out.items[0].intervals.map(\.result), [.onTarget, .onTarget, .slow(8)])
         XCTAssertEqual(out.items[0].onTarget, "2 of 3 in 3:44–3:52")
         XCTAssertFalse(out.items[0].allOnTarget)
-        XCTAssertEqual(out.asides.map(\.value), ["10:00"])
+        XCTAssertEqual(out.items[0].around, "10:00 warmup")
+        XCTAssertTrue(out.asides.isEmpty)
         XCTAssertEqual(out.heartRate, 138, "by each step's time, without the ones the strap was off for")
         XCTAssertEqual(out.totals(after: 1500), "2,400 m · 25 min · 138 bpm")
         XCTAssertEqual(out.comparison(turn: 0, after: 1500)?.finished, "You ran past 9 Titanics.")

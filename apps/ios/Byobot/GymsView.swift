@@ -3,54 +3,59 @@
 import ByobotKit
 import SwiftUI
 
-/// Your gyms and which one you're at.
-struct GymsView: View {
-    @EnvironmentObject var model: AppModel
+/// Your gyms in Settings. The circle picks the one you train at and the rest of the row opens the gym.
+struct GymsSection: View {
+    @Environment(AppModel.self) var model
     @State private var adding = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Space.m) {
-                ForEach(model.book.locations) { gym in
-                    let count = model.book.equipment(at: gym).count
-                    HStack(spacing: Space.s) {
-                        NavigationLink {
-                            GymView(id: gym.id)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(gym.name).font(.title3.bold()).foregroundStyle(Style.text)
-                                Text(count == 1 ? "1 piece of equipment" : "\(count) pieces of equipment")
-                                    .font(.subheadline).foregroundStyle(Style.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .identifier(AccessibilityId.child(.gymsGym, gym.id))
-                        TrainHere(gym: gym)
-                    }
-                    .padding(Space.l)
-                    .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-                }
-                if model.book.locations.isEmpty {
-                    Button("Add a gym") { adding = true }.buttonStyle(.secondary).identifier(.gymsAddFirst)
+        Section {
+            ForEach(model.book.locations) { gym in row(gym) }
+            Button { adding = true } label: {
+                HStack(spacing: Space.m) {
+                    Image(systemName: "plus").fontWeight(.semibold).frame(width: 28)
+                    Text("Add a gym")
                 }
             }
-            .padding(.horizontal, Space.page)
-            .padding(.vertical, Space.s)
+            .identifier(.gymsAdd)
+            .sheet(isPresented: $adding) { AddGymSheet() }
+            .sensoryFeedback(.selection, trigger: model.book.currentLocationId)
+        } header: {
+            CardLabel(text: "Gyms")
         }
-        .background(Style.background)
-        .navigationTitle("Gyms")
-        .toolbar {
-            Button("Add a gym", systemImage: "plus") { adding = true }.tint(Style.text).identifier(.gymsAdd)
+    }
+
+    private func row(_ gym: Location) -> some View {
+        let here = model.book.currentLocationId == gym.id
+        return HStack(spacing: Space.m) {
+            Button { model.setLocation(gym.id) } label: {
+                Image(systemName: here ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 26))
+                    .foregroundStyle(here ? Style.accent : Style.tertiary)
+                    .frame(width: 28, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Train at \(gym.name)")
+            .accessibilityAddTraits(here ? .isSelected : [])
+            .identifier(here ? AccessibilityId.gymsHere.rawValue : AccessibilityId.child(.gymsTrain, gym.id))
+            NavigationLink { GymView(id: gym.id) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(gym.name)
+                    if here {
+                        Text("Training here").font(.footnote.weight(.semibold)).foregroundStyle(Style.accent)
+                    }
+                }
+            }
+            .identifier(AccessibilityId.child(.gymsGym, gym.id))
         }
-        .sheet(isPresented: $adding) { AddGymSheet() }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 }
 
 /// Says you train at this gym, or takes you there.
 private struct TrainHere: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let gym: Location
 
     var body: some View {
@@ -78,7 +83,7 @@ private struct TrainHere: View {
 
 /// One gym: what it has, its name, and taking it out of the list.
 private struct GymView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var renaming = false
@@ -152,7 +157,7 @@ private struct GymView: View {
 
 /// A new gym: its name, what to start from, and what it has.
 struct AddGymSheet: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var start = GymStart.full
@@ -226,7 +231,7 @@ extension GymStart {
 
 /// Everything a gym can have, checked where it's there, with a search over all and a way to add your own.
 private struct EquipmentList: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let has: Set<String>
     let change: (String, Bool) -> Void
     @State private var query = ""

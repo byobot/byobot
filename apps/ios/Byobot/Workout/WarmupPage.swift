@@ -5,12 +5,11 @@ import SwiftUI
 
 /// The warmup drills one at a time: a timed drill runs down on its button, a drill of reps is done with one press.
 struct WarmupPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: Workout
     let station: Station
     @Binding var skipped: Bool
     let skip: () -> Void
-    @State private var running: Countdown?
     @State private var typing: Typing?
 
     var body: some View {
@@ -28,18 +27,8 @@ struct WarmupPage: View {
             }
             .padding(.horizontal, Space.page)
             .padding(.top, Space.l)
-            .padding(.trailing, 14)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .task(id: running) {
-            guard let running else { return }
-            let left = running.remaining(at: Date())
-            try? await Task.sleep(for: .seconds(left))
-            guard !Task.isCancelled, self.running == running, running.isDone(at: Date()),
-                  let slot = station.next, slot.id == running.after else { return }
-            finish(slot, seconds: running.seconds)
-            Haptics.restOver()
-        }
         .sheet(item: $typing) { typing in
             NumberPad(title: typing.title, start: typing.start, unit: typing.unit, entry: .whole) { value in
                 set(typing.field, to: value, on: typing.slot)
@@ -51,14 +40,14 @@ struct WarmupPage: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("00").font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Style.tertiary)
-                Text("Warmup").font(.system(size: 30, weight: .bold)).foregroundStyle(Style.text)
+                EdgeText("Warmup", .points(30))
                     .identifier(.workoutPageTitle)
                 Text(subtitle).foregroundStyle(Style.secondary)
             }
             Spacer()
             if !station.done {
                 Button("Skip") {
-                    running = nil
+                    model.dropDrill()
                     skipped = true
                     skip()
                 }
@@ -91,12 +80,11 @@ struct WarmupPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(WorkoutNames.target(values(slot))).font(.subheadline).foregroundStyle(Style.tertiary)
             Group {
-                if slot.logged != nil { RowCheck() } else { Color.clear }
+                if slot.logged != nil { RowCheck(atEdge: true) } else { Color.clear }
             }
             .frame(width: 24)
         }
         .frame(height: 42)
-        .padding(.horizontal, 4)
         .overlay(alignment: .bottom) { Rectangle().fill(Style.line).frame(height: 1) }
         .identifier(AccessibilityId.child(.workoutDrill, slot.effort.id))
     }
@@ -104,9 +92,10 @@ struct WarmupPage: View {
     private func card(_ slot: Slot) -> some View {
         let field = slot.isTimed ? "duration" : "reps"
         let value = values(slot)[field]
-        let on = running?.after == slot.id ? running : nil
+        let on = model.drill?.after == slot.id ? model.drill : nil
         return TimelineView(.periodic(from: .now, by: 0.25)) { context in
             let now = context.date
+            let left = on.map { $0.seconds > 0 ? $0.remaining(at: now) / $0.seconds : 0 } ?? 1
             VStack(alignment: .leading, spacing: 14) {
                 Text("\(position(slot)) of \(station.slots.count)").label().foregroundStyle(Style.tertiary)
                 Text(workout.name(slot.activityId))
@@ -130,15 +119,7 @@ struct WarmupPage: View {
                         .identifier(.workoutTarget)
                         if on == nil { nudge(field, 1, slot) }
                     }
-                    .background(alignment: .leading) {
-                        GeometryReader { box in
-                            let left = on.map { $0.seconds > 0 ? $0.remaining(at: now) / $0.seconds : 0 } ?? 1
-                            Rectangle().fill(Style.raised).frame(width: box.size.width * left)
-                                .animation(.linear(duration: 0.25), value: left)
-                        }
-                    }
-                    .background(Style.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+                    .draining(left, Style.raised, radius: Radius.button)
                     Button {
                         press(slot)
                     } label: {
@@ -176,22 +157,11 @@ struct WarmupPage: View {
     }
 
     private func press(_ slot: Slot) {
-        if slot.isTimed, running?.after != slot.id {
-            guard let seconds = values(slot)["duration"]?.seconds, seconds > 0 else { return finish(slot, seconds: nil) }
-            model.arrive()
-            running = Countdown(startedAt: Date(), seconds: seconds, after: slot.id)
-            Haptics.lift()
-            return
+        if slot.isTimed, model.drill?.after != slot.id, let seconds = values(slot)["duration"]?.seconds, seconds > 0 {
+            model.startDrill(slot, seconds: seconds)
+        } else {
+            model.finishDrill(slot, in: workout)
         }
-        finish(slot, seconds: running.map { $0.elapsed(at: Date()) })
-    }
-
-    /// Log the drill as done, with the seconds it ran when it was timed.
-    private func finish(_ slot: Slot, seconds: TimeInterval?) {
-        running = nil
-        var metrics = values(slot)
-        if let seconds { metrics["duration"] = .exact(seconds.rounded(), unit: "s") }
-        withAnimation(Motion.change) { model.log(slot, metrics: metrics, in: workout.session) }
     }
 
     private func set(_ field: String, to value: Double, on slot: Slot) {

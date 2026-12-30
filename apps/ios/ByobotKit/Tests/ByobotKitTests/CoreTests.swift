@@ -46,7 +46,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(named.filter { book.activity($0) == nil }, [], "every activity is in the library")
         let track = try XCTUnwrap(book.plannedSessions(on: LocalDate.week()).first { $0.name == "Track 800s" })
         let plan = try XCTUnwrap(book.workout(track).cardio.first)
-        XCTAssertEqual(plan.parts.map(\.name), ["Warmup", "6 × 800 m", "Cool-down"])
+        XCTAssertEqual(plan.parts.map(\.amount), ["10:00", "6 × 800 m", "10:00"])
     }
 
     func testAPastWorkoutSaysWhatItCameTo() async throws {
@@ -68,9 +68,10 @@ final class CoreTests: XCTestCase {
         let core = try await demo(today: today, planned: false)
         let book = try await core.book(today: today)
         XCTAssertNil(book.upNext(today: today))
-        let known = try await core.workouts(in: book, today: today).find("", cardio: false, in: book)
-        XCTAssertEqual(known.map(\.name), ["Lower body", "Upper body"], "each once")
-        XCTAssertFalse(known[0].isPlanned)
+        let known = try await core.workouts(in: book, today: today)
+        XCTAssertEqual(known.coming, [])
+        XCTAssertEqual(known.done.map(\.name), ["Easy run", "Lower body", "Upper body", "Track 800s", "Bike ride"], "each once")
+        XCTAssertEqual(known.cards.map(\.name), ["Track 800s", "Upper body", "Lower body", "Easy run"], "the ride was weeks ago")
 
         try await core.run("log", ["kind": "batch", "payload": Demo.started()])
         let running = try await core.book(today: today)
@@ -119,14 +120,14 @@ final class CoreTests: XCTestCase {
 
         book = try await core.book(today: today)
         let known = try await core.workouts(in: book, today: today)
-        let again = try XCTUnwrap(known.find("full squat", cardio: false, in: book).first)
+        let again = try XCTUnwrap(known.find("full squat", in: book).done.first)
         XCTAssertEqual(again.kind, .done(active.id))
         XCTAssertEqual(again.activityIds, ["barbell_back_squat"], "what you did in it")
         let same = try await core.session(for: again, in: book)
         XCTAssertEqual(same.id, "")
         XCTAssertEqual(same.blocks.flatMap(\.efforts).map(\.activityId), picked + ["plank", "walking_lunge"])
 
-        let lower = try XCTUnwrap(known.find("romanian", cardio: false, in: book).last)
+        let lower = try XCTUnwrap(known.find("romanian", in: book).done.last)
         let rebuilt = try await core.session(for: lower, in: book)
         XCTAssertEqual(rebuilt.blocks.map(\.rounds), [1, 1], "from its sets, when no plan is left")
         let dropped = try await core.saveDraft(rebuilt, in: book)
@@ -136,10 +137,32 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(book.activeSession?.plannedSessionId, book.activeSession?.id)
 
         let upper = try XCTUnwrap(book.plannedSessions.first { $0.name == "Upper body" })
-        let coming = KnownWorkout(kind: .planned(upper.id), name: "", detail: "", activityIds: [], isCardio: false, day: "")
+        let coming = KnownWorkout(kind: .planned(upper.id), name: "", detail: "", activityIds: [])
         let asPlanned = try await core.session(for: coming, in: book)
         XCTAssertEqual(asPlanned, upper)
-        XCTAssertEqual(Workouts.firstLifts.filter { book.activity($0) == nil }, [], "all in the library")
+    }
+
+    func testANewLogbookStartsOnAStarter() async throws {
+        let (today, core) = (LocalDate.today(), try open())
+        var book = try await core.book(today: today)
+        let cards = try await core.cards(in: book, today: today)
+        XCTAssertEqual(cards.map(\.workout.name), ["Full body", "Easy run", "Upper body", "Lower body"], "every exercise is in the library")
+        XCTAssertEqual(cards.map { book.workout($0.session).size },
+                       ["5 exercises · 15 sets", "About 30 min", "5 exercises · 15 sets", "5 exercises · 15 sets"])
+        XCTAssertEqual(book.workout(cards[1].session).cardio.first?.parts.map(\.kind), [.warmup, .steady, .cooldown])
+
+        try await core.start(cards[0].session, in: book)
+        book = try await core.book(today: today)
+        let workout = try XCTUnwrap(book.plannedSession(book.activeSession?.plannedSessionId).map(book.workout))
+        let squat = try XCTUnwrap(workout.slots.first)
+        try await core.log(squat, metrics: ["reps": .exact(10), "load": .exact(16, unit: "kg")], in: workout, book: book)
+        _ = try await core.finish(in: book)
+        book = try await core.book(today: today)
+        let next = try await core.cards(in: book, today: today)
+        XCTAssertEqual(next.map(\.workout.name), ["Full body", "Easy run", "Upper body"])
+        XCTAssertEqual(next[0].workout.label(today: today), "Last done today")
+        XCTAssertEqual(next[0].session.blocks.count, 5, "all of it, not only what you logged")
+        XCTAssertEqual(next[0].session.blocks[0].efforts[0].metrics, ["reps": Measure(min: 8, max: 12), "load": .exact(16, unit: "kg")])
     }
 
     func testASessionAnAgentStartedWithNoPlanOpensLikeAnyOther() async throws {
@@ -192,7 +215,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(finished, id)
         book = try await core.book(today: today)
         XCTAssertNil(book.activeSession)
-        let again = try await core.workouts(in: book, today: today).find("hotel", cardio: false, in: book)
+        let again = try await core.workouts(in: book, today: today).find("hotel", in: book).done
         XCTAssertEqual(again.map(\.name), ["Hotel gym"])
     }
 
@@ -462,7 +485,7 @@ final class CoreTests: XCTestCase {
         func workout() throws -> Workout { book.workout(try XCTUnwrap(book.plannedSession(id))) }
 
         XCTAssertFalse(try workout().running)
-        let goblet = try XCTUnwrap(try workout().rows.first { $0.id == "demo_mixed_squat" })
+        let goblet = try XCTUnwrap(try workout().rows().first { $0.id == "demo_mixed_squat" })
         let fields = try XCTUnwrap(try workout().targets(of: goblet).first).fields
         XCTAssertEqual(fields.map(\.kind), [.sets, .reps, .load, .rest])
         for change in try workout().changes(fields[0], to: 4) + workout().changes(fields[2], to: 24) {

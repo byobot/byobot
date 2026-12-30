@@ -937,7 +937,7 @@ fn table() -> Vec<Command> {
              counts every set done for it, and sets_logged_as those done as another activity before a swap. in_plan is the \
              workout as the plan had it when it started, which `workout keep` compares. One that two \
              writers gave different notes at once has differing_notes until `workout change` sets its note. A change's \
-             targeted lists the targets and rounds it changed, each from and to, and noted the efforts whose note it \
+             targeted lists the targets, rounds and warmups it changed, each from and to, and noted the efforts whose note it \
              changed. Change the workout with `workout \
              swap`, `workout change`, `workout move`, `workout add` and `workout remove`; the app shows each change as it \
              syncs.",
@@ -954,7 +954,7 @@ fn table() -> Vec<Command> {
                 .positional(),
                 param("to", Text, "The activity to do instead.").required().positional(),
                 param("targets", Json, "New targets as metrics. Left out, swapping back to an activity it \
-                       had before brings back its targets, and any other swap keeps them but load. A note goes \
+                       had before brings back its targets, and any other swap keeps them but load, pace, power and incline. A note goes \
                        with its activity either way.")
                 .types(&["object"]),
             ]),
@@ -970,8 +970,8 @@ fn table() -> Vec<Command> {
         command(
             "workout change",
             "Change the targets of an exercise or block in the workout in progress, a day to come or a plan, such as reps, \
-             load, pace or a heart rate range, how many rounds a block has, or an exercise's note. Sets already \
-             logged stay as they were done.",
+             load, pace or a heart rate range, how many rounds a block has, whether it's a warmup, or an exercise's \
+             note. Sets already logged stay as they were done.",
             changing(vec![
                 param("id", Text, "The block's or planned effort's id, from `workout now`.").required().positional(),
                 param("targets", Json, "Targets to change, as metrics. Each one given replaces that target and a \
@@ -980,19 +980,25 @@ fn table() -> Vec<Command> {
                 param("rounds", Integer, "How many rounds the block has: its sets, or the rounds of a superset or \
                        intervals. An exercise alone in its block stands for the block.")
                 .bounds(1, 1000),
+                param("warmup", Boolean, "Make it a warmup, or a cooldown when it's cardio after the work, or false for \
+                       the work itself. A block's is for all of it."),
                 param("notes", Text, "The exercise's note, which the app shows on its page, such as how to do it. It \
                        goes on each of its sets that had the same note, here and in the plan this is a day of. \
                        Empty, it takes the note out."),
             ]),
             |store, actor, args| {
-                let targets = args.json("targets").as_object();
-                let (id, rounds, reason) = (args.need("id"), args.whole("rounds"), args.text("reason"));
-                Ok(events(live::change(store, actor, which(args), id, targets, rounds, args.text("notes"), reason)?))
+                let change = live::Change {
+                    targets: args.json("targets").as_object(),
+                    rounds: args.whole("rounds"),
+                    warmup: args.json("warmup").as_bool(),
+                    notes: args.text("notes"),
+                };
+                Ok(events(live::change(store, actor, which(args), args.need("id"), change, args.text("reason"))?))
             },
         )
         .about(
             "A heart rate zone is `heart_rate` with `min` and `max`. Fewer sets or more intervals is a change to \
-             `rounds`.",
+             `rounds`. Any cardio is steady with one round and intervals with more.",
         )
         .writes()
         .on_server(),

@@ -16,6 +16,26 @@ extension PlanPayload {
         guard let i = workouts?.firstIndex(where: { $0.id == id }) else { return }
         edit(&workouts![i])
     }
+
+    /// Have `workout` on `day` in place of what's there. One it already has is then on both days.
+    public mutating func put(_ workout: PlanWorkout, on day: Weekday) {
+        var all = workouts ?? []
+        for i in all.indices { all[i].days.removeAll { $0 == day } }
+        if let i = all.firstIndex(where: { $0.id == workout.id }) {
+            all[i].days = Set(all[i].days + [day]).inOrder
+        } else {
+            var new = workout
+            new.days = [day]
+            all.append(new)
+        }
+        workouts = all.filter { !$0.days.isEmpty }
+    }
+
+    /// Only train on `days`: a workout with none of them goes.
+    public mutating func keep(_ days: Set<Weekday>) {
+        for i in (workouts ?? []).indices { workouts![i].days.removeAll { !days.contains($0) } }
+        workouts?.removeAll { $0.days.isEmpty }
+    }
 }
 
 extension PlanWorkout {
@@ -39,6 +59,20 @@ extension PlanWorkout {
     }
 }
 
+extension Block {
+    /// What a plan leaves to the week it's done in.
+    private static let weights: Set<String> = ["load", "assistance", "pct_of_1rm"]
+
+    var unweighted: Block {
+        var block = self
+        for i in block.efforts.indices {
+            let asks = (block.efforts[i].metrics ?? [:]).filter { !Self.weights.contains($0.key) }
+            block.efforts[i].metrics = asks.isEmpty ? nil : asks
+        }
+        return block
+    }
+}
+
 extension Set<Weekday> {
     /// Monday first.
     public var inOrder: [Weekday] { sorted { $0.number < $1.number } }
@@ -50,6 +84,11 @@ extension Weekday {
 
     /// `Monday`.
     public var name: String { rawValue.capitalized }
+}
+
+extension [Weekday] {
+    /// `Monday`, or `Mon, Thu`.
+    public var short: String { count == 1 ? self[0].name : map { String($0.name.prefix(3)) }.joined(separator: ", ") }
 }
 
 /// A workout of a plan. `id` stands beside the ids of the days it's done on.
@@ -188,9 +227,11 @@ public struct Following: Equatable, Sendable {
     public var from: String
     public var until: String?
 
-    /// `since Nov 2`, `Jan 4 – 10`, or `from Jan 4` while it's still to come.
+    /// `since Nov 2`, `until Jan 3` or `from Jan 4`, or `Jan 4 – 10` for a while that's past or to come.
     public func period(today: String = LocalDate.today()) -> String {
-        if let until { return LocalDate.range(from, until) }
+        if let until {
+            return from <= today && until >= today ? "until \(PastDay.short(until, today: today))" : LocalDate.range(from, until)
+        }
         return "\(from > today ? "from" : "since") \(PastDay.short(from, today: today))"
     }
 }
@@ -212,6 +253,20 @@ extension Book {
         followed.lastIndex { $0.planId == plan }.flatMap(following(at:))
     }
 
+    /// What you follow after what you follow on `date`.
+    public func next(after date: String) -> Following? {
+        let now = max(date, following(on: date)?.from ?? date)
+        return followed.indices.first { followed[$0].from > now && plan(followed[$0].planId) != nil }.flatMap(following(at:))
+    }
+
+    /// What to call a plan of so many days before you name it: `3-day plan`, or `3-day plan 2` with one already there.
+    public func planName(days: Int, besides id: String? = nil) -> String {
+        let name = "\(days)-day plan"
+        let taken = Set(plans.filter { $0.id != id }.map(\.payload.name))
+        guard taken.contains(name) else { return name }
+        return (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name
+    }
+
     private func following(at index: Int) -> Following? {
         guard let plan = plan(followed[index].planId) else { return nil }
         let after = followed.indices.contains(index + 1) ? LocalDate.date(followed[index + 1].from) : nil
@@ -220,7 +275,12 @@ extension Book {
 
     /// The workout as `place`'s plan has it, for every week.
     public func workout(at place: PlanPlace) -> Workout? {
-        guard let workout = plan(place.plan)?.workouts.first(where: { $0.id == place.workout }) else { return nil }
+        plan(place.plan)?.workouts.first { $0.id == place.workout }.map { workout($0, in: place.plan) }
+    }
+
+    /// A workout of `plan`, or of one that isn't made yet.
+    public func workout(_ workout: PlanWorkout, in plan: String = "") -> Workout {
+        let place = PlanPlace(plan: plan, workout: workout.id)
         let session = PlannedSessionPayload(time: RecordTime(start: ""), name: workout.name, locationId: workout.locationId,
                                             blocks: workout.blocks)
         return Workout(session: PlannedSession(id: place.id, payload: session), place: place, library: activities)
@@ -243,7 +303,7 @@ extension Book {
     /// What the workout in progress changed that its plan could keep. Weights and notes aren't among them.
     public func changesToPlan(_ planned: PlannedSession) -> [PlanChange] {
         guard activeSession?.plannedSessionId == planned.id, let inPlan else { return [] }
-        return PlanChange.between(inPlan, planned.blocks, name: name(of:))
+        return PlanChange.between(inPlan, planned.blocks, name: name(of:)) { activity($0)?.isCardio == true }
     }
 }
 
@@ -290,23 +350,27 @@ extension Workout {
         return cardioTime.flatMap { $0 > 0 ? CardioFormat.duration($0) : nil } ?? ""
     }
 
-    /// Its exercises and the parts of its cardio by name, without the warmup's drills.
+    /// Its exercises and its cardio by name, without the warmup's drills: `Outdoor Run 6 × 800 m, Goblet Squat`.
     public var contents: String {
-        rows.flatMap { row in row.part.map { [$0.name] } ?? row.station.activities.map { name($0.id) } }
-            .joined(separator: ", ")
+        stations.filter { $0.kind != .warmup }.flatMap { station -> [String] in
+            guard let plan = CardioPlan(station, in: self) else { return station.activities.map { name($0.id) } }
+            return [plan.steps.contains(where: \.isInterval) ? "\(plan.name) \(plan.amount)" : plan.name]
+        }
+        .joined(separator: ", ")
     }
 }
 
 /// One difference between a workout as you did it and as its plan has it.
 public struct PlanChange: Identifiable, Equatable, Sendable {
     public var name: String
-    /// `4 → 5 sets`, `barbell → dumbbell`, `added` or `removed`.
+    /// `4 → 5 sets`, `20:00 → 6 × 2:00`, `barbell → dumbbell`, `added` or `removed`.
     public var detail: String
     public var id: String { "\(name) \(detail)" }
 
     /// Each exercise's change in the order they're done, then whether they moved. A swap is one exercise fully taking
     /// another's place.
-    static func between(_ before: [Block], _ after: [Block], name: (String) -> String) -> [PlanChange] {
+    static func between(_ before: [Block], _ after: [Block], name: (String) -> String,
+                        isCardio: (String) -> Bool = { _ in false }) -> [PlanChange] {
         let was = Lifted(before), now = Lifted(after)
         var swaps: [String: String] = [:]
         for id in now.order {
@@ -328,6 +392,12 @@ public struct PlanChange: Identifiable, Equatable, Sendable {
                 let swap = Self.swap(name(before), name(activity))
                 title = swap.name
                 details.append(swap.detail)
+            }
+            if isCardio(activity) {
+                details += lengths(was.lengths[before] ?? [], now.lengths[activity] ?? [])
+                details += targets(was, now, of: activity, isCardio: true)
+                if !details.isEmpty { out.append(PlanChange(name: title, detail: details.joined(separator: ", "))) }
+                continue
             }
             let new = now.sets[activity] ?? Lifted.Count()
             if old.working != new.working { details.append("\(old.working) → \(new.working) sets") }
@@ -353,14 +423,27 @@ public struct PlanChange: Identifiable, Equatable, Sendable {
         return (a.suffix(shared).joined(separator: " "), "\(start(a)) → \(start(b))")
     }
 
+    /// The parts of some cardio that aren't in both: `20:00 → 6 × 2:00`, or `5:00 warmup added`.
+    private static func lengths(_ old: [String], _ new: [String]) -> [String] {
+        var gone = old, here: [String] = []
+        for part in new {
+            if let same = gone.firstIndex(of: part) { gone.remove(at: same) } else { here.append(part) }
+        }
+        let texts = [gone, here].map { $0.joined(separator: " + ") }
+        if gone.isEmpty { return here.isEmpty ? [] : [texts[1] + " added"] }
+        return [here.isEmpty ? texts[0] + " removed" : texts.joined(separator: " → ")]
+    }
+
     /// The targets that differ on `activity`'s efforts, each once: `5–8 → 3–5 reps` or `2 → 3 min rest`.
-    private static func targets(_ was: Lifted, _ now: Lifted, of activity: String) -> [String] {
+    private static func targets(_ was: Lifted, _ now: Lifted, of activity: String, isCardio: Bool = false) -> [String] {
         var out: [String] = []
         for id in now.order {
             guard let old = was.efforts[id], let new = now.efforts[id], new.activityId == activity,
                   old.activityId == activity else { continue }
             let before = old.metrics ?? [:], after = new.metrics ?? [:]
-            for code in MetricRegistry.sorted(Set(before.keys).union(after.keys)) where before[code] != after[code] {
+            let isTarget = before["distance"] != nil && after["distance"] != nil
+            let length: Set = isCardio ? isTarget ? ["distance"] : ["distance", "duration"] : []
+            for code in MetricRegistry.sorted(Set(before.keys).union(after.keys).subtracting(length)) where before[code] != after[code] {
                 if code == "rir" {
                     let feel = { (m: Measure?) in
                         EffortScale.feel.choice(for: m?.startingNumber ?? 1).map { $0.title.lowercased() } ?? ""
@@ -389,6 +472,8 @@ public struct PlanChange: Identifiable, Equatable, Sendable {
         var order: [String] = []
         var activities: [String] = []
         var sets: [String: Count] = [:]
+        /// Each part of some cardio, such as `6 × 800 m` and `5:00 warmup`.
+        var lengths: [String: [String]] = [:]
 
         init(_ blocks: [Block]) {
             for block in blocks {
@@ -402,6 +487,9 @@ public struct PlanChange: Identifiable, Equatable, Sendable {
                     order.append(effort.id)
                     if !activities.contains(effort.activityId) { activities.append(effort.activityId) }
                     let rounds = effort.side == .right ? 0 : max(1, block.rounds ?? 1)
+                    let length = metrics["distance"]?.display ?? metrics["duration"]?.seconds.map(CardioFormat.clock) ?? "any time"
+                    lengths[effort.activityId, default: []].append(
+                        (rounds > 1 ? "\(rounds) × " : "") + length + (effort.warmup == true ? " warmup" : ""))
                     if effort.warmup == true {
                         sets[effort.activityId, default: Count()].warmup += rounds
                     } else {

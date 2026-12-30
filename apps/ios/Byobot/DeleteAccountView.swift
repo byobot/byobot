@@ -6,7 +6,7 @@ import ByobotKit
 import SwiftUI
 
 struct DeleteAccountView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let account: AccountStatus
     @State private var typed = ""
     @State private var problem: String?

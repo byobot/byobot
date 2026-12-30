@@ -53,7 +53,7 @@ Each delivered event gets one outcome:
 
 - `duplicate`: the id is already held. For a source record's event the id commits to its content, so differing `ts`, `hlc`, `device_id`, `actor` or `batch` don't matter; for any other event, the same id with different content is `rejected`.
 - `stored_unprojected`: a valid envelope of a kind, kind version or setting this replica doesn't know. It is kept, relayed and read after an upgrade.
-- `stored_unprojected` too: an event of a later `schema_version` whose `id`, `record`, `op`, `hlc`, `prev` and `payload` still parse (`$defs/later` in `event.schema.json`). It is kept and relayed exactly as received and never applied, except that an `erase` is honored. Its record can't be changed until an upgrade.
+- `stored_unprojected` too: an event of a later `schema_version` whose `id`, `record`, `op`, `hlc`, `prev` and `payload` still parse (`$defs/later` in `event.schema.json`). It is kept and relayed exactly as received and never applied, except that an `erase` is honored. Its record can't be changed until an upgrade, except a setting, which has only one id: setting it again replaces the version not understood.
 - `rejected`: a malformed envelope, an event over 1 MiB (1048576 bytes) as canonical JSON, a payload that breaks its kind's schema, or a rule below. Never for arrival order: an event whose `prev`, `reverts` or links name something not yet here is accepted.
 - `accepted`: anything else.
 
@@ -69,7 +69,7 @@ A phone and its server are replicas of one store (`request` and `answer` in `syn
 
 - Each exchange sends up to 500 events each way, in arrival order, fewer once they pass 4 MiB. `pulled` is a position in the server's log, `pushed` one in the phone's own.
 - Each event's `chain` is the SHA-256 of the previous event's chain followed by its id (the first's is of its id alone). The phone sends the server's last `seq` and `chain` it saw as `head`; if the server's log no longer has that chain there, as after a restore from an older backup, it answers `reset` and the phone sends and takes everything again by id.
-- The server checks what it takes like any delivery and refuses nothing else: a well-formed erase from a phone of its store is always taken. Refused events come back with a reason, which the phone keeps in its `refused` table and `sync refused` lists.
+- The server checks what it takes like any delivery. Beyond that it refuses only an erase no command writes: of a setting or a library activity, whose id is needed again. Any other well-formed erase from a phone of its store is always taken. Refused events come back with a reason, which the phone keeps in its `refused` table and `sync refused` lists.
 - A server can limit how large a store grows. Past that it takes only erases of records it holds, and an exchange that brings anything else is an error, so the phone keeps those events and sends them again once there's room.
 - A phone that has never synced names no store and sends nothing; the server answers with its store id and key, and the phone holds that store from then on. The app logs nothing before this.
 - A phone of another store, as after the server's store was replaced, is answered `other_store`. It keeps every event and counts them all unsent; `byobot restore` or `import logbook` of its export brings them to the server.

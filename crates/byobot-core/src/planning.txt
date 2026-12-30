@@ -52,6 +52,8 @@ They train with the byobot app on their phone. A change reaches it the next time
 - An exercise with a `duration` and no `reps` runs on a timer and shows no weight.
 - A dumbbell's or kettlebell's load is the weight of one, even when they hold two. The app shows the unit you write, `kg` or `[lb_av]`.
 - After each set they pick Easy, Solid or Failure. The app saves these as `rir` (reps in reserve) 3, 1 and 0. Easy means three or more left and Solid means one or two. In Settings they can choose to type a number.
+- Each cardio is one exercise with its own page: the warmup before it, the work and the cooldown after it. Any part can be another activity, such as an incline `treadmill_walk` to warm up for a `treadmill_run`. Give each part its own block.
+- Cardio in a block with `rounds` of more than one is intervals, and with one it's steady. A part with `warmup` before the work is its warmup and one after the work is its cooldown.
 - A block repeats all its efforts for `rounds`. Blocks in a row of the same exercise show as one exercise. A block of two or more exercises shows as a superset.
 
 ## Good practice
@@ -95,5 +97,6 @@ Other units: `s`, `min`, `m`, `km`, `[mi_i]`, and `s/km` or `s/[mi_i]` for pace.
 - What they changed today, for every week: `workout_keep` puts it in the plan, less the weights. With a `planned_session` it takes another day's.
 - Move a day: `edit` the `planned_session` with a new `time`. A whole day runs from midnight to the next, and a time without an offset is where they live. Skip one: `edit` it with `{"status": "skipped"}`. Put it back as the plan has it: `remove` it.
 - The plan's name, goal, notes, days or whole workouts: `edit` the plan. Its `workouts` are replaced whole.
+- Cardio from steady to intervals, or a part to its warmup: `workout_change` with `rounds` or `warmup`.
 - An exercise's note: `workout_change` with `notes`. `workout_swap` takes the note out, since it's about the exercise that left.
 - `undo` takes back any write.

@@ -12,7 +12,7 @@ enum PlanPage: Hashable {
 
 /// The plan you follow, each day of its week and the sets it comes to.
 struct PlanTab: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var path: [PlanPage] = []
 
     var body: some View {
@@ -72,7 +72,7 @@ struct PlanTab: View {
 
 /// `5 days · 51 sets · 2 cardio days` under a plan's name.
 struct PlanSize: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let plan: Plan
 
     var body: some View {
@@ -85,7 +85,7 @@ struct PlanSize: View {
 
 /// A plan's week: each day with its workout, one to add, and the body with the sets a week.
 struct PlanWeek: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let plan: Plan
     let open: (PlanPlace) -> Void
     @State private var adding = false
@@ -170,8 +170,7 @@ private struct PlanDayRow: View {
 
 /// The tab before a first plan.
 private struct NoPlan: View {
-    @EnvironmentObject var model: AppModel
-    @State private var naming = false
+    @Environment(AppModel.self) var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -180,12 +179,10 @@ private struct NoPlan: View {
             } title: {
                 ScreenTitle("Plan")
             }
-            VStack(spacing: Space.s) {
+            VStack(spacing: Space.xl) {
                 Loop(frames: Mascot.doze, cell: 6)
-                Text("No plan yet").font(.title3.bold()).foregroundStyle(Style.text).padding(.top, Space.l)
+                Text("No plan yet").font(.title3.bold()).foregroundStyle(Style.text)
                     .identifier(.planEmpty)
-                Text("Make one here or ask your AI for one.").foregroundStyle(Style.secondary)
-                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -194,11 +191,8 @@ private struct NoPlan: View {
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
             BottomAction(aboveTabBar: true) {
-                Button("New plan") { naming = true }.buttonStyle(.primary).identifier(.planNew)
+                Button("Make your plan") { model.makePlan() }.buttonStyle(.primary).identifier(.planNew)
             }
-        }
-        .nameAlert("New plan", isPresented: $naming, action: "Create") { name in
-            Task { await model.addPlan(name) }
         }
     }
 }
