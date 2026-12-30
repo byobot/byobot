@@ -41,7 +41,7 @@
     },
     {
       "id": "connect_ai",
-      "entry": "joined.ai once you're in, settings.ai in Settings, or make.connect while making a plan. connect_ai.app.<name> opens that AI's steps with your server's address to copy, and connect_ai.open opens Claude's own page with it filled in.",
+      "entry": "joined.ai once you're in, settings.ai in Settings, or make.connect while making a plan. connect_ai.app.<name> opens that AI's steps with your server's address to copy, the one place in Settings that shows it, and connect_ai.open opens Claude's own page with it filled in.",
       "identifiers": ["connect_ai.app", "connect_ai.copy", "connect_ai.open", "connect_ai.done"]
     },
     {
@@ -125,22 +125,22 @@
     },
     {
       "id": "settings",
-      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. The gym you train at is a card near the top that opens Gyms. Appearance, Body map and Effort are picked in place. Connections has a page each for Apple Health, WHOOP if the server offers it, your AI, the heart rate strap, and Phones and apps. The server's row opens Account. On the sample, settings.leave_demo is at the top and Connections and Account are gone. Conflicts, an erase that waits and a replaced sign-in key show above the gym.",
-      "identifiers": ["settings.open", "settings.gyms", "settings.appearance", "settings.figure", "settings.effort_scale", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.erasing", "settings.key_replaced", "settings.health", "settings.whoop", "settings.ai", "settings.strap", "settings.apps", "settings.account", "settings.privacy"]
+      "entry": "The gear at the top right of each tab, settings.open, opens Settings, and its back button returns to the tab. Gyms lists your gyms near the top. Appearance, Body map and Effort are picked in place. Connections has a page each for Apple Health, WHOOP if the server offers it, your AI, the heart rate strap, and Phones and apps. The row with your username opens Account. On the sample, settings.leave_demo is at the top and Connections and Account are gone. Conflicts, an erase that waits and a replaced sign-in key show above the gyms.",
+      "identifiers": ["settings.open", "settings.appearance", "settings.figure", "settings.effort_scale", "settings.sample", "settings.leave_demo", "settings.conflict", "settings.erasing", "settings.key_replaced", "settings.health", "settings.whoop", "settings.ai", "settings.strap", "settings.apps", "settings.account", "settings.privacy"]
     },
     {
       "id": "gyms",
-      "entry": "The gym card in Settings: every gym, with a check on the one you train at and Train here on the others. gyms.add opens a new gym.",
-      "identifiers": ["gyms.add", "gyms.add_first", "gyms.here"]
+      "entry": "The Gyms section in Settings: every gym, with a check on the one you train at. gyms.train on another moves the check there, and gyms.gym opens a gym. gyms.add opens a new gym.",
+      "identifiers": ["gyms.add", "gyms.here", "gyms.gym", "gyms.train"]
     },
     {
       "id": "gym",
-      "entry": "A gym in Gyms. Each piece of equipment is a button, selected when the gym has it. gym.find looks through all of it and offers gym.add_found when it finds nothing. gym.add_own under Yours at the end asks for a name and adds that. gym.more has Rename and Delete gym.",
+      "entry": "A gym in Settings. Each piece of equipment is a button, selected when the gym has it. gym.find looks through all of it and offers gym.add_found when it finds nothing. gym.add_own under Yours at the end asks for a name and adds that. gym.more has Rename and Delete gym.",
       "identifiers": ["gym.more", "gym.rename", "gym.new_name", "gym.rename_confirm", "gym.delete", "gym.delete_confirm", "gym.find", "gym.find_clear", "gym.add_found", "gym.add_own", "gym.own_name", "gym.own_confirm"]
     },
     {
       "id": "new_gym",
-      "entry": "gyms.add in Gyms. It starts with everything checked; gym.start picks Hotel or Home for a shorter list. The list works as on a gym's page.",
+      "entry": "gyms.add in Settings. It starts with everything checked; gym.start picks Hotel or Home for a shorter list. The list works as on a gym's page.",
       "identifiers": ["gym.name", "gym.start", "gym.find", "gym.find_clear", "gym.add_found", "gym.add_own", "gym.own_name", "gym.own_confirm", "gym.save", "gym.cancel"]
     },
     {
@@ -160,13 +160,13 @@
     },
     {
       "id": "account",
-      "entry": "The server's row in Settings: Sync now, what the app calls you and your email address, the sign-in key, your logbook's export and the server's copy, Invite someone and Rename server for the server's admin, Sign out and Delete account. New sign-in key, Lock everyone out and Restart the server's copy ask for Face ID first.",
-      "identifiers": ["account.server", "account.address", "account.sync", "account.problem", "account.new_key", "account.lock_out", "account.lock_out_confirm", "account.export", "account.export_unsent", "account.start_over", "account.start_over_confirm", "account.start_over_leaving", "account.called", "account.called_name", "account.called_confirm", "account.email", "account.sign_in", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
+      "entry": "The row with your username in Settings: the username, what the app calls you and your email address, Sync now, the sign-in key, your logbook's export, Invite someone and Server name for the server's admin, Sign out and Delete account. New sign-in key and Sign out everywhere ask for Face ID first. account.restore is there only while the server can't use its copy of the logbook. It asks for Face ID and puts this phone's in its place.",
+      "identifiers": ["account.username", "account.sync", "account.problem", "account.new_key", "account.sign_out_everywhere", "account.sign_out_everywhere_confirm", "account.export", "account.export_unsent", "account.restore", "account.restore_confirm", "account.called", "account.called_name", "account.called_confirm", "account.email", "account.sign_in", "account.invite", "account.rename_server", "account.server_name", "account.rename_server_confirm", "account.sign_out", "account.sign_out_confirm", "account.delete"]
     },
     {
       "id": "erase",
-      "entry": "An alert over any screen when a sync brings erases of things this phone still holds. After Not now, settings.erasing in Settings asks again.",
-      "identifiers": ["erase.confirm", "erase.later"]
+      "entry": "An alert over any screen when a sync brings erases of things this phone still holds. After Not now, settings.erasing in Settings asks again. erase.restore asks for Face ID, then says the server has changes this phone doesn't, and restore.leaving puts back what was erased.",
+      "identifiers": ["erase.confirm", "erase.restore", "erase.later", "restore.leaving"]
     },
     {
       "id": "apps",
@@ -484,18 +484,19 @@
       "summary": "Uncheck a piece of equipment at the sample's gym. Add a hotel gym with a leg press and equipment of your own.",
       "steps": [
         "Launch sample.",
-        "Tap settings.open, then settings.gyms. gyms.here is on Example Gym.",
+        "Tap settings.open. gyms.here is on Example Gym.",
         "Tap gyms.gym.example_gym. gym.equipment.barbell is selected and gym.equipment.kettlebell isn't.",
         "Tap gym.equipment.barbell. It's no longer selected, also after going back and opening the gym again.",
         "Go back and tap gyms.add. Type Example Hotel into gym.name. Everything is selected.",
         "Pick Hotel in gym.start. gym.equipment.barbell isn't selected any more and gym.equipment.dumbbell is.",
         "Type leg press into gym.find and tap gym.equipment.leg_press.",
         "Tap gym.find_clear, type belt squat into gym.find and tap gym.add_found. gym.equipment.belt_squat is selected.",
-        "Tap gym.save. Example Hotel is in the list.",
+        "Tap gym.save. Example Hotel is in the list and gyms.here is on it.",
+        "Tap gyms.train.example_gym. gyms.here is on Example Gym again and Settings is still open.",
         "Tap gyms.gym.example_hotel, then gym.add_own. Type Climbing rope and tap gym.own_confirm. gym.equipment.climbing_rope is selected.",
         "Tap gym.equipment.climbing_rope. It's no longer selected and still in the list."
       ],
-      "identifiers": ["settings.open", "settings.gyms", "gyms.here", "gyms.gym", "gyms.add", "gym.equipment", "gym.name", "gym.start", "gym.find", "gym.find_clear", "gym.add_found", "gym.add_own", "gym.own_confirm", "gym.save"]
+      "identifiers": ["settings.open", "gyms.here", "gyms.gym", "gyms.train", "gyms.add", "gym.equipment", "gym.name", "gym.start", "gym.find", "gym.find_clear", "gym.add_found", "gym.add_own", "gym.own_confirm", "gym.save"]
     },
     {
       "id": "sync_conflict",
@@ -519,9 +520,9 @@
         "Tap settings.open, then settings.account and account.sync. Go back.",
         "Tap settings.whoop, then whoop.connect: the server's WHOOP page opens in Safari. Come back to the app and to Settings.",
         "Tap settings.account, then account.invite. Tap invite.copy: the invite waits among invite.open. Tap its invite.cancel, then go back.",
-        "Tap account.rename_server, type Example home and tap account.rename_server_confirm: account.server shows the name and account.address the address."
+        "Tap account.rename_server, type Example home and tap account.rename_server_confirm: account.rename_server shows the name."
       ],
-      "identifiers": ["welcome.sign_in", "sign_in.address", "sign_in.username", "sign_in.key", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "finish.anyway", "save_changes.once", "settings.open", "settings.account", "account.sync", "settings.whoop", "whoop.connect", "account.invite", "invite.copy", "invite.open", "invite.cancel", "account.rename_server", "account.rename_server_confirm", "account.server", "account.address"]
+      "identifiers": ["welcome.sign_in", "sign_in.address", "sign_in.username", "sign_in.key", "sign_in.button", "today.start", "workout.continue", "workout.log_set", "workout.effort", "workout.finish", "finish.anyway", "save_changes.once", "settings.open", "settings.account", "account.sync", "settings.whoop", "whoop.connect", "account.invite", "invite.copy", "invite.open", "invite.cancel", "account.rename_server", "account.rename_server_confirm"]
     },
     {
       "id": "join",

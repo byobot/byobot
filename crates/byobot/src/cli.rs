@@ -144,7 +144,7 @@ fn own() -> Vec<clap::Command> {
             .about(group_about("server"))
             .subcommand(
                 clap::Command::new("name")
-                    .about("Name the server. The byobot app shows the name in place of its address.")
+                    .about("Name the server. The byobot app uses the name where it says your server.")
                     .arg(Arg::new("name").value_name("NAME").required(true).help("Such as Home. \"\" removes the name.")),
             )
             .subcommand(clap::Command::new("notice_key").about(

@@ -270,7 +270,7 @@ fn open_link(server: &Server, name: &str, link: &str) -> String {
         let mut asked = server.form(path, &[("step", "email"), ("email", &format!("{name}@example.com"))]);
         page = asked.body_mut().read_to_string().unwrap();
     }
-    if page.contains("Lock everyone out") {
+    if page.contains("Sign out everywhere") {
         let mut asked = server.form(path, &[("step", "start"), ("password", &server.key(name))]);
         page = asked.body_mut().read_to_string().unwrap();
     }
@@ -1055,9 +1055,14 @@ fn a_fresh_start_locks_everyone_out_and_keeps_the_logbook() {
     };
 
     let link = key_link(&server, &lost, true);
+    let until = Instant::now() + Duration::from_secs(30);
     std::thread::scope(|s| {
         for _ in 0..3 {
-            s.spawn(|| while attempt(&old) == 303 {});
+            s.spawn(|| {
+                while attempt(&old) == 303 {
+                    assert!(until > Instant::now(), "the old key still signs in");
+                }
+            });
         }
         open_link(&server, "guest", &link);
     });
