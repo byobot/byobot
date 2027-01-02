@@ -10,7 +10,7 @@ import UIKit
 struct PageScroll: UIViewControllerRepresentable {
     let ids: [String]
     /// The pages the rail has a mark for.
-    let marked: [String]
+    let marked: [RailMark]
     let selection: PagerSelection
     let page: (String) -> WorkoutPage
 
@@ -221,7 +221,7 @@ extension PageScrollController: UIScrollViewDelegate {
 extension PageScrollController: UIGestureRecognizerDelegate {
     private func mark(at point: CGPoint) -> String? {
         guard let marked = pages?.marked, point.x >= view.bounds.width - Rail.width else { return nil }
-        return Rail(count: marked.count, height: view.bounds.height).mark(at: point.y).map { marked[$0] }
+        return Rail(marks: marked.map(\.kind), height: view.bounds.height).mark(at: point.y).map { marked[$0].id }
     }
 
     @objc private func tapRail(_ tap: UITapGestureRecognizer) {

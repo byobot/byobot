@@ -7,6 +7,7 @@ name: Review
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -18,7 +19,7 @@ permissions:
 jobs:
   review:
     name: Fresh review
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'merge_group' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -27,20 +28,25 @@ jobs:
       AGY_SHA256: 308f1921e3148e6bd0a3414c033b2e131eca530016c633bb3a0283c7c2d5130b
       MODEL: gemini-4-neon-high
     steps:
+      - name: Pull requests in the merge group were already reviewed
+        if: github.event_name == 'merge_group'
+        run: |
+          printf '## Fresh review: already passed\n\nEach pull request in this merge group passed Fresh review before entering the queue.\n' \
+            >> "$GITHUB_STEP_SUMMARY"
       - name: A pull request with no review token
-        if: env.NO_TOKEN == 'true'
+        if: github.event_name == 'pull_request' && env.NO_TOKEN == 'true'
         run: |
           echo "::notice::Skipped: a pull request from a fork or Dependabot gets no review token, so a maintainer must review it by hand."
           printf '## Fresh review: skipped\n\nThis pull request comes from a fork or Dependabot, which get no review token. A maintainer must review it by hand.\n' \
             >> "$GITHUB_STEP_SUMMARY"
-      - if: env.NO_TOKEN != 'true'
+      - if: github.event_name == 'pull_request' && env.NO_TOKEN != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: What to review
-        if: env.NO_TOKEN != 'true'
+        if: github.event_name == 'pull_request' && env.NO_TOKEN != 'true'
         env:
           BASE: origin/${{ github.base_ref }}
           TITLE: ${{ github.event.pull_request.title }}
@@ -54,7 +60,7 @@ jobs:
           git show "$BASE:.github/review.md" > "$dir/instructions.md"
           echo "REVIEW=$dir" >> "$GITHUB_ENV"
       - name: Antigravity CLI
-        if: env.NO_TOKEN != 'true'
+        if: github.event_name == 'pull_request' && env.NO_TOKEN != 'true'
         run: |
           archive="$RUNNER_TEMP/agy.tar.gz"
           curl -fsSL "https://github.com/google-antigravity/antigravity-cli/releases/download/${AGY_VERSION}/agy_cli_linux_x64.tar.gz" \
@@ -68,7 +74,7 @@ jobs:
       # Read-only tools, no network tools and no commands. It runs from the review folder without adding the repository
       # as a workspace dir, so none of the repository's settings, hooks, MCP servers, skills or AGENTS.md files load.
       - name: Review
-        if: env.NO_TOKEN != 'true'
+        if: github.event_name == 'pull_request' && env.NO_TOKEN != 'true'
         env:
           AGY_OAUTH_TOKEN: ${{ secrets.AGY_OAUTH_TOKEN }}
           AGY_CLI_DISABLE_AUTO_UPDATE: "true"
@@ -133,7 +139,7 @@ jobs:
             exit 1
           fi
       - name: Verdict
-        if: env.NO_TOKEN != 'true'
+        if: github.event_name == 'pull_request' && env.NO_TOKEN != 'true'
         run: |
           if ! jq -e '.status == "SUCCESS" and (.structured_output.verdict | . == "pass" or . == "block")' "$REVIEW/answer.json" > /dev/null; then
             echo "::error::The review gave no verdict."

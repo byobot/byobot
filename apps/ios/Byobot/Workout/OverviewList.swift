@@ -108,7 +108,7 @@ struct SwapArrows: View {
     var body: some View {
         Button(action: swap) {
             Image(systemName: "arrow.left.arrow.right")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(Style.secondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

@@ -59,18 +59,25 @@ final class StartFlowTests: XCTestCase {
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 15))
     }
 
-    func testALongNameStaysClearOfItsMark() throws {
+    func testLongNamesStayClearOfTheirMarks() throws {
+        var tallest: [CGFloat] = []
         for large in [false, true] {
             driver.launch("sample", dark: true, large: large)
             driver.tap("today.else", timeout: 30)
-            driver.search("hack machine")
-            let row = driver.find("add.item.hack_machine_bulgarian_split_squat")
-            XCTAssertTrue(row.waitForExistence(timeout: 5))
-            driver.shot(large ? "105 a long name, large text" : "104 a long name")
-            if large { return }
-            let gap = CGRect(x: row.frame.maxX - 28 - 14, y: row.frame.minY + 2, width: 12, height: row.frame.height - 4)
-            XCTAssertTrue(try Pixels(gap).isPlain, "\(row.frame)")
+            driver.search("machine")
+            XCTAssertTrue(driver.first("add.item.").waitForExistence(timeout: 5))
+            driver.shot(large ? "105 long names, large text" : "104 long names")
+            let top = driver.app.searchFields.firstMatch.frame.maxY, keyboard = driver.app.keyboards.firstMatch
+            let bottom = (keyboard.exists ? keyboard.frame.minY : driver.app.frame.maxY) - 60
+            let rows = driver.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'add.item.'"))
+                .allElementsBoundByIndex.map(\.frame).filter { $0.minY > top && $0.maxY < bottom }
+            XCTAssertFalse(rows.isEmpty)
+            for row in rows {
+                XCTAssertGreaterThan(try Pixels(row.insetBy(dx: 16, dy: 4)).widestGap, 12, "\(row)")
+            }
+            tallest.append(rows.map(\.height).max() ?? 0)
         }
+        XCTAssertGreaterThan(tallest[1], tallest[0], "the text is large")
     }
 
     func testAnExerciseYourGymLacksTheEquipmentForAsksToAddIt() {

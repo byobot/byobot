@@ -65,6 +65,38 @@ struct Pixels: Equatable {
         }
     }
 
+    /// The width and height, in points, of pixels that differ from the top-left corner.
+    var inkSize: CGSize {
+        guard bytes.count >= 4, width > 0 else { return .zero }
+        let bg = (Int(bytes[0]), Int(bytes[1]), Int(bytes[2]))
+        let height = bytes.count / (width * 4)
+        var minX = width, maxX = -1, minY = height, maxY = -1
+        for y in 0..<height {
+            for x in 0..<width {
+                let i = (y * width + x) * 4
+                let diff = max(abs(Int(bytes[i]) - bg.0), abs(Int(bytes[i + 1]) - bg.1), abs(Int(bytes[i + 2]) - bg.2))
+                if diff > 30 {
+                    minX = min(minX, x)
+                    maxX = max(maxX, x)
+                    minY = min(minY, y)
+                    maxY = max(maxY, y)
+                }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return .zero }
+        return CGSize(width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
+    }
+
+    /// The widest run of columns, in points, that are the top-left corner's color between two that aren't.
+    var widestGap: CGFloat {
+        let inked = (0..<width).filter { x in
+            stride(from: x * 4, to: bytes.count, by: width * 4).contains { i in
+                (0..<3).contains { abs(Int(bytes[i + $0]) - Int(bytes[$0])) > 30 }
+            }
+        }
+        return CGFloat(zip(inked, inked.dropFirst()).map { $1 - $0 - 1 }.max() ?? 0) / scale
+    }
+
     private func has(within margin: CGFloat? = nil, _ matches: (UInt8, UInt8, UInt8) -> Bool) -> Bool {
         let edge = margin.map { Int($0 * scale) } ?? width
         return stride(from: 0, to: bytes.count, by: 4).contains { i in
