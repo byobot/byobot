@@ -5,7 +5,7 @@ set -euo pipefail
 
 key=${BYOBOT_RELEASE_KEY:-$HOME/.ssh/byobot-release}
 # macOS signs with a key kept in the Mac's security chip through this library.
-[ "$(uname)" != Darwin ] || export SSH_SK_PROVIDER=/usr/lib/ssh-keychain.dylib
+[ "$(uname)" != Darwin ] || export SSH_SK_PROVIDER="${SSH_SK_PROVIDER:-/usr/lib/ssh-keychain.dylib}"
 
 signers=$(mktemp)
 trap 'rm -f "$signers"' EXIT
