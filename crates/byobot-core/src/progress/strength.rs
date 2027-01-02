@@ -89,7 +89,7 @@ impl Set {
     /// How this set differs from `then`: in weight, or in reps where the weight is the same or says the opposite.
     fn change(&self, then: &Set, by: By) -> Value {
         let gain = self.score(by) - then.score(by);
-        let better = if gain.abs() < 1e-6 { Value::Null } else { (gain > 0.0).into() };
+        let better = (round(gain) != 0.0).then(|| gain.is_sign_positive());
         let differ = |code: &str| {
             let (value, unit, own) = self.metrics.get(code)?;
             let factor = if *value == 0.0 { 1.0 } else { own / value };
@@ -97,7 +97,7 @@ impl Set {
             Some((code.to_string(), round(value - was), unit.clone()))
         };
         let toward = if by == By::Assistance { -gain } else { gain };
-        let weight = differ(by.code()).filter(|(_, d, _)| *d != 0.0 && (*d > 0.0) == (toward > 0.0));
+        let weight = differ(by.code()).filter(|(_, d, _)| d * toward > 0.0);
         let reps = || by.at_one_gym().then(|| differ("reps")).flatten();
         let Some((code, by, unit)) = weight.or_else(reps).or_else(|| differ(by.code())) else { return Value::Null };
         let mut out = json!({"code": code, "by": by, "better": better});

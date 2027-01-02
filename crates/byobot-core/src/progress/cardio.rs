@@ -88,9 +88,8 @@ struct Kind {
     times: Vec<Time>,
 }
 
-fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
-    let (sum, n) = values.fold((0.0, 0), |(sum, n), v| (sum + v, n + 1));
-    (n > 0).then(|| sum / f64::from(n))
+fn mean(values: &[f64]) -> Option<f64> {
+    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
 }
 
 impl Workout {
@@ -200,7 +199,7 @@ impl Workout {
 /// The seconds and meters of `steps`, where each has both.
 fn covered(steps: &[&Step]) -> Option<(f64, f64)> {
     let pairs: Option<Vec<(f64, f64)>> = steps.iter().map(|s| Some((s.seconds?, s.distance?))).collect();
-    pairs.map(|p| p.iter().fold((0.0, 0.0), |sum, s| (sum.0 + s.0, sum.1 + s.1))).filter(|p| p.1 > 0.0)
+    pairs.map(|p| p.iter().fold((0.0, 0.0), |sum, s| (sum.0 + s.0, sum.1 + s.1)))
 }
 
 /// Their average heart rate, by how long each took.
@@ -422,25 +421,25 @@ impl Kind {
         let average = |window: (i64, i64)| {
             let found = self.times.iter().filter(|t| within(t.day, window));
             let (seconds, per) = found.fold((0.0, 0.0), |(s, p), t| (s + t.seconds, p + t.per));
-            (per > 0.0).then(|| seconds / per)
+            seconds / per
         };
-        let beats =
-            |window: (i64, i64)| mean(self.times.iter().filter(|t| within(t.day, window)).filter_map(|t| t.heart_rate));
         let latest = *days.last()?;
         let current = last > newest - RECENT;
         let window = over.now(&days).unwrap_or((latest - RECENT, latest));
         let then = over.now(&days).filter(|_| current && self.times.len() > 1).and_then(|_| over.then(&days));
         let from_the_first = then.is_some_and(|t| t.0 >= over.before());
         let compared = if from_the_first { (latest - 1, latest) } else { window };
-        let change = then.and_then(average).zip(average(compared)).map(|(then, now)| precise(now) - precise(then));
+        let change = then.map(|then| precise(average(compared)) - precise(average(then)));
+        let beats: Vec<f64> =
+            self.times.iter().filter(|t| within(t.day, window)).filter_map(|t| t.heart_rate).collect();
         let mut out = json!({"measure": measure, "workouts": workouts, "last_on": date(last).ok()?, "current": current,
-            "now": precise(average(window)?), "change": change.map(round)});
+            "now": precise(average(window)), "change": change.map(round)});
         for (key, value) in [
             ("activity_id", json!(self.activity)),
             ("name", json!(self.name)),
             ("distance", self.distance.clone()),
             ("timed", self.timed.then_some(true).into()),
-            ("heart_rate", json!(beats(window).map(f64::round))),
+            ("heart_rate", json!(mean(&beats).map(f64::round))),
         ] {
             if !value.is_null() {
                 out[key] = value;
