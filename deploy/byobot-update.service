@@ -1,18 +1,18 @@
 [Unit]
-Description=Update byobot from GitHub
+Description=Update byobot to the newest signed release
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=oneshot
 Environment=BYOBOT_UPDATE_REPO=byobot/byobot
-Environment=BYOBOT_UPDATE_BRANCH=main
+ExecStartPre=+byobot-update fetch
 ExecStart=byobot-update build
 ExecStartPost=+byobot-update install
 TimeoutStartSec=2h
 User=byobot-update
 Group=byobot-update
-StateDirectory=byobot-update
+ReadWritePaths=-/var/lib/byobot-update
 Nice=19
 CPUSchedulingPolicy=idle
 IOSchedulingClass=idle
