@@ -485,7 +485,7 @@ final class CoreTests: XCTestCase {
         let today = LocalDate.today()
         let core = try await demo(today: today)
         var book = try await core.book(today: today)
-        let id = try XCTUnwrap(book.plannedSessions(on: LocalDate.week()).first { $0.name == "Run and legs" }).id
+        let id = try XCTUnwrap(book.plannedSessions.first { $0.name == "Run and legs" && $0.day >= today }).id
         func workout() throws -> Workout { book.workout(try XCTUnwrap(book.plannedSession(id))) }
 
         XCTAssertFalse(try workout().running)

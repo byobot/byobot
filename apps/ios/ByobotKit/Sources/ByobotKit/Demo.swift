@@ -101,6 +101,8 @@ public enum Demo {
             block("demo_mixed_squat", rounds: 3, [target("demo_mixed_goblet", "goblet_squat", reps: 10)]),
             block("demo_mixed_lunge", rounds: 3, [target("demo_mixed_lunges", "walking_lunge", reps: 10)]),
         ]
+        let workouts = [("demo_lower", "Lower body", 0, lower), ("demo_upper", "Upper body", upperDay, upper),
+                        ("demo_track", "Track 800s", trackDay, track), ("demo_mixed", "Run and legs", mixedDay, mixed)]
         func workout(_ id: String, _ name: String, on offset: Int, _ blocks: [JSONValue]) -> JSONValue {
             let date = calendar.date(byAdding: .day, value: offset, to: noon) ?? noon
             return .object(["id": .string(id), "name": .string(name), "blocks": .array(blocks),
@@ -112,11 +114,7 @@ public enum Demo {
         var records = [
             record("location", "example_gym", ["name": "Example Gym", "equipment": .array(gym.map(JSONValue.string))]),
             record("setting", "current_location", ["value": "example_gym"]),
-            record("plan", plan, ["name": "Example strength", "workouts": .array([
-                workout("demo_lower", "Lower body", on: 0, lower), workout("demo_upper", "Upper body", on: upperDay, upper),
-                workout("demo_track", "Track 800s", on: trackDay, track),
-                workout("demo_mixed", "Run and legs", on: mixedDay, mixed),
-            ])]),
+            record("plan", plan, ["name": "Example strength", "workouts": .array(workouts.map { workout($0, $1, on: $2, $3) })]),
             record("setting", "followed_plans", ["value": .array([
                 .object(["from": .string(monday), "plan_id": .string(plan)]),
             ])]),
@@ -125,6 +123,13 @@ public enum Demo {
                                                   "time": .object(["start": at(-3, minutes: -240),
                                                                    "end": at(-3, minutes: -190)])]),
         ]
+        let beforeThePlanWasMade = planned ? workouts.filter { _, _, offset, _ in offset < 0 } : []
+        for (id, name, offset, blocks) in beforeThePlanWasMade {
+            records.append(record("planned_session", uuid(), [
+                "time": wholeDay(offset), "name": .string(name), "blocks": .array(blocks),
+                "links": .object(["part_of": .object(["kind": "plan", "id": .string(plan), "part": .string(id)])]),
+            ]))
+        }
         let lifts: [(String, Double, Double)] = [("barbell_back_squat", 5, 77.5), ("barbell_back_squat", 5, 77.5),
                                                  ("barbell_romanian_deadlift", 8, 57.5)]
         for (n, lift) in lifts.enumerated() {
