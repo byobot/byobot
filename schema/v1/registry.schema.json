@@ -73,7 +73,7 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "enum": ["planned_session", "session", "effort", "observation"] }
+          "items": { "enum": ["plan", "planned_session", "session", "effort", "observation"] }
         },
         "scope": {
           "description": "`source`: the value is the source's own score; values from different sources never merge or compare.",

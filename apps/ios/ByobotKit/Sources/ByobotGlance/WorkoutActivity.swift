@@ -41,6 +41,6 @@ public struct WorkoutControl: LiveActivityIntent {
     }
 }
 
-/// Lists this package's intents for the app and its widgets to include.
+/// Lists this package's intents for the app to include. Xcode adds them to the widgets by itself.
 public struct GlanceIntents: AppIntentsPackage {}
 #endif

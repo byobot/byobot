@@ -82,10 +82,16 @@ fn surfaces(read: &dyn Fn(&str) -> Option<String>) -> Result<Option<Surfaces>, S
 
     for (kind, entry) in registry["kinds"].as_object().ok_or("registry.json has no kinds")? {
         let version = entry["version"].as_i64().ok_or(format!("registry.json: {kind} has no version"))?;
-        let mine: Vec<Value> =
-            by_kind.iter().filter(|b| kinds_named(b).contains(kind)).map(|b| shape(b, EVENT, &docs)).collect();
         let name = format!("{kind}'s version in registry.json");
-        out.insert(format!("the {kind} kind's events"), (name, version, Value::Array(mine)));
+        let mut mine: BTreeMap<String, Vec<Value>> = BTreeMap::from([(format!("the {kind} kind's events"), vec![])]);
+        for branch in by_kind.iter().filter(|b| kinds_named(b).contains(kind)) {
+            let what = match record_named(branch) {
+                Some(id) => format!("the {kind} {id}"),
+                None => format!("the {kind} kind's events"),
+            };
+            mine.entry(what).or_default().push(shape(branch, EVENT, &docs));
+        }
+        out.extend(mine.into_iter().map(|(what, shapes)| (what, (name.clone(), version, Value::Array(shapes)))));
     }
 
     let sync = shape(&docs[SYNC_SCHEMA], SYNC_SCHEMA, &docs);
@@ -103,6 +109,12 @@ fn kinds_named(branch: &Value) -> Vec<String> {
     let one = kind["const"].as_str().map(String::from);
     let many = kind["enum"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from);
     one.into_iter().chain(many).collect()
+}
+
+/// The one record an `allOf` branch applies to, such as a setting: a replica that doesn't know the setting keeps it
+/// unread, so a new one starts at its kind's version as a new kind starts at 1.
+fn record_named(branch: &Value) -> Option<&str> {
+    branch["if"]["properties"]["record"]["properties"]["id"]["const"].as_str()
 }
 
 /// `schema` with every `$ref` replaced by what it names, and without its notes.
@@ -213,7 +225,9 @@ mod tests {
               "allOf": [{"if": {"properties": {"op": {"const": "put"}}}, "then": {"required": ["kind_version"]}},
                 {"if": {"properties": {"kind_version": {"const": 1},
                   "record": {"properties": {"kind": {"const": "effort"}}}}},
-                 "then": {"properties": {"payload": {"$ref": "records.schema.json#/$defs/effort"}}}}]}"#,
+                 "then": {"properties": {"payload": {"$ref": "records.schema.json#/$defs/effort"}}}},
+                {"if": {"properties": {"record": {"properties": {"kind": {"const": "setting"}, "id": {"const": "zone"}}}}},
+                 "then": {"properties": {"payload": {"type": "object"}}}}]}"#,
         ),
         (
             "schema/v1/records.schema.json",
@@ -283,8 +297,19 @@ mod tests {
             [""; 0],
             "a new kind starts at its own version 1"
         );
+        let setting = |id: &str, ty: &str| {
+            format!(
+                r#"{{"if": {{"properties": {{"record": {{"properties": {{"kind": {{"const": "setting"}}, "id": {{"const": "{id}"}}}}}}}}}},
+                 "then": {{"properties": {{"payload": {{"type": "{ty}"}}}}}}}}"#
+            )
+        };
+        let (held, new) = (setting("zone", "object"), setting("nap", "object"));
+        assert_eq!(found(&[(event, &held, &format!("{held}, {new}"))]), [""; 0], "a new setting starts at version 1");
+        let caught = found(&[(event, &held, &setting("zone", "string"))]);
+        assert!(caught.len() == 1 && caught[0].starts_with("the setting zone changed"), "{caught:?}");
         let gone = found(&[(registry, r#", "setting": {"version": 1}"#, "")]);
-        assert_eq!(gone, ["the setting kind's events went missing; stores hold it, so it stays"]);
+        let missing = |what| format!("the setting {what} went missing; stores hold it, so it stays");
+        assert_eq!(gone, [missing("kind's events"), missing("zone")]);
         let envelope = found(&[(event, r#"["put", "retract"]"#, r#"["put", "retract", "erase"]"#)]);
         assert!(envelope.len() == 1 && envelope[0].contains("SCHEMA_VERSION is still 1"), "{envelope:?}");
         let message = ("schema/v1/sync.schema.json", r#""const": 1"#, r#""const": 2"#);

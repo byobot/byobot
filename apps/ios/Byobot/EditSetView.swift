@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Correcting a logged set: any registry metric or a custom `x.` one can be added.
 struct EditSetView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let effort: PerformedEffort
     @State private var activityText: String

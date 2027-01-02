@@ -60,26 +60,38 @@ public struct Workout: Sendable {
     public let running: Bool
     /// Each planned effort swapped by you or your agent, to the activity it was planned with.
     public let swappedFrom: [String: String]
+    /// The weight each planned effort asks for.
+    public let weights: [String: NextWeight]
+    /// The plan's workout itself, for every week, rather than one day of it.
+    public let place: PlanPlace?
     public let logged: [String: [Int: PerformedEffort]]
     public let library: [Activity]
+    /// What a weight is in when nothing else says.
+    public let usualLoadUnit: String
 
     public init(session: PlannedSession, running: Bool = false, swappedFrom: [String: String] = [:],
-                logged: [String: [Int: PerformedEffort]] = [:], library: [Activity] = []) {
+                weights: [String: NextWeight] = [:], place: PlanPlace? = nil,
+                logged: [String: [Int: PerformedEffort]] = [:], library: [Activity] = [],
+                usualLoadUnit: String = "kg") {
         self.session = session
         self.running = running
         self.swappedFrom = swappedFrom
+        self.weights = weights
+        self.place = place
         self.logged = logged
         self.library = library
+        self.usualLoadUnit = usualLoadUnit
     }
 
     public func activity(_ id: String) -> Activity? { library.first { $0.id == id } }
     public func name(_ id: String) -> String { activity(id)?.name ?? id }
 
-    /// Ranked swaps that can stand in for `activityId`: none already in this workout, including warmup drills, and
-    /// not the activity it was planned as. `limit` keeps the first of those.
+    /// Ranked swaps that can stand in for `activityId`: none already in this workout, including warmup drills, unless it's
+    /// cardio, and not the activity it was planned as. `limit` keeps the first of those.
     public func replacements(_ ranked: [Alternative], swapping activityId: String, plannedActivityId: String? = nil,
                              limit: Int? = nil) -> [Alternative] {
-        let planned = session.blocks.flatMap(\.efforts).map(\.activityId)
+        let isCardio = activity(activityId)?.isCardio == true
+        let planned = isCardio ? [] : session.blocks.flatMap(\.efforts).map(\.activityId)
         let taken = Set(planned + [activityId] + [plannedActivityId].compactMap { $0 })
         let left = ranked.filter { !taken.contains($0.id) }
         return limit.map { Array(left.prefix($0)) } ?? left

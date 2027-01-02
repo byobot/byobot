@@ -22,7 +22,7 @@ use crate::owner::{Opened, Owner};
 
 const INSTRUCTIONS: &str = "byobot is the user's personal health store. Before you write or change a plan, call \
     `planning`: it says how byobot stores one and what the phone app shows of it. Read with `review` (recent weeks, \
-    what's planned and the notes earlier chats left), `list`, `describe` (what each table holds: rows, date ranges, \
+    what's planned and the notes earlier chats left), `plan_now` (the plan they follow and its weeks), `list`, `describe` (what each table holds: rows, date ranges, \
     values), `query` (read-only SQL; start with the views daily, exercise_progress, weekly_volume_by_muscle, \
     strength_sets and plan_vs_actual; the resource byobot://guide, also `schema` with name guide, says what every \
     table and column means) and `schema`. Write with `log`, `edit` and `remove`. Metrics are a map of registry codes \
@@ -130,7 +130,7 @@ fn weekly_plan() -> Prompt {
     let arg = |name: &str, about: &str| PromptArgument::new(name).with_description(about);
     Prompt::new(
         "weekly_plan",
-        Some("Plan the next 7 days of training, which the byobot app picks up."),
+        Some("Write a training plan for your weeks, which the byobot app picks up."),
         Some(vec![
             arg("goal", "What the training is for, such as strength or a race."),
             arg("days", "Which days you can train, and for how long."),
@@ -148,11 +148,11 @@ fn weekly_plan_text(given: &JsonObject) -> String {
         }
     }
     format!(
-        "Plan my training for the next 7 days and write it to byobot, so it shows up in my phone app.
+        "Plan my week of training and write it to byobot as a plan I follow, so it shows up in my phone app every week.
 {known}
-`planning` says how byobot stores a plan and what the app shows. `review` has my recent training and what's already \
-planned. Show me the week and wait for my yes before you write it. Leave sessions already planned as they are unless \
-I ask you to change them or they're marked `repeated`.
+`planning` says how byobot stores a plan and what the app shows. `review` has my recent training and what's planned \
+next. `plan_now` has the plan I follow, if I have one. Show me the week and wait for my yes before you write it. If I \
+follow a plan already, ask whether to change it or start a new one.
 "
     )
 }

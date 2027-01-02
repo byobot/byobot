@@ -7,7 +7,7 @@ import SafariServices
 import SwiftUI
 
 struct ConnectionsSection: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @EnvironmentObject var strap: Strap
 
     var body: some View {
@@ -19,6 +19,10 @@ struct ConnectionsSection: View {
                     LabeledContent("WHOOP", value: whoop == .connected ? "Connected" : "Off")
                 }
                 .identifier(.settingsWhoop)
+            }
+            if model.canConnectAssistant {
+                NavigationLink { ConnectAIView() } label: { LabeledContent("Your AI", value: model.assistant?.name ?? "Off") }
+                    .identifier(.settingsAi)
             }
             NavigationLink { StrapView() } label: { LabeledContent("Heart rate strap", value: strap.device?.name ?? "Off") }
                 .identifier(.settingsStrap)
@@ -38,7 +42,7 @@ struct ConnectionsSection: View {
 
 /// What byobot reads from Apple Health, and where it goes.
 private struct HealthView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         SettingsPage(title: "Apple Health") {
@@ -65,7 +69,7 @@ private struct HealthView: View {
 }
 
 private struct WhoopView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var page: URL?
     @State private var disconnecting = false
 
@@ -96,7 +100,7 @@ private struct WhoopView: View {
 }
 
 /// A page of your server's, such as its WHOOP sign-in, in a browser inside the app.
-private struct WebPage: UIViewControllerRepresentable {
+struct WebPage: UIViewControllerRepresentable {
     let url: URL
     let finished: @MainActor () -> Void
 
@@ -123,7 +127,7 @@ private struct WebPage: UIViewControllerRepresentable {
 
 /// Every phone and app signed in to your account.
 private struct ConnectedAppsView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @State private var apps: [ConnectedApp]?
     @State private var problem: String?
     @State private var removing: ConnectedApp?

@@ -1,4 +1,4 @@
-// Settings: where you train, how the app looks, what's connected and your account, each with a page of its own.
+// Settings: your gyms, how the app looks, what's connected and your account.
 //
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
@@ -8,13 +8,13 @@ import SwiftUI
 struct SettingsView: View {
     private static let privacy = URL(string: "https://docs.byobot.app/privacy.html")!
 
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         SettingsPage(title: "Settings") {
             if model.demo { sample }
             NoticesSection()
-            Section { gyms }
+            GymsSection()
             PreferencesSection()
             if !model.demo {
                 ConnectionsSection()
@@ -47,30 +47,13 @@ struct SettingsView: View {
         }
     }
 
-    private var gyms: some View {
-        NavigationLink {
-            GymsView()
-        } label: {
-            if let gym = model.book.location(model.book.currentLocationId) {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text("Training at").label().foregroundStyle(Style.accent)
-                    Text(gym.name).font(.cardTitle).foregroundStyle(Style.text)
-                }
-                .padding(.vertical, Space.xs)
-            } else {
-                Text("Gyms")
-            }
-        }
-        .identifier(.settingsGyms)
-    }
-
     private var account: some View {
         Section {
             NavigationLink {
                 AccountView()
             } label: {
                 if model.server != nil {
-                    LabeledContent(model.serverName) {
+                    LabeledContent(model.username ?? "Signed in") {
                         if model.syncProblem != nil {
                             Text("Can't sync").foregroundStyle(Style.danger)
                         } else {
@@ -105,7 +88,7 @@ struct SettingsPage<Content: View>: View {
 
 /// What waits for you: two versions to pick from, an erase to allow, a sign-in key that someone replaced.
 private struct NoticesSection: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
 
     var body: some View {
         if let replaced = model.serverAccount?.keyReplacedAt {

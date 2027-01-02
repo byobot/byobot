@@ -7,6 +7,7 @@ module mix { import sync(BUG = "mix", EVENTS = 3, FAULTS = 2, BATCH = 2).* from 
 module head { import sync(BUG = "head", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module orphan { import sync(BUG = "orphan", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module refuse { import sync(BUG = "refuse", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
+module freeze { import sync(BUG = "freeze", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module skip { import sync(BUG = "skip", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module drop { import sync(BUG = "drop", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
 module short { import sync(BUG = "short", EVENTS = 3, FAULTS = 2, BATCH = 2).* from "./sync" }
@@ -37,8 +38,11 @@ module cancel { import access(BUG = "cancel", IDS = 16).* from "./access" }
 module open { import access(BUG = "open", IDS = 16).* from "./access" }
 module admin { import access(BUG = "admin", IDS = 16).* from "./access" }
 module assistant { import access(BUG = "assistant", IDS = 16).* from "./access" }
+module hold { import access(BUG = "hold", IDS = 16).* from "./access" }
 module takeover { import access(BUG = "takeover", IDS = 16).* from "./access" }
 module stale { import access(BUG = "stale", IDS = 16).* from "./access" }
 module ghost { import access(BUG = "ghost", IDS = 16).* from "./access" }
 module remover { import access(BUG = "remover", IDS = 16).* from "./access" }
 module others { import access(BUG = "others", IDS = 16).* from "./access" }
+module writer { import access(BUG = "writer", IDS = 16).* from "./access" }
+module address { import access(BUG = "address", IDS = 16).* from "./access" }

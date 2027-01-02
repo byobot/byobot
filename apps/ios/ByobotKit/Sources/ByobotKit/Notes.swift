@@ -21,14 +21,3 @@ extension Sequence where Element == Slot {
         return last?.effort
     }
 }
-
-extension [Block] {
-    /// Without the exercises' notes, which aren't part of what a workout changes.
-    var withoutNotes: [Block] {
-        map { block in
-            var block = block
-            for i in block.efforts.indices { block.efforts[i].notes = nil }
-            return block
-        }
-    }
-}

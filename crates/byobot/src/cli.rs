@@ -10,9 +10,12 @@ use byobot_core::table::{self, Param, Type};
 use clap::error::{ContextKind, ErrorKind};
 use clap::{Arg, ArgAction, ArgMatches};
 use serde_json::{Map, Value, json};
+use zeroize::Zeroizing;
 
 use crate::home::{Home, tilde};
-use crate::host::{self, Host};
+use crate::host::links::{AppId, AppLink};
+use crate::host::mail::{Asks, Mail};
+use crate::host::{self, Host, notice};
 use crate::whoop::{self, Whoop};
 use crate::{backup, commands, mascot, mcp};
 
@@ -33,6 +36,7 @@ const SECTIONS: [(&str, &[&str]); 5] = [
             "query",
             "effort",
             "equipment",
+            "plan",
             "swap",
             "workout",
         ],
@@ -45,7 +49,7 @@ const SECTIONS: [(&str, &[&str]); 5] = [
     ("server", &["host", "server", "account", "app", "sync"]),
 ];
 
-const GROUPS: [(&str, &str); 11] = [
+const GROUPS: [(&str, &str); 12] = [
     ("account", "A profile as an account on this machine's server"),
     ("app", "Apps an account approved on this machine's server"),
     ("connect", "Sign in to a service to import from, such as WHOOP"),
@@ -53,6 +57,7 @@ const GROUPS: [(&str, &str); 11] = [
     ("effort", "What you did of one activity"),
     ("equipment", "The equipment at a gym"),
     ("import", "Bring in data from elsewhere"),
+    ("plan", "The plan you follow"),
     ("server", "This machine's server"),
     ("swap", "Activities that can stand in for one another"),
     ("sync", "What this phone's server refused"),
@@ -115,7 +120,11 @@ fn own() -> Vec<clap::Command> {
                  front of it, such as Caddy or Tailscale, at --url. With BYOBOT_WHOOP_CLIENT_ID and \
                  BYOBOT_WHOOP_CLIENT_SECRET set to a WHOOP developer app whose redirect URL is --url followed by \
                  /whoop/callback, people connect their own WHOOP from a link, and the server imports it when \
-                 they or an app of theirs connects, at most hourly.",
+                 they or an app of theirs connects, at most hourly. With BYOBOT_MAIL_SERVER, BYOBOT_MAIL_USERNAME, \
+                 BYOBOT_MAIL_PASSWORD, BYOBOT_MAIL_FROM and BYOBOT_NOTICE_LOCK set, people give an email address \
+                 when they join. With BYOBOT_APP_LINK set to the app's page on TestFlight or the App Store, an invite's \
+                 page offers the app first, and with BYOBOT_APP_ID set to your Apple team and the app's id, the app opens \
+                 invites and saves sign-in keys by itself.",
             )
             .arg(
                 Arg::new("url")
@@ -131,22 +140,55 @@ fn own() -> Vec<clap::Command> {
                     .default_value(host::LISTEN)
                     .help("The address to listen on, behind HTTPS."),
             ),
-        clap::Command::new("server").about(group_about("server")).subcommand(
-            clap::Command::new("name")
-                .about("Name the server. The byobot app shows the name in place of its address.")
-                .arg(Arg::new("name").value_name("NAME").required(true).help("Such as Home. \"\" removes the name.")),
-        ),
+        clap::Command::new("server")
+            .about(group_about("server"))
+            .subcommand(
+                clap::Command::new("name")
+                    .about("Name the server. The byobot app uses the name where it says your server.")
+                    .arg(Arg::new("name").value_name("NAME").required(true).help("Such as Home. \"\" removes the name.")),
+            )
+            .subcommand(clap::Command::new("notice_key").about(
+                "Make the key that reads people's email addresses, to keep away from the server, and the lock the \
+                 server seals them with.",
+            ))
+            .subcommand(
+                clap::Command::new("notice")
+                    .about("Email everyone on the server, such as about a break-in. Asks for the notice key.")
+                    .long_about(
+                        "Email everyone on the server who gave an address, each in a message of their own, or only \
+                         --profile. It asks for the notice key, shows the message and how many people it goes to, and \
+                         sends nothing until you say so. It sends through the mail service that BYOBOT_MAIL_SERVER, \
+                         BYOBOT_MAIL_USERNAME, BYOBOT_MAIL_PASSWORD and BYOBOT_MAIL_FROM set, and works on any \
+                         computer that has the byobot home or a backup of it.",
+                    )
+                    .arg(Arg::new("file").value_name("FILE").required(true).help(
+                        "A text file with the subject on its first line and the message under it.",
+                    )),
+            ),
         clap::Command::new("account")
             .about(group_about("account"))
             .subcommand(
                 clap::Command::new("invite")
-                    .about("A link that gives the person whose --profile this is their sign-in key. Used once."),
+                    .about("A link that lets someone new join, once, within a week. They pick a username.")
+                    .long_about(
+                        "A link that lets someone new join, once, within a week. They pick a username and get their \
+                         sign-in key. With --profile, it's for whoever keeps that profile's logbook: they join with its \
+                         name, and the logbook is locked with their key.",
+                    ),
+            )
+            .subcommand(
+                clap::Command::new("cancel_invite")
+                    .about("End an invite nobody used.")
+                    .arg(Arg::new("id").value_name("ID").required(true).help("As `byobot account list` shows it.")),
             )
             .subcommand(
                 clap::Command::new("admin")
                     .about("Make --profile the server's admin, who can invite people from the byobot app."),
             )
-            .subcommand(clap::Command::new("list").about("Every account on this machine's server."))
+            .subcommand(
+                clap::Command::new("list")
+                    .about("Every account on this machine's server, and the invites that wait to be used."),
+            )
             .subcommand(clap::Command::new("remove").about(
                 "Remove --profile's account and its logbook for good, with the server stopped. Asks you to type its \
                  username.",
@@ -419,12 +461,27 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
             Whoop::new(&home.dir).disconnect()?
         }
         "host" => {
-            let host = Host::new(home.root.clone(), &text("url").unwrap_or_default(), whoop_app()?)?;
+            let host = Host::new(
+                home.root.clone(),
+                &text("url").unwrap_or_default(),
+                host::Settings {
+                    whoop: whoop_app()?,
+                    asks: Asks::from_settings(var)?,
+                    app: AppLink::from_settings(var)?,
+                    app_id: AppId::from_settings(var)?,
+                },
+            )?;
             host::run(host, &text("listen").unwrap_or_default())?;
             return Ok(None);
         }
         "server name" => host::name_server(&home, &text("name").unwrap_or_default())?,
+        "server notice_key" => notice::key()?,
+        "server notice" => {
+            let file = text("file").unwrap_or_default();
+            notice::send(&home, Path::new(&file), &Mail::from_settings(var)?, notice_key, send_notice)?
+        }
         "account invite" => host::invite(&home)?,
+        "account cancel_invite" => host::cancel_invite(&home, &text("id").unwrap_or_default())?,
         "account admin" => host::make_admin(&home)?,
         "account list" => host::list(&home)?,
         "account remove" => host::remove(&home, typed_name)?,
@@ -448,9 +505,13 @@ fn run(name: &str, m: &ArgMatches) -> Result<Option<Value>, Error> {
     Ok(Some(out))
 }
 
+/// A setting from the environment, None if it's empty.
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
 /// The server's WHOOP app, from BYOBOT_WHOOP_CLIENT_ID and BYOBOT_WHOOP_CLIENT_SECRET.
 fn whoop_app() -> Result<Option<whoop::App>, Error> {
-    let var = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     match (var("BYOBOT_WHOOP_CLIENT_ID"), var("BYOBOT_WHOOP_CLIENT_SECRET")) {
         (Some(client_id), Some(client_secret)) => Ok(Some(whoop::App { client_id, client_secret })),
         (None, None) => Ok(None),
@@ -459,7 +520,7 @@ fn whoop_app() -> Result<Option<whoop::App>, Error> {
 }
 
 fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error> {
-    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+    if !terminal() {
         return Err(Error::Invalid(
             "run `byobot connect whoop` in a terminal, so it can ask for your client secret".into(),
         ));
@@ -491,10 +552,31 @@ fn connect_whoop(home: &Home, client_id: Option<String>) -> Result<Value, Error>
     })
 }
 
+fn notice_key() -> Result<Zeroizing<String>, Error> {
+    if !terminal() {
+        return Err(Error::Invalid(
+            "run `byobot server notice` in a terminal, so it can ask for your notice key".into(),
+        ));
+    }
+    rpassword::prompt_password("Notice key (not shown): ")
+        .map(Zeroizing::new)
+        .map_err(|e| Error::Invalid(format!("can't read the notice key: {e}")))
+}
+
+fn send_notice(shown: &str) -> Result<bool, Error> {
+    eprint!("\n{shown}\nType send to send it: ");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).map_err(|e| Error::Invalid(e.to_string()))?;
+    Ok(line.trim() == "send")
+}
+
+fn terminal() -> bool {
+    std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
+}
+
 /// Whether the person typed `account` to confirm removing it.
 fn typed_name(account: &str) -> Result<bool, Error> {
-    let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-    confirm(account, terminal, &mut std::io::stdin().lock(), &mut std::io::stderr())
+    confirm(account, terminal(), &mut std::io::stdin().lock(), &mut std::io::stderr())
 }
 
 fn confirm(account: &str, terminal: bool, typed: &mut impl BufRead, asked: &mut impl Write) -> Result<bool, Error> {

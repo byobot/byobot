@@ -3,44 +3,31 @@
 import SwiftUI
 
 extension View {
-    /// A sheet as tall as its content, whatever the system adds under a height detent.
+    /// A sheet as tall as its content on a card's color, with the same space above it as below.
     func fittedSheet() -> some View { modifier(FittedSheet()) }
 }
 
 private struct FittedSheet: ViewModifier {
     @State private var height: CGFloat = 240
-    @State private var laidOut: CGFloat = 0
-    @State private var added: CGFloat = 0
 
+    /// The system adds its own space under a height detent, so the content sits in the middle of what it's given.
     func body(content: Content) -> some View {
         content
+            .padding(.vertical, Space.m)
             .fixedSize(horizontal: false, vertical: true)
             .background {
                 GeometryReader { Color.clear.preference(key: ContentHeight.self, value: $0.size.height) }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background {
-                GeometryReader { Color.clear.preference(key: LaidOutHeight.self, value: $0.size.height) }
-            }
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .onPreferenceChange(ContentHeight.self) { if $0 > 0 { height = $0 } }
-            .onPreferenceChange(LaidOutHeight.self) { if $0 > 0 { laidOut = $0 } }
-            .onChange(of: height) { captureAdded() }
-            .onChange(of: laidOut) { captureAdded() }
-            .ignoresSafeArea(edges: .bottom)
-            .presentationDetents([.height(max(height - added, 1))])
-    }
-
-    private func captureAdded() {
-        if added == 0, laidOut > height + 1 { added = laidOut - height }
+            .ignoresSafeArea(.container, edges: .bottom)
+            .presentationDetents([.height(height)])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Style.surface)
     }
 }
 
 private struct ContentHeight: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
-private struct LaidOutHeight: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

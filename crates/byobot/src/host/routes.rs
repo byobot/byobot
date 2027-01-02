@@ -21,7 +21,8 @@ use serde_json::{Map, Value, json};
 use tracing::Instrument;
 
 use super::accounts::Access;
-use super::{Host, Served, TOOLS, connections, deletion, links, oauth, whoop};
+use super::arrivals::arrive;
+use super::{Host, Served, TOOLS, confirm, connections, deletion, keys, links, oauth, whoop};
 use crate::commands;
 use crate::mcp::{self, Reach, read_only};
 use crate::owner::{Owner, WAITING};
@@ -45,23 +46,32 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/.well-known/oauth-protected-resource", get(oauth::resource))
         .route("/.well-known/oauth-protected-resource/mcp", get(oauth::resource))
         .route("/.well-known/oauth-authorization-server", get(oauth::server))
+        .route("/.well-known/apple-app-site-association", get(links::association))
         .route("/oauth/register", post(oauth::register))
         .route("/oauth/authorize", get(oauth::ask).post(oauth::answer))
+        .route("/oauth/challenge", post(oauth::challenge))
         .route("/oauth/token", post(oauth::token))
         .route("/oauth/revoke", post(oauth::revoke))
         .route("/invite/{code}", get(links::show).post(links::take))
+        .route("/invite.png", get(links::picture))
+        .route("/key/{code}", get(keys::show))
+        .route("/key/{code}/{step}", post(keys::take))
         .route("/whoop/connect/{code}", get(whoop::ask).post(whoop::go))
         .route("/whoop/callback", get(whoop::callback))
         .route("/api/openapi.json", get(openapi))
+        .layer(middleware::from_fn_with_state(host.clone(), arrive))
         .layer(DefaultBodyLimit::max(SMALL));
     let signed_in = Router::new()
         .route("/sync", post(sync_with))
         .route("/account", get(account))
         .route("/account/invite", post(invite))
+        .route("/account/invites", get(invites))
+        .route("/account/invites/cancel", post(cancel_invite))
         .route("/server/name", post(rename))
         .route("/api/{name}", post(api))
         .route_service("/mcp", mcp_service)
         .merge(connections::routes())
+        .merge(confirm::routes())
         .merge(deletion::routes())
         .layer(DefaultBodyLimit::disable())
         .layer(middleware::from_fn_with_state(host.clone(), sign_in));
@@ -194,8 +204,8 @@ async fn sync_with(request: Request) -> Response {
     answer(reach.owner.run(move |store| table::serve(store, &sent, table::BATCH)).await)
 }
 
-/// What the byobot app shows about its account: whether it is the admin, the server's name, its WHOOP, and a sign-in key
-/// made lately.
+/// What the byobot app shows about its account: whether it is the admin, the server's name, its email address, its WHOOP,
+/// and a sign-in key made lately.
 async fn account(request: Request) -> Response {
     let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
         return refusal(&Error::Store("the request wasn't signed in".into()));
@@ -203,19 +213,22 @@ async fn account(request: Request) -> Response {
     answer(blocking(move || served.host.account(&served.caller)).await)
 }
 
-/// The admin invites a person from the byobot app: `{"account": name}` makes the account and answers the link
-/// that gives its sign-in key, as `byobot account invite` does.
+/// The admin invites someone from the byobot app: the link that lets them join, as `byobot account invite` makes.
 async fn invite(request: Request) -> Response {
-    let Some(served) = request.extensions().get::<Reach>().and_then(|r| r.served.clone()) else {
-        return refusal(&Error::Store("the request wasn't signed in".into()));
-    };
-    let sent = match body_json(request).await {
-        Ok(v) => v,
-        Err(e) => return refusal(&e),
-    };
-    let account = sent["account"].as_str().unwrap_or_default().to_string();
-    let Served { host, caller } = served;
-    answer(blocking(move || host.invite(&caller, &account)).await)
+    connections::from_phone(request, |host, caller, _| host.invite(caller)).await
+}
+
+/// The invites that wait to be used, and who joined from one.
+async fn invites(request: Request) -> Response {
+    connections::from_phone(request, |host, caller, _| host.invites(caller)).await
+}
+
+/// The admin ends an invite nobody used, `{"id": id}`, as `byobot account cancel_invite` does.
+async fn cancel_invite(request: Request) -> Response {
+    connections::from_phone(request, |host, caller, sent| {
+        host.cancel_invite(caller, sent["id"].as_str().unwrap_or_default())
+    })
+    .await
 }
 
 /// The admin names the server from the byobot app, `{"name": name}`, as `byobot server name` does.
@@ -228,7 +241,7 @@ async fn rename(request: Request) -> Response {
 }
 
 /// `f` on a blocking thread.
-pub async fn blocking(f: impl FnOnce() -> Result<Value, Error> + Send + 'static) -> Result<Value, Error> {
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
     tokio::task::spawn_blocking(f).await.unwrap_or_else(|_| Err(Error::Store("the request stopped".into())))
 }
 
@@ -374,7 +387,7 @@ mod tests {
     /// A host and an access token for an app approved for `access`.
     fn signed_in(access: Access) -> (Test, String) {
         let dir = std::env::temp_dir().join(format!("byobot-routes-{}", super::super::accounts::secret().unwrap()));
-        let host = Arc::new(Host::new(dir.clone(), "https://byobot.example.com", None).unwrap());
+        let host = Arc::new(Host::new(dir.clone(), "https://byobot.example.com", Default::default()).unwrap());
         let token = approved(&host, "guest", access).1;
         (Test(host, dir), token)
     }

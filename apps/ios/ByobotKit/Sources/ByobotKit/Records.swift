@@ -65,14 +65,25 @@ extension Record where Payload == PlannedSessionPayload {
     public var planId: String? { payload.links?.parent(of: "plan") }
     /// The date it is planned for, in the offset it was written in.
     public var day: String { String(payload.time.start.prefix(10)) }
+    /// It's still to be done: not skipped or cancelled.
+    public var isOn: Bool { payload.status != .skipped && payload.status != .cancelled }
 
     /// A workout with nothing in it yet.
     public static var empty: Self { Self(id: "", payload: PlannedSessionPayload(time: RecordTime(start: ""), name: "", blocks: [])) }
 }
 
+extension PlannedSessionPayload {
+    /// What it's for: its activities that aren't warmups.
+    var work: [String] { blocks.flatMap(\.efforts).filter { $0.warmup != true }.map(\.activityId) }
+}
+
 extension Record where Payload == ActivityPayload {
     /// A run, a ride or time on a machine, done on a clock.
     public var isCardio: Bool { payload.tags?.contains("cardio") == true }
+    /// It's done with a weight, even before you've set one.
+    public var isLoaded: Bool {
+        payload.defaultMetrics?.contains("load") ?? !["bodyweight", "band"].contains(payload.loadType)
+    }
 }
 
 extension JSONValue {
@@ -89,6 +100,15 @@ extension JSONValue {
     var string: String? {
         if case .string(let s) = self { return s }
         return nil
+    }
+
+    /// Without any part's `id`, so a copy gets its own.
+    var withoutIds: JSONValue {
+        switch self {
+        case .object(let fields): .object(fields.filter { $0.key != "id" }.mapValues(\.withoutIds))
+        case .array(let items): .array(items.map(\.withoutIds))
+        default: self
+        }
     }
 
     var array: [JSONValue] {

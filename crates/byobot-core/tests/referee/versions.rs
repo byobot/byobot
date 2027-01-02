@@ -1,7 +1,8 @@
 //! S12 and the version mechanisms: a newer store is refused, a newer kind version is kept and relayed but not
 //! applied until the install upgrades, and derived tables rebuild when the rules change.
 
-use byobot_core::store::{Options, STORE_VERSION, Store};
+use byobot_core::store::{Change, Options, STORE_VERSION, Store};
+use byobot_core::writes;
 use serde_json::json;
 
 use crate::scenarios::{at, edit, effort};
@@ -98,4 +99,33 @@ fn derived_tables_rebuild_when_the_rules_change() {
         Store::open(&path, Options { device_id: Some(crate::world::device("laptop")), ..Options::new().unwrap() })
             .unwrap();
     assert_eq!(tables(&store), want);
+}
+
+#[test]
+fn a_plan_of_kind_version_1_is_kept_without_its_dates_and_edited_as_version_2() {
+    let mut w = World::new();
+    w.replica("laptop");
+    let path = w.replicas["laptop"].path.clone();
+    let mut store = Store::open(&path, Options::new().unwrap()).unwrap();
+    let plan = "01a2147e-0000-7000-8000-0000000000b1";
+    let me = json!({"kind": "human", "id": "me"});
+    let dated = json!({"name": "Base block", "goal": "A base.", "starts_on": "2026-11-16", "ends_on": "2027-01-10"});
+    let written = Change {
+        kind: "plan".into(),
+        id: plan.into(),
+        op: "put".into(),
+        payload: Some(dated.clone()),
+        kind_version: Some(1),
+        ..Change::default()
+    };
+    store.write(&me, &[written]).unwrap();
+    let read = |store: &Store| store.current("plan", plan).unwrap().unwrap();
+    assert_eq!(read(&store)["payload"], json!({"name": "Base block", "goal": "A base."}));
+    writes::edit(&mut store, &me, "plan", plan, &json!({"goal": "A bigger base."})).unwrap();
+    assert_eq!(read(&store)["kind_version"], 2);
+    let versions = store.history("plan", plan).unwrap();
+    assert_eq!(versions[0]["payload"], dated, "the logbook keeps what was written");
+    let edit = versions[1]["id"].as_str().unwrap();
+    writes::undo(&mut store, &me, edit).unwrap();
+    assert_eq!(read(&store)["payload"], json!({"name": "Base block", "goal": "A base."}));
 }

@@ -1,6 +1,7 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
 import notify
+import UIKit
 import XCTest
 
 /// `feature_map.json`, for the launch arguments the debug app accepts and each tab's title.
@@ -28,8 +29,12 @@ final class AppDriver: NSObject {
         map = try FeatureMap.load()
     }
 
-    /// Each name is a key of the map's `launch` object: fresh, sample, unplanned, started, conflict or strap. `dark` opens it in dark mode.
-    func launch(_ names: String..., dark: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+    /// Each name is a key of the map's `launch` object: fresh, sample, unplanned, started, conflict or strap. `dark` opens it in dark mode, and `clipboard` is
+    /// what was copied before.
+    func launch(_ names: String..., dark: Bool = false, clipboard: String? = nil, file: StaticString = #filePath,
+                line: UInt = #line) {
+        UIPasteboard.general.items = []
+        if let clipboard { UIPasteboard.general.string = clipboard }
         let arguments = names.compactMap { map.launch[$0] }
         XCTAssertEqual(arguments.count, names.count, "\(names)", file: file, line: line)
         app.launchArguments = arguments + (dark ? ["-appearance", "dark"] : [])
@@ -41,24 +46,43 @@ final class AppDriver: NSObject {
         let env = ProcessInfo.processInfo.environment
         let server = try XCTUnwrap(env["BYOBOT_SERVER"], "the server's address")
         let key = try XCTUnwrap(env[key], "\(account)'s sign-in key")
-        let address = find("sign_in.address")
-        XCTAssertTrue(address.waitForExistence(timeout: 30))
-        address.tap()
-        address.typeText(server)
-        shot("1 server")
+        tap("welcome.sign_in", timeout: 30)
+        write(server, in: "sign_in.address")
+        write(account, in: "sign_in.username")
+        write(key, in: "sign_in.key")
+        shot("1 sign in")
         tap("sign_in.button")
+    }
 
-        let page = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        let name = page.textFields.firstMatch
-        let secret = page.secureTextFields.firstMatch
-        XCTAssertTrue(secret.waitForExistence(timeout: 90), "the server's sign-in page, in a browser outside the app")
-        // The keyboard covers the key's field once it's up, so fill that first, then the account above it.
-        secret.tap()
-        secret.typeText(key)
-        name.tap()
-        name.typeText(account)
-        shot("2 sign in")
-        name.typeText("\n")
+    /// Type `text` into the field with `id`, in place of what's there.
+    func write(_ text: String, in id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = find(id)
+        XCTAssertTrue(field.waitForExistence(timeout: 15), id, file: file, line: line)
+        field.tap()
+        if let there = field.value as? String, there != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: there.count))
+        }
+        field.typeText(text)
+    }
+
+    /// What a person sets on their iPhone or has their agent do, and a test can't. iOS 27's simulator never asks whether
+    /// an app may paste, so the answer is one of them.
+    enum Setting: String {
+        case reduceMotion = "reduce_motion", allowMotion = "allow_motion"
+        case allowPaste = "allow_paste", refusePaste = "refuse_paste"
+        /// The agent writes a plan, as when you asked it to.
+        case agentPlans = "agent_plans"
+    }
+
+    /// Have CI set it, for what's launched after: it does what the file asks and answers there.
+    func set(_ setting: Setting, file: StaticString = #filePath, line: UInt = #line) throws {
+        let asked = try XCTUnwrap(ProcessInfo.processInfo.environment["BYOBOT_SETTING"], "where to ask")
+        try setting.rawValue.write(toFile: asked, atomically: true, encoding: .utf8)
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline, (try? String(contentsOfFile: asked, encoding: .utf8)) != "done\n" {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertEqual(try String(contentsOfFile: asked, encoding: .utf8), "done\n", setting.rawValue, file: file, line: line)
     }
 
     func find(_ id: String) -> XCUIElement {
@@ -67,12 +91,24 @@ final class AppDriver: NSObject {
 
     /// Whether the element with `id` comes to have `text` in its label.
     func waitFor(_ id: String, label text: String, timeout: TimeInterval = 15) -> Bool {
-        let says = NSPredicate(format: "label CONTAINS %@", text)
+        let says = NSPredicate(format: "label CONTAINS[c] %@", text)
         return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: says, object: find(id))], timeout: timeout) == .completed
     }
 
     func tap(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
         scroll(to: id, timeout: timeout, file: file, line: line).tap()
+    }
+
+    /// Swipe the row that holds `element` to its actions, across the screen however narrow the element is.
+    func swipeRowLeft(at element: XCUIElement) {
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.width * 0.75, dy: element.frame.midY))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -app.frame.width / 2, dy: 0)))
+    }
+
+    /// The first element whose identifier starts with `prefix`, as when the rest is a weekday.
+    func first(_ prefix: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
     }
 
     /// The element with `id`, after scrolling to it: down the page, then back up.
@@ -138,7 +174,7 @@ final class AppDriver: NSObject {
         app.alerts.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: ": ")
     }
 
-    /// `name` is a key of the map's `tabs` object: today, week or progress.
+    /// `name` is a key of the map's `tabs` object: today, week, plan or progress.
     func openTab(_ name: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
         let title = map.tabs[name] ?? name
         let element = app.tabBars.buttons[title]
@@ -170,18 +206,32 @@ final class AppDriver: NSObject {
         test.add(shot)
     }
 
-    /// The element with `id` on screen. A workout's pages each hold their own, and only one page shows at a time.
+    /// What's on screen, for CI to print when the run fails.
+    private func hierarchy() {
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "App UI hierarchy"
+        tree.lifetime = .keepAlways
+        test.add(tree)
+    }
+
+    /// The element with `id` on screen, once its middle is and it holds still, since a page still coming in has nowhere to
+    /// tap. A workout's pages each hold their own, and only one page shows at a time.
     func showing(_ id: String, label: String? = nil, timeout: TimeInterval = 15) -> XCUIElement? {
         let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             let hit = query.allElementsBoundByIndex.first { element in
-                element.exists && app.frame.intersects(element.frame) && element.isHittable
+                guard element.exists else { return false }
+                let frame = element.frame
+                guard app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+                return element.exists && element.frame == frame && element.isHittable
                     && (label.map { element.label == $0 } ?? true)
             }
             if let hit { return hit }
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         } while Date() < deadline
+        if timeout > 5 { hierarchy() }
         return nil
     }
 
@@ -250,12 +300,27 @@ final class AppDriver: NSObject {
         XCTAssertLessThan(frames[3].minY - frames[2].maxY, 40, "\(text) sits close to its buttons", file: file, line: line)
         let top = frames[1].minY - frames[0].minY
         let bottom = frames[0].maxY - frames[3].maxY
+        XCTAssertGreaterThan(top, 8, "\(id) cuts off what it holds", file: file, line: line)
         XCTAssertEqual(top, bottom, accuracy: 8, "\(id)'s top and bottom margins: \(top), \(bottom)", file: file,
                        line: line)
     }
 
+    /// The keypad's sheet is one color from above its title to below its last row of keys, not the page behind it.
+    func assertKeypadIsWhole(file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertFalse(restingTop("keypad.key.0").isNaN, "the keypad shows", file: file, line: line)
+        let (one, zero, cancel) = (find("keypad.key.1").frame, find("keypad.key.0").frame, find("keypad.cancel").frame)
+        let strip = { (y: CGFloat) in CGRect(x: one.minX + 24, y: y, width: one.width - 48, height: 4) }
+        let between = try Pixels(strip(one.maxY + 2))
+        XCTAssertTrue(between.isPlain, "between two rows", file: file, line: line)
+        XCTAssertEqual(try Pixels(strip(cancel.midY - 48)), between, "above the title", file: file, line: line)
+        XCTAssertEqual(try Pixels(strip(zero.maxY + 6)), between, "under the last row", file: file, line: line)
+    }
+
     func saveChangesSheetFits(file: StaticString = #filePath, line: UInt = #line) {
-        assertSheetFits("save_changes.sheet", title: "save_changes.question", text: "save_changes.question",
+        let items = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "save_changes.item."))
+        XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 10), "what changed", file: file, line: line)
+        let last = items.allElementsBoundByIndex.max { $0.frame.maxY < $1.frame.maxY }?.identifier ?? ""
+        assertSheetFits("save_changes.sheet", title: "save_changes.question", text: last,
                         button: "save_changes.once", file: file, line: line)
     }
 

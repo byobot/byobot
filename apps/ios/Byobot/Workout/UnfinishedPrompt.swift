@@ -10,7 +10,6 @@ extension View {
         sheet(isPresented: isPresented) {
             UnfinishedSheet(message: workout.map(UnfinishedCopy.line) ?? "", keepGoing: keepGoing,
                             finishAnyway: finishAnyway)
-                .presentationBackground(Style.surface)
                 .byobotStyle()
         }
     }
@@ -56,7 +55,6 @@ private struct UnfinishedSheet: View {
             })
         }
         .padding(.horizontal, Space.page)
-        .padding(.vertical, Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fittedSheet()
         .accessibilityElement(children: .contain)

@@ -7,7 +7,7 @@ import SwiftUI
 /// Cardio on the Progress tab: the three kinds you do most, a chart of the one you pick, your time a week and your
 /// last workouts.
 struct CardioCards: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let progress: CardioProgress
     let span: ChartSpan
     @State private var picked: String?
@@ -45,7 +45,7 @@ struct CardioCards: View {
                 } last: {
                     if progress.workouts.count > Self.few {
                         AllRow(title: "All workouts", count: progress.workouts.count, id: .progressAllWorkouts) {
-                            AllWorkouts { RowCard(progress.workouts) { CardioWorkoutRow(workout: $0) } }
+                            TitledPage(title: "Workouts") { RowCard(progress.workouts) { CardioWorkoutRow(workout: $0) } }
                         }
                     }
                 }
@@ -97,27 +97,20 @@ private struct CardioTile: View {
 
 /// Every kind of cardio you've done: what you still do, then what you've left.
 private struct AllCardio: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     @State private var progress: CardioProgress?
 
     var body: some View {
         let kinds = progress?.kinds ?? []
         let current = kinds.filter(\.current), left = kinds.filter { !$0.current }
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.m) {
-                if !current.isEmpty { RowCard(current) { row($0, among: kinds) } }
-                if !left.isEmpty {
-                    SectionLabel("Not lately")
-                    RowCard(left) { row($0, among: kinds) }
-                }
+        TitledPage(title: "Cardio") {
+            if !current.isEmpty { RowCard(current) { row($0, among: kinds) } }
+            if !left.isEmpty {
+                SectionLabel("Not lately")
+                RowCard(left) { row($0, among: kinds) }
             }
-            .padding(.horizontal, Space.page)
-            .padding(.vertical, Space.m)
         }
-        .background(Style.background)
-        .navigationTitle("Cardio")
-        .navigationBarTitleDisplayMode(.large)
         .task(id: ProgressKey(model, lookback)) {
             guard let read = await model.cardio(over: lookback), !Task.isCancelled else { return }
             progress = read
@@ -139,7 +132,7 @@ private struct AllCardio: View {
 
 /// One kind of cardio: where it stands, its chart and the workouts with it.
 private struct CardioKindPage: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @AppStorage(Lookback.key) private var lookback = Lookback.quarter
     let id: String
     let title: String
@@ -376,7 +369,7 @@ private struct WeekBars: View {
 
 /// A workout with cardio in it. One logged with no distance takes it here.
 private struct CardioWorkoutRow: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     let workout: CardioWorkout
     @State private var adding = false
 

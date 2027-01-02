@@ -12,6 +12,26 @@ struct Turtle: View {
     var body: some View { Cells(grid: Mascot.grid(face), cell: cell) }
 }
 
+/// The name, in the mascot's pixels.
+struct Wordmark: View {
+    let cell: CGFloat
+
+    var body: some View {
+        Canvas { context, _ in
+            for (y, row) in Mascot.wordmark.enumerated() {
+                for (x, on) in row.enumerated() where on != "." {
+                    context.fill(Path(CGRect(x: CGFloat(x) * cell, y: CGFloat(y) * cell, width: cell, height: cell)),
+                                 with: .color(Style.text), style: FillStyle(antialiased: false))
+                }
+            }
+        }
+        .frame(width: CGFloat(Mascot.wordmark[0].count) * cell, height: CGFloat(Mascot.wordmark.count) * cell)
+        .accessibilityElement()
+        .accessibilityLabel("byobot")
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// Any grid of mascot cells.
 struct Cells: View {
     let grid: [String]

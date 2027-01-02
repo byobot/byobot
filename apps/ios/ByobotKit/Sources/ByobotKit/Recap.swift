@@ -14,6 +14,8 @@ public struct Recap: Equatable, Sendable {
         public var left: String?
         /// `Dec 23 · 80 kg × 5, 5, 5`.
         public var last: String?
+        /// `Treadmill Walk · 5:00 warmup, 5:00 cooldown`: what went around it.
+        public var around: String?
         public var change: Change?
         /// How long each interval over a distance took, and the time to do it in.
         public var intervals: [Interval] = []
@@ -60,7 +62,7 @@ public struct Recap: Equatable, Sendable {
     public var meters = 0.0
     /// The average over the steps a strap was on for, by how long each took.
     public var heartRate: Int?
-    /// The cardio you did longest.
+    /// The cardio you did longest, warmups aside.
     public var cardio: String?
     /// The units most of it was logged in.
     var loadUnit: String?
@@ -68,7 +70,7 @@ public struct Recap: Equatable, Sendable {
 
     public var unfinished: [Item] { items.filter { $0.left != nil } }
     /// Something was logged.
-    public var begun: Bool { items.contains { $0.done != nil } || !asides.isEmpty }
+    public var begun: Bool { items.contains { $0.done != nil || $0.around != nil } || !asides.isEmpty }
 
     /// `6,050 kg`, in the unit you lift in.
     public func weight(_ kilograms: Double) -> String { Self.amount(kilograms, "load", in: loadUnit ?? "kg") }
@@ -125,13 +127,14 @@ extension Workout {
                 station.working.sets.forEach { lifts.add($0) }
             case .cardio:
                 guard let plan = CardioPlan(station, in: self) else { continue }
-                for part in plan.parts {
-                    if part.steps[0].slot.isWarmup {
-                        if let taken = part.steps[0].taken {
-                            out.asides.append(.init(id: part.id, title: part.title, value: CardioFormat.clock(taken)))
-                        }
-                    } else {
-                        lifts.order.append(.cardio(part))
+                let easy = plan.parts.filter { $0.kind.isWarmup && $0.steps[0].taken != nil }
+                let work = plan.parts.filter { !$0.kind.isWarmup }.flatMap(\.byActivity)
+                for (i, part) in work.enumerated() {
+                    lifts.order.append(.cardio(part, around: i == 0 ? Recap.around(easy) : nil))
+                }
+                if work.isEmpty {
+                    out.asides += easy.map {
+                        .init(id: $0.id, title: $0.kind.title, value: CardioFormat.clock($0.steps[0].taken ?? 0))
                     }
                 }
             }
@@ -143,8 +146,10 @@ extension Workout {
             case .lift(let id):
                 out.items.append(.init(lifts.done[id] ?? [], left: lifts.left[id] ?? 0, id: id, name: name(id),
                                        last: lifts.last(id, in: lastTimes)))
-            case .cardio(let part):
-                out.items.append(.init(part, last: lastTimes[part.steps[0].slot.activityId]))
+            case .cardio(let part, let around):
+                var item = Recap.Item(part, last: lastTimes[part.steps[0].slot.activityId])
+                item.around = around
+                out.items.append(item)
             }
         }
         for effort in extras where isCardio(effort.activityId) {
@@ -165,8 +170,10 @@ extension Recap {
         let far = efforts.compactMap { $0.payload.metrics?["distance"] }
         meters = far.reduce(0) { $0 + ($1.bounds("distance")?.lowerBound ?? 0) }
         distanceUnit = Self.most(far.map(\.unit))
+        let work = efforts.contains(where: \.isWorkingSet) ? efforts.filter(\.isWorkingSet) : efforts
         let timed = efforts.map { (effort: $0, seconds: $0.payload.metrics?["duration"]?.bounds("duration")?.lowerBound ?? 0) }
-        cardio = Dictionary(grouping: timed, by: \.effort.activityId)
+        let mainly = Set(work.map(\.id))
+        cardio = Dictionary(grouping: timed.filter { mainly.contains($0.effort.id) }, by: \.effort.activityId)
             .max { a, b in
                 let (x, y) = (a.value.reduce(0) { $0 + $1.seconds }, b.value.reduce(0) { $0 + $1.seconds })
                 return (x, b.key) < (y, a.key)
@@ -178,6 +185,17 @@ extension Recap {
         heartRate = seconds > 0 ? Int((read.reduce(0) { $0 + $1.bpm * $1.seconds } / seconds).rounded()) : nil
     }
 
+    /// `Treadmill Walk · 5:00 warmup, 5:00 cooldown`, naming each activity that isn't the one it's around.
+    fileprivate static func around(_ parts: [CardioPart]) -> String? {
+        let times = { (parts: [CardioPart]) in
+            parts.map { "\(CardioFormat.clock($0.steps[0].taken ?? 0)) \($0.kind.rawValue)" }.joined(separator: ", ")
+        }
+        guard !parts.isEmpty else { return nil }
+        let names = parts.map(\.other)
+        if Set(names).count == 1 { return [names[0], times(parts)].compactMap { $0 }.joined(separator: " · ") }
+        return parts.map { [$0.other, times([$0])].compactMap { $0 }.joined(separator: " · ") }.joined(separator: ", ")
+    }
+
     fileprivate static func most(_ units: [String?]) -> String? {
         Dictionary(grouping: units.compactMap { $0 }, by: { $0 }).max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
     }
@@ -187,7 +205,7 @@ extension Recap {
 private struct Lifts {
     enum Entry {
         case lift(String)
-        case cardio(CardioPart)
+        case cardio(CardioPart, around: String?)
     }
 
     var order: [Entry] = []
@@ -242,29 +260,29 @@ extension Metrics {
 
 extension Recap.Item {
     fileprivate init(_ sets: [Metrics], left: Int, id: String, name: String, last: LastTime?) {
-        self.init(id: id, name: name, done: Self.line(sets), left: left > 0 ? "\(left) set\(left == 1 ? "" : "s") left" : nil)
+        self.init(id: id, name: name, done: LastTime.line(sets), left: left > 0 ? "\(left) set\(left == 1 ? "" : "s") left" : nil)
         guard let last, !last.elsewhere else { return }
         if last.sets.isEmpty {
             change = sets.isEmpty ? nil : .new
         } else {
-            self.last = Self.dated(last, Self.line(last.sets))
+            self.last = last.line
             change = left > 0 || sets.isEmpty ? nil : Self.change(sets, last.sets)
         }
     }
 
     fileprivate init(_ part: CardioPart, last: LastTime?) {
         let done = part.steps.compactMap { $0.slot.logged?.payload.metrics }
-        guard case .interval(_, let of) = part.steps[0].kind else {
-            self.init(steady: done.first, id: part.id, name: part.name, last: last)
+        guard part.kind == .intervals else {
+            self.init(steady: done.first, id: part.id, name: part.steps[0].name, last: last)
             if done.isEmpty { left = [part.steps[0].amount, "left"].filter { !$0.isEmpty }.joined(separator: " ") }
             return
         }
-        self.init(id: part.id, name: part.name)
-        let undone = part.steps.count - done.count
+        self.init(id: "\(part.id)/\(part.steps[0].slot.activityId)", name: part.steps[0].name)
+        let undone = part.steps.filter { $0.slot.logged == nil }.count
         if undone > 0 { left = "\(undone) interval\(undone == 1 ? "" : "s") left" }
         guard !done.isEmpty else { return }
         guard let meters = part.steps[0].meters else {
-            self.done = "\(done.count) of \(of) intervals"
+            self.done = "\(done.count) × \(Self.length(of: done))"
             return
         }
         intervals = part.steps.compactMap { step in
@@ -272,7 +290,16 @@ extension Recap.Item {
         }
         target = part.steps[0].target
         let same = last?.sets.filter { $0.meters.map { abs($0 - meters) < 1 } ?? false } ?? []
+        let amount = "\(done.count) × \(part.steps[0].amount)"
         compare(done, last: last, same)
+        self.done = [amount, self.done].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// `4:00`, or `3:20–4:00` when some were cut short.
+    private static func length(of intervals: [Metrics]) -> String {
+        let times = intervals.compactMap(\.seconds)
+        guard let low = times.min(), let high = times.max() else { return "" }
+        return CardioFormat.clock(low...high)
     }
 
     fileprivate init(steady metrics: Metrics?, id: String, name: String, last: LastTime?) {
@@ -280,7 +307,7 @@ extension Recap.Item {
         guard let metrics else { return }
         done = Self.steady(metrics)
         guard let before = last?.sets.first else { return }
-        self.last = last.flatMap { Self.dated($0, Self.steady(before)) }
+        self.last = last.flatMap { $0.dated(Self.steady(before)) }
         if let far = metrics.meters, let then = before.meters, abs(far - then) <= then / 100 {
             change = Self.faster(metrics.seconds, before.seconds)
         }
@@ -295,7 +322,7 @@ extension Recap.Item {
         let text = { (seconds: Double) in "\(CardioFormat.clock(seconds)) average" }
         done = average(sets).map(text)
         guard let last, let then = average(before) else { return }
-        self.last = Self.dated(last, text(then))
+        self.last = last.dated(text(then))
         if left == nil { change = Self.faster(average(sets), then) }
     }
 
@@ -311,9 +338,31 @@ extension Recap.Item {
         return now < then ? .up("\(seconds) faster") : .down("\(seconds) slower")
     }
 
+    /// A heavier top set, else more reps or time over the sets done both times, else more sets.
+    private static func change(_ now: [Metrics], _ then: [Metrics]) -> Recap.Change? {
+        let said = { (more: Bool, text: String) -> Recap.Change in more ? .up(text) : .down(text) }
+        let top = { (sets: [Metrics]) in sets.max { ($0.kilograms ?? 0) < ($1.kilograms ?? 0) }?["load"] }
+        if let load = top(now), let before = top(then), let a = load.bounds("load")?.lowerBound,
+           let b = before.bounds("load")?.lowerBound, abs(a - b) > 0.05 {
+            let own = abs(a - b) / (load.unit.flatMap { MetricRegistry.spec("load")?.factors[$0] } ?? 1)
+            return said(a > b, Measure.exact((own * 10).rounded() / 10, unit: load.unit).display)
+        }
+        let more = zip(now, then).reduce(0) { $0 + $1.0.amount - $1.1.amount }
+        if more != 0 {
+            let amount = Int(capped: abs(more))
+            return said(more > 0, now[0]["reps"] == nil ? "\(amount) s" : "\(amount) rep\(amount == 1 ? "" : "s")")
+        }
+        let sets = now.count - then.count
+        return sets == 0 ? nil : said(sets > 0, "\(abs(sets)) set\(abs(sets) == 1 ? "" : "s")")
+    }
+}
+
+extension LastTime {
     /// `Dec 17 · 135 kg × 5, 5, 5`.
-    private static func dated(_ last: LastTime, _ text: String?) -> String? {
-        let day = last.date.flatMap { LocalDate.date($0) }?.formatted(.dateTime.month(.abbreviated).day())
+    var line: String? { dated(Self.line(sets)) }
+
+    func dated(_ text: String?) -> String? {
+        let day = date.flatMap { LocalDate.date($0) }?.formatted(.dateTime.month(.abbreviated).day())
         return [day, text].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -338,23 +387,5 @@ extension Recap.Item {
             if let load = run.load { return "\(load) × \(list)" }
             return run.sets[0]["reps"] == nil ? list : "\(list) reps"
         }.joined(separator: " · ")
-    }
-
-    /// A heavier top set, else more reps or time over the sets done both times, else more sets.
-    private static func change(_ now: [Metrics], _ then: [Metrics]) -> Recap.Change? {
-        let said = { (more: Bool, text: String) -> Recap.Change in more ? .up(text) : .down(text) }
-        let top = { (sets: [Metrics]) in sets.max { ($0.kilograms ?? 0) < ($1.kilograms ?? 0) }?["load"] }
-        if let load = top(now), let before = top(then), let a = load.bounds("load")?.lowerBound,
-           let b = before.bounds("load")?.lowerBound, abs(a - b) > 0.05 {
-            let own = abs(a - b) / (load.unit.flatMap { MetricRegistry.spec("load")?.factors[$0] } ?? 1)
-            return said(a > b, Measure.exact((own * 10).rounded() / 10, unit: load.unit).display)
-        }
-        let more = zip(now, then).reduce(0) { $0 + $1.0.amount - $1.1.amount }
-        if more != 0 {
-            let amount = Int(capped: abs(more))
-            return said(more > 0, now[0]["reps"] == nil ? "\(amount) s" : "\(amount) rep\(amount == 1 ? "" : "s")")
-        }
-        let sets = now.count - then.count
-        return sets == 0 ? nil : said(sets > 0, "\(abs(sets)) set\(abs(sets) == 1 ? "" : "s")")
     }
 }

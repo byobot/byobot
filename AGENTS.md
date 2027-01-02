@@ -3,7 +3,7 @@
 ## Commands
 
 ```bash
-cargo xtask gen                          # after any change to schema/v1, library/ or brand/mascot.json; --check verifies
+cargo xtask gen                          # after any change to schema/v1 or brand/mascot.json; --check verifies
 cargo xtask traces                       # after any change to spec/sync.qnt: walks the core's tests replay; --check verifies
 cargo xtask ios                          # macOS: builds the core for the app; before swift test or Xcode
 cd apps/ios/ByobotKit && swift test      # macOS only
@@ -30,11 +30,11 @@ CI runs all of these. A change is done when they pass and its pull request shows
 - Library activities follow `library/README.md`.
 - A change people or agents would notice updates the docs in `docs/src`, an mdBook. `docs/src/commands.md` has one row per CLI command, and a test fails when it doesn't.
 - `spec/sync.qnt` models sync, where the phone and the server are replicas of one store, and `spec/access.qnt` who reaches which store on a server. Code follows its model: change the model first, and its rules must hold and still catch every bug planted in `spec/bugs.qnt`.
-- Stores are kept now, so versions are frozen. A change to the event envelope, a kind's payload, the sync messages or the store's kept tables raises the version that guards it, and `cargo xtask rules` fails one that doesn't. Ask first before raising any of them. A raise ships with the code that still reads what came before.
+- Stores are kept now, so versions are frozen. A change to the event envelope, a kind's payload, the sync messages or the store's kept tables raises the version that guards it, and `cargo xtask rules` fails one that doesn't. A new kind or a new setting is not such a change: a byobot that doesn't know it keeps it. Changing or removing one is. Ask first before raising any of them. A raise ships with the code that still reads what came before.
 - One logical change per commit, messages as Conventional Commits (see `CONTRIBUTING.md`). Minimal comments: `cargo xtask rules` fails when a Rust or Swift file gains a plain `//` or `/* */` comment. Move the guidance into a name, a type, a test, or a check message.
 - A pull request body follows its template, short: **Before**, **After**, **How** and **Proof**. Proof shows the change doing what After says, as a person or agent would see it: a CLI or MCP transcript, or simulator screenshots for the app. Passing tests aren't proof.
 - Every correction becomes a check that fails on the mistake, not a line here: a rule in `xtask/src/rules.rs` or a test beside the code it's about, with a test that plants the mistake.
-- Every pull request from a branch here gets a fresh review from a Claude that didn't write it, following `.github/review.md` as it is on main. Open it as a draft until its Proof is in: the review waits until it's marked ready. A pull request from a fork or Dependabot gets none, so a maintainer reviews it by hand.
+- Every pull request from a branch here gets a fresh review from Gemini Neon, which didn't write it, following `.github/review.md` as it is on main. Open it as a draft until its Proof is in: the review waits until it's marked ready. A pull request from a fork or Dependabot gets none, so a maintainer reviews it by hand.
 - Before merging a change to what agents see (the command table, MCP, views, the guide), run the Agent workflow by hand, where a real agent answers the eval questions through `byobot mcp`, and read its misses.
 - Merging, force-pushing and releases are for maintainers.
 

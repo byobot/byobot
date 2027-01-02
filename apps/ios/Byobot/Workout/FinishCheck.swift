@@ -25,7 +25,7 @@ private struct FinishPop<T: Equatable>: View {
             .overlay {
                 Image(systemName: "checkmark").font(.system(size: 44, weight: .bold)).foregroundStyle(.white)
             }
-            .keyframeAnimator(initialValue: Pop(), trigger: trigger) { content, pop in
+            .keyframeAnimator(initialValue: Pop(), trigger: trigger) { [reduceMotion] content, pop in
                 content.scaleEffect(reduceMotion ? 1 : pop.scale).opacity(pop.opacity)
             } keyframes: { _ in
                 KeyframeTrack(\.scale) {
@@ -46,11 +46,14 @@ private struct FinishPop<T: Equatable>: View {
 
 /// The small green check at the end of a finished row.
 struct RowCheck: View {
+    /// It ends a row that is on the page and not in a card.
+    var atEdge = false
+
     var body: some View {
         Image(systemName: "checkmark")
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(Style.success)
-            .frame(width: 24)
+            .frame(width: 24, alignment: atEdge ? .trailing : .center)
             .accessibilityLabel("Done")
     }
 }

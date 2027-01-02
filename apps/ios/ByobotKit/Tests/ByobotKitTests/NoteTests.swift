@@ -29,15 +29,13 @@ final class NoteTests: XCTestCase {
         _ = try await core.note("Knees out", on: "demo_lower_squat", in: workout())
         book = try await core.book(today: today)
         XCTAssertEqual(try note(), "Knees out")
-        XCTAssertFalse(book.changed(planned), "before the start")
 
         try await core.start(planned, in: book)
         book = try await core.book(today: today)
         let changed = try await core.note("Knees out, slow down", on: "demo_lower_squat", in: workout())
         book = try await core.book(today: today)
         XCTAssertEqual(try note(), "Knees out, slow down")
-        XCTAssertFalse(book.changed(planned), "during it")
-        XCTAssertFalse(book.changedSinceStart)
+        XCTAssertEqual(book.changesToPlan(planned), [])
         XCTAssertTrue(book.differingNotes.isEmpty)
 
         try await core.undo(event: try XCTUnwrap(changed))

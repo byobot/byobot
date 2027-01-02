@@ -12,15 +12,16 @@
 mod support;
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use byobot_core::table::{self, Applied, BATCH, Store, apply, ingest_samples, request, start_over};
-use data_encoding::BASE64URL_NOPAD;
+use data_encoding::{BASE64, BASE64URL_NOPAD, HEXLOWER};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::Home;
@@ -45,6 +46,24 @@ impl Server {
     }
 
     fn at(home: &Home, port: u16) -> Server {
+        Server::with(home, port, &[])
+    }
+
+    /// A server that asks for email and sends it to `postbox`.
+    fn asking(home: &Home, postbox: &Postbox) -> Server {
+        let lock = home.ok(&["server", "notice_key"])["notice_lock"].as_str().unwrap().to_string();
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let settings = [
+            ("BYOBOT_MAIL_SERVER", postbox.at.as_str()),
+            ("BYOBOT_MAIL_USERNAME", "example"),
+            ("BYOBOT_MAIL_PASSWORD", "example-password"),
+            ("BYOBOT_MAIL_FROM", "byobot <hello@byobot.example.com>"),
+            ("BYOBOT_NOTICE_LOCK", &lock),
+        ];
+        Server::with(home, port, &settings)
+    }
+
+    fn with(home: &Home, port: u16, settings: &[(&str, &str)]) -> Server {
         let url = format!("http://127.0.0.1:{port}");
         std::fs::create_dir_all(&home.0).unwrap();
         let log = std::fs::File::create(home.0.join("host.log")).unwrap();
@@ -54,6 +73,7 @@ impl Server {
             .env("BYOBOT_WHOOP_CLIENT_ID", "example-client")
             .env("BYOBOT_WHOOP_CLIENT_SECRET", "example-secret")
             .env("ALL_PROXY", "http://127.0.0.1:9")
+            .envs(settings.iter().copied())
             .stdout(Stdio::null())
             .stderr(log)
             .spawn()
@@ -164,19 +184,93 @@ impl Drop for Server {
     }
 }
 
-/// An account made from an invite, as its person would.
-fn account(home: &Home, server: &Server, name: &str) {
-    let invite = home.ok(&["--profile", name, "account", "invite"]);
-    open_link(server, name, invite["link"].as_str().unwrap());
+/// A mail service on this machine that takes every message and hands each one over.
+struct Postbox {
+    at: String,
+    messages: Receiver<String>,
 }
 
-/// The sign-in key a link gives, saved from its first page and filled in on its second. A fresh start asks for the one
-/// before it first.
+impl Postbox {
+    fn new() -> Postbox {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap().to_string();
+        let (took, messages) = channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                let mut say = stream.try_clone().unwrap();
+                let (mut message, mut inside) = (String::new(), false);
+                say.write_all(b"220 ready\r\n").unwrap();
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    if inside && line != "." {
+                        message += &format!("{line}\n");
+                        continue;
+                    }
+                    if inside {
+                        let _ = took.send(std::mem::take(&mut message));
+                    }
+                    inside = line == "DATA";
+                    let answer = match line.split(' ').next().unwrap() {
+                        "DATA" => "354 go on",
+                        "EHLO" => "250 AUTH PLAIN",
+                        "AUTH" => "235 in",
+                        "QUIT" => "221 bye",
+                        _ => "250 ok",
+                    };
+                    if say.write_all(format!("{answer}\r\n").as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        Postbox { at, messages }
+    }
+
+    /// The next message, and the code in its subject if it has one.
+    fn next(&self) -> (String, String) {
+        let message = self.messages.recv_timeout(Duration::from_secs(10)).unwrap();
+        let code = between(&message, "Subject: ", " ").to_string();
+        (message, code)
+    }
+
+    fn empty(&self) -> bool {
+        self.messages.try_recv().is_err()
+    }
+}
+
+/// The link of a new invite.
+fn invite(home: &Home) -> String {
+    home.ok(&["account", "invite"])["link"].as_str().unwrap().into()
+}
+
+/// An account made from an invite, as its person would, or as whoever keeps a logbook in `name`'s profile already.
+fn account(home: &Home, server: &Server, name: &str) {
+    let link = match home.0.join("profiles").join(name).is_dir() {
+        true => home.ok(&["--profile", name, "account", "invite"])["link"].as_str().unwrap().into(),
+        false => invite(home),
+    };
+    open_link(server, name, &link);
+}
+
+/// The code a link ends with.
+fn code(link: &str) -> &str {
+    link.rsplit_once('/').unwrap().1
+}
+
+/// The sign-in key a link gives, saved from one page and filled in on the next. An invite asks for a username first, and
+/// a fresh start for the key before it.
 fn open_link(server: &Server, name: &str, link: &str) -> String {
     let path = link.strip_prefix(&server.url).unwrap();
-    let (status, mut page) = server.get(path);
+    let (status, mut page) = server.get(&format!("{path}?here"));
     assert_eq!(status, 200, "{page}");
-    if page.contains("Lock everyone out") {
+    if page.contains("name=\"username\"") {
+        let mut asked = server.form(path, &[("step", "username"), ("username", name)]);
+        page = asked.body_mut().read_to_string().unwrap();
+    }
+    if page.contains("name=\"email\"") {
+        let mut asked = server.form(path, &[("step", "email"), ("email", &format!("{name}@example.com"))]);
+        page = asked.body_mut().read_to_string().unwrap();
+    }
+    if page.contains("Sign out everywhere") {
         let mut asked = server.form(path, &[("step", "start"), ("password", &server.key(name))]);
         page = asked.body_mut().read_to_string().unwrap();
     }
@@ -395,36 +489,6 @@ fn an_app_reaches_only_its_own_account_and_writes_only_if_allowed() {
 }
 
 #[test]
-fn an_app_that_only_reads_finds_its_own_accounts_plan_repeated_by_byobot() {
-    let home = Home::new();
-    let server = Server::start(&home);
-    account(&home, &server, "guest");
-    account(&home, &server, "guest_2");
-    let (reader, writer) = (sign_in(&server, "guest", "read"), sign_in(&server, "guest", "read write"));
-    let other = sign_in(&server, "guest_2", "read");
-    let (plan, legs) = ("01a2147e-0000-7000-8000-0000000000b1", "01a2147e-0000-7000-8000-0000000000b2");
-    let records = json!([
-        {"kind": "plan", "id": plan, "payload": {"name": "Legs", "starts_on": "2026-03-02"}},
-        {"kind": "planned_session", "id": legs, "payload": {"name": "Legs", "time": {"start": "2026-03-02T00:00:00"},
-            "links": {"part_of": {"kind": "plan", "id": plan}},
-            "blocks": [{"efforts": [{"activity_id": "goblet_squat"}]}]}},
-        {"kind": "session", "payload": {"status": "completed",
-            "links": {"answers": {"kind": "planned_session", "id": legs}}}}]);
-    let batch = json!({"kind": "batch", "payload": records});
-    assert_eq!(server.post("/api/log", Some(token(&writer)), &batch).0, 200);
-
-    let planned = |who: &Value| server.post("/api/list", Some(token(who)), &json!({"kind": "planned_session"})).1;
-    let found = planned(&reader);
-    assert_eq!(found["count"], 2, "{found}");
-    let copy = found["items"].as_array().unwrap().iter().find(|s| s["id"] != legs).unwrap();
-    let versions = json!({"kind": "planned_session", "id": copy["id"]});
-    let versions = server.post("/api/versions", Some(token(&reader)), &versions).1;
-    assert_eq!(versions["versions"][0]["actor"], json!({"kind": "agent", "id": "byobot"}));
-    assert_eq!(planned(&reader)["count"], 2, "reading again adds nothing");
-    assert_eq!(planned(&other)["count"], 0);
-}
-
-#[test]
 fn a_spent_refresh_token_used_again_ends_the_approval() {
     let home = Home::new();
     let server = Server::start(&home);
@@ -580,7 +644,7 @@ fn a_request_that_doesnt_say_its_size_is_taken_up_to_512_kib() {
 }
 
 /// Every command the server offers. A new one is added here and to `hostile`.
-const SERVED: [&str; 32] = [
+const SERVED: [&str; 35] = [
     "conflicts",
     "connect_whoop",
     "correct",
@@ -593,6 +657,9 @@ const SERVED: [&str; 32] = [
     "import_activities",
     "list",
     "log",
+    "plan_follow",
+    "plan_now",
+    "plan_stop",
     "planning",
     "progress",
     "query",
@@ -666,6 +733,9 @@ fn hostile(tool: &str, store: &str, record: &str, event: &Value) -> Value {
         "same_as" => json!({"id": record, "other_id": record}),
         "schema" => json!({"name": "sql"}),
         "planning" | "status" => json!({}),
+        "plan_follow" => json!({"plan": record, "from": "0001-01-01", "until": "9999-12-31"}),
+        "plan_now" => json!({"weeks": 53, "from": "9999-12-31"}),
+        "plan_stop" => json!({"from": "0001-01-01"}),
         "undo" => json!({"event_id": event["id"]}),
         "validate" => json!({"kind": "event", "document": event}),
         "workout_add" => {
@@ -856,39 +926,51 @@ fn a_code_works_once_for_its_own_app_and_verifier() {
 }
 
 #[test]
-fn an_invite_gives_the_key_its_page_showed_and_only_to_someone_without_one() {
+fn an_invite_gives_the_key_its_page_showed_to_the_username_its_person_picked() {
     let home = Home::new();
     let server = Server::start(&home);
-    let link = |name: &str| {
-        let made = home.ok(&["--profile", name, "account", "invite"]);
-        made["link"].as_str().unwrap().strip_prefix(&server.url).unwrap().to_string()
+    let path = |link: String| link.strip_prefix(&server.url).unwrap().to_string();
+    let (first, other) = (path(invite(&home)), path(invite(&home)));
+    let send = |path: &str, fields: &[(&str, &str)]| {
+        let mut r = server.form(path, fields);
+        (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
     };
-    let (old, new) = (link("guest"), link("guest"));
-    assert_eq!(server.get(&old).0, 404, "a newer one is out");
-    let shown = || {
-        let page = server.get(&new).1;
-        assert!(page.contains("username <strong>guest</strong>") && page.contains("Nobody can get it back"), "{page}");
+    let pick = |path: &str, name: &str| send(path, &[("step", "username"), ("username", name)]).1;
+    for early in ["saved", "finish", "email"] {
+        assert!(send(&first, &[("step", early), ("made", "x"), ("password", "x")]).1.contains("name=\"username\""));
+    }
+    for bad in ["", "Sam Example", "../guest", &"a".repeat(41), "<b>"] {
+        let page = pick(&first, bad);
+        assert!(page.contains("class=\"wrong\"") && !page.contains("class=\"key\"") && !page.contains("<b>"), "{page}");
+    }
+    let shown = |path: &str, name: &str| {
+        let page = pick(path, name);
+        assert!(page.contains("<strong>guest</strong>") && page.contains("Nobody can get it back"), "{page}");
         let key = between(&page, "<p class=\"key\">", "</p>").to_string();
         (key, between(&page, "name=\"made\" value=\"", "\"").to_string())
     };
-    let ((first, _), (key, made)) = (shown(), shown());
-    assert_ne!(first, key, "each opening shows its own");
-    let finish = |key: &str, made: &str| {
-        let mut r = server.form(&new, &[("step", "finish"), ("made", made), ("password", key)]);
-        (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
-    };
-    for (key, made) in [("", made.as_str()), (&first, &made), ("chosen", "chosen"), ("chosen", "")] {
-        let page = finish(key, made).1;
-        assert!(!page.contains("all set") && !page.contains(&format!("value=\"{key}\"")), "{key} {made}: {page}");
+    let ((old, _), (key, made)) = (shown(&first, "Guest "), shown(&first, "guest"));
+    assert_ne!(old, key, "each time shows its own");
+    let taken = pick(&other, "guest");
+    assert!(taken.contains("Someone has this one. guest_2 is free.") && !taken.contains("class=\"key\""), "{taken}");
+    for (key, made) in [("", made.as_str()), (&old, &made), ("chosen", "chosen"), ("chosen", "")] {
+        let page = send(&first, &[("step", "finish"), ("made", made), ("password", key)]).1;
+        assert!(!page.contains("all set") && !page.contains(&format!("value=\"{key}\" req")), "{key} {made}: {page}");
     }
-    let other = link("guest_2");
-    let theirs = server.form(&other, &[("step", "finish"), ("made", &made), ("password", &key)]);
-    assert!(theirs.into_body().read_to_string().unwrap().contains("Save your sign-in key"), "another link's page");
-    assert_eq!(home.ok(&["account", "list"])["accounts"][0]["joined"], false);
+    pick(&other, "guest_2");
+    let theirs = send(&other, &[("step", "finish"), ("made", &made), ("password", &key)]).1;
+    assert!(!theirs.contains("all set") && theirs.contains("name=\"username\""), "another link's: {theirs}");
+    pick(&first, "robin");
+    let renamed = send(&first, &[("step", "finish"), ("made", &made), ("password", &key)]).1;
+    assert!(!renamed.contains("all set"), "a key saved for another username: {renamed}");
+    let (key, made) = shown(&first, "guest");
+    assert_eq!(home.ok(&["account", "list"])["accounts"], json!([]));
 
-    assert!(finish(&key.to_uppercase().replace('-', " "), &made).1.contains("all set"));
+    let typed = key.to_uppercase().replace('-', " ");
+    assert!(send(&first, &[("step", "finish"), ("made", &made), ("password", &typed)]).1.contains("all set"));
     server.keys.lock().unwrap().insert("guest".into(), key);
     sign_in(&server, "guest", "read");
+    assert_eq!(server.get(&first).0, 404, "used once");
     let again = home.err(&["--profile", "guest", "account", "invite"]);
     assert_eq!(again["error"], "conflict", "nobody else replaces a key: {again}");
 }
@@ -973,9 +1055,14 @@ fn a_fresh_start_locks_everyone_out_and_keeps_the_logbook() {
     };
 
     let link = key_link(&server, &lost, true);
+    let until = Instant::now() + Duration::from_secs(30);
     std::thread::scope(|s| {
         for _ in 0..3 {
-            s.spawn(|| while attempt(&old) == 303 {});
+            s.spawn(|| {
+                while attempt(&old) == 303 {
+                    assert!(until > Instant::now(), "the old key still signs in");
+                }
+            });
         }
         open_link(&server, "guest", &link);
     });
@@ -1084,7 +1171,12 @@ fn a_logbook_that_was_there_before_its_account_is_locked_when_its_person_joins()
     home.ok(&["--profile", "guest", "log", "effort", squat]);
     let before = home.ok(&["--profile", "guest", "list", "event"]);
     let folder = home.0.join("profiles/guest");
-    account(&home, &server, "guest");
+    let theirs = format!("/key/{}/username", code(&invite(&home)));
+    assert_eq!(server.post(&theirs, None, &json!({"username": "guest"})).1["free"], false, "a stranger doesn't get it");
+    let link = home.ok(&["--profile", "guest", "account", "invite"])["link"].as_str().unwrap().to_string();
+    let own = format!("/key/{}/username", code(&link));
+    assert_eq!(server.post(&own, None, &json!({"username": "robin"})).0, 409);
+    open_link(&server, "guest", &link);
     assert_eq!(logbook(&home, "guest").parent().unwrap(), folder);
     assert!(!folder.join("byobot.db").exists(), "nothing readable stays behind");
     assert!(!folder.join("credentials/whoop.json").exists());
@@ -1222,7 +1314,8 @@ fn the_server_describes_itself_to_apps() {
     assert_eq!(metadata["scopes_supported"], json!(["read", "write"]));
     let api: Value = serde_json::from_str(&server.get("/api/openapi.json").1).unwrap();
     assert!(api["paths"]["/api/log"]["post"]["requestBody"].is_object());
-    assert!(home.err(&["account", "invite"])["message"].as_str().unwrap().contains("--profile"));
+    let e = home.err(&["--profile", "nobody", "account", "invite"]);
+    assert!(e["message"].as_str().unwrap().contains("leave out --profile"), "{e}");
 }
 
 #[cfg(target_os = "linux")]
@@ -1500,7 +1593,7 @@ fn big_events_sync_in_exchanges_the_server_takes() {
     let mut mine = phone(&home, "phone");
     settle(&server, token(&app), &mut mine);
     let text = "💪".repeat(3999);
-    let plan = json!({"name": "Example plan", "goal": text, "notes": text, "starts_on": "2026-03-02"});
+    let plan = json!({"name": "Example plan", "goal": text, "notes": text});
     for _ in 0..6 {
         let payload: Vec<Value> = (0..50).map(|_| json!({"kind": "plan", "payload": plan})).collect();
         run(&mut mine, "log", json!({"kind": "batch", "payload": payload}));
@@ -1513,7 +1606,7 @@ fn big_events_sync_in_exchanges_the_server_takes() {
 }
 
 #[test]
-fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
+fn only_the_admin_s_phone_invites_people_and_sees_and_cancels_their_invites() {
     let home = Home::new();
     let server = Server::start(&home);
     account(&home, &server, "guest");
@@ -1521,31 +1614,45 @@ fn only_the_admin_s_phone_invites_people_and_only_to_new_accounts() {
     let phone = sign_in(&server, "guest", "read write sync");
     let assistant = sign_in(&server, "guest", "read write");
     let other_phone = sign_in(&server, "guest_2", "read write sync");
-    let invite = |app: &Value, name: &str| server.post("/account/invite", Some(token(app)), &json!({"account": name}));
+    let invite = |app: &Value| server.post("/account/invite", Some(token(app)), &json!({}));
+    let shown = |app: &Value| server.read("/account/invites", token(app));
+    let cancel =
+        |app: &Value, id: &Value| server.post("/account/invites/cancel", Some(token(app)), &json!({"id": id})).0;
 
-    assert_eq!(invite(&phone, "guest_3").0, 403, "no admin yet");
+    assert_eq!(invite(&phone).0, 403, "no admin yet");
     assert_eq!(home.ok(&["--profile", "guest", "account", "admin"]), json!({"admin": "guest"}));
     assert_eq!(
         server.read("/account", token(&phone)),
         (
             200,
-            json!({"account": "guest", "admin": true, "server_name": null, "whoop": "not_connected",
+            json!({"account": "guest", "admin": true, "server_name": null,
+                "email": {"asked": false, "address": null, "confirmed": false}, "whoop": "not_connected",
                 "sign_in_key_replaced_at": null})
         )
     );
     assert_eq!(server.read("/account", token(&other_phone)).1["admin"], false);
-    assert_eq!(invite(&assistant, "guest_3").0, 403, "an assistant doesn't invite");
-    assert_eq!(invite(&other_phone, "guest_3").0, 403, "nor does anyone else's phone");
-    assert_eq!(invite(&phone, "guest_2").0, 409, "an account with a key stays its person's");
-    assert_eq!(invite(&phone, "Guest 3").0, 400);
 
-    let (status, invited) = invite(&phone, "guest_3");
+    let (status, invited) = invite(&phone);
     assert_eq!(status, 200, "{invited}");
-    assert_eq!(invited["account"], "guest_3");
+    for app in [&assistant, &other_phone] {
+        assert_eq!(
+            (invite(app).0, shown(app).0, cancel(app, &invited["id"])),
+            (403, 403, 403),
+            "only the admin's phone"
+        );
+    }
+    let from_before = server.post("/account/invite", Some(token(&phone)), &json!({"account": "robin"})).1;
+    assert!(from_before["link"].is_string(), "an app from before usernames were picked still gets its link");
+    let open = shown(&phone).1["open"].clone();
+    assert_eq!((open[0]["id"].clone(), open[1]["id"].clone()), (from_before["id"].clone(), invited["id"].clone()));
+    assert!(!open.to_string().contains(code(invited["link"].as_str().unwrap())), "the link is shown once");
+    assert_eq!((cancel(&phone, &from_before["id"]), cancel(&phone, &from_before["id"])), (200, 404));
+    assert_eq!(server.get(from_before["link"].as_str().unwrap().strip_prefix(&server.url).unwrap()).0, 404);
+    assert_eq!((cancel(&phone, &json!(7)), cancel(&phone, &json!("zz"))), (404, 404));
+
     open_link(&server, "guest_3", invited["link"].as_str().unwrap());
-    let listed = home.ok(&["account", "list"]);
-    let new = listed["accounts"].as_array().unwrap().iter().find(|a| a["account"] == "guest_3").unwrap();
-    assert_eq!((new["joined"].clone(), new["admin"].clone()), (json!(true), json!(false)));
+    let now = shown(&phone).1;
+    assert_eq!((now["open"].clone(), now["joined"][0]["username"].clone()), (json!([]), json!("guest_3")));
     let signed_in = sign_in(&server, "guest_3", "read");
     assert_eq!(server.post("/api/status", Some(token(&signed_in)), &json!({})).0, 200);
 }
@@ -1816,10 +1923,23 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     account(&home, &server, "guest_2");
     home.ok(&["--profile", "guest", "account", "admin"]);
     let phone = sign_in(&server, "guest", "read write sync");
-    for body in [json!({"account": "a".repeat(41)}), json!({"account": 7}), json!([]), json!({"account": "../guest"})] {
-        let (status, answer) = server.post("/account/invite", Some(token(&phone)), &body);
-        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid")), "{body}");
+    let link = invite(&home);
+    let step = |step: &str, body: &Value| server.post(&format!("/key/{}/{step}", code(&link)), None, body);
+    for name in [json!("a".repeat(41)), json!(7), json!(null), json!("../guest"), json!("gu est"), json!("")] {
+        let (status, answer) = step("username", &json!({"username": name}));
+        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid")), "{name}");
     }
+    let tried = (0..110).map(|n| step("username", &json!({"username": format!("sam_{n}")})).0).collect::<Vec<_>>();
+    assert_eq!((tried[0], tried[109]), (200, 503), "an invite can't be used to list who's here");
+    let links: Vec<String> = (0..20).map(|_| invite(&home)).collect();
+    let got: usize = std::thread::scope(|s| {
+        let pick = |link: &str| {
+            server.post(&format!("/key/{}/username", code(link)), None, &json!({"username": "alex"})).1["free"] == true
+        };
+        let asks: Vec<_> = links.iter().map(|link| s.spawn(move || pick(link))).collect();
+        asks.into_iter().filter(|_| true).map(|ask| usize::from(ask.join().unwrap())).sum()
+    });
+    assert_eq!(got, 1, "one of many at once gets a username");
     let long = "z".repeat(8_000);
     assert_eq!(server.get(&format!("/whoop/connect/{long}")).0, 404);
     assert_eq!(server.get(&format!("/whoop/callback?code={long}&state={long}")).0, 404);
@@ -1847,4 +1967,330 @@ fn invites_and_whoop_links_hold_up_to_hostile_and_many_requests() {
     assert_eq!(open, 1, "an account has one link at a time");
     assert_eq!(server.get(theirs).0, 200, "and never pushes out another's");
     assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "the server is well");
+}
+
+#[test]
+fn a_new_account_s_address_is_kept_unconfirmed_and_joining_doesn_t_wait_for_the_mail() {
+    let (home, postbox) = (Home::new(), Postbox::new());
+    let server = Server::asking(&home, &postbox);
+    let link = invite(&home);
+    let path = link.strip_prefix(&server.url).unwrap();
+    let send = |fields: &[(&str, &str)]| server.form(path, fields).body_mut().read_to_string().unwrap();
+    assert!(send(&[("step", "username"), ("username", "sam")]).contains("name=\"email\""));
+    let bad = send(&[("step", "email"), ("email", "nobody")]);
+    assert!(bad.contains("isn&#39;t an email address") && !bad.contains("class=\"key\""), "{bad}");
+    open_link(&server, "sam", &link);
+    let (message, code) = postbox.next();
+    assert!(message.contains("To: sam@example.com\n") && code.len() == 6, "{message}");
+    assert!(postbox.empty());
+
+    let phone = sign_in(&server, "sam", "sync");
+    let asked = || server.read("/account", token(&phone)).1["email"].clone();
+    let stands = |confirmed: bool| json!({"asked": true, "address": "sam@example.com", "confirmed": confirmed});
+    assert_eq!(asked(), stands(false));
+    let confirm = |code: &str| server.post("/account/email/confirm", Some(token(&phone)), &json!({"code": code})).0;
+    assert_eq!(confirm(if code == "000000" { "000001" } else { "000000" }), 400);
+    assert_eq!((confirm(&code), asked(), confirm(&code)), (200, stands(true), 400));
+    for file in files(&home.0) {
+        let bytes = std::fs::read(&file).unwrap();
+        assert!(!bytes.windows(12).any(|w| w == b"@example.com"), "{}", file.display());
+    }
+}
+
+#[test]
+fn someone_joins_while_the_mail_service_is_down() {
+    let (home, mut postbox) = (Home::new(), Postbox::new());
+    postbox.at = "127.0.0.1:9".into();
+    let server = Server::asking(&home, &postbox);
+    account(&home, &server, "sam");
+    let phone = sign_in(&server, "sam", "sync");
+    let change = |to: &str| server.post("/account/email", Some(token(&phone)), &json!({"address": to})).0;
+    assert_eq!(change("robin@example.com"), 502);
+    let email = server.read("/account", token(&phone)).1["email"].clone();
+    assert_eq!(email, json!({"asked": true, "address": "robin@example.com", "confirmed": false}), "but it's kept");
+}
+
+#[test]
+fn the_app_joins_from_an_invite_without_a_browser() {
+    let (home, postbox) = (Home::new(), Postbox::new());
+    let server = Server::asking(&home, &postbox);
+    account(&home, &server, "robin");
+    home.ok(&["server", "name", "Example home"]);
+    let path = format!("/key/{}", code(&invite(&home)));
+    let stands = |username: Value| {
+        json!({"gives": "first", "username": username, "fixed": false, "server_name": "Example home",
+            "asks_email": true})
+    };
+    let shown = || serde_json::from_str::<Value>(&server.get(&path).1).unwrap();
+    let send = |step: &str, body: Value| server.post(&format!("{path}/{step}"), None, &body);
+    assert_eq!(shown(), stands(Value::Null));
+    assert_eq!(send("new", json!({"email": "sam@example.com"})).0, 400, "no key before a username");
+    let pick = |name: &str| send("username", json!({"username": name})).1;
+    assert_eq!(pick("robin"), json!({"username": "robin", "free": false, "like": "robin_2"}));
+    assert_eq!(pick("Sam"), json!({"username": "sam", "free": true, "like": null}));
+    assert_eq!(shown(), stands("sam".into()));
+    assert_eq!((send("new", json!({})).0, send("new", json!({"email": "sam"})).0), (400, 400), "nor an address");
+    assert_eq!(send("start", json!({})).0, 404);
+
+    let new = || send("new", json!({"email": "sam@example.com"})).1;
+    let (first, second) = (new(), new());
+    assert_ne!(first["sign_in_key"], second["sign_in_key"]);
+    let finish = |key: &Value, made: &Value| send("finish", json!({"sign_in_key": key, "made": made})).0;
+    assert_eq!(finish(&first["sign_in_key"], &second["made"]), 400, "another key's proof");
+    assert_eq!(finish(&json!("chosen"), &json!("chosen")), 409);
+    assert_eq!(home.ok(&["account", "list"])["accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(finish(&second["sign_in_key"], &second["made"]), 200);
+    assert_eq!((finish(&second["sign_in_key"], &second["made"]), server.get(&path).0), (404, 404), "used once");
+    server.keys.lock().unwrap().insert("sam".into(), second["sign_in_key"].as_str().unwrap().into());
+    let phone = sign_in_natively(&server, "sam", &[]).1;
+    assert_eq!(server.read("/account", token(&phone)).1["email"]["address"], "sam@example.com");
+}
+
+#[test]
+fn an_invite_s_page_offers_the_app_and_a_preview_of_it_uses_nothing_up() {
+    let home = Home::new();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let app = [
+        ("BYOBOT_APP_LINK", "https://testflight.apple.com/join/example"),
+        ("BYOBOT_APP_ID", "ABCDE12345.com.example.byobot"),
+    ];
+    let server = Server::with(&home, port, &app);
+    let association = "/.well-known/apple-app-site-association";
+    let named: Value = serde_json::from_str(&server.get(association).1).unwrap();
+    assert_eq!(named["webcredentials"]["apps"], json!(["ABCDE12345.com.example.byobot"]));
+    assert_eq!(named["applinks"]["details"][0]["components"], json!([{"/": "/invite/*"}]));
+    let link = invite(&home);
+    let path = link.strip_prefix(&server.url).unwrap();
+    let mut opened = server.browse("GET", path, &[]);
+    let policy = opened.headers()["content-security-policy"].to_str().unwrap().to_string();
+    let page = opened.body_mut().read_to_string().unwrap();
+    assert!(page.contains("href=\"https://testflight.apple.com/join/example\"") && page.contains("Join the beta"));
+    assert!(page.contains(&format!("data-invite=\"{link}\"")) && !page.contains("class=\"key\""), "{page}");
+    let script = BASE64.encode(&Sha256::digest(between(&page, "<script>", "</script>").as_bytes()));
+    assert!(policy.contains(&format!("script-src 'sha256-{script}'")), "{policy}");
+    let opens = format!("io.github.byobot:/invite?link=http%3A%2F%2F127.0.0.1%3A{port}%2Finvite%2F{}\"", code(&link));
+    assert!(page.contains(&opens), "{page}");
+    assert!(page.contains(&format!("href=\"{path}?here\"")));
+
+    let head = between(&page, "<head>", "</head>");
+    assert!(
+        head.contains("og:title\" content=\"You&#39;re invited to byobot\"") && !head.contains(code(&link)),
+        "{head}"
+    );
+    let picture = between(head, "og:image\" content=\"", "\"").strip_prefix(&server.url).unwrap().to_string();
+    let mut drawn = server.browse("GET", &picture, &[]);
+    assert_eq!((drawn.status().as_u16(), &drawn.headers()["content-type"]), (200, &"image/png".parse().unwrap()));
+    let drawn = HEXLOWER.encode(&Sha256::digest(drawn.body_mut().read_to_vec().unwrap()));
+    let version = picture.split_once('?').unwrap().1;
+    assert!(version.len() >= 8 && drawn.starts_with(version), "a new picture gets a new address: {picture}");
+    assert!(!head.contains("og:site_name"));
+    home.ok(&["server", "name", "Example <b>home</b>"]);
+    let named = server.get(path).1;
+    assert!(named.contains("og:site_name\" content=\"Example &lt;b&gt;home&lt;/b&gt;\""), "{named}");
+    let gone = server.get(&format!("{path}x")).1;
+    assert!(!gone.contains("og:") && !gone.contains("Example"), "only who holds an invite sees whose server it is");
+
+    let here = server.browse("GET", &format!("{path}?here"), &[]);
+    assert!(!here.headers()["content-security-policy"].to_str().unwrap().contains("script-src"));
+    open_link(&server, "sam", &link);
+    let phone = sign_in(&server, "sam", "sync");
+    let again = key_link(&server, &phone, false);
+    assert!(server.get(again.strip_prefix(&server.url).unwrap()).1.contains("Save your new sign-in key"));
+    drop(server);
+
+    let plain = Server::at(&home, port);
+    assert_eq!(plain.get(association).0, 404);
+    let link = invite(&home);
+    let page = plain.get(link.strip_prefix(&plain.url).unwrap()).1;
+    assert!(page.contains("class=\"get\" href=\"io.github.byobot:/invite?") && page.contains("Open byobot"), "{page}");
+    drop(plain);
+    for (name, wrong) in [("BYOBOT_APP_LINK", "https://example.com/app"), ("BYOBOT_APP_ID", "com.example.byobot")] {
+        let mut elsewhere = home.command();
+        elsewhere.args(["host", "--url", "http://127.0.0.1:1"]).env(name, wrong);
+        let out = elsewhere.output().unwrap();
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains(name));
+    }
+}
+
+/// The app's sign-in without a browser: the server's status, and its tokens or its refusal.
+fn sign_in_natively(server: &Server, account: &str, more: &[(&str, &str)]) -> (u16, Value) {
+    let (id, challenge, key) = (register(server, PHONE), challenge(), server.key(account));
+    let mut fields = vec![
+        ("client_id", id.as_str()),
+        ("response_type", "code"),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+        ("scope", "sync"),
+        ("account", account),
+        ("password", key.as_str()),
+    ];
+    for (name, value) in more {
+        fields.retain(|(f, _)| f != name);
+        fields.push((name, value));
+    }
+    let ask = |path: &str, fields: &[(&str, &str)]| {
+        let mut r = server.form(path, fields);
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        (r.status().as_u16(), serde_json::from_str::<Value>(&r.body_mut().read_to_string().unwrap()).unwrap())
+    };
+    let (status, answer) = ask("/oauth/challenge", &fields);
+    let Some(code) = answer["authorization_code"].as_str() else { return (status, answer) };
+    ask(
+        "/oauth/token",
+        &[("grant_type", "authorization_code"), ("code", code), ("code_verifier", VERIFIER), ("client_id", &id)],
+    )
+}
+
+#[test]
+fn only_the_byobot_app_signs_in_without_a_browser_and_a_replaced_key_is_asked_about() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let metadata: Value = serde_json::from_str(&server.get("/.well-known/oauth-authorization-server").1).unwrap();
+    assert_eq!(metadata["authorization_challenge_endpoint"], format!("{}/oauth/challenge", server.url));
+    let refused = |more: &[(&str, &str)]| {
+        let (status, answer) = sign_in_natively(&server, "guest", more);
+        assert_eq!(status, 400, "{answer}");
+        answer["error"].as_str().unwrap().to_string()
+    };
+    assert_eq!(refused(&[("scope", "read write")]), "redirect_to_web");
+    let coach = register(&server, RETURN);
+    assert_eq!(refused(&[("client_id", &coach)]), "invalid_scope");
+    assert_eq!(refused(&[("client_id", "nobody")]), "invalid_client");
+    assert_eq!(refused(&[("password", "guess")]), "access_denied");
+    assert_eq!(refused(&[("account", "nobody")]), "access_denied");
+    let (status, phone) = sign_in_natively(&server, "guest", &[]);
+    assert_eq!((status, server.read("/account", token(&phone)).0), (200, 200));
+
+    let old = server.key("guest");
+    let path = |fresh| format!("/key/{}", key_link(&server, &phone, fresh).rsplit_once('/').unwrap().1);
+    let give = |path: &str, current: &str| {
+        let (status, new) = server.post(&format!("{path}/new"), None, &json!({"sign_in_key": current}));
+        if status == 200 {
+            assert_eq!(server.post(&format!("{path}/finish"), None, &new).0, 200);
+        }
+        (status, new["sign_in_key"].as_str().unwrap_or_default().to_string())
+    };
+    let again = path(false);
+    assert_eq!(server.post(&format!("{again}/username"), None, &json!({"username": "robin"})).0, 404);
+    let (status, new) = give(&again, "");
+    assert_eq!(status, 200);
+    assert_eq!(give(&path(true), &new).0, 403, "a phone's new key can't lock its person out");
+    assert_eq!(refused(&[("replaced", "perhaps")]), "insufficient_authorization");
+    assert_eq!(sign_in_natively(&server, "guest", &[("replaced", "me")]).0, 200);
+    let phone = sign_in_natively(&server, "guest", &[("replaced", "not_me")]).1;
+    assert_eq!(refused(&[("password", &new)]), "access_denied");
+
+    let fresh = format!("/key/{}", key_link(&server, &phone, true).rsplit_once('/').unwrap().1);
+    assert_eq!((give(&fresh, "").0, give(&fresh, &old).0), (403, 200));
+    assert_eq!(server.read("/account", token(&phone)).0, 401, "everyone is signed out");
+    assert_eq!(refused(&[]), "access_denied", "the old key too");
+}
+
+#[test]
+fn a_phone_changes_only_its_own_address_and_the_one_before_is_told() {
+    let (home, postbox) = (Home::new(), Postbox::new());
+    let plain = Server::start(&home);
+    account(&home, &plain, "sam");
+    account(&home, &plain, "robin");
+    let [sam, robin] = ["sam", "robin"].map(|name| sign_in(&plain, name, "sync"));
+    let coach = sign_in(&plain, "sam", "read write");
+    assert_eq!(
+        plain.read("/account", token(&sam)).1["email"],
+        json!({"asked": false, "address": null, "confirmed": false})
+    );
+    assert_eq!(plain.post("/account/email", Some(token(&sam)), &json!({"address": "sam@example.com"})).0, 404);
+    drop(plain);
+
+    let server = Server::asking(&home, &postbox);
+    let ask =
+        |who: &Value, address: &str| server.post("/account/email", Some(token(who)), &json!({"address": address})).0;
+    let confirm =
+        |who: &Value, code: &str| server.post("/account/email/confirm", Some(token(who)), &json!({"code": code}));
+    let kept = |who: &Value| {
+        let email = server.read("/account", token(who)).1["email"].clone();
+        (email["address"].as_str().map(String::from), email["confirmed"] == true)
+    };
+    let address = |to: &str, confirmed: bool| (Some(to.to_string()), confirmed);
+    assert_eq!((ask(&coach, "sam@example.com"), ask(&sam, "nobody"), kept(&sam)), (403, 400, (None, false)));
+    assert_eq!(server.post("/account/email", None, &json!({"address": "sam@example.com"})).0, 401);
+    assert!(postbox.empty());
+
+    assert_eq!(ask(&sam, "sma@example.com"), 200);
+    let old = postbox.next().1;
+    assert_eq!(kept(&sam), address("sma@example.com", false), "kept before it's confirmed");
+    assert_eq!(ask(&sam, "sam@example.com"), 200);
+    let code = postbox.next().1;
+    if old != code {
+        assert_eq!(confirm(&sam, &old).0, 400, "only the newest address's");
+    }
+    assert_eq!((confirm(&robin, &code).0, confirm(&coach, &code).0), (400, 403));
+    assert_eq!(confirm(&sam, &code), (200, json!({"asked": true, "address": "sam@example.com", "confirmed": true})));
+    assert!(postbox.empty(), "nobody confirmed the one before");
+    assert_eq!((kept(&sam), kept(&robin)), (address("sam@example.com", true), (None, false)));
+
+    assert_eq!(ask(&sam, "new@example.com"), 200);
+    let code = postbox.next().1;
+    assert_eq!(kept(&sam), address("sam@example.com", true), "a confirmed one stays until the next is");
+    assert_eq!(confirm(&sam, &code).0, 200);
+    let told = postbox.next().0;
+    assert!(told.contains("To: sam@example.com\n") && !told.contains("new@example.com"), "{told}");
+    assert_eq!(kept(&sam), address("new@example.com", true));
+}
+
+#[test]
+fn a_server_with_half_its_mail_settings_doesnt_start() {
+    let home = Home::new();
+    let out = home
+        .command()
+        .args(["host", "--url", "http://localhost:1"])
+        .env("BYOBOT_MAIL_FROM", "hello@example.com")
+        .output();
+    let refused = support::refusal(&out.unwrap());
+    assert!(refused["message"].as_str().unwrap().contains("isn't set"), "{refused}");
+}
+
+#[test]
+fn a_stranger_who_registers_apps_blocks_nobody_s_sign_in() {
+    let home = Home::new();
+    let server = Server::start(&home);
+    account(&home, &server, "guest");
+    let kept = || {
+        let db = rusqlite::Connection::open(home.0.join("host.db")).unwrap();
+        db.query_row("SELECT count(*) FROM apps", [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    let id = register(&server, RETURN);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| (0..100).for_each(|_| drop(register(&server, RETURN))));
+        }
+    });
+    assert_eq!(kept(), 0, "registering leaves nothing on the server");
+    let request = server.agent.post(format!("{}/oauth/authorize", server.url));
+    let body = approval(&id, "guest", &server.key("guest"));
+    let answer = request.content_type("application/x-www-form-urlencoded").send(body).unwrap();
+    assert_eq!(answer.status(), 303, "the sign-in begun before them still finishes");
+    assert_eq!(kept(), 1);
+}
+
+#[test]
+fn requests_a_stranger_sends_a_byte_at_a_time_block_nobody() {
+    let home = Home::new();
+    let mut server = Server::start(&home);
+    account(&home, &server, "guest");
+    let phone = sign_in(&server, "guest", "sync");
+    server.agent = ureq::Agent::config_builder().proxy(None).max_redirects(0).build().into();
+    let address = server.url.trim_start_matches("http://");
+    let _held: Vec<_> = (0..600)
+        .map(|n| {
+            let mut stream = TcpStream::connect(address).unwrap();
+            let path = ["/oauth/register", "/oauth/token", "/oauth/authorize"][n % 3];
+            let begun = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 60000\r\n\r\n{{");
+            let _ = stream.write_all(begun.as_bytes());
+            stream
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(server.post("/api/status", Some(token(&phone)), &json!({})).0, 200, "a phone already signed in");
+    sign_in(&server, "guest", "read");
 }

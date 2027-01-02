@@ -3,53 +3,52 @@
 import ByobotKit
 import SwiftUI
 
-/// The session you're in, or the next one up with Start pinned at the bottom, or everything you can start when nothing is
-/// planned.
+/// The session you're in, or the next one up, or with nothing planned the workouts you can start. Start is pinned at the
+/// bottom.
 struct TodayView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.navigate) private var navigate
-    @AppStorage(StrengthOrCardio.key) private var cardio = false
+    @State private var deck = Deck()
 
     var body: some View {
-        let next = model.book.activeSession == nil ? model.book.upNext(today: LocalDate.today()) : nil
-        if next == nil && model.book.activeSession == nil {
-            Chooser(aboveTabBar: true) {
-                header
-                StrengthOrCardio(cardio: $cardio)
-            }
-            .toolbar(.hidden, for: .navigationBar)
-        } else {
-            Screen {
-                header
-            } content: {
-                if let active = model.book.activeSession {
-                    current(active)
-                } else if let next {
-                    WorkoutCard(workout: model.book.workout(next), title: (Format.day(next.day), next.name)) {
-                        navigate.to(.workout(next.id))
-                    }
-                    Button { navigate.to(.choose) } label: { Label("Start something else", systemImage: "plus") }
-                        .buttonStyle(.secondary)
-                        .identifier(.todayElse)
+        let active = model.book.activeSession
+        let next = active == nil ? model.book.upNext(today: LocalDate.today()) : nil
+        let unplanned = active == nil && next == nil
+        Screen {
+            header
+        } content: {
+            if let active {
+                current(active)
+            } else if let next {
+                WorkoutCard(workout: model.book.workout(next), title: (Format.day(next.day), next.name)) {
+                    navigate.to(.workout(next.id))
+                }
+                StartElse(.todayElse)
+            } else if deck.front != nil {
+                if model.book.plans.isEmpty { MakePlanRow() }
+                DeckCards(deck: deck)
+                StartElse(.todayElse)
+                if !model.demo && model.book.sessions.isEmpty {
+                    Button("Look around with sample data") { model.startDemo() }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Style.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .identifier(.todaySample)
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                if let next {
-                    BottomAction(aboveTabBar: true) {
-                        Button {
-                            let started = model.start(next)
-                            Task {
-                                await started.value
-                                navigate.into(next.id)
-                            }
-                        } label: {
-                            Label("Start \(next.name)", systemImage: "play.fill")
-                        }
-                        .buttonStyle(.primary)
-                        .identifier(.todayStart)
-                    }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let next {
+                BottomAction(aboveTabBar: true) {
+                    StartButton(session: next).identifier(.todayStart)
                 }
+            } else if unplanned {
+                DeckStart(deck: deck)
             }
+        }
+        .onAppear { deck.dropOthers(model) }
+        .task(id: unplanned ? model.book.generation : nil) {
+            if unplanned { await deck.load(model) }
         }
     }
 
@@ -91,8 +90,8 @@ struct TodayView: View {
 }
 
 extension WeekProgress {
-    /// `2 of 4 sessions done this week`, or nil with nothing planned.
+    /// `2 of 4 workouts done this week`, or nil with nothing planned.
     var line: String? {
-        sessionsPlanned == 0 ? nil : "\(sessionsDone) of \(sessionsPlanned) sessions done this week"
+        sessionsPlanned == 0 ? nil : "\(sessionsDone) of \(sessionsPlanned) workouts done this week"
     }
 }

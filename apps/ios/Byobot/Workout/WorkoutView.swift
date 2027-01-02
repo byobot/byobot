@@ -6,7 +6,7 @@ import SwiftUI
 /// A planned session from its overview to its last step: the list of everything in it to change before or after you
 /// start, and once you have, a page for the warmup, each exercise, each superset and the cardio that you swipe between.
 struct WorkoutView: View {
-    @EnvironmentObject var model: AppModel
+    @Environment(AppModel.self) var model
     @Environment(\.dismiss) private var dismiss
     let plannedId: String
     @State private var paging = false
@@ -14,6 +14,8 @@ struct WorkoutView: View {
     @State private var selection = PagerSelection()
     @State private var swapping: Swapping?
     @State private var adding: Adding?
+    /// What you changed that the plan could keep, while it asks.
+    @State private var changes: [PlanChange] = []
     @State private var askToSave = false
     @State private var askUnfinished = false
     @State private var finishAnyway = false
@@ -51,11 +53,7 @@ struct WorkoutView: View {
                     }
                 }
                 .animation(running ? Motion.change : nil, value: onPages)
-                .sheet(item: $adding) { item in
-                    AddSheet(title: item.title(workout), parts: item.parts(model.book, workout)) { picked in
-                        for one in picked { item.pick(one, workout, model) }
-                    }
-                }
+                .sheet(item: $adding) { AddingSheet(adding: $0, workout: workout) }
             } else {
                 ContentUnavailableView("Not in your plan any more", systemImage: "calendar.badge.exclamationmark")
                     .identifier(.workoutMissing)
@@ -68,12 +66,9 @@ struct WorkoutView: View {
         .toolbar(.hidden, for: .tabBar)
         .onAppear { goToCardio() }
         .onChange(of: running) { goToCardio() }
-        .task(id: running) {
-            if running { await model.followWorkout() }
-        }
         .sheet(item: $swapping) { item in
             SwapSheet(item: item, plannedId: plannedId)
-                .environmentObject(model)
+                .environment(model)
         }
         .unfinishedPrompt(isPresented: $askUnfinished, workout: workout,
                           keepGoing: {}, finishAnyway: { finishAnyway = true })
@@ -82,15 +77,14 @@ struct WorkoutView: View {
             finishAnyway = false
             proceed()
         }
-        .saveChangesPrompt(isPresented: $askToSave, planName: planned?.name ?? "this workout",
-                           justThisTime: { end(keeping: false) }, save: { end(keeping: true) })
+        .saveChangesPrompt(isPresented: $askToSave, name: planned?.name ?? "this workout", changes: changes,
+                          justToday: { end(keeping: false) }, change: { end(keeping: true) })
     }
 
     /// Open the page for `station`, or the next one to do.
     private func open(_ station: String?) {
         guard running else { return }
-        if !onPages { selection.resting = nil }
-        selection.show(station ?? selection.id)
+        if let page = station ?? selection.id { selection.show(page) }
         overviewOpen = false
         paging = true
     }
@@ -123,11 +117,8 @@ struct WorkoutView: View {
     }
 
     private func proceed() {
-        if let planned, model.book.changed(planned) {
-            askToSave = true
-        } else {
-            end(keeping: false)
-        }
+        changes = planned.map(model.book.changesToPlan) ?? []
+        if changes.isEmpty { end(keeping: false) } else { askToSave = true }
     }
 
     private func end(keeping: Bool) {

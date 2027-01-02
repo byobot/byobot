@@ -12,7 +12,7 @@ final class CardioFlowTests: XCTestCase {
         driver = try AppDriver(self)
     }
 
-    func testATrackSessionFromWarmupToTheFinish() {
+    func testATrackSessionFromWarmupToTheFinish() throws {
         driver.launch("sample")
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
@@ -22,12 +22,15 @@ final class CardioFlowTests: XCTestCase {
         driver.shot("10 this week")
         driver.tap("week.session.track_800s")
         XCTAssertTrue(driver.find("cardio.part.demo_track_800s").waitForExistence(timeout: 15))
+        try lineJoinsTheDots(dark: false)
         driver.tap("cardio.part.demo_track_800s")
         driver.shot("10 cardio overview")
         driver.tap("workout.planned.demo_track_800s_intervals")
+        try driver.assertKeypadIsWhole()
+        driver.shot("10 cardio overview, typing a number")
         driver.tap("keypad.key.5")
         driver.tap("keypad.done")
-        let fewer = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "5 × 800 m"),
+        let fewer = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "5 × 800 m"),
                                               object: driver.find("cardio.part.demo_track_800s"))
         wait(for: [fewer], timeout: 15)
         driver.shot("10 cardio overview, changed before the start")
@@ -48,6 +51,12 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("cardio.end")
         XCTAssertTrue(driver.find("workout.rest").waitForExistence(timeout: 15))
         driver.shot("13 cardio rest")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let rest = driver.find("workout.rest").frame
+        let across = try Pixels(CGRect(x: rest.minX - 6, y: rest.midY, width: 12, height: 4)).columns
+        let outline = try XCTUnwrap(across.min()), sides = try min(XCTUnwrap(across.first), XCTUnwrap(across.last))
+        driver.shot("13 the rest's edge, across it: \(across.map { "\(Int($0))" }.joined(separator: " "))")
+        XCTAssertLessThan(outline + 3, sides, "an outline around the rest: \(across)")
         driver.tap("workout.rest_add")
         XCTAssertTrue(driver.find("workout.rest").exists)
         driver.tap("workout.rest_skip")
@@ -57,25 +66,34 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("workout.overview")
         XCTAssertTrue(driver.find("cardio.part.demo_track_warm").waitForExistence(timeout: 10))
         XCTAssertTrue(driver.find("workout.add_exercise").exists)
+        XCTAssertEqual(driver.find("workout.continue").label, "Back to Outdoor Run")
+        XCTAssertTrue(driver.find("cardio.title.demo_track_warm").label.contains("1 of 5 intervals"))
         driver.shot("14 cardio overview, under way")
         let parts = driver.app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "cardio.part."))
         XCTAssertEqual(parts.count, 3)
-        driver.tap("workout.add_exercise")
+        driver.tap("workout.add_part.demo_track_warm")
         XCTAssertTrue(driver.find("add.item.outdoor_run").waitForExistence(timeout: 15))
-        driver.shot("14 add, with every kind of cardio")
+        XCTAssertTrue(driver.app.buttons.matching(NSPredicate(format: "label == 'Warmup' AND enabled == NO")).firstMatch.exists,
+                      "too late for a warmup")
+        driver.shot("14 add a part, with every kind of cardio")
         for cardio in ["outdoor_ride", "outdoor_walk", "treadmill_run", "rower", "exercise_bike"] {
             XCTAssertTrue(driver.find("add.item.\(cardio)").isEnabled, cardio)
         }
         driver.tap("add.item.outdoor_run")
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 4"), object: parts)], timeout: 15)
-        driver.app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "cardio.swap.")).firstMatch.tap()
+        let steady = parts.matching(NSPredicate(format: "label BEGINSWITH %@", "Steady")).firstMatch
+        XCTAssertTrue(steady.waitForExistence(timeout: 15))
+        driver.tap("cardio.swap.demo_track_cool")
+        XCTAssertTrue(driver.app.buttons["Just the cooldown"].waitForExistence(timeout: 15))
+        XCTAssertTrue(driver.app.buttons["All cardio left"].exists)
+        driver.shot("15 swap the cooldown")
         driver.tap("swap.alternative.outdoor_walk")
-        let walk = parts.matching(NSPredicate(format: "label BEGINSWITH %@", "Outdoor Walk")).firstMatch
-        XCTAssertTrue(walk.waitForExistence(timeout: 15))
-        driver.shot("15 cardio added and swapped")
-        walk.swipeLeft()
+        let walk = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Outdoor Walk"),
+                                             object: driver.find("cardio.part.demo_track_cool"))
+        wait(for: [walk], timeout: 15)
+        driver.shot("15 a part added, the cooldown swapped")
+        driver.swipeRowLeft(at: steady)
         driver.tap("workout.delete")
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 3"), object: parts)], timeout: 15)
         XCTAssertTrue(driver.find("workout.undo").waitForExistence(timeout: 5))
@@ -114,29 +132,33 @@ final class CardioFlowTests: XCTestCase {
             driver.tap("cardio.end")
             if interval < 6 { driver.tap("workout.rest_skip") }
         }
-        let coolDown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "COOL-DOWN"),
+        let cooldown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "COOLDOWN"),
                                                  object: driver.find("cardio.caption"))
-        wait(for: [coolDown], timeout: 15)
+        wait(for: [cooldown], timeout: 15)
         driver.tap("cardio.end")
         XCTAssertNotNil(driver.showing("workout.finish"), "the finish page, by itself")
         XCTAssertEqual(driver.find("recap.headline").label, "You ran past 18 Titanics.")
         XCTAssertTrue(driver.find("recap.totals").label.hasPrefix("4,800 m · "), driver.find("recap.totals").label)
-        driver.shot("28 finished track session")
+        let run = driver.first("recap.item.").label
+        XCTAssertTrue(run.contains("warmup") && run.contains("cooldown"), run)
+        driver.shot("28 finished track session: \(run)")
         driver.tapShowing("workout.finish")
         XCTAssertTrue(driver.find("settings.open").waitForExistence(timeout: 15), "back where it was opened from")
     }
 
-    func testStepsDoneLeaveUntilTheEndOfTheListShows() {
+    func testStepsDoneLeaveUntilTheEndOfTheListShows() throws {
         driver.launch("sample", dark: true)
         XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
         driver.openTab("week")
         driver.tap("week.session.track_800s")
+        XCTAssertTrue(driver.find("cardio.part.demo_track_800s").waitForExistence(timeout: 15))
+        try lineJoinsTheDots(dark: true)
         driver.tap("cardio.part.demo_track_800s")
         driver.tap("workout.planned.demo_track_800s_intervals")
         driver.tap("keypad.key.1")
         driver.tap("keypad.key.2")
         driver.tap("keypad.done")
-        let more = NSPredicate(format: "label BEGINSWITH %@", "12 × 800 m")
+        let more = NSPredicate(format: "label CONTAINS %@", "12 × 800 m")
         wait(for: [XCTNSPredicateExpectation(predicate: more, object: driver.find("cardio.part.demo_track_800s"))], timeout: 15)
         driver.tap("workout.start")
         XCTAssertTrue(driver.find("cardio.caption").waitForExistence(timeout: 15))
@@ -160,8 +182,19 @@ final class CardioFlowTests: XCTestCase {
 
         let last = driver.find("cardio.upcoming.demo_track_jog_1")
         let bar = driver.find("cardio.end").frame.minY
-        var before = place
-        for interval in 5...12 {
+        var drags = 0
+        while last.frame.maxY > bar, drags < 8 {
+            XCTAssertNotNil(driver.showing("workout.page_title", label: "Outdoor Run", timeout: 1), "a drag in the list moves only it")
+            driver.app.swipeUp()
+            drags += 1
+        }
+        XCTAssertGreaterThan(drags, 0)
+        XCTAssertNotNil(driver.showing("workout.page_title", label: "Outdoor Run"), "still the run, at its last step")
+        driver.shot("82 the end of the list")
+        endInterval()
+        var before = captionTop(interval: 5)
+        XCTAssertGreaterThanOrEqual(before, place - 1, "the next step brings the list back again")
+        for interval in 6...12 {
             let ended = last.frame.maxY <= bar
             endInterval()
             let now = captionTop(interval: interval)
@@ -172,7 +205,7 @@ final class CardioFlowTests: XCTestCase {
         }
         driver.tap("cardio.end")
         let caption = driver.find("cardio.caption")
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'COOL-DOWN'"), object: caption)], timeout: 15)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'COOLDOWN'"), object: caption)], timeout: 15)
         XCTAssertLessThan(bar - driver.find("cardio.target.pace").frame.maxY, 60, "the last step is at the bottom")
         driver.shot("84 the last step")
     }
@@ -183,6 +216,26 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("workout.rest_skip")
         driver.gone("workout.rest")
     }
+
+    /// On the sample's track overview, a line runs from the first dot to the last, with nothing above or below it.
+    private func lineJoinsTheDots(dark: Bool) throws {
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let dots = ["warm", "800s", "cool"].map { driver.find("cardio.swap.demo_track_\($0)").frame.midY }
+        let x = driver.find("cardio.part.demo_track_warm").frame.minX - Self.partInset
+        let share = { (from: CGFloat, to: CGFloat, color: UInt32) in
+            try Pixels(CGRect(x: x - 0.3, y: from, width: 0.6, height: to - from)).share(of: color)
+        }
+        let line: UInt32 = dark ? 0x2A2D35 : 0xE6E7ED, card: UInt32 = dark ? 0x212329 : 0xFFFFFF
+        let above = try share(dots[0] - 24, dots[0] - 9, card), below = try share(dots[2] + 9, dots[2] + 24, card)
+        let between = try [share(dots[0] + 9, dots[1] - 9, line), share(dots[1] + 9, dots[2] - 9, line)]
+        let percent = ([above] + between + [below]).map { "\(Int(100 * $0))%" }
+        driver.shot("10 the parts' line, \(dark ? "dark" : "light"): card above \(percent[0]), line between \(percent[1]) and "
+            + "\(percent[2]), card below \(percent[3])")
+        XCTAssertGreaterThan(([above, below] + between).min() ?? 0, 0.95, "from the first dot to the last: \(percent)")
+    }
+
+    /// From the middle of a part's dot to its words: half the dot's column and the space after it.
+    private static let partInset: CGFloat = 15 + 12
 
     /// Where the clock of `interval` comes to rest.
     private func captionTop(interval: Int) -> CGFloat {
@@ -195,7 +248,7 @@ final class CardioFlowTests: XCTestCase {
         driver.openTab("week")
         let day = driver.find("week.session.run_and_legs")
         XCTAssertTrue(day.waitForExistence(timeout: 10))
-        XCTAssertTrue(day.label.contains("15 min cardio · 2 exercises · 6 sets"), day.label)
+        XCTAssertTrue(day.label.contains("15 min cardio · 6 sets"), day.label)
         day.tap()
         XCTAssertTrue(driver.find("cardio.part.demo_mixed_run").waitForExistence(timeout: 15))
         driver.tap("workout.exercise.demo_mixed_squat")
@@ -207,6 +260,7 @@ final class CardioFlowTests: XCTestCase {
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '12'"), object: reps)], timeout: 15)
         driver.shot("20 mixed overview, changed before the start")
         driver.tap("workout.start")
+        let started = Date()
         XCTAssertTrue(driver.find("workout.clock_total").waitForExistence(timeout: 15), "warmup clock after Start")
         XCTAssertFalse(driver.find("cardio.caption").exists, "the run waits on the overview")
         let begin = driver.find("workout.continue")
@@ -217,11 +271,15 @@ final class CardioFlowTests: XCTestCase {
         let caption = driver.find("cardio.caption")
         XCTAssertTrue(caption.waitForExistence(timeout: 15), "the run starts when you tap Start")
         XCTAssertEqual(caption.label, "TREADMILL RUN")
-        XCTAssertTrue(driver.find("workout.next").exists, "a mixed workout keeps its page counter and next page")
+        XCTAssertEqual(driver.find("workout.next").label, "Goblet Squat")
         assertStopwatchOnTheRight()
+        XCTAssertEqual(driver.find("workout.overview").value as? String, "1/3")
+        let sinceStart = Date().timeIntervalSince(started)
+        XCTAssertGreaterThanOrEqual(seconds("workout.elapsed"), sinceStart - 1, "the clock at the top counts from Start")
         driver.shot("22 mixed run")
         driver.tap("workout.next")
         let top = driver.restingTop("workout.page_title", label: "Goblet Squat")
+        XCTAssertEqual(driver.find("workout.overview").value as? String, "2/3")
         XCTAssertFalse(top.isNaN)
         let heartRate = driver.find("strap.bpm")
         XCTAssertTrue(heartRate.exists, "the heart rate on a lift's page")
@@ -230,6 +288,7 @@ final class CardioFlowTests: XCTestCase {
         driver.tap("cardio.bar")
         driver.tapShowing("cardio.end")
         driver.shot("24 mixed run done")
+        XCTAssertEqual(driver.find("cardio.lifts").label, "Start Goblet Squat")
         driver.tapShowing("cardio.lifts")
         XCTAssertEqual(driver.restingTop("workout.page_title", label: "Goblet Squat"), top, accuracy: 1,
                        "the lift's page, with and without the run's bar")
@@ -241,6 +300,7 @@ final class CardioFlowTests: XCTestCase {
         driver.gone("workout.rest")
         driver.tap("workout.overview")
         XCTAssertTrue(driver.find("workout.continue").waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(seconds("workout.clock_total"), Date().timeIntervalSince(started) - 2, "as the overview's does")
         driver.shot("25 mixed overview, under way")
         driver.app.navigationBars.buttons.firstMatch.tap()
         driver.openTab("today")
@@ -257,6 +317,59 @@ final class CardioFlowTests: XCTestCase {
         driver.finishAnywayIfAsked()
         driver.tap("save_changes.once")
         driver.gone("workout.finish")
+    }
+
+    func testASteadyRunBecomesIntervalsWithAWalkAsItsWarmup() {
+        driver.launch("sample")
+        XCTAssertTrue(driver.find("today.start").waitForExistence(timeout: 30))
+        driver.openTab("week")
+        driver.tap("week.session.run_and_legs")
+        driver.tap("cardio.part.demo_mixed_run")
+        XCTAssertTrue(driver.app.buttons["Steady"].waitForExistence(timeout: 15))
+        driver.shot("40 a steady run's numbers")
+        driver.app.buttons["Intervals"].tap()
+        let run = driver.find("cardio.part.demo_mixed_run")
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", " × "), object: run)], timeout: 15)
+        driver.shot("41 the run as intervals")
+        driver.tap("workout.add_part.demo_mixed_run")
+        let picked = driver.app.buttons.matching(NSPredicate(format: "label == 'Warmup' AND selected == YES")).firstMatch
+        XCTAssertTrue(picked.waitForExistence(timeout: 15))
+        driver.shot("42 add a warmup")
+        driver.tap("add.item.treadmill_walk")
+        let title = driver.first("cardio.title.")
+        XCTAssertTrue(title.waitForExistence(timeout: 15))
+        XCTAssertTrue(title.label.contains("Treadmill Run"), title.label)
+        let parts = driver.app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "cardio.part."))
+        XCTAssertEqual(parts.count, 2)
+        let warmup = parts.element(boundBy: 0)
+        XCTAssertTrue(warmup.label.contains("Warmup") && warmup.label.contains("Treadmill Walk"), warmup.label)
+        driver.shot("43 a walk, then intervals: \(title.label); \(warmup.label); \(run.label)")
+        let time = driver.app.buttons
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'workout.planned.' AND label == 'Time'")).firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 10), "the new part's numbers show")
+        time.tap()
+        XCTAssertTrue(driver.find("keypad.length").waitForExistence(timeout: 10))
+        driver.app.buttons["Meters"].tap()
+        for key in ["4", "0", "0"] { driver.tap("keypad.key.\(key)") }
+        driver.shot("44 a distance instead of a time")
+        driver.tap("keypad.done")
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "400 m"), object: warmup)], timeout: 15)
+        driver.shot("45 a walk of 400 m, then intervals")
+        driver.tap("workout.start")
+        XCTAssertTrue(driver.waitFor("workout.continue", label: "Start Treadmill Run"))
+        driver.tap("workout.continue")
+        XCTAssertTrue(driver.waitFor("cardio.caption", label: "WARMUP · TREADMILL WALK"))
+        XCTAssertEqual(driver.find("workout.page_title").label, "Treadmill Run")
+        XCTAssertEqual(driver.find("workout.next").label, "Goblet Squat")
+        XCTAssertEqual(driver.find("workout.overview").value as? String, "1/3")
+        XCTAssertNotNil(driver.showing("workout.swap"))
+        driver.shot("46 the warmup's walk on the run's page")
+        driver.tapShowing("workout.swap")
+        driver.tap("swap.alternative.outdoor_walk")
+        XCTAssertTrue(driver.waitFor("cardio.caption", label: "WARMUP · OUTDOOR WALK"))
+        driver.shot("47 swapped on the page, waiting for Start")
+        XCTAssertTrue(driver.find("cardio.start").exists, "somewhere else waits for you")
     }
 
     func testStartFromOverviewLandsOnTheExerciseAfterLeaving() {
@@ -327,7 +440,12 @@ final class CardioFlowTests: XCTestCase {
         driver.shot("18 cardio-only from today")
     }
 
-    /// The workout clock sits on the trailing edge of the top bar, with or without a page counter.
+    /// What the clock with `id` says, such as 75 for `1:15`.
+    private func seconds(_ id: String) -> TimeInterval {
+        driver.find(id).label.split(separator: ":").reduce(0) { $0 * 60 + (TimeInterval($1) ?? .nan) }
+    }
+
+    /// The workout clock sits on the trailing edge of the top bar, with or without a count.
     private func assertStopwatchOnTheRight() {
         let elapsed = driver.find("workout.elapsed")
         XCTAssertTrue(elapsed.waitForExistence(timeout: 10))

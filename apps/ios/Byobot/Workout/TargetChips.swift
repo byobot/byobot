@@ -7,6 +7,9 @@ import SwiftUI
 struct TargetChips: View {
     let rows: [TargetRow]
     let type: (TargetField) -> Void
+    /// Picks a number from a menu, as for effort.
+    let set: (TargetField, Double) -> Void
+    @AppStorage(EffortScale.storageKey) private var scale = EffortScale.feel
 
     var body: some View {
         VStack(spacing: Space.s) {
@@ -18,12 +21,12 @@ struct TargetChips: View {
                             .foregroundStyle(Style.tertiary)
                             .frame(width: 30)
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Space.s)], spacing: Space.s) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: Space.s)], spacing: Space.s) {
                         ForEach(row.fields) { field in
-                            Button { type(field) } label: { chip(field) }
+                            control(field)
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(field.label)
-                                .accessibilityValue([field.value, field.unit].compactMap { $0 }.joined(separator: " "))
+                                .accessibilityValue([value(field), field.unit].compactMap { $0 }.joined(separator: " "))
                                 .identifier(AccessibilityId.child(.workoutPlanned, field.id))
                         }
                     }
@@ -34,12 +37,32 @@ struct TargetChips: View {
         .padding(.bottom, Space.m)
     }
 
+    @ViewBuilder
+    private func control(_ field: TargetField) -> some View {
+        if field.kind == .effort {
+            Menu {
+                ForEach(scale.choices, id: \.title) { choice in
+                    Button("\(choice.title), \(choice.detail)") { set(field, choice.rir) }
+                }
+            } label: {
+                chip(field)
+            }
+        } else {
+            Button { type(field) } label: { chip(field) }
+        }
+    }
+
+    private func value(_ field: TargetField) -> String {
+        guard field.kind == .effort else { return field.value }
+        return field.measure?.startingNumber.flatMap(scale.choice(for:))?.title ?? field.value
+    }
+
     private func chip(_ field: TargetField) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(field.label).font(.caption2.weight(.semibold)).textCase(.uppercase).tracking(0.6)
                 .foregroundStyle(Style.tertiary)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(field.value).font(.callout.weight(.bold).monospacedDigit()).foregroundStyle(Style.text)
+                Text(value(field)).font(.callout.weight(.bold).monospacedDigit()).foregroundStyle(Style.text)
                 if let unit = field.unit { Text(unit).font(.caption2).foregroundStyle(Style.secondary) }
             }
         }

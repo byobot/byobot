@@ -9,10 +9,19 @@ use crate::library::{Library, equipment};
 /// The event with its payload as its kind's version now has it.
 pub(crate) fn as_now(mut event: Value) -> Value {
     let version = event["kind_version"].as_u64().unwrap_or_default();
-    if event["record"]["kind"] == "location" && version < 3 {
-        location(&mut event["payload"]);
+    match event["record"]["kind"].as_str() {
+        Some("location") if version < 3 => location(&mut event["payload"]),
+        Some("plan") if version < 2 => plan(&mut event["payload"]),
+        _ => {}
     }
     event
+}
+
+/// A plan's dates went with version 2: the `followed_plans` setting has them.
+fn plan(payload: &mut Value) {
+    for date in ["starts_on", "ends_on"] {
+        payload.as_object_mut().and_then(|p| p.shift_remove(date));
+    }
 }
 
 /// Load types that stood for every machine of their kind before each machine had its own name.

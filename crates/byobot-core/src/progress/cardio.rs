@@ -32,6 +32,8 @@ const OTHER_SPORTS: [&str; 8] =
 struct Step {
     id: String,
     activity: String,
+    /// The planned effort it's a round of.
+    planned: Option<String>,
     warmup: bool,
     seconds: Option<f64>,
     rest: f64,
@@ -81,6 +83,8 @@ struct Kind {
     name: Option<String>,
     /// The distance each interval covers, as written.
     distance: Value,
+    /// Intervals by time, over no distance.
+    timed: bool,
     times: Vec<Time>,
 }
 
@@ -121,13 +125,28 @@ impl Workout {
         by
     }
 
+    /// Its intervals by time: the rounds of one planned effort with no distance, by activity.
+    fn timed(&self) -> BTreeMap<&str, Vec<&Step>> {
+        let mut rounds: BTreeMap<&str, Vec<&Step>> = BTreeMap::new();
+        for step in self.main().filter(|s| s.seconds.is_some() && s.distance.is_none()) {
+            if let Some(planned) = &step.planned {
+                rounds.entry(planned).or_default().push(step);
+            }
+        }
+        let mut by: BTreeMap<&str, Vec<&Step>> = BTreeMap::new();
+        for step in rounds.into_values().filter(|r| r.len() > 1).flatten() {
+            by.entry(&step.activity).or_default().push(step);
+        }
+        by
+    }
+
     /// The steps that aren't intervals, by activity.
     fn steady(&self) -> BTreeMap<&str, Vec<&Step>> {
-        let intervals = self.intervals();
+        let (intervals, timed) = (self.intervals(), self.timed());
         let mut by: BTreeMap<&str, Vec<&Step>> = BTreeMap::new();
         for step in self.main() {
             let repeats = step.distance.is_some_and(|m| intervals.contains_key(&(&*step.activity, m.round() as i64)));
-            if !repeats {
+            if !repeats && !timed.values().flatten().any(|s| s.id == step.id) {
                 by.entry(&step.activity).or_default().push(step);
             }
         }
@@ -136,7 +155,7 @@ impl Workout {
 
     /// What you did once and steadily with nothing else, so what a source measured is that.
     fn one_steady(&self) -> bool {
-        self.only_cardio && self.intervals().is_empty() && self.steady().len() <= 1
+        self.only_cardio && self.intervals().is_empty() && self.timed().is_empty() && self.steady().len() <= 1
     }
 
     fn shown(&self) -> Row {
@@ -155,7 +174,13 @@ impl Workout {
         put("distance", self.meters().map(|m| json!(m.round())));
         put("heart_rate", self.beats().map(|b| json!(b.round())));
         let most = self.intervals().into_values().max_by_key(Vec::len);
-        put("intervals", most.map(|steps| json!({"count": steps.len(), "distance": steps[0].written})));
+        let far = most.map(|steps| json!({"count": steps.len(), "distance": steps[0].written}));
+        let long = || {
+            let steps = self.timed().into_values().max_by_key(Vec::len)?;
+            let each = steps[0].target.map(|t| t.1).or(steps[0].seconds)?;
+            Some(json!({"count": steps.len(), "duration": each.round()}))
+        };
+        put("intervals", far.or_else(long));
         if self.one_steady() {
             put("pace", self.pace().map(|(s, m)| json!(round(s / m * 1000.0))));
             let one: Vec<&Step> = self.main().collect();
@@ -195,7 +220,7 @@ fn is_cardio(sport: &str) -> bool {
 /// The cardio logged up to today, by session, or by itself without one.
 fn steps(store: &Store, today: i64) -> Result<Vec<Workout>> {
     let sql = format!(
-        "SELECT e.id, e.session_id, e.activity_id, e.warmup, e.started_at, e.start_ms, e.local_date, s.name, \
+        "SELECT e.id, e.session_id, e.activity_id, e.planned_effort_id, e.warmup, e.started_at, e.start_ms, e.local_date, s.name, \
          s.started_at AS session_start, s.start_ms AS session_ms, s.local_date AS session_date, \
          t.std_min AS target_min, t.std_max AS target_max, t.std_value AS target, m.code, m.value, m.unit, m.std_value, \
          NOT EXISTS (SELECT 1 FROM efforts o WHERE o.session_id = e.session_id \
@@ -233,6 +258,7 @@ fn steps(store: &Store, today: i64) -> Result<Vec<Workout>> {
             workout.steps.push(Step {
                 id,
                 activity: string(&r, "activity_id"),
+                planned: r["planned_effort_id"].as_str().map(String::from),
                 warmup: !r["warmup"].is_null(),
                 seconds: None,
                 rest: 0.0,
@@ -306,7 +332,7 @@ fn cardio_workouts(store: &Store, today: i64) -> Result<Vec<Workout>> {
     Ok(out)
 }
 
-/// What you did of each kind of cardio: an activity done steadily, or intervals of one distance.
+/// What you did of each kind of cardio: an activity done steadily, intervals of one distance, or intervals by time.
 fn kinds(workouts: &[Workout]) -> BTreeMap<String, Kind> {
     let mut out: BTreeMap<String, Kind> = BTreeMap::new();
     for w in workouts {
@@ -338,6 +364,14 @@ fn kinds(workouts: &[Workout]) -> BTreeMap<String, Kind> {
                 heart_rate: average_beats(&steps),
                 shown: time,
             });
+        }
+        for (activity, steps) in w.timed() {
+            let mut time = shown();
+            time.insert("count".into(), steps.len().into());
+            let kind = out.entry(format!("{activity} intervals")).or_default();
+            (kind.activity, kind.timed) = (Some(activity.into()), true);
+            let (seconds, heart_rate) = (steps.iter().filter_map(|s| s.seconds).sum(), average_beats(&steps));
+            kind.times.push(Time { day: w.day, seconds, per: 0.0, heart_rate, shown: time });
         }
         let steady = w.steady();
         let activity = match (steady.len(), &w.sport) {
@@ -404,6 +438,7 @@ impl Kind {
             ("activity_id", json!(self.activity)),
             ("name", json!(self.name)),
             ("distance", self.distance.clone()),
+            ("timed", self.timed.then_some(true).into()),
             ("heart_rate", json!(mean(&beats).map(f64::round))),
         ] {
             if !value.is_null() {

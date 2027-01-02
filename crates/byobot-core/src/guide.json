@@ -117,20 +117,55 @@
    }
   },
   "plans": {
-   "about": "Training plans.",
+   "about": "Training plans: the workouts of a week. Which one you follow and from when is in the setting followed_plans.",
    "columns": {
     "id": "Its id.",
     "name": "Its name.",
     "goal": "What it is for.",
-    "starts_on": "The date it starts.",
-    "ends_on": "The date it ends, if set."
+    "weights": "repeat if next time's weights are last time's; raise or NULL if byobot raises them once earned."
+   }
+  },
+  "plan_workouts": {
+   "about": "The workouts of a plan, in order.",
+   "columns": {
+    "plan_id": "plans.id.",
+    "id": "The workout's id in its plan.",
+    "position": "Its place, from 0.",
+    "name": "Its name.",
+    "days": "JSON list of the weekdays it falls on, such as monday.",
+    "location_id": "Where it is done, if set."
+   }
+  },
+  "plan_blocks": {
+   "about": "The blocks of a plan's workout, in order; a block's efforts repeat for its rounds.",
+   "columns": {
+    "plan_id": "plans.id.",
+    "workout_id": "plan_workouts.id.",
+    "id": "The block's id in its plan.",
+    "position": "Its place in its workout, from 0.",
+    "name": "Its name.",
+    "rounds": "How many rounds."
+   }
+  },
+  "plan_efforts": {
+   "about": "The efforts of a plan's block, in order. Their targets are metrics with owner_kind plan and part_id the effort's id. They never have a weight.",
+   "columns": {
+    "plan_id": "plans.id.",
+    "workout_id": "plan_workouts.id.",
+    "block_id": "plan_blocks.id.",
+    "id": "The effort's id in its plan.",
+    "position": "Its place in its block, from 0.",
+    "activity_id": "activities.id.",
+    "side": "left, right or both.",
+    "warmup": "1 for a warmup, else NULL."
    }
   },
   "planned_sessions": {
-   "about": "Sessions planned: for a whole day, from local midnight to the next, or from a set start, such as a class. The newest plan's repeat a week later until it ends.",
+   "about": "Sessions planned for a date: whole days, from local midnight to the next, or from a set start, such as a class. A day of a plan has a row only once it is started or differs from the plan; `plan now` shows every day.",
    "columns": {
     "id": "Its id.",
     "plan_id": "plans.id, or NULL.",
+    "workout_id": "plan_workouts.id if it is a day of a plan, or NULL.",
     "name": "Its name.",
     "location_id": "Where it is planned.",
     "started_at": "When it starts.",

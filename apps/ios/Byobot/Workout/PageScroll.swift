@@ -1,0 +1,270 @@
+// Copyright The byobot Authors. Licensed under Apache-2.0.
+
+import ByobotKit
+import SwiftUI
+import UIKit
+
+/// The workout's pages one above another on the system's own paging scroll. A swipe moves one page, and `selection` or a
+/// tap on the rail scrolls past any number of them in the same short time. Pages are drawn only while none is moving: the
+/// one showing at once, and the others one by one after it, the closest first.
+struct PageScroll: UIViewControllerRepresentable {
+    let ids: [String]
+    /// The pages the rail has a mark for.
+    let marked: [RailMark]
+    let selection: PagerSelection
+    let page: (String) -> WorkoutPage
+
+    func makeUIViewController(context: Context) -> PageScrollController { PageScrollController(selection) }
+
+    func updateUIViewController(_ pages: PageScrollController, context: Context) {
+        pages.show(self, context.transaction)
+    }
+}
+
+final class PageScrollController: UIViewController {
+    /// Between two pages, seen only as they move.
+    private static let gap: CGFloat = 32
+
+    private let selection: PagerSelection
+    private let scroll = PagingScrollView()
+    private var pages: PageScroll?
+    /// What changed while a page was moving.
+    private var waiting: PageScroll?
+    private var hosts: [String: UIHostingController<WorkoutPage>] = [:]
+    /// The pages still to be drawn as the workout now stands.
+    private var stale: Set<String> = []
+    private var drawing = false
+    private var laidOut = CGSize.zero
+    /// Counts the scrolls to a page, so one that another took over from doesn't end it.
+    private var slides = 0
+    private var sliding = false
+    #if DEBUG
+    /// Counts each time a page was drawn again while a finger moved it, for the UI tests.
+    private var redrawn = 0
+    #endif
+
+    private var ids: [String] { pages?.ids ?? [] }
+    private var moving: Bool { sliding || scroll.isDragging || scroll.isDecelerating }
+    /// From one page's top to the next one's.
+    private var stride: CGFloat { scroll.bounds.height }
+
+    init(_ selection: PagerSelection) {
+        self.selection = selection
+        super.init(nibName: nil, bundle: nil)
+        selection.pages = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:)") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.clipsToBounds = true
+        scroll.isPagingEnabled = true
+        scroll.alwaysBounceVertical = true
+        scroll.showsVerticalScrollIndicator = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.scrollsToTop = false
+        scroll.delegate = self
+        scroll.accessibilityIdentifier = AccessibilityId.child(.workoutPages, "0")
+        view.addSubview(scroll)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapRail))
+        tap.delegate = self
+        view.addGestureRecognizer(tap)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if view.bounds.size != laidOut { layOut() }
+    }
+
+    func show(_ pages: PageScroll, _ transaction: Transaction) {
+        guard !moving else { return waiting = pages }
+        self.pages = pages
+        for (id, host) in hosts where !pages.ids.contains(id) {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+            hosts[id] = nil
+        }
+        stale = Set(pages.ids)
+        if laidOut != .zero { withTransaction(transaction) { layOut() } }
+    }
+
+    /// Scroll to the page `id`, from wherever the pages are. Not while a finger holds them.
+    func move(to id: String) -> Bool {
+        guard laidOut != .zero, let place = ids.firstIndex(of: id) else { return true }
+        guard !scroll.isDragging else { return false }
+        let start = (scroll.layer.presentation()?.bounds.minY ?? scroll.contentOffset.y) / stride
+        (min(place, Int(start.rounded(.down)))...max(place, Int(start.rounded(.up)))).forEach(draw)
+        scroll.layoutIfNeeded()
+        slides += 1
+        sliding = true
+        scroll.setContentOffset(scroll.contentOffset, animated: false)
+        let slide = slides
+        let end = CGPoint(x: 0, y: CGFloat(place) * stride)
+        if UIAccessibility.isReduceMotionEnabled {
+            UIView.transition(with: scroll, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction],
+                              animations: { self.scroll.contentOffset = end }, completion: { _ in self.arrive(slide) })
+        } else {
+            UIView.animate(springDuration: 0.35, bounce: 0, options: [.beginFromCurrentState, .allowUserInteraction],
+                           animations: { self.scroll.contentOffset = end }, completion: { _ in self.arrive(slide) })
+        }
+        return true
+    }
+
+    private func arrive(_ slide: Int) {
+        guard slide == slides else { return }
+        sliding = false
+        rest()
+    }
+
+    /// The page chosen fills the view, at once.
+    private func layOut() {
+        laidOut = view.bounds.size
+        guard laidOut.height > 1 else { return laidOut = .zero }
+        scroll.frame = CGRect(x: 0, y: 0, width: laidOut.width, height: laidOut.height + Self.gap)
+        scroll.contentSize = CGSize(width: laidOut.width, height: stride * CGFloat(ids.count))
+        let showing = selection.id.flatMap(ids.firstIndex) ?? 0
+        scroll.contentOffset = CGPoint(x: 0, y: stride * CGFloat(showing))
+        draw(showing)
+        for place in ids.indices { hosts[ids[place]]?.view.frame = frame(place) }
+        settle()
+    }
+
+    private func rest() {
+        guard !moving, stride > 0, !ids.isEmpty else { return }
+        let place = min(max(Int((scroll.contentOffset.y / stride).rounded()), 0), ids.count - 1)
+        if selection.id != ids[place] { selection.id = ids[place] }
+        if let waiting {
+            self.waiting = nil
+            show(waiting, Transaction())
+        } else {
+            settle()
+        }
+    }
+
+    /// VoiceOver reads the page showing, and the others get ready to be.
+    private func settle() {
+        for host in hosts.values { host.view.accessibilityElementsHidden = !scroll.bounds.intersects(host.view.frame) }
+        drawNext()
+    }
+
+    /// Draw the closest page that isn't as it should be, then the next one, a moment apart to leave room for a finger.
+    private func drawNext() {
+        let showing = selection.id.flatMap(ids.firstIndex) ?? 0
+        let next = ids.indices.filter { stale.contains(ids[$0]) }.min { abs($0 - showing) < abs($1 - showing) }
+        guard !drawing, let next else { return }
+        drawing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            drawing = false
+            if moving || scroll.isTracking { drawNext() } else { draw(next); settle() }
+        }
+    }
+
+    /// Have the page at `place` on screen as the workout now stands.
+    private func draw(_ place: Int) {
+        guard let pages, ids.indices.contains(place), stale.remove(ids[place]) != nil else { return }
+        if let host = hosts[ids[place]] { return host.rootView = pages.page(ids[place]) }
+        let host = UIHostingController(rootView: pages.page(ids[place]))
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        host.view.frame = frame(place)
+        host.view.accessibilityElementsHidden = true
+        hosts[ids[place]] = host
+        addChild(host)
+        scroll.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    private func frame(_ place: Int) -> CGRect {
+        CGRect(x: 0, y: stride * CGFloat(place), width: laidOut.width, height: laidOut.height)
+    }
+
+    #if DEBUG
+    func drew() {
+        guard scroll.isDragging || scroll.isDecelerating else { return }
+        redrawn += 1
+        scroll.accessibilityIdentifier = AccessibilityId.child(.workoutPages, "\(redrawn)")
+    }
+    #endif
+}
+
+extension PageScrollController: UIScrollViewDelegate {
+    /// A finger takes over from a scroll to a page where it has come to.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard sliding else { return }
+        slides += 1
+        sliding = false
+        let now = scroll.layer.presentation()?.bounds.origin ?? scroll.contentOffset
+        scroll.layer.removeAllAnimations()
+        scroll.contentOffset = now
+    }
+
+    /// A swipe can run ahead of the pages drawn at rest.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard !sliding, moving, stride > 0 else { return }
+        let first = Int((scroll.contentOffset.y / stride).rounded(.down))
+        draw(first)
+        draw(first + 1)
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { rest() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { rest() }
+}
+
+/// The rail's taps.
+extension PageScrollController: UIGestureRecognizerDelegate {
+    private func mark(at point: CGPoint) -> String? {
+        guard let marked = pages?.marked, point.x >= view.bounds.width - Rail.width else { return nil }
+        return Rail(marks: marked.map(\.kind), height: view.bounds.height).mark(at: point.y).map { marked[$0].id }
+    }
+
+    @objc private func tapRail(_ tap: UITapGestureRecognizer) {
+        if let id = mark(at: tap.location(in: view)) { selection.show(id) }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        mark(at: touch.location(in: view)) != nil
+    }
+
+    /// A tap on the rail isn't one on the page under it. A drag there still moves the page.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        !(other is UIPanGestureRecognizer)
+    }
+}
+
+/// Takes a drag up or down unless what's under the finger can still scroll that way, which then keeps the whole drag.
+private final class PagingScrollView: UIScrollView, UIGestureRecognizerDelegate {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panGestureRecognizer else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        let drag = panGestureRecognizer.translation(in: self), now = panGestureRecognizer.location(in: self)
+        guard abs(drag.y) > abs(drag.x) else { return false }
+        var under = hitTest(CGPoint(x: now.x - drag.x, y: now.y - drag.y), with: nil)
+        while let view = under, view !== self {
+            if let list = view as? UIScrollView, list.canScroll(drag.y) { return false }
+            under = view.superview
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === panGestureRecognizer && other is UIPanGestureRecognizer && other.view !== self
+            && other.view?.isDescendant(of: self) == true
+    }
+}
+
+private extension UIScrollView {
+    /// Something is left to see when a finger moves by `drag`, down being more.
+    func canScroll(_ drag: CGFloat) -> Bool {
+        guard isScrollEnabled else { return false }
+        return drag > 0 ? contentOffset.y > 1 - adjustedContentInset.top
+            : contentOffset.y + bounds.height < contentSize.height + adjustedContentInset.bottom - 1
+    }
+}

@@ -43,6 +43,14 @@ const PRIORITIES: [&str; 4] = [
     r#"{"default": ["whoop", "apple_health"], "codes": {"heart_rate": ["apple_health"], "duration": ["apple_health"]}}"#,
     r#"{"default": ["garmin"]}"#,
 ];
+/// Weeks a plan has: each workout's name, its first exercise and its gym.
+const WEEKS: [&[(&str, &str, Option<&str>)]; 5] = [
+    &[],
+    &[("Lower", "x.squat", None)],
+    &[("Upper", "x.row", None), ("Lower", "x.squat", None)],
+    &[("Lower", "x.row", Some("example_gym")), ("Upper", "x.row", None)],
+    &[("Lower", "x.squat", None), ("Lower", "x.row", None), ("Legs", "x.squat", None)],
+];
 /// UTC offsets devices are in, in minutes.
 const OFFSETS: [i32; 5] = [0, -300, 330, 540, -420];
 /// Years a clock jumps ahead; the last lands in 2199, below the 2200 ceiling.
@@ -89,6 +97,8 @@ pub enum Step {
     },
     DefinePlan {
         r: usize,
+        week: usize,
+        again: bool,
     },
     PlanSession {
         r: usize,
@@ -215,7 +225,7 @@ fn step() -> impl Strategy<Value = Step> {
         (r(), 0..ZONES.len()).prop_map(|(r, zone)| HomeZone { r, zone }),
         (r(), 0..PRIORITIES.len()).prop_map(|(r, pick)| SourcePriority { r, pick }),
         (r(), any::<bool>()).prop_map(|(r, gym)| DefineLocation { r, gym }),
-        r().prop_map(|r| DefinePlan { r }),
+        (r(), 0..WEEKS.len(), any::<bool>()).prop_map(|(r, week, again)| DefinePlan { r, week, again }),
         (r(), any::<bool>(), 1..5i64, any::<bool>()).prop_map(|(r, swap, rounds, again)| PlanSession {
             r,
             swap,
@@ -394,22 +404,23 @@ impl Machine {
         self.author(r, Intent::Resolve(kind.into(), id.into(), choice));
     }
 
-    /// A version of the conflict written anew, as a person combining them would: with new notes, and a planned
-    /// session's parts left without ids and its first exercise swapped.
+    /// A version of the conflict written anew, as a person combining them would: with new notes, a plan's or planned
+    /// session's parts left without ids and a planned session's first exercise swapped.
     fn combined(&mut self, r: usize, record: &str) -> Choice {
         let versions = self.w.replicas[REPLICAS[r]].shadow.versions(record);
         let Some(mut p) = versions.into_iter().find(|v| v.get("_removed").is_none()) else { return Choice::Remove };
         let kind = record.split('/').next().unwrap();
-        if kind == "planned_session" {
-            for block in p["blocks"].as_array_mut().into_iter().flatten() {
-                block.as_object_mut().unwrap().remove("id");
-                for e in block["efforts"].as_array_mut().into_iter().flatten() {
-                    e.as_object_mut().unwrap().remove("id");
-                }
+        fn without_ids(part: &mut Value) {
+            part.as_object_mut().unwrap().remove("id");
+            for list in ["workouts", "blocks", "efforts"] {
+                part.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().for_each(without_ids);
             }
-            if let Some(a) = p.pointer_mut("/blocks/0/efforts/0/activity_id") {
-                *a = if a == "x.row" { "x.squat" } else { "x.row" }.into();
-            }
+        }
+        if kind == "plan" || kind == "planned_session" {
+            without_ids(&mut p);
+        }
+        if let Some(a) = p.pointer_mut("/blocks/0/efforts/0/activity_id") {
+            *a = if a == "x.row" { "x.squat" } else { "x.row" }.into();
         }
         if kind != "setting" {
             p["notes"] = self.mark(record).into();
@@ -515,10 +526,29 @@ impl Machine {
                 let name = if gym { "Gym" } else { "Home" };
                 self.author(r, Intent::Log(vec![log("location", "example_gym", json!({"name": name}))]));
             }
-            DefinePlan { r } => {
+            DefinePlan { r, week, again } => {
                 let notes = self.mark(&key("plan", "p1"));
-                let payload = json!({"name": "Strength", "starts_on": "2026-03-01", "notes": notes});
-                self.author_as(r, Intent::Log(vec![log("plan", "p1", payload)]), AGENT);
+                let workouts: Vec<Value> = WEEKS[week]
+                    .iter()
+                    .map(|(name, activity, location)| {
+                        let mut workout = json!({"name": name, "days": ["monday"],
+                            "blocks": [{"efforts": [{"activity_id": activity}]}, {"efforts": [{"activity_id": "x.row"}]}]});
+                        if let Some(location) = location {
+                            workout["location_id"] = rid("location", location).into();
+                        }
+                        if week % 2 == 1 && !again {
+                            workout["id"] = format!("w.{name}").into();
+                        }
+                        workout
+                    })
+                    .collect();
+                let payload = json!({"name": "Strength", "notes": notes, "workouts": workouts});
+                let intent = if again {
+                    Intent::Edit("plan".into(), rid("plan", "p1"), payload)
+                } else {
+                    Intent::Log(vec![log("plan", "p1", payload)])
+                };
+                self.author_as(r, intent, AGENT);
             }
             PlanSession { r, swap, rounds, again } => {
                 let first = if swap { "x.squat" } else { "x.row" };
@@ -864,7 +894,7 @@ fn a_workout_not_imported_takes_no_overlay_nor_a_same_as_with_no_session() {
 fn a_planned_session_keeps_what_it_names_and_a_combined_one_is_planned_alike() {
     let mut m = Machine::new();
     let refused = |m: &Machine| m.w.changes.last().unwrap().refused;
-    m.run(&DefinePlan { r: 0 });
+    m.run(&DefinePlan { r: 0, week: 0, again: false });
     m.run(&PlanSession { r: 0, swap: false, rounds: 2, again: false });
     m.run(&Remove { r: 0, which: 5 });
     m.run(&Edit { r: 0, which: 8, reps: 3, how: 0 });
@@ -881,6 +911,21 @@ fn a_planned_session_keeps_what_it_names_and_a_combined_one_is_planned_alike() {
     assert_eq!(m.w.expected(REPLICAS[0])["records"][&ps]["fields"]["blocks"][0]["id"], "b0");
     m.check();
     m.finish();
+}
+
+#[test]
+fn a_plan_written_over_keeps_its_workouts_ids_as_the_model_does() {
+    for (from, to) in (0..WEEKS.len()).flat_map(|from| (0..WEEKS.len()).map(move |to| (from, to))) {
+        let mut m = Machine::new();
+        m.run(&DefineLocation { r: 0, gym: true });
+        m.run(&DefinePlan { r: 0, week: from, again: false });
+        for week in [to, from] {
+            m.run(&DefinePlan { r: 0, week, again: true });
+            assert!(!m.w.changes.last().unwrap().refused, "{from} to {week}");
+        }
+        m.check();
+        m.finish();
+    }
 }
 
 #[test]
@@ -901,7 +946,7 @@ fn an_overlay_conflict_is_resolved_by_a_version_never_a_combined_one() {
 #[test]
 fn a_planned_day_keeps_its_times_when_the_home_zone_changes() {
     let mut m = Machine::new();
-    m.run(&DefinePlan { r: 0 });
+    m.run(&DefinePlan { r: 0, week: 0, again: false });
     m.run(&PlanSession { r: 0, swap: false, rounds: 1, again: false });
     m.run(&HomeZone { r: 0, zone: 1 });
     m.run(&PlanSession { r: 0, swap: false, rounds: 2, again: true });

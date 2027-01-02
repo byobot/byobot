@@ -1,7 +1,7 @@
 //! The byobot logbook in SQLite: an append-only log of events, a record index over it, and the tables derived
 //! from it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::panic::{self, AssertUnwindSafe};
@@ -25,6 +25,7 @@ use crate::index::Index;
 use crate::key::Place;
 use crate::library::Library;
 use crate::mappers::RevisionOrder;
+use crate::older::as_now;
 use crate::reducers::{self, Fault};
 use crate::time::Moment;
 use crate::workouts::{self, Key};
@@ -175,7 +176,7 @@ pub struct Store {
     place: Place,
     pub contract: Arc<Contract>,
     pub library: Arc<Library>,
-    wall: Box<dyn FnMut() -> Moment + Send>,
+    wall: RefCell<Box<dyn FnMut() -> Moment + Send>>,
     new_id: Box<dyn FnMut() -> String + Send>,
     most_bytes: Option<i64>,
     /// How much of the logbook may be in memory at once, and how much of that is left, if it's limited.
@@ -226,7 +227,7 @@ impl Store {
             place: at,
             contract,
             library,
-            wall,
+            wall: RefCell::new(wall),
             new_id,
             most_bytes: None,
             most_read: None,
@@ -510,8 +511,8 @@ impl Store {
         Ok(self.accept_many(std::slice::from_ref(event))?.remove(0))
     }
 
-    pub fn accept_many(&mut self, events: &[Value]) -> Result<Vec<(Outcome, String)>> {
-        let out = self.transaction(|s| events.iter().map(|e| s.transaction(|s| s.take(e))).collect())?;
+    pub fn accept_many<'a>(&mut self, events: impl IntoIterator<Item = &'a Value>) -> Result<Vec<(Outcome, String)>> {
+        let out = self.transaction(|s| events.into_iter().map(|e| s.transaction(|s| s.take(e))).collect())?;
         self.compact()?;
         Ok(out)
     }
@@ -651,7 +652,7 @@ impl Store {
         )?;
         let hlc = e["hlc"].as_str().unwrap_or_default();
         let seen = reading(hlc);
-        let wall = (self.wall)();
+        let wall = self.now();
         if seen > reading(&self.hlc()) {
             self.set("hlc", hlc)?;
         }
@@ -864,9 +865,7 @@ impl Store {
     /// The live record's current version.
     pub fn current(&self, kind: &str, rid: &str) -> Result<Option<Value>> {
         match self.record(kind, rid)? {
-            Some(Record { live: true, current: Some(current), .. }) => {
-                Ok(self.event(&current)?.map(crate::older::as_now))
-            }
+            Some(Record { live: true, current: Some(current), .. }) => Ok(self.event(&current)?.map(as_now)),
             _ => Ok(None),
         }
     }
@@ -885,7 +884,7 @@ impl Store {
                    r.heads, r.tips FROM records r JOIN events e ON e.id = r.current \
                    WHERE r.live = 1 AND (?1 = '' OR r.kind = ?1) ORDER BY r.kind, r.id";
         let mut stmt = self.conn.prepare(sql)?;
-        stmt.query_and_then([kind], |r| Ok((record_at(r, 3)?, crate::older::as_now(self.envelope(r)?))))?.collect()
+        stmt.query_and_then([kind], |r| Ok((record_at(r, 3)?, as_now(self.envelope(r)?))))?.collect()
     }
 
     /// Records with more than one current version, each version as held; an empty `kind` or `rid` matches any.
@@ -948,7 +947,7 @@ impl Store {
     pub fn export(&mut self) -> Result<Vec<String>> {
         // in one read transaction, so a write meanwhile can't make the count disagree
         let (events, key) = self.snapshot(|s| Ok((s.events(0)?, s.meta("store_key"))))?;
-        let at = (self.wall)().stamp().map_err(|_| invalid("the clock is out of range"))?;
+        let at = self.now().stamp().map_err(|_| invalid("the clock is out of range"))?;
         let head = json!({"byobot_export": EXPORT_VERSION, "schema_version": SCHEMA_VERSION,
             "store_id": self.store_id(), "store_key": key, "exported_at": at, "events": events.len()});
         let lines = std::iter::once(head).chain(events).map(|v| jcs(&v).map(|t| t + "\n"));
@@ -1071,22 +1070,26 @@ impl Store {
             self.unused(kind, rid)?;
         }
         let found = self.record(kind, rid)?;
-        if found
-            .as_ref()
-            .is_some_and(|f| kind != "source_record" && op != "erase" && !f.tips.iter().all(|t| f.heads.contains(t)))
-        {
+        let unread: Vec<String> = match &found {
+            Some(f) if kind != "source_record" && op != "erase" => {
+                f.tips.iter().filter(|t| !f.heads.contains(t)).cloned().collect()
+            }
+            _ => vec![],
+        };
+        if !unread.is_empty() && !replaced_whole(kind) {
             return Err(Error::Conflict(format!(
                 "{kind} {rid} holds a version written by a newer byobot; upgrade to change it"
             )));
         }
         // a write names the version it was made from, so a concurrent one stays a conflict
-        let prev = change.prev.clone().unwrap_or_else(|| found.and_then(|f| f.current).into_iter().collect());
+        let mut prev = change.prev.clone().unwrap_or_else(|| found.and_then(|f| f.current).into_iter().collect());
         if prev.len() > MAX_PREV {
             return Err(Error::Conflict(format!(
                 "{kind} {rid} has more than {MAX_PREV} current versions; resolve some first"
             )));
         }
-        let wall = (self.wall)();
+        prev.extend(unread.into_iter().take(MAX_PREV - prev.len()));
+        let wall = self.now();
         let reading = self.clock(wall)?.tick(u64::try_from(wall.millis()).unwrap_or(0));
         let hlc = reading.format().map_err(|e| invalid(e.to_string()))?;
         let actor: Map<String, Value> = actor
@@ -1128,8 +1131,8 @@ impl Store {
     }
 
     /// The wall clock's reading, for a time a command fills in.
-    pub(crate) fn now(&mut self) -> Moment {
-        (self.wall)()
+    pub(crate) fn now(&self) -> Moment {
+        (self.wall.borrow_mut())()
     }
 
     pub(crate) fn conn(&self) -> &Connection {
@@ -1142,6 +1145,12 @@ impl Store {
         }
         Ok((self.new_id)())
     }
+}
+
+/// Where an event falls in clock order: its hlc, ties broken on its id.
+pub(crate) fn order_key(event: &Value) -> (Reading, String) {
+    let hlc = Reading::parse(event["hlc"].as_str().unwrap_or_default()).unwrap_or(Reading::new(0, 0));
+    (hlc, event["id"].as_str().unwrap_or_default().into())
 }
 
 /// Everything derived tables are computed from besides the logbook: their DDL and rules, the contract and the
@@ -1273,6 +1282,12 @@ const RUNAWAY_MS: i64 = 24 * 3600 * 1000;
 
 /// How far ahead of its own wall clock a store follows the readings it sees.
 const FOLLOWED_MS: i64 = 7 * RUNAWAY_MS;
+
+/// Whether a new version also replaces ones this build can't read. A setting is one value under the only id it can have,
+/// so nothing else could ever clear such a version of it.
+fn replaced_whole(kind: &str) -> bool {
+    kind == "setting"
+}
 
 /// A stored reading, or the lowest when there is none.
 fn reading(hlc: &str) -> Reading {

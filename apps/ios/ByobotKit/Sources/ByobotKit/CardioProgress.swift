@@ -136,7 +136,7 @@ enum CardioReading: Equatable {
     }
 }
 
-/// One kind of cardio over a lookback: a sport done steadily, or intervals of one distance.
+/// One kind of cardio over a lookback: a sport done steadily, intervals of one distance, or intervals by time.
 public struct CardioKind: Decodable, Equatable, Sendable, Identifiable {
     enum Measured: String, Decodable, Sendable {
         case interval, pace, duration
@@ -171,6 +171,8 @@ public struct CardioKind: Decodable, Equatable, Sendable, Identifiable {
     var activityId: String?
     var name: String?
     var distance: Measure?
+    /// Intervals by time, over no distance.
+    var timed: Bool?
     var measure: Measured
     public var current: Bool
     var workouts: Int
@@ -181,17 +183,19 @@ public struct CardioKind: Decodable, Equatable, Sendable, Identifiable {
     public var times: [Time]
 
     enum CodingKeys: String, CodingKey {
-        case name, distance, measure, current, workouts, now, change, times
+        case name, distance, timed, measure, current, workouts, now, change, times
         case activityId = "activity_id"
         case lastOn = "last_on"
     }
 
-    public var id: String { [activityId ?? name, distance?.display].compactMap { $0 }.joined(separator: " ") }
+    public var id: String {
+        [activityId ?? name, distance?.display ?? timed.map { _ in "intervals" }].compactMap { $0 }.joined(separator: " ")
+    }
 
-    /// `800 m`, with the sport in front where `others` do that distance too, else the sport.
+    /// `800 m`, with the sport in front where `others` do that distance too, `Treadmill Run intervals`, else the sport.
     public func title(among others: [CardioKind], in book: Book) -> String {
         let sport = CardioWorkout.sport(activityId ?? name, in: book)
-        guard let distance else { return sport }
+        guard let distance else { return timed == true ? "\(sport) intervals" : sport }
         let shared = others.contains { $0.distance == distance && $0.activityId != activityId }
         return shared ? "\(sport) \(distance.display)" : distance.display
     }
@@ -285,7 +289,11 @@ public struct CardioChart: Equatable, Sendable {
 public struct CardioWorkout: Decodable, Equatable, Sendable, Identifiable {
     struct Intervals: Decodable, Equatable, Sendable {
         var count: Int
-        var distance: Measure
+        var distance: Measure?
+        /// Seconds.
+        var duration: Double?
+
+        var each: String { distance?.display ?? CardioFormat.clock(duration ?? 0) }
     }
 
     public var id: String
@@ -328,10 +336,10 @@ public struct CardioWorkout: Decodable, Equatable, Sendable, Identifiable {
         inMeters ? ("m", "m") : (unit.label, unit.code)
     }
 
-    /// What it came to: `6 × 800 m` over `50 min`, or `5.1 mi` over `8:52 / mi`.
+    /// What it came to: `6 × 800 m` or `4 × 4:00` over `50 min`, or `5.1 mi` over `8:52 / mi`.
     public func size(in unit: DistanceUnit) -> (main: String, more: String?) {
         let time = duration.map(CardioFormat.duration)
-        if let intervals { return ("\(intervals.count) × \(intervals.distance.display)", time) }
+        if let intervals { return ("\(intervals.count) × \(intervals.each)", time) }
         guard let distance else { return (time ?? "Done", heartRate.map { "\(formatNumber($0)) bpm" }) }
         let far = inMeters ? "\(Int(capped: distance).formatted()) m" : unit.text(distance)
         let pace = pace.map { CardioReading(.pace, of: activityId ?? name, in: unit).text($0) }

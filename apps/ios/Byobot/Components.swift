@@ -61,15 +61,60 @@ struct HeaderRows<Top: View, Title: View>: View {
     }
 }
 
+/// A page of cards that a tab opens, under a title that scrolls with them.
+struct TitledPage<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.m) {
+                ScreenTitle(title)
+                content
+            }
+            .padding(.horizontal, Space.page)
+            .padding(.bottom, Space.xl)
+        }
+        .background(Style.background)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 struct ScreenTitle: View {
     let text: String
 
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.screenTitle).foregroundStyle(Style.text)
+        EdgeText(text, .style(.largeTitle))
             .padding(.top, Space.xs)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A title you can change, with a pencil beside it.
+struct NamedTitle: View {
+    let name: String
+    let id: AccessibilityId
+    let rename: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Space.m) {
+            ScreenTitle(name).identifier(id)
+            Button(action: rename) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Style.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(Style.surface, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, -6)
+            .accessibilityLabel("Rename")
+            .identifier(.planRename)
+        }
     }
 }
 
@@ -155,6 +200,13 @@ struct StatTile: View {
     }
 }
 
+extension View {
+    /// A thin line around it, as on what's still to come.
+    func outlined(_ radius: CGFloat) -> some View {
+        overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Style.raised))
+    }
+}
+
 /// The one big pink action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -170,12 +222,14 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// A quieter action: pink text on a card's color.
+/// A quieter action: pink text on a card's color, or plain text under a pink button.
 struct SecondaryButtonStyle: ButtonStyle {
+    var color = Style.accent
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(Style.accent)
+            .foregroundStyle(color)
             .buttonLabel()
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Style.surface, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
@@ -190,6 +244,7 @@ extension ButtonStyle where Self == PrimaryButtonStyle {
 
 extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+    static var quiet: SecondaryButtonStyle { SecondaryButtonStyle(color: Style.text) }
 }
 
 /// A button in a sheet's bar, in the text color: pink is hard to read on the bar's glass.
@@ -272,6 +327,65 @@ struct Switcher<Value: Hashable>: View {
     }
 }
 
+/// A choice of a few as wide as the card it's on, such as what a part of the cardio is.
+struct SegmentRow<Value: Hashable>: View {
+    let options: [(value: Value, title: String)]
+    let selection: Value
+    var allowed: (Value) -> Bool = { _ in true }
+    let pick: (Value) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                let on = option.value == selection
+                Button {
+                    if !on { withAnimation(Motion.change) { pick(option.value) } }
+                } label: {
+                    Text(option.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(on ? Style.text : allowed(option.value) ? Style.secondary : Style.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, Space.xs)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Style.surface)
+                                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!allowed(option.value))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Style.raised, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+}
+
+/// The pill on a page that swaps what it's about.
+struct SwapPill: View {
+    let name: String
+    let swap: () -> Void
+
+    var body: some View {
+        Button(action: swap) {
+            Label("Swap", systemImage: "arrow.left.arrow.right")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Style.text)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(Style.raised, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Swap \(name)")
+        .identifier(.workoutSwap)
+    }
+}
+
 /// The small capitals over the cards that follow.
 struct SectionLabel: View {
     let text: String
@@ -318,15 +432,17 @@ struct Chevron: View {
 
 /// One exercise in a list: its number, name, sets and load. In a superset the numbers sit on a pink wash.
 struct PlanRow: View {
-    let number: Int
+    let number: Int?
     let name: String
     var sets: String = ""
     var load: String = ""
+    /// The load goes up from last time.
+    var raised = false
     var grouped = false
 
     var body: some View {
         HStack(spacing: Space.m) {
-            Text(String(format: "%02d", number))
+            Text(number.map { String(format: "%02d", $0) } ?? "")
                 .font(.caption.weight(grouped ? .semibold : .regular).monospacedDigit())
                 .foregroundStyle(grouped ? Style.accent : Style.tertiary)
                 .frame(width: 30)
@@ -335,7 +451,7 @@ struct PlanRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: Space.s) {
                 Text(sets).foregroundStyle(Style.secondary)
-                Text(load).foregroundStyle(Style.text)
+                Text(raised ? "↑\(load)" : load).foregroundStyle(raised ? Style.accent : Style.text)
             }
             .font(.footnote.monospacedDigit())
             .lineLimit(1)

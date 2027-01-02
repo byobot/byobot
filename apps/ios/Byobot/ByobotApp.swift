@@ -9,7 +9,7 @@ import SwiftUI
 
 @main
 struct ByobotApp: App {
-    @StateObject private var model = AppModel.shared
+    private let model = AppModel.shared
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -20,13 +20,9 @@ struct ByobotApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(model)
+                .environment(model)
                 .environmentObject(model.strap)
                 .byobotStyle()
-                .task(id: phase == .active && model.book.activeSession != nil) {
-                    if phase == .active, model.book.activeSession != nil { await model.followWorkout() }
-                }
-                .task(id: model.book.activeSession?.id) { await model.keepTime() }
         }
         .onChange(of: phase) { _, now in
             switch now {

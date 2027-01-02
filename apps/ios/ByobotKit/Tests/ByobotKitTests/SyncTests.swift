@@ -122,14 +122,15 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(places, 0)
     }
 
-    func testALogbookRemembersItsServerAndItsName() async throws {
+    func testALogbookRemembersItsServerAndWhoYouAreOnIt() async throws {
         let server = try XCTUnwrap(URL(string: "https://example.com"))
         let core = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         try await core.settle(on: server)
-        try await core.nameServer("Example home")
+        try await core.keep(username: "sam", serverName: "Example home")
         let again = try Core(directory: dir, origin: Origin(app: "byobot_tests"))
         let kept = await again.prefs
         XCTAssertEqual(kept.server, server)
+        XCTAssertEqual(kept.username, "sam")
         XCTAssertEqual(kept.serverName, "Example home")
     }
 
@@ -213,6 +214,13 @@ final class SyncTests: XCTestCase {
         await XCTAssertThrows(Refusal(code: "busy", message: "the server is busy; try again")) {
             _ = try await server.exchange(Data())
         }
+        Stub.status = 500
+        for code in ["store", "internal"] {
+            Stub.body = #"{"error":"\#(code)","message":"something went wrong on the server; its log says what"}"#
+            await XCTAssertThrows(SyncError.brokenCopy) { _ = try await server.exchange(Data()) }
+        }
+        XCTAssertTrue(SyncError.brokenCopy.mendsFromPhone)
+        XCTAssertFalse(SyncError.server(status: 503).mendsFromPhone)
     }
 
     func testTheServerSaysWhoYouAreAndGivesLinks() async throws {
@@ -226,11 +234,31 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(Stub.last?.httpMethod, "GET")
         XCTAssertEqual(Stub.last?.url?.path, "/account")
 
-        Stub.body = #"{"account":"guest","link":"https://example.com/invite/c1","expires_at":"2026-01-08T00:00:00.000Z"}"#
-        let invite = try await server.invite("guest")
-        XCTAssertEqual(invite, URL(string: "https://example.com/invite/c1"))
+        Stub.body = #"{"id":"a1","link":"https://example.com/invite/c1","expires_at":"2026-01-08T00:00:00.000Z"}"#
+        let invite = try await server.invite()
+        XCTAssertEqual(invite, NewInvite(id: "a1", link: URL(string: "https://example.com/invite/c1")!))
         XCTAssertEqual(Stub.last?.httpMethod, "POST")
         XCTAssertEqual(Stub.last?.url?.path, "/account/invite")
+
+        Stub.body = """
+            {"open":[{"id":"a1","made_at":"2026-01-01T00:00:00.000Z","expires_at":"2026-01-08T00:00:00.000Z","username":null}],
+            "joined":[{"username":"sam","joined_at":"2026-01-02T00:00:00.000Z"}]}
+            """
+        let invites = try await server.invites()
+        XCTAssertEqual(invites.open.map(\.id), ["a1"])
+        XCTAssertEqual(invites.joined.map(\.username), ["sam"])
+        XCTAssertEqual(Stub.last?.url?.path, "/account/invites")
+        try await server.cancelInvite("a1")
+        XCTAssertEqual(Stub.last?.url?.path, "/account/invites/cancel")
+
+        Stub.body = #"{"asked":true,"address":"sam@example.com","confirmed":false}"#
+        let waiting = try await server.sendCode(to: "sam@example.com")
+        XCTAssertEqual(waiting, AccountStatus.Email(asked: true, address: "sam@example.com", confirmed: false))
+        XCTAssertEqual(Stub.last?.url?.path, "/account/email")
+        Stub.body = #"{"asked":true,"address":"sam@example.com","confirmed":true}"#
+        let confirmed = try await server.confirmEmail("407218")
+        XCTAssertTrue(confirmed.confirmed)
+        XCTAssertEqual(Stub.last?.url?.path, "/account/email/confirm")
 
         Stub.body = #"{"server_name":"Example gym"}"#
         try await server.rename("Example gym")
@@ -290,9 +318,9 @@ final class SyncTests: XCTestCase {
         let further = try await core.startOver(on: server, leaving: ahead)
         XCTAssertEqual(further, ahead)
 
-        (Stub.status, Stub.body) = (409, #"{"error":"conflict","message":"guest already has a sign-in key"}"#)
-        await XCTAssertThrows(Refusal(code: "conflict", message: "guest already has a sign-in key")) {
-            _ = try await server.invite("guest")
+        (Stub.status, Stub.body) = (409, #"{"error":"conflict","message":"cancel an invite first"}"#)
+        await XCTAssertThrows(Refusal(code: "conflict", message: "cancel an invite first")) {
+            _ = try await server.invite()
         }
     }
 

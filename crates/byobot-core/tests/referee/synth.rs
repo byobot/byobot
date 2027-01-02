@@ -170,7 +170,7 @@ impl Gen {
             self.log(start, "laptop", "activity", a, json!({"name": a}), HUMAN);
         }
         self.log(start, "laptop", "location", "example_gym", json!({"name": "Example gym"}), HUMAN);
-        let plan = json!({"name": "Strength block", "starts_on": self.date(0)});
+        let plan = json!({"name": "Strength block"});
         self.log(start, "laptop", "plan", "plan1", plan, AGENT);
         self.add(start, Op::Sync("laptop".into(), "phone".into()));
         for d in 0..days {

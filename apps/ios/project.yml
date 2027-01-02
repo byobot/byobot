@@ -36,7 +36,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(BYOBOT_BUNDLE_ID)
         PRODUCT_NAME: Byobot
         INFOPLIST_FILE: Support/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Support/Byobot.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(BYOBOT_ENTITLEMENTS)
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
@@ -85,7 +85,7 @@ schemes:
           settingsTarget: Byobot
           script: |
             cd "$SRCROOT/../.." && mkdir -p target
-            env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" cargo xtask ios > target/xtask-ios.log 2>&1 \
+            env -i HOME="$HOME" PATH="$HOME/.cargo/bin:$PATH" ${CARGO_TARGET_DIR:+"CARGO_TARGET_DIR=$CARGO_TARGET_DIR"} cargo xtask ios > target/xtask-ios.log 2>&1 \
               || { cat target/xtask-ios.log; exit 1; }
     test:
       targets:
