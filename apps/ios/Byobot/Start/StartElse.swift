@@ -18,38 +18,24 @@ struct StartElse: View {
     }
 }
 
-/// Your plan's coming workouts, then the ones you've done, and every exercise once you search or build your own.
+/// Your plan's coming workouts, the ones you've done, and every exercise to build your own from.
 private struct ChooseSheet: View {
     @Environment(AppModel.self) var model
     @Environment(\.navigate) private var navigate
     @Environment(\.dismiss) private var dismiss
     @State private var known: Workouts?
-    @State private var building = false
 
     var body: some View {
-        AddSheet(title: building ? "Build your own" : "Start something else",
-                 parts: Adding.exercise.parts(model.book, model.book.workout(.empty)),
-                 unsearched: building ? nil : [Adding.exercise.cardio(model.book)],
+        AddSheet(title: "Start something else",
+                 groups: model.book.exercises(cardioFirst: true),
                  several: true) { picked in
             Task {
                 if let session = await model.workout(of: picked.map(\.id)) { navigate.to(.built(session)) }
             }
         } top: { search in
-            if !building {
-                if search.isEmpty {
-                    Section {
-                        Button { withAnimation(Motion.change) { building = true } } label: {
-                            Label("Build your own", systemImage: "plus").font(.headline).foregroundStyle(Style.accent)
-                                .frame(maxWidth: .infinity, minHeight: 32)
-                        }
-                        .listRowBackground(Style.surface)
-                        .identifier(.startBuild)
-                    }
-                }
-                if let found = known?.find(search, in: model.book) {
-                    section("Your plan", found.coming, search)
-                    section("Your workouts", found.done, search)
-                }
+            if let found = known?.find(search, in: model.book) {
+                section("Your plan", found.coming, search)
+                section("Previous", found.done, search)
             }
         }
         .task { known = await model.workouts() }

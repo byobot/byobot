@@ -117,6 +117,22 @@ final class WorkoutsTests: XCTestCase {
                        "without a plan, other exercises make another workout")
     }
 
+    func testTheLastTenAreShownAndASearchFindsTheRest() {
+        let (known, book) = workouts((1...12).flatMap { n in
+            [Item(name: "Day \(n)", days: -n, activities: ["bench_press"]), Item(name: "Day \(n)", days: -n - 20, activities: ["bench_press"])]
+        })
+        XCTAssertEqual(known.find("", in: book).done.map(\.name), (1...10).map { "Day \($0)" }, "each once, where you last did it")
+        XCTAssertEqual(known.find("day 12", in: book).done.map(\.name), ["Day 12"])
+        XCTAssertEqual(known.find("bench", in: book).done.count, 12)
+    }
+
+    func testMusclesFindTheWorkoutsNamedAfterThem() {
+        let (known, book) = workouts([Item(name: "Full body", days: -1, activities: ["back_squat"]),
+                                      Item(name: "Back day", days: -2, activities: ["barbell_row"])])
+        XCTAssertEqual(known.find("back", in: book).done.map(\.name), ["Back day"])
+        XCTAssertEqual(known.find("back squat", in: book).done.map(\.name), ["Full body"])
+    }
+
     func testCardioSaysHowFarAndHowLong() {
         let run = { (cardio: DoneActivity) in
             self.workouts([Item(name: "Run", days: -1, activities: ["outdoor_run"], cardio: cardio)]).known.done[0].detail

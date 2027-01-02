@@ -29,15 +29,16 @@ final class AppDriver: NSObject {
         map = try FeatureMap.load()
     }
 
-    /// Each name is a key of the map's `launch` object: fresh, sample, unplanned, started, conflict or strap. `dark` opens it in dark mode, and `clipboard` is
-    /// what was copied before.
-    func launch(_ names: String..., dark: Bool = false, clipboard: String? = nil, file: StaticString = #filePath,
-                line: UInt = #line) {
+    /// Each name is a key of the map's `launch` object: fresh, sample, unplanned, started, conflict or strap. `dark` opens it in dark mode,
+    /// `large` with large text, and `clipboard` is what was copied before.
+    func launch(_ names: String..., dark: Bool = false, large: Bool = false, clipboard: String? = nil,
+                file: StaticString = #filePath, line: UInt = #line) {
         UIPasteboard.general.items = []
         if let clipboard { UIPasteboard.general.string = clipboard }
         let arguments = names.compactMap { map.launch[$0] }
         XCTAssertEqual(arguments.count, names.count, "\(names)", file: file, line: line)
         app.launchArguments = arguments + (dark ? ["-appearance", "dark"] : [])
+            + (large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] : [])
         app.launch()
     }
 
@@ -58,6 +59,16 @@ final class AppDriver: NSObject {
     func write(_ text: String, in id: String, file: StaticString = #filePath, line: UInt = #line) {
         let field = find(id)
         XCTAssertTrue(field.waitForExistence(timeout: 15), id, file: file, line: line)
+        field.tap()
+        if let there = field.value as? String, there != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: there.count))
+        }
+        field.typeText(text)
+    }
+
+    /// Search the list that's open for `text`, in place of what was searched before.
+    func search(_ text: String) {
+        let field = app.searchFields.firstMatch
         field.tap()
         if let there = field.value as? String, there != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: there.count))

@@ -1,58 +1,52 @@
 // Copyright The byobot Authors. Licensed under Apache-2.0.
 
+import ByobotKit
 import SwiftUI
 
-/// Adds an exercise, a warmup drill or a part of the cardio to a workout: grouped choices, the recent ones first, with a search over all.
+/// Adds an exercise, a warmup drill or a part of the cardio to a workout: every one there is, in groups, with a search
+/// over all. One the gym you're at lacks the equipment for is gray, and asks whether the gym has it.
 struct AddSheet<Top: View>: View {
     let title: String
-    let parts: [AddPart]
-    /// The parts to show before you search, if not all.
-    var unsearched: [AddPart]?
     /// Pick any number, then add them together.
-    var several = false
-    let onPick: ([AddItem]) -> Void
-    /// What goes above the parts for what you search.
-    @ViewBuilder let top: (String) -> Top
+    let several: Bool
+    let onPick: ([Activity]) -> Void
+    /// What goes above the groups for what you search.
+    let top: (String) -> Top
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// As they were when the sheet opened, so a row stays put when its gym gets the equipment.
+    @State private var groups: [ActivityGroup]
     @State private var query = ""
-    @State private var picked: [AddItem] = []
+    @State private var picked: [Activity] = []
+    @State private var asking: Activity?
+    @State private var answered: Activity?
+    @ScaledMetric(relativeTo: .title3) private var mark: CGFloat = 28
+
+    init(title: String, groups: [ActivityGroup], several: Bool = false, onPick: @escaping ([Activity]) -> Void,
+         @ViewBuilder top: @escaping (String) -> Top = { _ in EmptyView() }) {
+        self.title = title
+        self.several = several
+        self.onPick = onPick
+        self.top = top
+        _groups = State(initialValue: groups)
+    }
 
     var body: some View {
+        let words = query.trimmingCharacters(in: .whitespaces)
         NavigationStack {
             List {
-                top(query.trimmingCharacters(in: .whitespaces))
-                ForEach(shown) { part in
+                top(words)
+                ForEach(ActivityGroup.search(groups, for: words)) { group in
                     Section {
-                        ForEach(part.items) { item in
-                            Button {
-                                if several { toggle(item) } else { add([item]) }
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.name).font(.body.weight(.semibold))
-                                            .foregroundStyle(item.available ? Style.text : Style.tertiary)
-                                        if !item.detail.isEmpty {
-                                            Text(item.detail).font(.footnote).foregroundStyle(Style.secondary)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    if several && item.available {
-                                        Image(systemName: picked.contains(item) ? "checkmark.circle.fill" : "plus")
-                                            .font(.title3.weight(.semibold))
-                                            .foregroundStyle(Style.accent)
-                                            .frame(width: 28)
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .accessibilityAddTraits(picked.contains(item) ? .isSelected : [])
-                            .buttonStyle(.plain)
-                            .disabled(!item.available)
-                            .listRowBackground(Style.surface)
-                            .identifier(AccessibilityId.child(.addItem, item.id))
+                        ForEach(group.activities) { activity in
+                            Button { tap(activity) } label: { row(activity) }
+                                .accessibilityAddTraits(picked.contains(activity) ? .isSelected : [])
+                                .buttonStyle(.plain)
+                                .listRowBackground(Style.surface)
+                                .identifier(AccessibilityId.child(.addItem, activity.id))
                         }
                     } header: {
-                        Text(part.title).label().foregroundStyle(Style.tertiary)
+                        Text(group.name).label().foregroundStyle(Style.tertiary)
                     }
                 }
             }
@@ -76,47 +70,87 @@ struct AddSheet<Top: View>: View {
                 }
             }
         }
+        .sheet(item: $asking, onDismiss: pickAnswered) { activity in
+            if let gym = model.book.location(model.book.currentLocationId) {
+                EquipmentSheet(needs: model.book.missing(for: activity), gym: gym) { answered = activity }.byobotStyle()
+            }
+        }
         .byobotStyle()
     }
 
-    private func toggle(_ item: AddItem) {
+    private func row(_ activity: Activity) -> some View {
+        let missing = model.book.missing(for: activity)
+        let isPicked = picked.contains(activity)
+        return HStack(spacing: Space.l) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(activity.name).font(.body.weight(.semibold))
+                if !missing.isEmpty {
+                    Text(model.book.needs(missing)).font(.footnote)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(missing.isEmpty ? Style.text : Style.tertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: isPicked ? "checkmark.circle.fill" : missing.isEmpty ? "plus" : "plus.square.dashed")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(isPicked || missing.isEmpty ? Style.accent : Style.tertiary)
+                .frame(width: mark)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func tap(_ activity: Activity) {
+        if picked.contains(activity) || model.book.missing(for: activity).isEmpty { pick(activity) } else { asking = activity }
+    }
+
+    private func pickAnswered() {
+        guard let activity = answered else { return }
+        answered = nil
+        pick(activity)
+    }
+
+    private func pick(_ activity: Activity) {
+        guard several else { return add([activity]) }
         withAnimation(Motion.change) {
-            if let index = picked.firstIndex(of: item) { picked.remove(at: index) } else { picked.append(item) }
+            if let index = picked.firstIndex(of: activity) { picked.remove(at: index) } else { picked.append(activity) }
         }
     }
 
-    private func add(_ items: [AddItem]) {
-        onPick(items)
+    private func add(_ activities: [Activity]) {
+        onPick(activities)
         dismiss()
     }
+}
 
-    /// The parts with only the items whose names hold the search, and none left empty.
-    private var shown: [AddPart] {
-        let words = query.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else { return (unsearched ?? parts).filter { !$0.items.isEmpty } }
-        return parts.compactMap { part in
-            let items = part.items.filter { $0.name.localizedCaseInsensitiveContains(words) }
-            return items.isEmpty ? nil : AddPart(title: part.title, items: items)
+/// Whether the gym you're at has what an exercise needs. Either answer picks the exercise.
+private struct EquipmentSheet: View {
+    /// As it was asked, so the question holds while the answer is saved.
+    @State var needs: [String]
+    let gym: Location
+    let answer: () -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            Text(model.book.addQuestion(needs, to: gym))
+                .font(.title3.bold())
+                .foregroundStyle(Style.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .identifier(.equipmentQuestion)
+            ActionBar(secondary: .init(title: "Just the exercise", id: .equipmentSkip) {
+                answer()
+                dismiss()
+            }, primary: .init(title: "Add to gym", id: .equipmentAdd) {
+                model.setEquipment(Set(needs), has: true, at: gym.id)
+                answer()
+                dismiss()
+            })
         }
+        .padding(.horizontal, Space.page)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fittedSheet()
+        .accessibilityElement(children: .contain)
+        .identifier(.equipmentSheet)
     }
-}
-
-extension AddSheet where Top == EmptyView {
-    init(title: String, parts: [AddPart], onPick: @escaping ([AddItem]) -> Void) {
-        self.init(title: title, parts: parts, onPick: onPick) { _ in EmptyView() }
-    }
-}
-
-struct AddItem: Identifiable, Equatable {
-    var id: String
-    var name: String
-    var detail = ""
-    /// Shown but not offered, such as an exercise that needs a machine this gym lacks.
-    var available = true
-}
-
-struct AddPart: Identifiable, Equatable {
-    var title: String
-    var items: [AddItem]
-    var id: String { title }
 }

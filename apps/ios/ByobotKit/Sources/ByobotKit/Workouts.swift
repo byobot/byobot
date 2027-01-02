@@ -149,23 +149,24 @@ public struct Workouts: Equatable, Sendable {
         return recent.reversed() + starters.prefix(max(0, 3 - recent.count))
     }
 
-    /// Those with every word of `text` in their name or an exercise's. With nothing typed, all of them.
+    /// Those with every word of `text` in their name or an exercise's, or only in their name when it names muscles, which
+    /// list their exercises. With nothing typed, your plan's and the last 10 you did.
     public func find(_ text: String, in book: Book) -> Workouts {
         let words = text.split(whereSeparator: \.isWhitespace)
+        let muscles = MuscleGroup.allCases.contains { $0.isNamed(words.joined(separator: " ")) }
         let holds = { (workout: KnownWorkout) in
-            let names = ([workout.name] + workout.activityIds.map(book.name(of:))).joined(separator: "\n")
+            let names = ([workout.name] + (muscles ? [] : workout.activityIds.map(book.name(of:)))).joined(separator: "\n")
             return words.allSatisfy { names.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         }
         var found = self
         found.coming = coming.filter(holds)
-        found.done = done.filter(holds)
+        found.done = words.isEmpty ? Array(done.prefix(10)) : done.filter(holds)
         return found
     }
 }
 
 extension Book {
-    private static let lower: Set<String> = ["quads", "hamstrings", "glutes", "calves", "adductors", "abductors", "hip_flexors"]
-    private static let core: Set<String> = ["abs", "obliques", "erector_spinae"]
+    private static let lower = [MuscleGroup.quads, .hamstrings, .glutes, .calves].reduce(into: Set()) { $0.formUnion($1.muscles) }
 
     func isCardio(_ activityIds: [String]) -> Bool {
         !activityIds.isEmpty && activityIds.allSatisfy { activity($0)?.isCardio == true }
@@ -185,7 +186,7 @@ extension Book {
     private func liftsName(_ ids: [String]) -> String {
         let muscles = Set(ids.flatMap { activity($0)?.targets?.main ?? [] })
         let legs = !muscles.isDisjoint(with: Self.lower)
-        let upper = !muscles.subtracting(Self.lower).subtracting(Self.core).isEmpty
+        let upper = !muscles.subtracting(Self.lower).subtracting(MuscleGroup.core.muscles).isEmpty
         switch (legs, upper) {
         case (true, true): return "Full body"
         case (true, false): return "Lower body"

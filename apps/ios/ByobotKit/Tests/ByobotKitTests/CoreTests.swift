@@ -328,7 +328,11 @@ final class CoreTests: XCTestCase {
         book = try await core.book()
         XCTAssertEqual(try there(book, "home_gym_2"), book.everyEquipment.subtracting(["leg_press"]))
         XCTAssertEqual(book.missing(for: legPress), ["leg_press"])
-        XCTAssertEqual(book.equipmentName("leg_press"), "Leg press")
+        XCTAssertEqual(book.needs(["leg_press", "ez_bar"]), "Needs leg press, EZ bar")
+        let asked = { (ids: [String]) in try book.addQuestion(ids, to: XCTUnwrap(book.location("home_gym"))) }
+        XCTAssertEqual(try asked(["leg_press"]), "Add a leg press to Home Gym?")
+        XCTAssertEqual(try asked(["ab_wheel", "dumbbell"]), "Add an ab wheel and dumbbells to Home Gym?")
+        XCTAssertEqual(try asked(["t_bar_row", "belt_squat"]), "Add a T-bar row and a belt squat to Home Gym?")
         let swaps = try await core.alternatives(to: "hack_squat", at: "home_gym_2", limit: 100)
         XCTAssertEqual(swaps.first { $0.id == "machine_leg_press" }?.missingEquipment, ["leg_press"])
 
@@ -481,7 +485,7 @@ final class CoreTests: XCTestCase {
         let today = LocalDate.today()
         let core = try await demo(today: today)
         var book = try await core.book(today: today)
-        let id = try XCTUnwrap(book.plannedSessions(on: LocalDate.week()).first { $0.name == "Run and legs" }).id
+        let id = try XCTUnwrap(book.plannedSessions.first { $0.name == "Run and legs" && $0.day >= today }).id
         func workout() throws -> Workout { book.workout(try XCTUnwrap(book.plannedSession(id))) }
 
         XCTAssertFalse(try workout().running)

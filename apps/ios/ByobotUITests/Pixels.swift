@@ -87,6 +87,16 @@ struct Pixels: Equatable {
         return CGSize(width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
     }
 
+    /// The widest run of columns, in points, that are the top-left corner's color between two that aren't.
+    var widestGap: CGFloat {
+        let inked = (0..<width).filter { x in
+            stride(from: x * 4, to: bytes.count, by: width * 4).contains { i in
+                (0..<3).contains { abs(Int(bytes[i + $0]) - Int(bytes[$0])) > 30 }
+            }
+        }
+        return CGFloat(zip(inked, inked.dropFirst()).map { $1 - $0 - 1 }.max() ?? 0) / scale
+    }
+
     private func has(within margin: CGFloat? = nil, _ matches: (UInt8, UInt8, UInt8) -> Bool) -> Bool {
         let edge = margin.map { Int($0 * scale) } ?? width
         return stride(from: 0, to: bytes.count, by: 4).contains { i in
