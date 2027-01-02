@@ -15,6 +15,12 @@ saved() { cat "$state/$1" 2>/dev/null || true; }
 as_builder() { setpriv --reuid "$builder" --regid "$builder" --init-groups "$@"; }
 
 fetch() {
+	install -d "$state"
+	# What the builder could have written isn't trusted.
+	if [ ! -O "$state" ]; then
+		chown root: "$state"
+		find "$state" -mindepth 1 -delete
+	fi
 	rm -rf "$state/build"
 	[ -d "$state/source" ] || git clone --quiet --bare "$repo" "$state/source"
 	cd "$state/source"
@@ -84,6 +90,7 @@ install_next() {
 	mv "$state/before/program" "$bin"
 	rm -rf "$data"
 	mv "$state/before/data" "$data"
+	rmdir "$state/before"
 	systemctl start byobot
 	echo "$sha" >"$state/failed"
 	echo "${sha:0:12} didn't come up, so the previous version and its data are back and ${sha:0:12} won't be tried again"

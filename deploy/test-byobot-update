@@ -84,9 +84,11 @@ says "$(ssh-keygen -Y match-principals -I byobot -f "$here/signers")" byobot "de
 
 echo "byobot namespaces=\"git\" $(cat "$tmp/owner.pub")" >/etc/byobot/signers
 
+install -d -o byobot-update /var/lib/byobot-update /var/lib/byobot-update/source
 merge first
 update
 runs "" "a merge alone installs nothing"
+says "$(stat -c %U /var/lib/byobot-update/source)" root "a folder the builder could write to is started over"
 
 first=$(release | tail -n 1)
 first=${first#released }
@@ -95,6 +97,7 @@ runs first "the first signed release is installed"
 systemctl start byobot
 curl -fs --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:8765/
 echo kept >"$data/host.db"
+chown byobot "$data/host.db"
 
 merge second
 merge third
@@ -143,6 +146,7 @@ release >/dev/null
 update_fails
 runs third "the previous program is back when a release doesn't come up"
 says "$(systemctl is-active byobot) $(cat "$data/host.db") $(stat -c %U "$data")" "active kept byobot" "and so is the data that release changed"
+says "$(ls /var/lib/byobot-update)" "$(printf 'deployed\nfailed\nnext\nsource')" "nothing else is left behind"
 update
 runs third "a release that didn't come up isn't tried again"
 
